@@ -1,0 +1,557 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { LocalTable } from '../../dist/entrypoints/table.js';
+import {
+  RestCatalog,
+  parseIcebergJson,
+  stringifyIcebergJson,
+} from '../../dist/index.js';
+
+const struct = (...fields) => ({ type: 'struct', fields });
+const field = (id, name, type = 'string', required = false) => ({
+  id,
+  name,
+  type,
+  required,
+});
+const schema = {
+  'schema-id': 0,
+  ...struct(
+    field(1, 'id', 'long', true),
+    field(2, 'detail', struct(field(3, 'name'))),
+    field(4, 'items', {
+      type: 'list',
+      'element-id': 5,
+      'element-required': true,
+      element: struct(field(6, 'label')),
+    }),
+    field(7, 'lookup', {
+      type: 'map',
+      'key-id': 8,
+      key: 'string',
+      'value-id': 9,
+      'value-required': true,
+      value: struct(field(10, 'label')),
+    }),
+  ),
+};
+
+async function create(t, formatVersion = 3) {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-schema-edit-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  return LocalTable.create(root, schema, { formatVersion });
+}
+
+test('v2 promotes list elements and map values with stable IDs', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-collection-promotion-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const items = field(2, 'items', {
+    type: 'list', 'element-id': 3, element: 'int', 'element-required': true,
+  });
+  const attrs = field(4, 'attrs', {
+    type: 'map', 'key-id': 5, key: 'string', 'value-id': 6, value: 'int',
+    'value-required': true,
+  });
+  const definition = { ...schema, fields: [schema.fields[0], items, attrs] };
+  let table = await LocalTable.create(root, definition, { formatVersion: 2 });
+  table = await table.append([
+    { id: 1n, items: [7], attrs: new Map([['a', 8]]) },
+  ]);
+  const before = table.metadata['current-snapshot-id'];
+  table = await table.updateSchema((edit) => edit
+    .updateColumn('items.element', 'long')
+    .updateColumn(['attrs', 'value'], 'long')
+    .makeColumnOptional('items.element')
+    .makeColumnOptional('attrs.value'));
+  assert.deepEqual(table.schema.fields.slice(1), [
+    { ...items, type: { ...items.type, element: 'long',
+      'element-required': false } },
+    { ...attrs, type: { ...attrs.type, value: 'long',
+      'value-required': false } },
+  ]);
+  assert.equal(table.metadata['current-snapshot-id'], before);
+  const added = { id: 2n, items: [null], attrs: new Map([['b', null]]) };
+  table = await table.append([added]);
+  const rows = await Array.fromAsync(table.scan());
+  assert.deepEqual(rows.sort((a, b) => Number(a.id - b.id)), [
+    { id: 1n, items: [7n], attrs: new Map([['a', 8n]]) }, added,
+  ]);
+  await assert.rejects(table.updateSchema((edit) =>
+    edit.updateColumn('attrs.key', 'long')), /Cannot edit map keys/);
+});
+
+test('updates and clears a nested write default across table opens', async (t) => {
+  let table = await create(t);
+  table = await table.append([{ id: 1n, detail: { name: 'existing' } }]);
+  table = await table.updateSchema((edit) =>
+    edit.addColumn('region', 'string', {
+      parent: 'detail', defaultValue: 'old',
+    }),
+  );
+  table = await table.updateSchema((edit) =>
+    edit.updateColumnDefault(['detail', 'region'], 'new'),
+  );
+  table = await table.append([{ id: 2n, detail: {} }]);
+  table = await table.updateSchema((edit) =>
+    edit.updateColumnDefault('detail.region', null),
+  );
+  table = await table.append([{ id: 3n, detail: {} }]);
+  const reopened = await table.refresh();
+  const region = reopened.schema.fields[1].type.fields[1];
+  assert.equal(region['initial-default'], 'old');
+  assert.equal(region['write-default'], undefined);
+  const rows = await Array.fromAsync(
+    reopened.scan({ columns: ['id', 'detail'] }),
+  );
+  assert.deepEqual(rows.sort((a, b) => Number(a.id - b.id)), [
+    { id: 1n, detail: { name: 'existing', region: 'old' } },
+    { id: 2n, detail: { name: null, region: 'new' } },
+    { id: 3n, detail: { name: null, region: null } },
+  ]);
+});
+
+test(
+  'edits nested columns in one commit while keeping historical file fields and defaults',
+  async (t) => {
+    let table = await create(t);
+    table = await table.append([
+      {
+        id: 1n,
+        detail: { name: 'old' },
+        items: [{ label: 'item' }],
+        lookup: new Map([['key', { label: 'value' }]]),
+      },
+    ]);
+    const before = table;
+    table = await table.updateSchema((edit) =>
+      edit
+        .addColumn('quantity', 'int', {
+          parent: 'detail',
+          required: true,
+          defaultValue: 9,
+          doc: 'Units',
+        })
+        .renameColumn(['detail', 'name'], 'original.name')
+        .moveAfter(['detail', 'original.name'], 'detail.quantity')
+        .renameColumn('items.element.label', 'item_label')
+        .addColumn('flag', 'boolean', { parent: 'lookup' })
+        .addColumn(
+          'extra',
+          {
+            type: 'list',
+            'element-id': 18,
+            'element-required': true,
+            element: struct(field(20, 'note')),
+          },
+          { defaultValue: [{ 20: 'generated' }] },
+        ),
+    );
+    assert.equal(table.metadataVersion, before.metadataVersion + 1);
+    assert.equal(
+      table.metadata['current-snapshot-id'],
+      before.metadata['current-snapshot-id'],
+    );
+    const [, detail, items, lookup, extra] = table.schema.fields;
+    assert.deepEqual(detail.type.fields, [
+      {
+        ...field(11, 'quantity', 'int', true),
+        doc: 'Units',
+        'initial-default': 9,
+        'write-default': 9,
+      },
+      field(3, 'original.name'),
+    ]);
+    assert.deepEqual(items.type.element.fields, [field(6, 'item_label')]);
+    assert.deepEqual(lookup.type.value.fields, [
+      field(10, 'label'),
+      field(12, 'flag', 'boolean'),
+    ]);
+    assert.equal(extra.id, 13);
+    assert.equal(extra.type['element-id'], 14);
+    assert.equal(extra.type.element.fields[0].id, 15);
+    assert.deepEqual(extra['initial-default'], [{ 15: 'generated' }]);
+    const [
+      {
+        detail: readDetail,
+        items: readItems,
+        lookup: readLookup,
+        extra: readExtra,
+      },
+    ] = await Array.fromAsync(table.scan());
+    assert.deepEqual(readDetail, { quantity: 9, 'original.name': 'old' });
+    assert.deepEqual(readItems, [{ item_label: 'item' }]);
+    assert.deepEqual(
+      readLookup,
+      new Map([['key', { label: 'value', flag: null }]]),
+    );
+    assert.deepEqual(readExtra, [{ note: 'generated' }]);
+  },
+);
+
+test('rejects invalid edits atomically and preserves the no-op editor', async (
+  t) => {
+  const table = await create(t, 2);
+  assert.equal(
+    await table.updateSchema((edit) =>
+      edit.renameColumn('id', 'id').moveAfter('detail', 'id'),
+    ),
+    table,
+  );
+  await assert.rejects(
+    table.updateSchema((edit) =>
+      edit.addColumn('scratch', 'string').renameColumn('detail', 'id'),
+    ),
+    /duplicate/,
+  );
+  await assert.rejects(
+    table.updateSchema((edit) => edit.moveAfter('detail.name', 'items.label')),
+    /same struct/,
+  );
+  await assert.rejects(
+    table.updateSchema((edit) =>
+      edit.addColumn('key', 'int', { parent: 'lookup.key' }),
+    ),
+    /map keys/,
+  );
+  await assert.rejects(
+    table.updateSchema((edit) =>
+      edit.addColumn('defaulted', 'string', { defaultValue: 'requires v3' }),
+    ),
+    /version 3/,
+  );
+  await assert.rejects(
+    table.updateSchema(async (edit) => edit.addColumn('async', 'int')),
+    /must complete synchronously/,
+  );
+  assert.equal((await table.refresh()).metadataVersion, table.metadataVersion);
+});
+
+test(
+  'unions nested schemas by name, choosing compatible types and retaining existing IDs',
+  async (t) => {
+    let table = await create(t);
+    table = await table.append([
+      {
+        id: 1n,
+        detail: { name: 'history' },
+        items: [{ label: 'item' }],
+        lookup: new Map([['key', { label: 'value' }]]),
+      },
+    ]);
+    const incoming = {
+      'schema-id': 42,
+      ...struct(
+        field(100, 'incoming_only', 'int', true),
+        { ...field(101, 'id', 'int'), doc: 'The identifier' },
+        field(
+          102,
+          'detail',
+          struct(field(103, 'extra', 'long', true), field(104, 'name')),
+        ),
+        field(105, 'items', {
+          type: 'list',
+          'element-id': 106,
+          'element-required': false,
+          element: struct(field(107, 'extra', 'boolean', true)),
+        }),
+        field(108, 'lookup', {
+          type: 'map',
+          'key-id': 109,
+          key: 'string',
+          'value-id': 110,
+          'value-required': false,
+          value: struct(field(111, 'extra', 'string', true)),
+        }),
+      ),
+    };
+    const before = table;
+    table = await table.updateSchema((edit) => edit.unionByNameWith(incoming));
+    const [id, detail, items, lookup, incomingOnly] = table.schema.fields;
+    assert.equal(table.metadataVersion, before.metadataVersion + 1);
+    assert.deepEqual(id, { ...field(1, 'id', 'long'), doc: 'The identifier' });
+    assert.deepEqual(detail.type.fields, [
+      field(3, 'name'),
+      field(11, 'extra', 'long'),
+    ]);
+    assert.deepEqual(items.type, {
+      ...schema.fields[2].type,
+      'element-required': false,
+      element: struct(field(6, 'label'), field(12, 'extra', 'boolean')),
+    });
+    assert.deepEqual(lookup.type, {
+      ...schema.fields[3].type,
+      'value-required': false,
+      value: struct(field(10, 'label'), field(13, 'extra')),
+    });
+    assert.deepEqual(incomingOnly, field(14, 'incoming_only', 'int'));
+    assert.deepEqual(await Array.fromAsync(table.scan()), [
+      {
+        id: 1n,
+        detail: { name: 'history', extra: null },
+        items: [{ label: 'item', extra: null }],
+        lookup: new Map([['key', { label: 'value', extra: null }]]),
+        incoming_only: null,
+      },
+    ]);
+    assert.equal(
+      await table.updateSchema((edit) => edit.unionByNameWith(incoming)),
+      table,
+    );
+
+    const invalid = { ...incoming, fields: [field(101, 'id', 'string')] };
+    await assert.rejects(
+      table.updateSchema((edit) => edit.unionByNameWith(invalid)),
+      /incompatible types/,
+    );
+    assert.equal(
+      (await table.refresh()).metadataVersion,
+      table.metadataVersion,
+    );
+  },
+);
+
+test(
+  'preserves historical defaults when a union widens a type and supplies a new write default',
+  async (t) => {
+    let table = await create(t);
+    table = await table.append([{ id: 1n }]);
+    table = await table.updateSchema((edit) =>
+      edit.addColumn('day', 'date', {
+        required: true,
+        defaultValue: '1970-01-02',
+      }),
+    );
+    const incoming = {
+      'schema-id': 40,
+      ...struct({
+        ...field(23, 'day', 'timestamp', true),
+        'write-default': '1970-01-03T00:00:00',
+      }),
+    };
+    table = await table.updateSchema((edit) => edit.unionByNameWith(incoming));
+    const day = table.schema.fields.at(-1);
+    assert.equal(day.id, 11);
+    assert.equal(day.type, 'timestamp');
+    assert.equal(day['initial-default'], '1970-01-02T00:00:00');
+    assert.equal(day['write-default'], '1970-01-03T00:00:00');
+    table = await table.append([{ id: 2n }]);
+    const rows = await Array.fromAsync(table.scan({ columns: ['id', 'day'] }));
+    assert.deepEqual(
+      rows.sort((a, b) => Number(a.id - b.id)),
+      [
+        { id: 1n, day: 86_400_000_000n },
+        { id: 2n, day: 172_800_000_000n },
+      ],
+    );
+  },
+);
+
+test(
+  'widens float defaults for historical rows and future writes in a union',
+  async (t) => {
+    const listOf = (element, id) => ({
+      type: 'list',
+      'element-id': id,
+      'element-required': true,
+      element,
+    });
+    let table = await create(t);
+    table = await table.append([{ id: 1n }]);
+    table = await table.updateSchema((edit) =>
+      edit.addColumn('ratio', 'float', { defaultValue: 0.1 })
+        .addColumn('ratios', listOf('float', 100), {
+          defaultValue: [0.2, -0],
+        }));
+    table = await table.updateSchema((edit) => edit.unionByNameWith({
+      'schema-id': 40,
+      ...struct(
+        field(100, 'ratio', 'double'),
+        field(101, 'ratios', listOf('double', 102)),
+      ),
+    }));
+
+    const defaults = {
+      ratio: Math.fround(0.1),
+      ratios: [Math.fround(0.2), -0],
+    };
+    for (const { name, ...field } of table.schema.fields.slice(-2)) {
+      assert.deepEqual(field['initial-default'], defaults[name]);
+      assert.deepEqual(field['write-default'], defaults[name]);
+    }
+    table = await table.append([{ id: 2n }]);
+    const rows = await Array.fromAsync(
+      table.scan({ columns: ['id', 'ratio', 'ratios'] }),
+    );
+    assert.deepEqual(rows.sort((a, b) => Number(a.id - b.id)), [
+      { id: 1n, ...defaults },
+      { id: 2n, ...defaults },
+    ]);
+  },
+);
+
+test(
+  'preserves equivalent decimal defaults during local and REST schema evolution',
+  async (t) => {
+    const defaults = (definition, value) => ({
+      ...definition,
+      'initial-default': value,
+      'write-default': value,
+    });
+    const shape = (type, name, amount, list, map) => ({
+      ...schema,
+      fields: [
+        ...schema.fields,
+        defaults(field(11, name, type, true), amount),
+        defaults(
+          field(12, 'amounts', {
+            type: 'list',
+            'element-id': 13,
+            'element-required': false,
+            element: type,
+          }),
+          [list, null],
+        ),
+        defaults(
+          field(14, 'amount_map', {
+            type: 'map',
+            'key-id': 15,
+            key: 'int',
+            'value-id': 16,
+            'value-required': true,
+            value: type,
+          }),
+          { keys: [1], values: [map] },
+        ),
+      ],
+    });
+    for (const mode of ['local', 'rest']) {
+      await t.test(mode, async (t) => {
+        let table = await create(t);
+        table = await table.append([{ id: 1n }], { format: 'avro' });
+        const narrow = 'decimal(5, 2)';
+        const wide = 'decimal(12, 2)';
+        table = await table.updateSchema(
+          shape(narrow, 'cost', '1.20', '0.00', '-99.99'),
+        );
+        const id = { namespace: ['test'], name: 'decimal_defaults' };
+        let posts = 0;
+        const catalog =
+          mode === 'rest'
+            ? await RestCatalog.connect('http://catalog.invalid', {
+                async fetch(url, request) {
+                  if (url.pathname === '/v1/config') {
+                    return new Response('{}');
+                  }
+                  if (request.method === 'POST') {
+                    posts++;
+                    const { updates } = parseIcebergJson(request.body);
+                    assert.deepEqual(
+                      updates.map((update) => update.action),
+                      ['add-schema', 'set-current-schema'],
+                    );
+                    assert.equal(
+                      updates[0].schema.fields.at(-3)['initial-default'],
+                      '1.20',
+                    );
+                    table = await table.updateSchema(updates[0].schema);
+                  }
+                  return new Response(
+                    stringifyIcebergJson({
+                      metadata: table.metadata,
+                      'metadata-location': table.metadataLocation,
+                    }),
+                  );
+                },
+              })
+            : undefined;
+        const update = async (proposal) => {
+          if (catalog) {
+            await catalog.updateSchema(id, proposal);
+          } else {
+            table = await table.updateSchema(proposal);
+          }
+        };
+
+        await update(shape(narrow, 'amount', '01.20', '-0.00', '-099.99'));
+        await assert.rejects(
+          update(shape(wide, 'amount', '1.21', '0.00', '-99.99')),
+          /Incompatible change for field amount /,
+        );
+        await assert.rejects(
+          update(shape(wide, 'amount', '1.20', '0.01', '-99.99')),
+          /Incompatible change for field amounts /,
+        );
+        await assert.rejects(
+          update(shape(wide, 'amount', '1.20', '0.00', '-99.98')),
+          /Incompatible change for field amount_map /,
+        );
+        await update(shape(wide, 'amount', '+1.20', '-0.00', '-099.99'));
+        assert.equal(posts, catalog ? 2 : 0);
+        const expected = {
+          amount: '1.20',
+          amounts: ['0.00', null],
+          amount_map: new Map([[1, '-99.99']]),
+        };
+        table = await table.append([{ id: 2n }], { format: 'avro' });
+        const rows = await Array.fromAsync(
+          table.scan({ columns: ['id', 'amount', 'amounts', 'amount_map'] }),
+        );
+        assert.deepEqual(
+          rows.sort((a, b) => Number(a.id - b.id)),
+          [
+            { id: 1n, ...expected },
+            { id: 2n, ...expected },
+          ],
+        );
+      });
+    }
+  },
+);
+
+test('uses the same atomic schema editor for REST metadata updates', async (
+  t) => {
+  let table = await create(t);
+  let posts = 0;
+  const catalog = await RestCatalog.connect('http://catalog.invalid', {
+    async fetch(url, request) {
+      if (url.pathname === '/v1/config') {
+        return new Response('{}');
+      }
+      if (request.method === 'POST') {
+        posts++;
+        const { requirements, updates } = parseIcebergJson(request.body);
+        assert.ok(
+          requirements.some(
+            (requirement) => requirement.type === 'assert-current-schema-id',
+          ),
+        );
+        assert.deepEqual(
+          updates.map((update) => update.action),
+          ['add-schema', 'set-current-schema'],
+        );
+        table = await table.updateSchema(updates[0].schema);
+      }
+      return new Response(
+        stringifyIcebergJson({
+          metadata: table.metadata,
+          'metadata-location': table.metadataLocation,
+        }),
+      );
+    },
+  });
+  const id = { namespace: ['test'], name: 'editor' };
+  const result = await catalog.updateSchema(id, (edit) =>
+    edit
+      .renameColumn('detail.name', 'description')
+      .addColumn('location', 'string', { parent: 'detail' })
+      .moveAfter('detail.description', 'detail.location'),
+  );
+  assert.deepEqual(result.metadata.schemas.at(-1).fields[1].type.fields, [
+    field(11, 'location'),
+    field(3, 'description'),
+  ]);
+  assert.equal(posts, 1);
+});

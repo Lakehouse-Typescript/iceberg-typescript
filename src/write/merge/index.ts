@@ -1,0 +1,214 @@
+import type { Row } from '../../rows/index.js';
+import { mainBranch } from '../../metadata/values.js';
+import { ManifestContent } from '../../manifests/wire.js';
+import { WRITE_FORMAT } from '../../table/properties.js';
+import { preparePositionDeletes } from '../delete/index.js';
+import { equalKey, scalarReader } from '../../deletes/equality-key-index.js';
+import { IcebergError } from '../../errors.js';
+import { nestedValue, type ColumnReference } from '../../metadata/fields.js';
+import type { WritableFileIO } from '../../io/file-io.js';
+import type { ContentFileDescriptor } from '../../manifests/index.js';
+import { lineageFields, schemaFor, type TableMetadata }
+  from '../../metadata/index.js';
+import { candidateFilter, mergeKeys, mergeSource } from './source.js';
+import { planMergeRows, type MergePositions } from './stream.js';
+import type { OrcKeyOptions } from '../../orc/read/encryption.js';
+import { orcTablePolicy } from '../../orc/table-encryption.js';
+import type { Predicate } from '../../predicate/index.js';
+import { copyOnWrite } from '../row-rewrite.js';
+import type { ScanOptions } from '../../scan/options.js';
+import { snapshotRef } from '../../table/snapshot-refs.js';
+import {
+  appendSummary,
+  assertWritableMetadata,
+  cleanupFiles,
+  fileChangeSummary,
+  writeDataFiles,
+} from '../index.js';
+import type {
+  AppendOptions, ContentGroup, PreparedChange, Rows,
+} from '../index.js';
+
+export type { Row } from '../../rows/index.js';
+export type MergeAction =
+  { action: 'update'; values: Readonly<Row> } | { action: 'delete' };
+export type MergeResult = MergeAction | undefined;
+
+export interface MergeOptions extends Omit<
+  AppendOptions,
+  'stageOnly' | 'wapId'
+> {
+  /** Defaults to the table's identifier fields or v4 primary key. */
+  keys?: readonly ColumnReference[];
+  /** Whether null keys compare equal. Defaults to true. */
+  nullKeysMatch?: boolean;
+  whenMatched?:
+    | ((
+        target: Readonly<Row>,
+        source: Readonly<Row>,
+      ) => MergeResult | Promise<MergeResult>)
+    | null;
+  whenNotMatched?:
+    | ((
+        source: Readonly<Row>,
+      ) => Readonly<Row> | undefined | Promise<Readonly<Row> | undefined>)
+    | null;
+  whenNotMatchedBySource?: (
+    target: Readonly<Row>,
+  ) => MergeResult | Promise<MergeResult>;
+  orc?: OrcKeyOptions;
+}
+
+export async function prepareMerge(
+  io: WritableFileIO,
+  table: TableMetadata,
+  tableLocation: string,
+  rows: Rows,
+  options: MergeOptions,
+): Promise<PreparedChange | undefined> {
+  assertWritableMetadata(table, options.encryption);
+  const ref = options.branch ?? mainBranch;
+  if (ref !== mainBranch && snapshotRef(table, ref)?.type !== 'branch') {
+    throw new IcebergError('INVALID_ARGUMENT', `Unknown branch ${ref}`);
+  }
+  const rewrite = copyOnWrite(table, 'merge');
+  const schema = schemaFor(table);
+  const keys = mergeKeys(table, schema, options.keys);
+  const single = keys.length === 1 ? keys[0] : undefined;
+  const keyForSource = single
+    ? scalarReader(single.type, (values: unknown[]) => values[0])
+    : equalKey;
+  const keyForTarget = single
+    ? scalarReader(single.type, (row: Row) => nestedValue(row, single.path))
+    : (row: Row) => equalKey(keys.map((key) => nestedValue(row, key.path)));
+  const source = await mergeSource(
+    rows, keys, keyForSource, options.nullKeysMatch ?? true, options.signal,
+  );
+  if (!source.size && !options.whenNotMatchedBySource) {
+    return;
+  }
+
+  const fields = new Set(schema.fields.map((field) => field.name));
+  const lineage = table['format-version'] >= 3;
+  const sequence = lineage ? lineageFields(schema.fields)[1].name : undefined;
+  const read: ScanOptions = {
+    ref,
+    lineage,
+    encryption: options.encryption,
+    ...(options.orc && { orc: { ...options.orc, missingKey: 'error' } }),
+    ...(options.signal && { signal: options.signal }),
+  };
+  const where = options.whenNotMatchedBySource
+    ? undefined
+    : candidateFilter(keys, source);
+  const { output, removed, positions, defaultUpdate, keyOnly } =
+    await planMergeRows({
+      io, table, schema, options, keys, keyForTarget, source, fields,
+      rewrite, sequence, read, where,
+    });
+  const format =
+    options.format ??
+    (() => {
+      if (options.orcEncryption || orcTablePolicy(table)) {
+        return undefined;
+      }
+      if (table.properties?.[WRITE_FORMAT]?.toLowerCase() === 'orc') {
+        return 'orc';
+      }
+      return 'parquet';
+    })();
+  const staged = await writeDataFiles(
+    io,
+    table,
+    tableLocation,
+    output,
+    format ? { ...options, format } : options,
+    {
+      preserveLineage: lineage,
+      reuseScannedRows: (defaultUpdate || keyOnly) && !options.whenNotMatched,
+    },
+  );
+  return finishMerge({
+    io, table, tableLocation, options, ref, lineage, rewrite, where,
+    removed, positions,
+  }, staged);
+}
+
+interface MergeFinish {
+  io: WritableFileIO;
+  table: TableMetadata;
+  tableLocation: string;
+  options: MergeOptions;
+  ref: string;
+  lineage: boolean;
+  rewrite: boolean;
+  where: Predicate | undefined;
+  removed: ContentFileDescriptor[];
+  positions: MergePositions;
+}
+
+async function finishMerge(
+  {
+    io, table, tableLocation, options, ref, lineage, rewrite, where,
+    removed, positions,
+  }: MergeFinish,
+  { files, spec }: Awaited<ReturnType<typeof writeDataFiles>>,
+): Promise<PreparedChange | undefined> {
+  if (!files.length && !removed.length && !positions.size) {
+    return;
+  }
+  const groups: ContentGroup[] = files.length
+    ? [{ content: ManifestContent.Data, spec, files }]
+    : [];
+  const created = files.map((file) => file.path);
+  if (!positions.size) {
+    const summary = removed.length
+      ? fileChangeSummary(files, removed, files.length ? 'overwrite' : 'delete')
+      : appendSummary(files);
+    return {
+      groups,
+      removed,
+      created,
+      summary,
+      conflictScope: { filter: where ?? true },
+      ...(lineage && rewrite && { preservesUnchangedRows: true }),
+    };
+  }
+  try {
+    const deletes = await preparePositionDeletes(
+      io,
+      table,
+      tableLocation,
+      positions,
+      {
+        branch: ref,
+        signal: options.signal,
+        transformResolver: options.transformResolver,
+        ...(options.encryption && { encryption: options.encryption }),
+        ...(options.orc && { orc: options.orc }),
+        ...(!lineage && { format: 'parquet' }),
+      },
+    );
+    const operation = files.length ? 'overwrite' : 'delete';
+    const added = [...files, ...deletes.groups.flatMap((group) => group.files)];
+    const addedSize = added.reduce(
+      (size, file) => size + (file.contentSize ?? file.fileSize),
+      0n,
+    );
+    return {
+      groups: [...groups, ...deletes.groups],
+      removed: deletes.removed,
+      created: [...created, ...deletes.created],
+      conflictScope: { ...deletes.conflictScope, filter: where ?? true },
+      summary: {
+        ...fileChangeSummary(files, deletes.removed, operation),
+        ...deletes.summary,
+        operation,
+        'added-files-size': String(addedSize),
+      },
+    };
+  } catch (error) {
+    await cleanupFiles(io, created);
+    throw error;
+  }
+}

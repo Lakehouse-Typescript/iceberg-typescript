@@ -1,0 +1,206 @@
+import type { TableIdentifier } from '../../types.js';
+import type { DataFiles } from '../../../write/append/index.js';
+import type {
+  DeleteOptions,
+  PositionDelete,
+  PositionDeleteOptions,
+  PredicateDeleteOptions,
+} from '../../../write/delete/index.js';
+import type { EqualityDeleteOptions } from '../../../write/delete/equality.js';
+import type { ColumnReference } from '../../../metadata/fields.js';
+import type { MergeOptions } from '../../../write/merge/index.js';
+import type { Predicate } from '../../../predicate/index.js';
+import type { RestTableResponse } from '../types.js';
+import type { RowUpdate, UpdateOptions } from '../../../write/update.js';
+import type { Rows } from '../../../write/index.js';
+import type {
+  FileDelta,
+  RewriteFilesOptions,
+  RowDeltaOptions,
+} from '../../../write/file-delta/index.js';
+import type { OverwriteFilesOptions } from '../../../write/overwrite-files.js';
+import { CatalogStagedWrites } from './staged-writes.js';
+
+export abstract class CatalogRowUpdates extends CatalogStagedWrites {
+  async overwriteFiles(
+    id: TableIdentifier,
+    where: Predicate,
+    files: DataFiles,
+    options: OverwriteFilesOptions = {},
+  ): Promise<RestTableResponse> {
+    const settings = { ...options };
+    const filter = structuredClone(where);
+    const { prepareFileOverwrite } =
+      await import('../../../write/overwrite-files.js');
+    return this.applyRowChange(
+      id,
+      settings,
+      (io, base) => prepareFileOverwrite(io, base, filter, files, settings),
+      'rebase',
+    );
+  }
+
+  async deleteWhere(
+    id: TableIdentifier,
+    where: Predicate,
+    options: PredicateDeleteOptions = {},
+  ): Promise<RestTableResponse> {
+    const settings = { ...options };
+    const filter = structuredClone(where);
+    const { preparePredicateDelete } =
+      await import('../../../write/delete/index.js');
+    return this.applyRowChange(
+      id,
+      settings,
+      (io, base, root) =>
+        preparePredicateDelete(io, base, root, filter, settings),
+      settings.conflict === 'delete-latest' ? 'replan' : 'rebase',
+    );
+  }
+
+  async removeFiles(
+    id: TableIdentifier,
+    paths: Iterable<string, unknown, unknown>,
+    options: DeleteOptions = {},
+  ): Promise<RestTableResponse> {
+    options.signal?.throwIfAborted();
+    const unique = new Set(paths);
+    if (!unique.size) {
+      return this.loadTableMetadata(id, { signal: options.signal });
+    }
+    const settings = { ...options };
+    const { prepareRemoveFiles } =
+      await import('../../../write/delete/index.js');
+    return this.applyRowChange(
+      id, settings,
+      (io, table) => prepareRemoveFiles(io, table, unique, settings),
+      'rebase',
+    );
+  }
+
+  async removeDanglingDeletes(
+    id: TableIdentifier,
+    options: DeleteOptions = {},
+  ): Promise<RestTableResponse> {
+    const settings = { ...options };
+    const { prepareRemoveDanglingDeletes } =
+      await import('../../../maintenance/dangling-deletes.js');
+    return this.applyRowChange(
+      id, settings,
+      (io, table) => prepareRemoveDanglingDeletes(io, table, settings),
+      'replan',
+    );
+  }
+
+  async deletePositions(
+    id: TableIdentifier,
+    input: Iterable<PositionDelete, unknown, unknown>,
+    options: PositionDeleteOptions = {},
+  ): Promise<RestTableResponse> {
+    const settings = { ...options };
+    const { prepareExplicitPositionDeletes } =
+      await import('../../../write/delete/index.js');
+    return this.applyRowChange(
+      id, settings,
+      (io, base, root) =>
+        prepareExplicitPositionDeletes(io, base, root, input, settings),
+      'rebase',
+    );
+  }
+
+  async deleteEqual(
+    id: TableIdentifier,
+    columns: readonly ColumnReference[],
+    rows: Rows,
+    options: EqualityDeleteOptions = {},
+  ): Promise<RestTableResponse> {
+    const settings = { ...options };
+    const { prepareEqualityDelete } =
+      await import('../../../write/delete/equality.js');
+    return this.applyRowChange(
+      id, settings,
+      (io, base, root) =>
+        prepareEqualityDelete(io, base, root, columns, rows, settings),
+      'rebase',
+    );
+  }
+
+  rowDelta(
+    id: TableIdentifier,
+    files: FileDelta,
+    options: RowDeltaOptions = {},
+  ): Promise<RestTableResponse> {
+    const delta = structuredClone(files);
+    const settings = { ...options };
+    return this.applyRowChange(
+      id,
+      settings,
+      async (io, table) =>
+        (await import('../../../write/file-delta/prepare.js')).prepareFileDelta(
+          io,
+          table,
+          delta,
+          settings,
+          false,
+        ),
+      settings.retries,
+    );
+  }
+
+  rewriteFiles(
+    id: TableIdentifier,
+    files: FileDelta,
+    options: RewriteFilesOptions = {},
+  ): Promise<RestTableResponse> {
+    const delta = structuredClone(files);
+    const settings = { ...options };
+    return this.applyRowChange(
+      id,
+      settings,
+      async (io, table) =>
+        (await import('../../../write/file-delta/prepare.js')).prepareFileDelta(
+          io,
+          table,
+          delta,
+          settings,
+          true,
+        ),
+      settings.retries,
+    );
+  }
+
+  async updateWhere(
+    id: TableIdentifier,
+    where: Predicate,
+    update: RowUpdate,
+    options: UpdateOptions = {},
+  ): Promise<RestTableResponse> {
+    const settings = { ...options };
+    const { prepareUpdate } = await import('../../../write/update.js');
+    return this.applyRowChange(
+      id,
+      settings,
+      (io, base, root) =>
+        prepareUpdate(io, base, root, where, update, settings),
+      settings.retries,
+    );
+  }
+
+  get supportsUnmatchedNullMergeKeys(): true {
+    return true;
+  }
+
+  async mergeInto(
+    id: TableIdentifier,
+    rows: Rows,
+    options: MergeOptions = {},
+  ): Promise<RestTableResponse> {
+    const settings = { ...options };
+    const { prepareMerge } = await import('../../../write/merge/index.js');
+    return this.applyRowChange(
+      id, settings,
+      (io, base, root) => prepareMerge(io, base, root, rows, settings),
+      'rebase',
+    );
+  }
+}

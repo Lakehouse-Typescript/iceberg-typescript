@@ -1,0 +1,51 @@
+{
+  "format-version": 3,
+  "table-uuid": "a4409930-b096-4ec0-b045-5c57eba16eda",
+  "location": "file:///warehouse/multi-source",
+  "last-updated-ms": 1800000000000,
+  "last-sequence-number": 2,
+  "last-column-id": 2,
+  "current-schema-id": 0,
+  "schemas": [{
+    "type": "struct",
+    "schema-id": 0,
+    "fields": [
+      { "id": 1, "name": "id", "type": "int", "required": true },
+      { "id": 2, "name": "band", "type": "long", "required": true }
+    ]
+  }],
+  "partition-specs": [{
+    "spec-id": 0,
+    "fields": [{
+      "source-ids": [2, 1],
+      "field-id": 1000,
+      "name": "difference",
+      "transform": "example.band_minus_id"
+    }]
+  }],
+  "default-spec-id": 0,
+  "last-partition-id": 1000,
+  "sort-orders": [{
+    "order-id": 1,
+    "fields": [{
+      "source-ids": [1, 2],
+      "transform": "example.pair_order",
+      "direction": "asc",
+      "null-order": "nulls-first"
+    }]
+  }],
+  "default-sort-order-id": 1,
+  "current-snapshot-id": 2,
+  "next-row-id": 2,
+  "snapshots": [{
+    "snapshot-id": 2,
+    "sequence-number": 2,
+    "timestamp-ms": 1800000000000,
+    "manifest-list": "file:///warehouse/multi-source/snap.avro",
+    "schema-id": 0,
+    "first-row-id": 2,
+    "added-rows": 0,
+    "summary": { "operation": "delete" }
+  }],
+  "refs": { "main": { "snapshot-id": 2, "type": "branch" } }
+}

@@ -1,0 +1,18 @@
+allprojects { p ->
+  if (p.path == ':iceberg-core') {
+    p.afterEvaluate {
+      p.tasks.register('nativeV4Classpath') {
+        dependsOn ':iceberg-api:jar', ':iceberg-common:jar',
+          ':iceberg-core:jar', ':iceberg-data:classes',
+          ':iceberg-parquet:jar', ':iceberg-orc:jar'
+        doLast {
+          def data = p.project(':iceberg-data')
+          def runtime = p.configurations.testRuntimeClasspath +
+            data.sourceSets.main.runtimeClasspath
+          new File(System.getProperty('iceberg.fixture.classpath')).text =
+            runtime.asPath
+        }
+      }
+    }
+  }
+}

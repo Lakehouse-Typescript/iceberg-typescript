@@ -1,0 +1,13 @@
+import type { Schema } from '../metadata/index.js';
+import type { ColumnScanOptions } from './options.js';
+import type { ScanOutput } from './output.js';
+
+// Browser feature bundles use the same hooks as the standalone table bundle.
+export const tableScanOutput = Symbol.for('iceberg-typescript.tableScanOutput');
+export const catalogScanOutput =
+  Symbol.for('iceberg-typescript.catalogScanOutput');
+
+export type ColumnOutput<T> = (
+  schema: Schema,
+  options: ColumnScanOptions,
+) => ScanOutput<T>;

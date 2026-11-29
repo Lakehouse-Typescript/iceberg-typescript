@@ -1,0 +1,464 @@
+import { IcebergError } from '../errors.js';
+import { decimalMayWiden, decimalParts, fixedSize }
+  from '../metadata/schema.js';
+import { asLong } from '../metadata/values.js';
+import type { IcebergType, Primitive } from '../metadata/index.js';
+import {
+  binary, decimalValue, floorDivide, formatDecimal, int32, signedBytes,
+  uuidBytes,
+} from './conversion.js';
+import { primitiveValue } from './primitive.js';
+import {
+  canonicalTemporalLiteral, civilDate, isTemporalLiteralType, pad,
+} from './temporal.js';
+
+export function partitionKey(
+  partition: Readonly<Record<string, unknown>>,
+): string {
+  return JSON.stringify(
+    Object.values(partition).map((value) => {
+      if (
+        typeof value === 'bigint' ||
+        (Number.isSafeInteger(value) && !Object.is(value, -0))
+      ) {
+        return ['integer', String(value)];
+      }
+      if (value instanceof Uint8Array) {
+        return ['bytes', Buffer.from(value).toString('base64')];
+      }
+      if (
+        typeof value === 'number' &&
+        (!Number.isFinite(value) || Object.is(value, -0))
+      ) {
+        return ['number', Object.is(value, -0) ? '-0' : String(value)];
+      }
+      return value;
+    }),
+  );
+}
+
+function partitionYear(year: bigint): string {
+  return year < 0n ? '-' + pad(-year, 3) : pad(year, 4);
+}
+
+function roundedPartitionDecimal(
+  value: number,
+  precision: number,
+): [string, number] {
+  const scientific = value.toExponential(precision - 1);
+  const separator = scientific.indexOf('e');
+  const coefficient = scientific.slice(0, separator);
+  const exponent = Number(scientific.slice(separator + 1));
+  const power = exponent - precision + 1;
+  const digits = BigInt(coefficient.replace('.', ''));
+  if (digits > 1n && digits % 2n === 1n) {
+    // Java chooses the even coefficient when both decimal candidates are
+    // equally close.
+    let midpoint = 2n * digits - 1n;
+    const factor = 5n ** BigInt(Math.abs(power));
+    if (power >= 0 || midpoint % factor === 0n) {
+      midpoint = power >= 0 ? midpoint * factor : midpoint / factor;
+      if (
+        midpoint <= BigInt(Number.MAX_SAFE_INTEGER) &&
+        Number(midpoint) * 2 ** (power - 1) === value
+      ) {
+        const even = String(digits - 1n);
+        return [
+          precision === 1 ? even : even[0] + '.' + even.slice(1),
+          exponent,
+        ];
+      }
+    }
+  }
+  return [coefficient, exponent];
+}
+
+function floatingPartitionValue(value: number, single: boolean): string {
+  if (!Number.isFinite(value)) {
+    return String(value);
+  }
+  if (value === 0) {
+    return Object.is(value, -0) ? '-0.0' : '0.0';
+  }
+  const magnitude = Math.abs(value);
+  const scientific = magnitude < 0.001 || magnitude >= 10_000_000;
+  const firstPrecision = scientific ? 2 : 1;
+  const limit = single ? 9 : 17;
+  for (let precision = firstPrecision; ; precision++) {
+    const [coefficient, exponent] = roundedPartitionDecimal(
+      magnitude,
+      precision,
+    );
+    const candidate = Number(`${coefficient}e${exponent}`);
+    if (
+      precision === limit ||
+      (single ? Math.fround(candidate) : candidate) === magnitude
+    ) {
+      const sign = value < 0 ? '-' : '';
+      if (scientific) {
+        return `${sign}${coefficient}E${exponent}`;
+      }
+      const text = String(candidate);
+      return sign + (text.includes('.') ? text : text + '.0');
+    }
+  }
+}
+
+export function partitionValueString(
+  type: Primitive,
+  transform: string,
+  value: unknown,
+): string {
+  if (value == null) {
+    return 'null';
+  }
+  if (transform === 'year') {
+    return partitionYear(asLong(value, 'year partition') + 1970n);
+  }
+  if (transform === 'month') {
+    const ordinal = asLong(value, 'month partition');
+    return `${partitionYear(floorDivide(ordinal, 12n) + 1970n)}-${pad((((
+      ordinal % 12n) + 12n) % 12n) + 1n, 2)}`;
+  }
+  if (type === 'date' || transform === 'hour') {
+    const ordinal = asLong(value, `${transform} partition`);
+    const days = transform === 'hour' ? floorDivide(ordinal, 24n) : ordinal;
+    const [year, month, day] = civilDate(days);
+    const date = `${partitionYear(year)}-${pad(month, 2)}-${pad(day, 2)}`;
+    return transform === 'hour'
+      ? `${date}-${pad(ordinal - days * 24n, 2)}`
+      : date;
+  }
+  if (type === 'time') {
+    const time = canonicalTemporalLiteral(type, value);
+    const separator = time.indexOf('.');
+    if (separator === -1) {
+      return time.replace(/:00$/, '');
+    }
+    const fraction = time.slice(separator + 1);
+    return time + '0'.repeat((fraction.length <= 3 ? 3 : 6) - fraction.length);
+  }
+  if (isTemporalLiteralType(type)) {
+    return canonicalTemporalLiteral(type, value);
+  }
+  if (type === 'binary' || fixedSize(type)) {
+    return Buffer.from(binary(value)).toString('base64');
+  }
+  if (type === 'float' || type === 'double') {
+    if (typeof value !== 'number') {
+      throw new IcebergError(
+        'INVALID_ARGUMENT',
+        `Expected number for ${type} partition`,
+      );
+    }
+    return floatingPartitionValue(value, type === 'float');
+  }
+  const decimal = decimalParts(type);
+  if (decimal) {
+    const scale = decimal[1];
+    const unscaled = decimalValue(type, value);
+    const digits = String(unscaled < 0n ? -unscaled : unscaled);
+    const exponent = digits.length - scale - 1;
+    if (exponent < -6) {
+      const coefficient =
+        digits.length === 1 ? digits : digits[0] + '.' + digits.slice(1);
+      return `${unscaled < 0n ? '-' : ''}${coefficient}E${exponent}`;
+    }
+    return formatDecimal(unscaled, scale);
+  }
+  return String(value);
+}
+
+function rotate(value: number, bits: number): number {
+  return (value << bits) | (value >>> (32 - bits));
+}
+
+export function murmur3(bytes: Uint8Array): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const mix = (value: number): number =>
+    Math.imul(rotate(Math.imul(value, 0xcc9e2d51), 15), 0x1b873593);
+  let hash = 0;
+  let offset = 0;
+  for (; offset + 4 <= bytes.length; offset += 4) {
+    hash ^= mix(view.getInt32(offset, true));
+    hash = (Math.imul(rotate(hash, 13), 5) + 0xe6546b64) | 0;
+  }
+  let tail = 0;
+  for (let i = offset; i < bytes.length; i++) {
+    tail |= view.getUint8(i) << ((i - offset) * 8);
+  }
+  hash ^= mix(tail);
+  hash ^= bytes.length;
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
+  return hash ^ (hash >>> 16);
+}
+
+export function bucketHash(type: Primitive, value: unknown): number {
+  if (type === 'string') {
+    return murmur3(Buffer.from(primitiveValue(type, value)));
+  }
+  const canonical = primitiveValue(type, value);
+  if (type === 'uuid') {
+    return murmur3(uuidBytes(canonical));
+  }
+  if (type === 'binary' || fixedSize(type)) {
+    return murmur3(binary(canonical));
+  }
+  if (decimalParts(type)) {
+    return murmur3(signedBytes(decimalValue(type, canonical)));
+  }
+  if (
+    typeof canonical !== 'bigint' &&
+    (typeof canonical !== 'number' || (type !== 'int' && type !== 'date'))
+  ) {
+    throw new IcebergError('UNSUPPORTED_FEATURE', `Cannot bucket ${type}`);
+  }
+  const bytes = Buffer.alloc(8);
+  let n = BigInt(canonical);
+  if (type.endsWith('_ns')) {
+    n = floorDivide(n, 1000n);
+  }
+  bytes.writeBigInt64LE(n);
+  return murmur3(bytes);
+}
+
+type PartitionTransform =
+  | { kind: 'identity' | 'void' | 'year' | 'month' | 'day' | 'hour' }
+  | { kind: 'bucket' | 'truncate'; width: number };
+
+export function partitionParameter(
+  transform: string,
+): PartitionTransform | undefined {
+  switch (transform) {
+    case 'identity':
+    case 'void':
+    case 'year':
+    case 'month':
+    case 'day':
+    case 'hour':
+      return { kind: transform };
+  }
+  const match = /^(bucket|truncate)\[(\d+)\]$/.exec(transform);
+  const kind = match?.[1];
+  if (kind !== 'bucket' && kind !== 'truncate') {
+    return;
+  }
+  if (match?.[2] === undefined) {
+    return;
+  }
+  const width = int32(Number(match[2]), 'transform width');
+  if (width <= 0) {
+    throw new IcebergError(
+      'INVALID_ARGUMENT',
+      `Invalid transform ${transform}`,
+    );
+  }
+  return { kind, width };
+}
+
+export function isKnownTransform(transform: string): boolean {
+  return partitionParameter(transform) !== undefined;
+}
+
+export const maxIntTruncateWidthWithoutOverflow = 0x4000_0000;
+
+export function overflowedJavaIntTruncate(
+  value: number,
+  width: number,
+): number | undefined {
+  // Java narrows the intermediate sum before taking the second remainder.
+  const sum = (value % width) + width;
+  if (sum > 0x7fff_ffff) {
+    return (value - ((sum | 0) % width)) | 0;
+  }
+}
+
+const temporalTypes = new Set([
+  'date',
+  'timestamp',
+  'timestamptz',
+  'timestamp_ns',
+  'timestamptz_ns',
+]);
+const bucketTypes = new Set([
+  'int',
+  'long',
+  'date',
+  'time',
+  'timestamp',
+  'timestamptz',
+  'timestamp_ns',
+  'timestamptz_ns',
+  'string',
+  'uuid',
+  'binary',
+]);
+const identityTypes = new Set([
+  ...bucketTypes,
+  'boolean',
+  'unknown',
+  'float',
+  'double',
+]);
+
+function supportsIdentity(source: string): boolean {
+  return identityTypes.has(source) ||
+    Boolean(decimalParts(source) || fixedSize(source));
+}
+
+function partitionResult(
+  kind: PartitionTransform['kind'] | undefined,
+  source: IcebergType,
+): Primitive | undefined {
+  if (source === 'file') {
+    return;
+  }
+  if (kind === 'void') {
+    return typeof source === 'string' && supportsIdentity(source)
+      ? source
+      : 'int';
+  }
+  if (typeof source === 'string') {
+    switch (kind) {
+      case 'identity':
+        if (supportsIdentity(source)) {
+          return source;
+        }
+        break;
+      case 'truncate':
+        if (
+          ['int', 'long', 'binary', 'string'].includes(source) ||
+          decimalParts(source)
+        ) {
+          return source;
+        }
+        break;
+      case 'bucket':
+        if (
+          bucketTypes.has(source) ||
+          decimalParts(source) ||
+          fixedSize(source)
+        ) {
+          return 'int';
+        }
+        break;
+      case 'day':
+        if (temporalTypes.has(source)) {
+          return 'date';
+        }
+        break;
+      case 'year':
+      case 'month':
+      case 'hour':
+        if (
+          temporalTypes.has(source) &&
+          (kind !== 'hour' || source !== 'date')
+        ) {
+          return 'int';
+        }
+        break;
+    }
+  }
+}
+
+function unsupportedTransform(transform: string, source: IcebergType): Error {
+  return new IcebergError(
+    'UNSUPPORTED_FEATURE',
+    `Unsupported partition or sort transform ${transform} for ${
+      typeof source === 'string' ? source : source.type}`,
+  );
+}
+
+export function transformType(
+  transform: string,
+  source: IcebergType,
+): Primitive {
+  const result = partitionResult(partitionParameter(transform)?.kind, source);
+  if (result === undefined) {
+    throw unsupportedTransform(transform, source);
+  }
+  return result;
+}
+
+export function partitionTypeMayWiden(
+  transform: string,
+  type: Primitive,
+): boolean {
+  const kind = partitionParameter(transform)?.kind;
+  return (
+    (kind === 'identity' || kind === 'truncate') &&
+    (type === 'int' ||
+      type === 'float' ||
+      type === 'unknown' ||
+      decimalMayWiden(type))
+  );
+}
+
+export function applyTransform(
+  transform: string,
+  source: IcebergType,
+  value: unknown,
+): unknown {
+  const parameter = partitionParameter(transform);
+  if (!parameter || partitionResult(parameter.kind, source) === undefined) {
+    throw unsupportedTransform(transform, source);
+  }
+  const { kind } = parameter;
+  if (kind === 'void' || value == null) {
+    return null;
+  }
+  if (typeof source !== 'string') {
+    throw unsupportedTransform(transform, source);
+  }
+  if (kind === 'bucket') {
+    return (bucketHash(source, value) & 0x7fffffff) % parameter.width;
+  }
+  if (kind === 'truncate' && source === 'string') {
+    return Array.from(primitiveValue(source, value))
+      .slice(0, parameter.width)
+      .join('');
+  }
+  const canonical = primitiveValue(source, value);
+  if (kind === 'identity') {
+    return canonical;
+  }
+  if (kind === 'truncate') {
+    if (source === 'binary') {
+      return binary(canonical).slice(0, parameter.width);
+    }
+    const divisor = BigInt(parameter.width);
+    const decimal = decimalParts(source);
+    if (decimal) {
+      return formatDecimal(
+        floorDivide(decimalValue(source, canonical), divisor) * divisor,
+        decimal[1],
+      );
+    }
+    if (typeof canonical !== 'number' && typeof canonical !== 'bigint') {
+      throw unsupportedTransform(transform, source);
+    }
+    const truncated = floorDivide(BigInt(canonical), divisor) * divisor;
+    return source === 'int'
+      ? Number(BigInt.asIntN(32, truncated))
+      : BigInt.asIntN(64, truncated);
+  }
+  if (typeof canonical !== 'number' && typeof canonical !== 'bigint') {
+    throw unsupportedTransform(transform, source);
+  }
+  const n = BigInt(canonical);
+  const unitsPerHour = source.endsWith('_ns')
+    ? 3_600_000_000_000n
+    : 3_600_000_000n;
+  if (kind === 'hour') {
+    return Number(BigInt.asIntN(32, floorDivide(n, unitsPerHour)));
+  }
+  const days = source === 'date' ? n : floorDivide(n, unitsPerHour * 24n);
+  if (kind === 'day') {
+    return int32(Number(days), 'day transform');
+  }
+  const [year, month] = civilDate(days);
+  const result =
+    kind === 'year' ? year - 1970n : (year - 1970n) * 12n + month - 1n;
+  return int32(Number(result), `${kind} transform`);
+}

@@ -1,0 +1,81 @@
+/** @module iceberg-typescript/rest */
+
+export {
+  RestCatalog,
+  RestCatalogError,
+  RestCommitUnknownError,
+} from '../catalog/rest/catalog.js';
+export { RestOAuth2Error } from '../catalog/rest/oauth2-session.js';
+export type { RestOAuth2Options } from '../catalog/rest/oauth2-session.js';
+export type { ListTablesOptions, Namespace, TableIdentifier }
+  from '../catalog/types.js';
+export type {
+  RestMultiTableTransaction,
+  RestTransaction,
+} from '../catalog/rest/transaction/index.js';
+export type {
+  RestFileScanTask,
+  RestIncrementalAppendOptions,
+  RestScanFile,
+  RestScanOptions,
+  RestScanPlan,
+} from '../catalog/rest/scan/index.js';
+export type {
+  RestViewCommitOptions,
+  RestViewDefinition,
+  RestViewResponse,
+  ViewCommit,
+  ViewRequirement,
+  ViewUpdate,
+} from '../catalog/rest/view.js';
+export type {
+  CommitRequirement,
+  FunctionIdentifier,
+  RestAccessDelegation,
+  RestCatalogOptions,
+  RestChangelogScanOptions,
+  RestConstraintUpdateAdapter,
+  RestCreateTable,
+  RestCreateTableOptions,
+  RestFileIOContext,
+  RestFieldLabels,
+  RestFunctionResponse,
+  RestLabels,
+  RestLoadCredentialsOptions,
+  RestLoadOptions,
+  RestLocationUpdateOptions,
+  RestMetadataLocationGuard,
+  RestNamespacePropertyResult,
+  RestNamespacePropertyUpdate,
+  RestRegisterTableOptions,
+  RestSignerOptions,
+  RestSnapshotExpirationOptions,
+  RestTableCommitOptions,
+  RestTableLoadOptions,
+  RestTableLocationResolver,
+  RestTableResponse,
+  RestUnregisterTableResult,
+  StorageCredential,
+  TableCommit,
+  TableUpdate,
+} from '../catalog/rest/types.js';
+
+export type { RestTable } from '../catalog/rest/table.js';
+
+export type {
+  RestCommitReport,
+  RestCounterResult,
+  RestMetricResult,
+  RestMetricsReport,
+  RestMetricsReportOptions,
+  RestScanReport,
+  RestTimerResult,
+} from '../catalog/rest/metrics.js';
+export type {
+  RestRemoteSigningConfig,
+  RestStorageSignRequest,
+  RestStorageSignResult,
+} from '../catalog/rest/signing.js';
+export type { RestS3Options } from '../catalog/rest/types.js';
+export type { RestGcsOptions } from '../catalog/rest/providers/gcs.js';
+export type { RestAzureOptions } from '../catalog/rest/providers/azure.js';

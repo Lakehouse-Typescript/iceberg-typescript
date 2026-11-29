@@ -1,0 +1,119 @@
+/** @module iceberg-typescript/table */
+
+export { parseNameMapping } from '../metadata/name-mapping.js';
+export type { NameMappingField } from '../metadata/name-mapping.js';
+export { IcebergTable } from '../table/iceberg-table.js';
+export { LocalTable } from '../table/local-table-entry.js';
+export type { LocalTable as LocalTableInstance, LocalTableOptions }
+  from '../table/local-table.js';
+export type { FileIO, WritableFileIO } from '../io/file-io.js';
+export type { ReadLimits } from '../io/read-limits.js';
+export type {
+  PlanOptions,
+  FileScanTask,
+  ScanTaskContext,
+} from '../scan/planning.js';
+export type { PlanTasksOptions } from '../scan/planning/task-groups.js';
+export type {
+  ColumnPartitionObservers,
+  ColumnScanOptions,
+  CountRowsOptions,
+  RowBatchScanOptions,
+  ScanOptions,
+} from '../scan/options.js';
+export type { ColumnBatch } from '../scan/output.js';
+export type {
+  AppendOptions,
+  ReplacePartitionsOptions,
+  Rows,
+} from '../write/index.js';
+
+export type {
+  AppendFilesOptions,
+  DataFileDescriptor,
+  DataFiles,
+  DescribeDataFileOptions,
+  ManifestPaths,
+} from '../write/append/index.js';
+export type { OverwriteFilesOptions } from '../write/overwrite-files.js';
+export type {
+  DeleteFileDescriptor,
+  DeletionVectorFileDescriptor,
+  DeleteFileReference,
+  EqualityDeleteFileDescriptor,
+  FileDelta,
+  PositionDeleteFileDescriptor,
+  RowDeltaOptions,
+  RewriteFilesOptions,
+} from '../write/file-delta/index.js';
+export type {
+  Namespace,
+  NamespacePropertyResult,
+  NamespacePropertyUpdate,
+  TableIdentifier,
+} from '../catalog/types.js';
+export type {
+  AddColumnOptions,
+  SchemaEdit,
+  SchemaUpdate,
+} from '../schema-update/index.js';
+export {
+  describeDataFile,
+  planAppendFiles,
+  scanMetadata,
+} from '../table/operations.js';
+export { CommitConflictError, LocalCommitUnknownError }
+  from '../commit/errors.js';
+export type { LocalTransaction } from '../table/local/transaction.js';
+export type {
+  DeleteOptions,
+  PositionDelete,
+  PositionDeleteOptions,
+  PredicateDeleteOptions,
+  RowDeleteOptions,
+} from '../table/local-table.js';
+export type { EqualityDeleteOptions } from '../write/delete/equality.js';
+export type { CherryPickOptions } from '../table/cherry-pick/index.js';
+export type { RowUpdate, UpdateOptions } from '../write/update.js';
+export type { MergeAction, MergeOptions } from '../write/merge/index.js';
+export type {
+  MetadataEntryRow,
+  MetadataFileRow,
+  MetadataHistoryRow,
+  MetadataLogRow,
+  MetadataManifestRow,
+  MetadataPartitionRow,
+  MetadataPositionDeleteRow,
+  MetadataReadableColumnMetrics,
+  MetadataReadableMetrics,
+  MetadataRefRow,
+  MetadataScanOptions,
+  MetadataSnapshotRow,
+  MetadataTableRows,
+  MetadataTableType,
+} from '../metadata-tables/index.js';
+export type {
+  PartitionStatisticsFileInput,
+} from '../partition-statistics/registration.js';
+export type {
+  DistinctValueStatisticsOptions,
+  ReadTableStatisticsOptions,
+  StatisticsBlobInput,
+  StatisticsCommitOptions,
+  WriteDistinctValueStatisticsOptions,
+  WriteTableStatisticsOptions,
+} from '../metrics/table-statistics.js';
+export type {
+  ComputePartitionStatisticsOptions,
+  PartitionStatistics,
+  PartitionStatisticsScanOptions,
+  ReadPartitionStatisticsOptions,
+  WritePartitionStatisticsOptions,
+} from '../partition-statistics/index.js';
+export type { PartitionWriterOptions } from '../partition/writer.js';
+export type {
+  SnapshotWriteOptions,
+  WriteOptions,
+  WriteProgress,
+} from '../write/control.js';
+export type { FastForwardBranchOptions } from '../table/snapshot-refs.js';

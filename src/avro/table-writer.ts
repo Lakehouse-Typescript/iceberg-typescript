@@ -1,0 +1,281 @@
+import type { IcebergType, Field, Schema } from '../metadata/index.js';
+import type { AvroNonUnionSchema } from './schema.js';
+import { fileFields, fileValue } from '../values/file.js';
+import { mapWriteEntries } from '../values/map-write.js';
+import { decimalParts } from '../metadata/schema.js';
+import {
+  isArray, isRecord, object, positiveLongProperty,
+} from '../metadata/values.js';
+import { IcebergError } from '../errors.js';
+import {
+  signedBytes,
+  decimalByteWidth,
+  uuidBytes,
+  decimalValue,
+} from '../values/conversion.js';
+import { primitiveValueForWrite } from '../values/primitive.js';
+import { jsonDefault } from '../metadata/field-values.js';
+import { variantForWrite } from '../variant/decode.js';
+import type { AvroCodec } from './container.js';
+import { avroChunkEncoder, avroWriteCompression } from './container.js';
+import { avroFieldNames } from './record-schema.js';
+import { avroType as tableSchemaType } from './table-schema.js';
+import { AvroCollectionBudget, maxAvroCollectionItems } from './datum.js';
+import { readLimit } from '../io/read-limits.js';
+
+export interface AvroWriteOptions {
+  /** Maximum array items and map entries across one record. */
+  maxCollectionItems?: number;
+}
+
+export function avroType(
+  type: IcebergType,
+  id: number,
+  name?: string,
+): AvroNonUnionSchema {
+  return tableSchemaType(type, id, name, encodeAvroDefault);
+}
+
+function encodeAvroDefault(field: Field): { value: unknown } | undefined {
+  if (field['write-default'] == null) {
+    return;
+  }
+  const value = jsonDefault(
+    field.type, field['write-default'], 'write-default',
+  );
+  if (value !== null || field.required) {
+    const encoded = encodeValue(field.type, value, field.required, field.name);
+    return { value: avroDefault(encoded) };
+  }
+}
+
+function avroDefault(value: unknown): unknown {
+  if (value instanceof Uint8Array) {
+    return Buffer.from(value).toString('latin1');
+  }
+  if (isArray(value)) {
+    return value.map(avroDefault);
+  }
+  if (isRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, avroDefault(item)]),
+    );
+  }
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    return String(value);
+  }
+  return value;
+}
+
+function encodeValue(
+  type: IcebergType,
+  value: unknown,
+  required: boolean,
+  context: string,
+  budget?: AvroCollectionBudget,
+): unknown {
+  if (value == null) {
+    if (required) {
+      throw new IcebergError(
+        'INVALID_ARGUMENT',
+        `Missing required value for ${context}`,
+      );
+    }
+    return null;
+  }
+  if (typeof type !== 'string') {
+    switch (type.type) {
+      case 'struct':
+        return encodeRecord(type.fields, value, budget);
+      case 'list':
+        if (!isArray(value)) {
+          throw new IcebergError(
+            'INVALID_ARGUMENT',
+            `Expected a list for ${context}`,
+          );
+        }
+        budget?.take(value.length);
+        return Array.from(value, (item) =>
+          encodeValue(
+            type.element,
+            item,
+            type['element-required'],
+            'list element',
+            budget,
+          ),
+        );
+      case 'map': {
+        const entries = mapEntries(value, type.key, context, budget);
+        return Array.from(entries, ([key, item]) => ({
+          key: encodeValue(type.key, key, true, 'map key', budget),
+          value: encodeValue(
+            type.value,
+            item,
+            type['value-required'],
+            'map value',
+            budget,
+          ),
+        }));
+      }
+    }
+  }
+  if (type === 'variant') {
+    const variant = variantForWrite(value);
+    return {
+      metadata: Buffer.from(variant.metadata),
+      value: Buffer.from(variant.value),
+    };
+  }
+  if (type === 'file') {
+    return encodeRecord(fileFields(0), fileValue(value), budget);
+  }
+  const canonical = primitiveValueForWrite(type, value);
+  if (type === 'uuid') {
+    return uuidBytes(canonical);
+  }
+  const decimal = decimalParts(type);
+  if (decimal) {
+    return signedBytes(
+      decimalValue(type, canonical),
+      decimalByteWidth(decimal[0]),
+    );
+  }
+  return canonical instanceof Uint8Array ? Buffer.from(canonical) : canonical;
+}
+
+function* mapEntries(
+  value: unknown,
+  keyType: IcebergType,
+  context: string,
+  budget?: AvroCollectionBudget,
+): Iterable<readonly [unknown, unknown], unknown, unknown> {
+  const entries = mapWriteEntries(value, keyType);
+  if (entries) {
+    if (entries instanceof Map) {
+      budget?.take(entries.size);
+      yield* entries.entries();
+    } else {
+      budget?.take(entries.length);
+      yield* entries;
+    }
+    return;
+  }
+  throw new IcebergError(
+    'INVALID_ARGUMENT', `Expected a Map or key/value pairs for ${context}`,
+  );
+}
+
+function encodeRecord(
+  fields: Field[],
+  value: unknown,
+  budget?: AvroCollectionBudget,
+): Record<string, unknown> {
+  const source = object(value, 'row');
+  const names = new Set(fields.map((field) => field.name));
+  for (const key of Object.keys(source)) {
+    if (!names.has(key)) {
+      throw new IcebergError('INVALID_ARGUMENT', `Unknown field ${key}`);
+    }
+  }
+  return Object.fromEntries(
+    avroFieldNames(fields, (field) => field.id).map(({ field, name }) => [
+      name,
+      encodeValue(
+        field.type,
+        Object.hasOwn(source, field.name)
+          ? source[field.name]
+          : jsonDefault(field.type, field['write-default'], 'write-default'),
+        field.required,
+        field.name,
+        budget,
+      ),
+    ]),
+  );
+}
+
+function* encodeRecords(
+  schema: Schema,
+  rows: Iterable<unknown, unknown, unknown>,
+  collectionItems: number,
+): Generator<Record<string, unknown>, void, unknown> {
+  for (const row of rows) {
+    yield encodeRecord(
+      schema.fields, row, new AvroCollectionBudget(collectionItems),
+    );
+  }
+}
+
+export function avroWriteCollectionLimit(
+  properties: Readonly<Record<string, string>> | undefined,
+): number {
+  const key = 'write.avro.max-collection-items';
+  const value = properties?.[key];
+  return value === undefined
+    ? maxAvroCollectionItems
+    : Number(positiveLongProperty(value, key, BigInt(Number.MAX_SAFE_INTEGER)));
+}
+
+export function encodeRows(
+  schema: Schema,
+  rows: Iterable<unknown, unknown, unknown>,
+  codec: AvroCodec = 'deflate',
+  level?: number,
+  options: AvroWriteOptions = {},
+): Buffer {
+  const collectionItems = readLimit(
+    options.maxCollectionItems, maxAvroCollectionItems, 'maxCollectionItems',
+  );
+  const encoder = tableRowEncoder(schema, codec, level, collectionItems);
+  return Buffer.concat([...encoder.header, ...encoder.append(rows)]);
+}
+
+export function avroRowEncoder(
+  schema: Schema,
+  properties: Readonly<Record<string, string>>,
+) {
+  const [codec, level] = avroWriteCompression(properties, 'write.avro');
+  return tableRowEncoder(
+    schema, codec, level, avroWriteCollectionLimit(properties),
+  );
+}
+
+function tableRowEncoder(
+  schema: Schema,
+  codec: AvroCodec,
+  level: number | undefined,
+  collectionItems: number,
+) {
+  const encoder = avroChunkEncoder(
+    avroType(schema, schema['schema-id'], 'table'),
+    {},
+    codec,
+    level,
+    { completeRecords: true, collectionItems },
+  );
+  return {
+    header: encoder.header,
+    append(
+      rows: Iterable<unknown, unknown, unknown>,
+    ): Iterable<Buffer, void, unknown> {
+      return encoder.blocks(encodeRecords(schema, rows, collectionItems));
+    },
+  };
+}
+
+export function encodeTableAvro(
+  schema: Schema,
+  rows: Iterable<unknown, unknown, unknown>,
+  properties: Readonly<Record<string, string>> = {},
+  deleteFile = false,
+): Buffer {
+  const prefix =
+    deleteFile &&
+    properties['write.delete.avro.compression-codec'] !== undefined
+      ? 'write.delete.avro'
+      : 'write.avro';
+  const [codec, level] = avroWriteCompression(properties, prefix);
+  const encoder = tableRowEncoder(
+    schema, codec, level, avroWriteCollectionLimit(properties),
+  );
+  return Buffer.concat([...encoder.header, ...encoder.append(rows)]);
+}

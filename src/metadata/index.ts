@@ -1,0 +1,87 @@
+export {
+  buildInitialMetadata,
+  type CreateMetadataOptions,
+} from './create.js';
+export { parseIcebergJson, stringifyIcebergJson } from './json.js';
+export {
+  isUnpartitioned,
+  javaV4PreviewManifestLayout,
+  partitionSpecKey,
+  partitionSpecsById,
+  partitionTransformKey,
+  singleTransformSource,
+  sortOrderKey,
+  specsFor,
+  transformSourceIds,
+  usesV4RootManifests,
+  v4ManifestLayoutProperty,
+} from './layout.js';
+export {
+  decimalParts,
+  fixedSize,
+  indexSchema,
+  isIcebergPrimitive,
+  lineageFields,
+  sameIcebergType,
+  schemaFor,
+  validateIcebergType,
+  validateSchema,
+} from './schema.js';
+export {
+  isSnapshotAncestor,
+  selectSnapshot,
+  snapshotAncestors,
+  snapshotsById,
+  storedSnapshotRef,
+  type SnapshotSelection,
+} from './snapshots.js';
+export { statisticsBlobMetadata } from './statistics.js';
+export {
+  assertTableUuid,
+  metadataVersionErrorCode,
+  parseMetadata,
+  parseMetadataJson,
+  parseMetadataObject,
+  serializeTableMetadata,
+  withMetadataErrors,
+  type ParseMetadataOptions,
+} from './table-metadata.js';
+export type {
+  EncryptedKey,
+  Field,
+  FormatVersion,
+  IcebergType,
+  ListType,
+  LongLike,
+  MapType,
+  PartitionField,
+  PartitionFieldInput,
+  PartitionSpec,
+  PartitionStatisticsFile,
+  Primitive,
+  Schema,
+  Snapshot,
+  SnapshotReference,
+  SortField,
+  SortOrder,
+  StatisticsBlobMetadata,
+  StructType,
+  TableMetadata,
+  ValidatedTableMetadata,
+  TableStatisticsFile,
+  TransformSource,
+} from './types.js';
+export {
+  MAX_USER_FIELD_ID,
+  array,
+  asLong,
+  integer,
+  isArray,
+  isRecord,
+  mainBranch,
+  nullPrototypeRecord,
+  object,
+  propertyInt,
+  string,
+  type UpgradeFormatVersion,
+} from './values.js';

@@ -71,8 +71,9 @@ function tests(...files) {
   ]);
 }
 
-function nodeTests() {
-  return parallel(script('test:types'), tests(unitTests));
+function nodeTests(shard = '1/1') {
+  const unit = tests('--test-shard=' + shard, unitTests);
+  return shard.startsWith('1/') ? parallel(script('test:types'), unit) : unit;
 }
 
 function requireEnv(...names) {
@@ -130,16 +131,16 @@ const jobs = {
   check: checks,
   isolated: isolatedNode,
   workflows: () => run('bash', ['scripts/lint-workflows.sh']),
-  node: async (mode = 'compile') => {
+  node: async (mode = 'compile', shard = '1/1') => {
     if (mode !== 'compile' && mode !== 'checked') {
       throw new Error('Expected compile or checked Node tests');
     }
-    if (mode === 'checked') {
+    if (mode === 'checked' && shard.startsWith('1/')) {
       await script('lint:types', '--build');
     } else {
       await script('build');
     }
-    await nodeTests();
+    await nodeTests(shard);
   },
   verify: async () => {
     await script('build');
@@ -190,6 +191,7 @@ const jobs = {
       'ICEBERG_POLARIS_BIN', 'ICEBERG_LAKEKEEPER_BIN',
       'ICEBERG_NESSIE_JAR', 'ICEBERG_GRAVITINO_HOME', 'ICEBERG_SILO_BIN',
       'ICEBERG_LAKEKEEPER_TEST_URL', 'ICEBERG_GRAVITINO_AWS_BUNDLE',
+      'ICEBERG_GRAVITINO_JDBC_DRIVER',
     );
     if (archives) {
       const files = await verifyRelease(resolve(archives));

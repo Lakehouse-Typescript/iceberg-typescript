@@ -1,0 +1,98 @@
+diff --git a/core/src/main/java/org/apache/iceberg/ContentFileParser.java b/core/src/main/java/org/apache/iceberg/ContentFileParser.java
+index c2edeca..289cb3b 100644
+--- a/core/src/main/java/org/apache/iceberg/ContentFileParser.java
++++ b/core/src/main/java/org/apache/iceberg/ContentFileParser.java
+@@ -51,6 +51,7 @@ public class ContentFileParser {
+   private static final String SPLIT_OFFSETS = "split-offsets";
+   private static final String EQUALITY_IDS = "equality-ids";
+   private static final String SORT_ORDER_ID = "sort-order-id";
++  private static final String DATA_SEQUENCE_NUMBER = "data-sequence-number";
+   private static final String FIRST_ROW_ID = "first-row-id";
+   private static final String REFERENCED_DATA_FILE = "referenced-data-file";
+   private static final String CONTENT_OFFSET = "content-offset";
+@@ -125,6 +126,8 @@ public class ContentFileParser {
+       generator.writeNumberField(SORT_ORDER_ID, contentFile.sortOrderId());
+     }
+ 
++    JsonUtil.writeLongFieldIfPresent(
++        DATA_SEQUENCE_NUMBER, contentFile.dataSequenceNumber(), generator);
+     JsonUtil.writeLongFieldIfPresent(FIRST_ROW_ID, contentFile.firstRowId(), generator);
+ 
+     if (contentFile instanceof DeleteFile) {
+@@ -178,8 +181,9 @@ public class ContentFileParser {
+     Long contentOffset = JsonUtil.getLongOrNull(CONTENT_OFFSET, jsonNode);
+     Long contentSizeInBytes = JsonUtil.getLongOrNull(CONTENT_SIZE, jsonNode);
+ 
++    BaseFile<?> file;
+     if (fileContent == FileContent.DATA) {
+-      return new GenericDataFile(
++      file = new GenericDataFile(
+           specId,
+           filePath,
+           fileFormat,
+@@ -191,7 +195,7 @@ public class ContentFileParser {
+           sortOrderId,
+           firstRowId);
+     } else {
+-      return new GenericDeleteFile(
++      file = new GenericDeleteFile(
+           specId,
+           fileContent,
+           filePath,
+@@ -207,6 +211,8 @@ public class ContentFileParser {
+           contentOffset,
+           contentSizeInBytes);
+     }
++    file.setDataSequenceNumber(JsonUtil.getLongOrNull(DATA_SEQUENCE_NUMBER, jsonNode));
++    return file;
+   }
+ 
+   private static void metricsToJson(ContentFile<?> contentFile, JsonGenerator generator)
+diff --git a/core/src/test/java/org/apache/iceberg/TestContentFileParser.java b/core/src/test/java/org/apache/iceberg/TestContentFileParser.java
+index a4a8dd2..33f6bfc 100644
+--- a/core/src/test/java/org/apache/iceberg/TestContentFileParser.java
++++ b/core/src/test/java/org/apache/iceberg/TestContentFileParser.java
+@@ -64,6 +64,24 @@ public class TestContentFileParser {
+         .hasMessage("Invalid partition spec: null");
+   }
+ 
++  @Test
++  void preservesDataSequenceInScanFileMetadata() throws Exception {
++    PartitionSpec spec = PartitionSpec.unpartitioned();
++    BaseFile<?> file = (BaseFile<?>) dataFileWithOnlyNanCounts(spec);
++
++    for (long sequence : new long[] {0L, 9_007_199_254_740_993L}) {
++      file.setDataSequenceNumber(sequence);
++      JsonNode json = JsonUtil.mapper().readTree(ContentFileParser.toJson(file, spec));
++      assertThat(json.get("data-sequence-number").longValue()).isEqualTo(sequence);
++      assertThat(ContentFileParser.fromJson(json, spec).dataSequenceNumber()).isEqualTo(sequence);
++    }
++
++    file.setDataSequenceNumber(null);
++    JsonNode legacyJson = JsonUtil.mapper().readTree(ContentFileParser.toJson(file, spec));
++    assertThat(legacyJson.has("data-sequence-number")).isFalse();
++    assertThat(ContentFileParser.fromJson(legacyJson, spec).dataSequenceNumber()).isNull();
++  }
++
+   @Test
+   public void testNanCountsOnlyWritesNanValueCounts() throws Exception {
+     PartitionSpec spec = PartitionSpec.unpartitioned();
+diff --git a/open-api/rest-catalog-open-api.yaml b/open-api/rest-catalog-open-api.yaml
+index 2064e67..7f4ef2c 100644
+--- a/open-api/rest-catalog-open-api.yaml
++++ b/open-api/rest-catalog-open-api.yaml
+@@ -5593,6 +5593,14 @@ components:
+           type: integer
+           format: int64
+           description: "Number of records in the file"
++        data-sequence-number:
++          type: integer
++          format: int64
++          minimum: 0
++          description: >
++            The inherited or explicit data sequence number from the manifest entry.
++            When set for a data file, this supplies the row-lineage sequence
++            for records without a stored last-updated sequence number.
+         key-metadata:
+           allOf:
+             - $ref: '#/components/schemas/BinaryTypeValue'

@@ -1,0 +1,434 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 2 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: &co actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: &read-only
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: npm run lint
+      - run: npm run docs:api
+      - name: Upload the API reference
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: api-reference
+          path: api-docs
+      - name: Lint workflows
+        run: npm run ci -- workflows
+
+  node:
+    name: Node ${{ matrix.node }} / ${{ matrix.shard }} of ${{ matrix.shards }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { node: "22.15.0", shard: 1, shards: 1 }
+          - { node: "24", shard: 1, shards: 2 }
+          - { node: "24", shard: 2, shards: 2 }
+    services:
+      postgres: &postgres
+        image: postgres:18
+        env:
+          POSTGRES_USER: iceberg
+          POSTGRES_PASSWORD: iceberg
+          POSTGRES_DB: iceberg
+        ports: [5432/tcp]
+        options: >-
+          --health-cmd "pg_isready -U iceberg -d iceberg" --health-interval 2s
+          --health-timeout 5s --health-retries 15
+    steps:
+      - uses: *co
+        with: *read-only
+      - uses: ./.github/actions/setup
+        with:
+          node: ${{ matrix.node }}
+      - run: npm run ci -- node "$MODE" "$SHARD"
+        env:
+          ICEBERG_POSTGRES_TEST_URL: >-
+            postgresql://iceberg:iceberg@127.0.0.1:${{
+            job.services.postgres.ports['5432'] }}/iceberg
+          SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
+          ICEBERG_CI_JUNIT: ${{ runner.temp }}/node.xml
+          MODE: ${{ matrix.node == '24' && 'checked' || 'compile' }}
+      - if: matrix.node == '24' && matrix.shard == 1
+        run: node --test --test-reporter=dot interop/verification.mjs
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: node-${{ matrix.node }}-shard-${{ matrix.shard }}-failure
+          path: ${{ runner.temp }}/node.xml
+          if-no-files-found: ignore
+
+  java:
+    name: Java table exchange ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/4", "2/4", "3/4", "4/4"]
+    services:
+      postgres: *postgres
+    steps:
+      - uses: *co
+        with: *read-only
+      - uses: ./.github/actions/setup
+      - uses: &java actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: interop/pom.xml
+      - run: npm run ci -- java
+        env:
+          ICEBERG_POSTGRES_TEST_URL: >-
+            postgresql://iceberg:iceberg@127.0.0.1:${{
+            job.services.postgres.ports['5432'] }}/iceberg
+          ICEBERG_CI_JUNIT: ${{ runner.temp }}/java.xml
+          ICEBERG_JAVA_TEST_SHARD: ${{ matrix.shard }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: java-interop-${{ strategy.job-index }}-failure
+          path: ${{ runner.temp }}/java.xml
+          if-no-files-found: ignore
+
+  java-native-v4:
+    name: Java native v4 table exchange
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: *co
+        with: *read-only
+      - uses: ./.github/actions/setup
+      - uses: *java
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: npm run build
+      - run: bash scripts/test-native-v4.sh
+
+  rest-catalogs:
+    name: REST catalog interoperability
+    needs: archives
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres: *postgres
+    steps:
+      - uses: *co
+        with: *read-only
+      - uses: ./.github/actions/setup
+      - uses: *java
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: mkdir -p "$RUNNER_TEMP/catalogs"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/catalogs/*.*
+          key: >-
+            catalogs-${{ hashFiles('scripts/download-catalog-fixtures.sh',
+            'scripts/download-engine-fixtures.sh') }}
+      - name: Download pinned catalog fixtures
+        working-directory: ${{ runner.temp }}/catalogs
+        run: bash "$GITHUB_WORKSPACE/scripts/download-catalog-fixtures.sh"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-candidate
+          path: release/
+      - run: npm run ci -- catalogs release
+        env:
+          ICEBERG_POLARIS_BIN:
+            ${{ runner.temp }}/catalogs/polaris-bin-1.9.0/bin/server
+          ICEBERG_LAKEKEEPER_BIN: ${{ runner.temp }}/catalogs/lakekeeper
+          ICEBERG_NESSIE_JAR: ${{ runner.temp }}/catalogs/nessie.jar
+          ICEBERG_GRAVITINO_HOME:
+            ${{ runner.temp }}/catalogs/gravitino-iceberg-rest-server-1.3.1-bin
+          ICEBERG_GRAVITINO_AWS_BUNDLE:
+            ${{ runner.temp }}/catalogs/gravitino-aws.jar
+          ICEBERG_GRAVITINO_JDBC_DRIVER:
+            ${{ runner.temp }}/catalogs/postgresql.jar
+          ICEBERG_SILO_BIN: ${{ runner.temp }}/catalogs/silo
+          ICEBERG_LAKEKEEPER_TEST_URL: >-
+            postgresql://iceberg:iceberg@127.0.0.1:${{
+            job.services.postgres.ports['5432'] }}/iceberg
+      - run: npm run ci -- cloud-wire release
+      - name: Download pinned SQL engines
+        working-directory: ${{ runner.temp }}/catalogs
+        run: bash "$GITHUB_WORKSPACE/scripts/download-engine-fixtures.sh"
+      - run: npm run ci -- engines release
+        env:
+          ICEBERG_CLICKHOUSE_BIN:
+            ${{ runner.temp }}/catalogs/engines/clickhouse
+          ICEBERG_DUCKDB_BIN: ${{ runner.temp }}/catalogs/engines/duckdb
+          ICEBERG_LAKEKEEPER_BIN: ${{ runner.temp }}/catalogs/lakekeeper
+          ICEBERG_SILO_BIN: ${{ runner.temp }}/catalogs/silo
+          ICEBERG_LAKEKEEPER_TEST_URL: >-
+            postgresql://iceberg:iceberg@127.0.0.1:${{
+            job.services.postgres.ports['5432'] }}/iceberg
+
+  runtimes:
+    name: ${{ matrix.runtime }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [bun, deno]
+    services:
+      postgres: *postgres
+    steps:
+      - uses: *co
+        with: *read-only
+      - uses: ./.github/actions/setup
+        with:
+          runtime: ${{ matrix.runtime }}
+      - uses: *java
+        if: >-
+          github.event_name == 'schedule' ||
+          github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: interop/pom.xml
+      - run: npm run ci -- "$RUNTIME" "$MODE"
+        env:
+          ICEBERG_POSTGRES_TEST_URL: >-
+            postgresql://iceberg:iceberg@127.0.0.1:${{
+            job.services.postgres.ports['5432'] }}/iceberg
+          RUNTIME: ${{ matrix.runtime }}
+          MODE: >-
+            ${{ (github.event_name == 'schedule' ||
+            github.event_name == 'workflow_dispatch' ||
+            github.ref_type == 'tag') && 'java' || 'unit' }}
+      - if: matrix.runtime == 'deno'
+        run: npm run ci -- deno-permissions
+
+  archives:
+    name: Build release archives
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: *co
+        with: *read-only
+      - uses: ./.github/actions/setup
+      - name: Verify the release tag version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF_NAME" = "v$version"
+      - run: npm run ci -- pack
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-candidate
+          path: release/
+          if-no-files-found: error
+          compression-level: 0
+
+  package:
+    name: Package / ${{ matrix.runtime }} / Node ${{ matrix.node }}
+    needs: archives
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runtime: node, node: "22.15.0" }
+          - { runtime: node, node: "24" }
+          - { runtime: bun, node: "24" }
+          - { runtime: deno, node: "24" }
+    steps:
+      - uses: *co
+        with: *read-only
+      - uses: ./.github/actions/setup
+        with:
+          node: ${{ matrix.node }}
+          runtime: ${{ matrix.runtime }}
+      # actions/download-artifact v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: &candidate
+          name: release-candidate
+          path: release/
+      - name: Verify the release tag version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF_NAME" = "v$version"
+      - run: npm run ci -- package "$RUNTIME" release
+        env:
+          RUNTIME: ${{ matrix.runtime }}
+
+  web:
+    name: Packaged web entry in Chromium and workerd
+    needs: archives
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: *co
+        with: *read-only
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: *candidate
+      - run: npx --no-install playwright-core install --with-deps chromium
+      - run: npm run ci -- web release
+
+  compatibility:
+    name: Node 26 / ${{ matrix.os }}
+    needs: archives
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: *co
+        with: *read-only
+      - uses: ./.github/actions/setup
+        with:
+          node: "26"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: *candidate
+      - if: runner.os == 'Linux'
+        run: npm run ci -- node
+      - run: npm run ci -- package node release
+
+  spark:
+    name: Java REST and Spark SQL
+    needs: archives
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: *co
+        with: *read-only
+      - uses: ./.github/actions/setup
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: *co
+        with:
+          repository: apache/iceberg
+          ref: 212aa894e919ff9fdf89160da4aadcbe6858ac01
+          path: .fixtures/iceberg
+          persist-credentials: false
+      - uses: >-
+          gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+      - name: Build the stock and patched Apache Iceberg 1.12.0 fixtures
+        working-directory: .fixtures/iceberg
+        run: |
+          ./gradlew --no-daemon :iceberg-open-api:shadowJar
+          jars=(open-api/build/libs/*-test-fixtures-runtime-*.jar)
+          test "${#jars[@]}" = 1
+          test -f "${jars[0]}"
+          stock="$RUNNER_TEMP/iceberg-rest-stock.jar"
+          mv "${jars[0]}" "$stock"
+          echo "ICEBERG_REST_STOCK_FIXTURE_JAR=$stock" >> "$GITHUB_ENV"
+          patch=iceberg-java-1.12.0-rest-scan-lineage.patch
+          git apply "$GITHUB_WORKSPACE/.github/$patch"
+          ./gradlew --no-daemon :iceberg-open-api:shadowJar
+          jars=(open-api/build/libs/*-test-fixtures-runtime-*.jar)
+          test "${#jars[@]}" = 1
+          test -f "${jars[0]}"
+          echo "ICEBERG_REST_FIXTURE_JAR=$PWD/${jars[0]}" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ${{ runner.temp }}/spark-4.1.4-bin-hadoop3.tgz
+            ${{ runner.temp }}/iceberg-spark.jar
+          key: spark-${{ hashFiles('scripts/download-spark-fixtures.sh') }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: *candidate
+      - name: Download pinned Spark distribution and runtime
+        working-directory: ${{ runner.temp }}
+        run: bash "$GITHUB_WORKSPACE/scripts/download-spark-fixtures.sh"
+      - run: npm run ci -- spark release
+        env:
+          ICEBERG_SPARK_SQL:
+            ${{ runner.temp }}/spark-4.1.4-bin-hadoop3/bin/spark-sql
+          ICEBERG_SPARK_RUNTIME_JAR: ${{ runner.temp }}/iceberg-spark.jar
+      - run: npm run ci -- java-rest
+        env:
+          ICEBERG_REST_NATIVE_LINEAGE: "1"
+      - name: Verify stock Java REST lineage behavior
+        run: node --test interop/rest-java.test.mjs
+        env:
+          ICEBERG_REST_FIXTURE_JAR: ${{ env.ICEBERG_REST_STOCK_FIXTURE_JAR }}
+          ICEBERG_REST_NATIVE_LINEAGE: "0"
+      - name: Set up storage emulators
+        working-directory: ${{ runner.temp }}
+        run: bash "$GITHUB_WORKSPACE/scripts/download-storage-fixtures.sh"
+      - run: npm run ci -- storage
+        env:
+          ICEBERG_S3MOCK_JAR: ${{ runner.temp }}/s3mock.jar
+          ICEBERG_FAKE_GCS_SERVER: ${{ runner.temp }}/fake-gcs-server
+          ICEBERG_AZURITE_BLOB: >-
+            ${{ runner.temp }}/node_modules/azurite/dist/src/blob/main.js
+
+  required:
+    name: Required checks
+    if: always()
+    needs:
+      [lint, node, java, java-native-v4, rest-catalogs, runtimes, archives,
+       package, web, compatibility, spark]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify all required jobs passed
+        run: |
+          jq -e --argjson extended "$EXTENDED" '
+            all(to_entries[];
+              if (.key == "compatibility" or .key == "spark")
+                 and ($extended | not)
+              then .value.result == "skipped"
+              else .value.result == "success" end)
+          ' <<< "$JOBS"
+        env:
+          JOBS: ${{ toJSON(needs) }}
+          EXTENDED: >-
+            ${{ github.event_name == 'schedule' ||
+            github.event_name == 'workflow_dispatch' ||
+            github.ref_type == 'tag' }}
+      - if: github.event_name != 'pull_request'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: *candidate
+      - if: github.event_name != 'pull_request'
+        run: sha256sum --check SHA256SUMS
+        working-directory: release
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-release
+          path: release/
+          if-no-files-found: error
+          compression-level: 0

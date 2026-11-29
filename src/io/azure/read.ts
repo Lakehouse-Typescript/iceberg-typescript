@@ -1,0 +1,54 @@
+import { buffer } from 'node:stream/consumers';
+import type { ObjectStoreReadOperations } from '../types.js';
+import { azureLocation } from './location.js';
+import { IcebergError } from '../../errors.js';
+import { checkedRangeReader } from '../file-io.js';
+import { readCloudRange } from '../http/cloud-range.js';
+import type { azureSender } from './request.js';
+
+export function azureReadOperations(
+  send: ReturnType<typeof azureSender>,
+): ObjectStoreReadOperations {
+  return {
+    async read(location, signal) {
+      return buffer(await send('GET', location, 200, {
+        signal, download: true,
+      }));
+    },
+    readRange: checkedRangeReader(
+      async (location, offset, length, expectedSize, signal) => {
+        if (offset < 0n || !Number.isSafeInteger(length) || length < 0) {
+          throw new IcebergError(
+            'INVALID_ARGUMENT',
+            'Invalid Azure file range',
+          );
+        }
+        if (length === 0) {
+          azureLocation(location);
+          return new Uint8Array();
+        }
+        const end = offset + BigInt(length) - 1n;
+        const response = await send('GET', location, 206, {
+          signal,
+          download: true,
+          headers: { range: 'bytes=' + offset + '-' + end },
+        });
+        return readCloudRange(
+          response, 'Azure Blob', location, offset, length, expectedSize,
+        );
+      },
+    ),
+    async size(location, signal) {
+      const response = await send('HEAD', location, 200, { signal });
+      response.resume();
+      const value = response.headers['content-length'];
+      if (typeof value !== 'string' || !/^\d+$/.test(value)) {
+        throw new IcebergError(
+          'INVALID_RESPONSE',
+          'Azure Blob returned an invalid size',
+        );
+      }
+      return BigInt(value);
+    },
+  };
+}

@@ -2605,7 +2605,13 @@ test(
       size: bytes.length,
       async read(offset, length) {
         requests.push([offset, length]);
-        return Buffer.from(bytes.subarray(offset, offset + length));
+        const range = bytes.subarray(offset, offset + length);
+        if (length === 4096) {
+          const slice = Buffer.alloc(64 * 1024).subarray(0, length);
+          slice.set(range);
+          return slice;
+        }
+        return Buffer.from(range);
       },
     });
     assert.equal(
@@ -2626,6 +2632,7 @@ test(
     cache.rememberFooter('large-footer', scan);
     const cached = cache.get('large-footer');
     assert.equal(cached?.kind, 'footer');
+    assert.equal(scan.suffix.buffer.byteLength, scan.suffix.byteLength);
     assert.ok(cached.bytes < 32 * 1024);
     const largeValue = {
       key: 'application-record-layout',

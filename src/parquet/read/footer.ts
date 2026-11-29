@@ -33,6 +33,7 @@ import {
 } from './footer-fields.js';
 import { schemaElement } from './footer-schema.js';
 import { parquetFooterReadBytes } from './opening-range.js';
+import { ownParquetRange } from './ranges.js';
 
 function chunk(
   wire: WireStruct,
@@ -406,6 +407,9 @@ export async function readParquetFooter(
     )
   ) {
     compactPruningBounds(statistics, length);
+  }
+  if (start < suffixOffset && suffix.buffer.byteLength > suffix.byteLength) {
+    suffix = ownParquetRange(suffix);
   }
   return { suffixOffset, suffix, start, metadata, statistics };
 }

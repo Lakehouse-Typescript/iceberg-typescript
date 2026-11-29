@@ -1,0 +1,48 @@
+/** @module iceberg-typescript/web */
+
+export * from '../index.js';
+export { RestOAuth2Error } from '../catalog/rest/oauth2-session.js';
+export type {
+  ListedFile,
+  RangeFile,
+} from '../io/file-io.js';
+
+export {
+  countRows,
+  planFiles,
+  scanColumns,
+  scanRowBatches,
+  scanRows,
+} from '../scan/index.js';
+export { aggregateRows } from '../scan/aggregates.js';
+export type { ScanAggregate, ScanAggregateValue } from '../scan/aggregates.js';
+export type {
+  ColumnBatch,
+  ColumnScanOptions,
+  CountRowsOptions,
+  FileScanTask,
+  ScanTaskContext,
+  PlanOptions,
+} from '../scan/index.js';
+export type {
+  RestFileIOContext,
+  RestTableResponse,
+  TableCommit,
+} from '../catalog/rest/types.js';
+export { decodeAvro } from '../avro/container.js';
+export type { AvroReadOptions } from '../avro/container.js';
+export { decodeAvroFile } from '../avro/table-reader.js';
+export type { AvroFileReadOptions } from '../avro/table-reader.js';
+export { decodeRows } from '../avro/projection.js';
+export { encodeRows } from '../avro/table-writer.js';
+export {
+  decodeParquet,
+  decodeParquetFile,
+  decodeParquetFileRows,
+  encodeParquet,
+} from '../parquet/index.js';
+export type { ParquetFileReadOptions, ParquetReadOptions }
+  from '../parquet/read/decode.js';
+export { decodeOrc, decodeOrcFile } from '../orc/index.js';
+export type { OrcBufferReadOptions } from '../orc/read/buffer-reader.js';
+export type { OrcFileReadOptions } from '../orc/read/file-reader.js';

@@ -154,9 +154,7 @@ test('decodes single ORC compression blocks with owned output', () => {
       const input = Buffer.concat([header, onDisk]);
       const output = orcDecompress(input, 1, data.length);
       assert.deepEqual(output, data);
-      assert.ok(
-        output.buffer.byteLength <= Math.max(Buffer.poolSize, data.length),
-      );
+      assert.equal(output.buffer.byteLength, data.length);
       output[0] = 0;
       assert.deepEqual(input.subarray(3), onDisk);
     }

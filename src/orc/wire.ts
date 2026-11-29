@@ -339,12 +339,16 @@ export function orcDecompress(
   const first = chunks[0];
   // Keep raw blocks independent and avoid retaining unused decompression output
   // capacity.
-  return chunks.length === 1 &&
-    first &&
-    first.buffer !== input.buffer &&
-    first.buffer.byteLength === first.length
-    ? first
-    : Buffer.concat(chunks, total);
+  if (chunks.length === 1 && first) {
+    if (first.buffer !== input.buffer &&
+      first.buffer.byteLength === first.length) {
+      return first;
+    }
+    const owned = Buffer.allocUnsafeSlow(first.length);
+    owned.set(first);
+    return owned;
+  }
+  return Buffer.concat(chunks, total);
 }
 
 function oversizedOrcBlock(cause?: unknown): IcebergError<'CORRUPT_DATA'> {

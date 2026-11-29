@@ -1,0 +1,226 @@
+# Command line
+
+Use Node.js 22.15 or later. Choose the command based on where you installed
+the package.
+
+- **Project install.** Run `npx iceberg-typescript` or `npx iceberg-ts`.
+- **Global install.** Run `iceberg-typescript` or `iceberg-ts` directly.
+
+The examples use `iceberg-typescript`. For a project install, prefix it with
+`npx`.
+
+If you cloned the repository, run `npm ci` and `npm run build` in that
+directory. Run `node dist/cli.js --help`, `bun dist/cli.js --help`, or
+`deno run dist/cli.js --help` to list the commands. For Deno commands that
+access files or a catalog, grant the environment, filesystem, and network
+permissions that the command needs.
+
+```sh
+iceberg-typescript --help
+iceberg-typescript scan --help
+iceberg-typescript info ./warehouse/events --json
+iceberg-typescript files ./warehouse/events --snapshot 481376203
+```
+
+On this page
+
+- [Connect to a table](#connect-to-a-table)
+- [Read and write](#read-and-write)
+- [Inspect and maintain](#inspect-and-maintain)
+
+## Connect to a table
+
+Pass a local table directory, a metadata JSON path, or a table name with a
+catalog connection. A metadata JSON path opens that exact metadata version
+as a read-only table.
+Use `--table-location` for v4 metadata with a catalog-managed location.
+
+```sh
+iceberg-typescript schema ./warehouse/events
+iceberg-typescript snapshots ./warehouse/events/metadata/v2.metadata.json
+iceberg-typescript --rest https://catalog.example list-namespaces
+iceberg-typescript --sqlite ./catalog.db --warehouse ./warehouse list-tables db
+```
+
+### Configure REST access
+
+Set `ICEBERG_REST_TOKEN` for bearer authentication. A REST profile can select
+a different variable with `tokenEnv` and pass Iceberg REST connection
+properties in `properties`. Use `--allow-local-io` for a trusted REST catalog
+that serves metadata pointing to the local filesystem.
+
+### Save a catalog profile
+
+Use `--config` or `ICEBERG_CONFIG` to load a JSON file with named profiles.
+
+```json
+{
+  "defaultCatalog": "warehouse",
+  "catalogs": {
+    "warehouse": {
+      "uri": "https://catalog.example",
+      "warehouse": "analytics",
+      "tokenEnv": "ICEBERG_REST_TOKEN"
+    },
+    "dev": {
+      "database": "./catalog.db",
+      "warehouse": "./warehouse"
+    }
+  }
+}
+```
+
+Pass `--catalog dev` to select the SQLite profile. Use a JSON array for names
+that contain literal dots, such as `'["sales.eu","events"]'`. For PostgreSQL
+and managed catalogs, pass `--catalog-module ./catalog.mjs`. The module exports
+`connect({ settings, signal })` and returns `{ catalog, close? }`. Use
+`--file-io-module` to select an ES module with a default FileIO export.
+
+- **Local tables** support create, read, write, transactions, and maintenance.
+- **Metadata JSON paths** support inspection and reads of a specific version.
+- **SQLite and PostgreSQL catalogs** support table and namespace commands,
+  SQL views, and queued metadata cleanup.
+- **REST catalogs** support table and namespace commands. View, function, and
+  multi-table transaction support depends on the server.
+
+## Read and write
+
+Run this in a scratch directory to create an Iceberg v2 table, append a row,
+and update it. The CLI defaults to v2.
+
+```sh
+cat > schema.json <<'JSON'
+{
+  "type": "struct",
+  "schema-id": 0,
+  "fields": [
+    {"id": 1, "name": "id", "type": "long", "required": true},
+    {"id": 2, "name": "message", "type": "string", "required": true}
+  ]
+}
+JSON
+iceberg-typescript create ./events --input schema.json
+printf '%s\n' '{"id":42,"message":"starting"}' |
+  iceberg-typescript append ./events --input=- --input-format ndjson
+printf '%s\n' '{"message":"finished"}' > patch.json
+iceberg-typescript update-where ./events --input patch.json \
+  --where '{"op":"eq","column":"id","value":42}'
+iceberg-typescript scan ./events --columns id,message --limit 20 --output ndjson
+```
+
+The final scan prints `{"id":"42","message":"finished"}`.
+
+To try [draft v4 column files](feature-status.md#column-files), use a fresh
+table directory throughout the example. Add `--format-version 4` to
+`create` and `--column-files` to `update-where`.
+
+Install `apache-arrow` alongside the CLI to export an Arrow IPC stream with
+`iceberg-typescript arrow ./events > events.arrow`.
+
+Use `--snapshot`, `--ref`, or `--as-of` to select a point in time. Use
+`schema`, `columns`, or `info` to inspect that selection. Branches show the
+current table schema. Tags, snapshot IDs, and timestamps show the schema
+associated with the selected snapshot.
+
+Use `--json` for a JSON document and `--output ndjson` to stream records.
+Check the exit status before using the output. A failure after rows have
+started streaming can leave partial output.
+Output uses decimal strings for 64-bit integer values and tagged objects for
+binary, map, and non-finite number values.
+Supply long row values as integer literals or `{"$long":"9007199254740993"}`.
+Use `{"$binary":"AQI="}` for bytes and `{"$map":[["key",1]]}` for a map.
+
+Use `--lossless` with JSON or NDJSON to emit 64-bit integers as `$long` tags
+when piping rows to a table with a compatible schema.
+
+```sh
+iceberg-typescript scan ./events --output ndjson --lossless \
+  | iceberg-typescript append ./events-copy --input=- --input-format ndjson
+```
+
+Pass `--options FILE` for library options such as file sizes, retry counts,
+and merge keys. Commands that accept options can also use
+`--options-module` with a default options export for KMS clients, custom
+transforms, and other runtime callbacks.
+
+Use `transaction TABLE --input steps.json` to publish ordered operations in
+one commit. Each step names a transaction method and its arguments.
+
+```json
+[
+  {"operation":"append","args":[[{"id":42,"message":"starting"}]]},
+  {"operation":"updateProperties","args":[{"write.format.default":"parquet"}]}
+]
+```
+
+For one atomic publish across catalog tables, pass
+`transaction --input participants.json` with an array of
+`{"table":"db.events","steps":[...]}` objects. Use a catalog that supports
+multi-table transactions.
+
+## Inspect and maintain
+
+- `info`, `schema`, `metadata`, and `inspect` show table definitions.
+- `files`, `manifests`, `diff`, and `validate` inspect files and planning.
+- `scan`, `count`, `aggregate`, `appends`, `changes`, and `arrow` read data.
+- `set-ref`, `fast-forward`, `rollback`, and `cherry-pick` manage snapshots.
+- `update-schema`, `update-partition-spec`, and `upgrade` evolve tables.
+- `compact`, `expire-snapshots`, and `clean-orphan-files` maintain storage.
+- `rewrite-manifests` and `repair-file-metrics` maintain file metadata.
+- `partition-stats-write` and `ndv-stats-write` publish statistics.
+- `update-constraints` and `validate-constraints` manage draft v4 constraints.
+- `list-tables`, `register-table`, and `create-view` manage catalog objects.
+
+Use `create-function FUNCTION --input DEFINITIONS` with a JSON array of
+overloads in SQLite or PostgreSQL. Each overload includes `parameters`,
+`returnType`, and SQL `representations`. Use
+`replace-function FUNCTION SIGNATURE --input IMPLEMENTATION` to publish new
+representations for one overload and `rollback-function FUNCTION SIGNATURE
+VERSION` to select a previous version. Pass the overload's `definition-id`
+from `function-info` as the signature.
+
+Set snapshot reference retention when creating or updating a ref with
+`set-ref`. Use `--max-ref-age-ms` for tags and named branches. Branches also
+support `--min-snapshots-to-keep` and `--max-snapshot-age-ms`.
+
+### Preview maintenance changes
+
+Preview compaction, snapshot expiration, and orphan cleanup by running them
+without flags. Add `--apply` to make the changes, and `--yes` when dropping a
+catalog object. By default, snapshot expiration updates table metadata.
+The expiration preview reports `cleanupLevel` and `cleanExpiredMetadata`.
+Use `--options` to set `cleanupLevel` to `metadata-only` or `all` for
+physical cleanup on local and SQL tables. Use `--clean-expired-metadata`
+to prune unused schema and partition spec definitions from table metadata.
+For REST snapshot expiration, configure
+`metadataLocationGuard` through `--catalog-module` to apply metadata updates
+atomically. A preview reports `applyRequires` when its changes need this guard.
+
+| Operation | Local | SQL catalog | REST catalog |
+| --- | --- | --- | --- |
+| Create, scan, and write rows | Yes | Yes | With storage access |
+| SQL views | — | Yes | By endpoint |
+| Multi-table transactions | — | Yes | By endpoint |
+| Apply snapshot expiration | Yes | Yes | With an atomic guard |
+| Apply orphan cleanup | Node.js and Bun | With file I/O | With file I/O |
+
+Deno supports orphan cleanup previews on local storage and can apply cleanup
+with a storage adapter that supports conditional deletion.
+
+SQL catalog here includes SQLite and PostgreSQL. For orphan deletion with
+catalog-managed storage, use file I/O that supports conditional deletion and
+pass `--trusted-location` for the authorized directory. If a REST mutation
+reports an unknown outcome, inspect the catalog state before retrying.
+
+Use `validate` to check scan planning and `validate --verify-rows` to read
+the full selected snapshot. Results report `validation` as `planning` or
+`rows`.
+For native v4, this checks leaf counts against the root manifest, including
+leaves that scan planning would skip. Native v4 REST verification uses
+client-side planning.
+Choose a snapshot with `--snapshot` when validating historical data.
+
+For draft v4 REST server planning, use a catalog that returns a
+`column-files` list with each data file. REST constraint mutations use the
+catalog's constraint actions and atomic metadata location guard. Configure
+these through a catalog module when the server provides them.

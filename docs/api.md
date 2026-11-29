@@ -1,0 +1,729 @@
+# API
+
+Follow the [quickstart] to create your first table. Look up function
+arguments, return values, and types in the searchable [API reference].
+
+Use `iceberg-typescript` for the shared table and REST APIs. Browser and Worker
+bundlers select the web build from the same import.
+
+On this page
+
+- [Open a table](#open-a-table)
+- [Read rows](#read-rows)
+- [Write rows and files](#write-rows-and-files)
+- [Maintain a table](#table-maintenance)
+- [Use file codecs directly](#standalone-file-codecs)
+- [Troubleshoot a failure](#troubleshoot-common-failures)
+
+## Choose an import
+
+- Local tables and table operations use `iceberg-typescript/table`.
+- SQLite and PostgreSQL catalogs use `iceberg-typescript/sql`.
+- REST requests, transactions, and options use `iceberg-typescript/rest`.
+- AWS Glue and Basin Catalog use `iceberg-typescript/glue` and
+  `iceberg-typescript/basin`.
+- Scan functions and types use `iceberg-typescript/scan`. Predicate helpers
+  use `iceberg-typescript/expressions`.
+- Arrow scans use `iceberg-typescript/arrow`.
+- Metadata and manifest utilities use `iceberg-typescript/metadata` and
+  `iceberg-typescript/manifests`. View and function metadata use
+  `iceberg-typescript/catalog-metadata`.
+- Standalone file formats use `iceberg-typescript/avro`,
+  `iceberg-typescript/orc`, `iceberg-typescript/parquet`, and
+  `iceberg-typescript/puffin`.
+- Storage adapters use `iceberg-typescript/storage`, `iceberg-typescript/s3`,
+  `iceberg-typescript/r2`, `iceberg-typescript/gcs`, and
+  `iceberg-typescript/azure`.
+- The standalone web bundle includes scan and format helpers at
+  `iceberg-typescript/web`.
+- Maintenance, encryption, Variant, and Zstandard helpers use
+  `iceberg-typescript/maintenance`, `iceberg-typescript/encryption`,
+  `iceberg-typescript/variant`, and `iceberg-typescript/zstd`.
+
+## Open a table
+
+- **`LocalTable.create(directory, schema, options)`**. Create a writable
+  directory-backed table. `formatVersion` defaults to 2.
+  Use `formatVersion` for Local, SQL, and REST table creation. The string
+  property `format-version` also works. Supply the same value if you use
+  both forms. REST catalog overrides take precedence.
+- **`LocalTable.open(directory, options)`**. Open a directory-backed table at
+  its latest published version.
+- **`IcebergTable.fromMetadata(location, io, options)`**. Open a read-only
+  handle to a metadata file. Supply a `FileIO` for remote storage.
+- **`catalog.loadTable(id)`**. Load a table through a SQL or REST catalog,
+  then call `table.scan(options)`. SQL handles also support writes. REST
+  handles use the catalog's permissions, storage credentials, and planning.
+  You can also read directly with `RestCatalog.scan(id, options)`.
+
+A table handle reads the metadata version it opened. Local and SQL writes
+return the updated handle. Call `refresh()` on a catalog or local handle to
+open the latest version. In v1–v3, `updateLocation()` sends future
+writes to the new location and keeps existing file paths intact. Reopen a local
+table by its original directory, or a catalog table by its identifier.
+[Draft v4 location handling](feature-status.md#table-location)
+
+Use `RestCatalog.loadTableMetadata(id)` for the REST response and its ETag.
+Pass that ETag to `loadTableMetadataIfChanged()` to check a cached response.
+An `undefined` result means your cache is current. Pass `expectedUuid` to
+verify the identity of a table you load or reopen.
+
+### Define and create a table
+
+Use `defineSchema()` for new schemas. It assigns field IDs in declaration
+order, skipping explicit IDs anywhere in the schema. Pass `{ id }` to a field
+constructor when you manage IDs yourself. Nested structs accept a `fields`
+array. Lists accept `element`, `elementId`, and `elementRequired`. Maps
+accept `key`, `value`, `keyId`, `valueId`, and `valueRequired`.
+List elements and map values default to optional. For identifier fields, pass
+column names in `{ identifierFields }`. Use the schema editor for evolution so
+existing columns keep their IDs.
+
+```js
+import {
+  bucket, defineSchema, optional, partitionBy, required,
+} from 'iceberg-typescript';
+
+const schema = defineSchema([
+  required('id', 'long'),
+  optional('message', 'string'),
+]);
+
+const table = await catalog.createTable(id, schema, {
+  partitionSpec: partitionBy(schema, [bucket('id', 16)]),
+});
+```
+
+`partitionBy()` resolves column names and assigns partition field IDs
+starting at 1000. Give a transform an explicit name to override the generated
+name. Pass the target `formatVersion` to validate for that version.
+`LocalTable.create(directory, schema, options)` accepts the same schema and
+partition spec. Creation also accepts Iceberg schema and partition objects
+directly. Use `updatePartitionSpec()` to change partitioning for future writes.
+[Iceberg partition transforms]
+
+### List catalog tables
+
+SQLite, PostgreSQL, and REST support `await catalog.listTables(namespace)`
+for an array and `catalog.iterateTables(namespace)` for `for await`.
+Both accept `{ signal }`. REST also accepts `{ pageSize }`. The REST iterator
+fetches additional pages as needed. The SQL iterators use one query and yield
+from its results. Use the REST iterator when you only need part of a listing.
+
+REST `createTable(id, schema, options)` returns a readable table handle.
+Use `createTable(id, { schema, ...options })` for the REST response or
+`catalog.append(id, rows)` to write to the table.
+
+## Read rows
+
+### Choose columns and filters
+
+Use `columns` to choose what each result row contains. Use `where` to choose
+which rows match. A filter can use any field in the table.
+
+Use `details.region` or `['details', 'region']` to select `region` inside
+`details`. If a top-level field is named `details.region`, the string selects
+that top-level field. Use an array to spell out each step of a path when a
+field name contains a dot. Selecting values inside a list or map returns them
+in the same list or map structure.
+
+Use `is-null` and `is-nan` to test for null and NaN. When comparing with an
+ordinary literal, `neq` and `NOT IN` match both values. Ordered comparisons
+match comparable values and leave out null and NaN. `NOT` flips the result
+of its operand.
+Floating-point predicates distinguish `-0.0` from `+0.0` and order `-0.0`
+first. REST scans apply filters with signed-zero literals on the client.
+
+### Choose a scan method
+
+- **`scan(options)`**. One row object per iteration
+- **`scanRowBatches(options)`**. Arrays of row objects
+- **`scanColumns(options)`**. Batches with `rowCount` and `columns` keyed by
+  field name
+- **`countRows(options)`**. Exact visible row count as a `bigint`
+- **`aggregate(requests, options)`**. Results in request order for `count`,
+  `count-null`, `min`, and `max`
+
+To scan or count with `RestCatalog`, pass the table identifier first. An
+open table can use statistics from manifests or values from partitions when
+they give an exact answer. A count reads rows when it needs to check a filter
+or apply a delete. If `min` or `max` returns `null`, either no rows matched or
+all matching values were null.
+
+### Set scan options
+
+- **`snapshotId`, `ref`, `asOf`**. Select a snapshot, branch or tag, or
+  timestamp. Pass a `Date`, a safe integer, or a `bigint` to `asOf`.
+  Integer values use epoch milliseconds. Metadata timestamps use numbers in
+  the safe-integer range and `bigint` for larger magnitudes.
+- **`caseSensitive`**. Defaults to `true`. Use `false` to match names
+  case-insensitively and keep the schema's spelling in the result. Use exact
+  case to distinguish field names that differ only by case.
+- **`limit`**. Cap visible rows after filters and deletes. Pass a nonnegative
+  safe integer or a `bigint` through `2^63 - 1`. Use `0` for an empty result
+  before reading data.
+- **`batchSize`**. Caps rows per batch for row-batch, column, and Arrow scans.
+  Defaults to 4,096.
+- **`fileConcurrency`**. Maximum Parquet tasks reading ahead, including the
+  active task. Checked remote ranges default to 8 for unbounded scans and
+  limits that can use file row counts. Local scans, filtered limits, and REST
+  scans with vended credentials default to 1. An unbounded remote scan can
+  queue up to 32 small plaintext Parquet files of at most 16 KiB each with
+  automatic settings. It decodes each file when its turn arrives. Automatic
+  remote read-ahead uses an 8 MiB buffer allowance, configurable through
+  `readLimits`.
+- **`rowGroupConcurrency`**. Maximum Parquet row groups reading ahead per task.
+  Defaults to 1.
+- **`signal`**. Cancels the scan. Closing the iterator also cancels pending
+  reads on built-in storage adapters.
+- **`readLimits`**. Sets resource limits for a scan. Byte budgets and decoder
+  limits apply to different scopes. A query can return rows in small batches
+  while still reading a large page or building an equality-delete index.
+  Table scans and planning can set `inFlightReadBytes` to share a byte
+  allowance across outstanding storage requests. Reads wait for capacity.
+  An individual request exceeding
+  the allowance fails with `DATA_SIZE_LIMIT`. Whole-file reads use the known
+  file length or the storage adapter's `size()`. The allowance is returned
+  when each request settles. Standalone range readers accept the same option.
+  Set `readAheadBufferBytes` to share a byte allowance across Parquet files
+  and row groups. Speculative groups reserve input bytes before fetching
+  ranges and account for decoded backing buffers as they are retained.
+  If a coalesced range bundle cannot fit, the reader tries the required
+  ranges directly. If a speculative group cannot fit, it is read on demand
+  in scan order.
+  The reader processes the current group with the per-page limits below.
+  Whole-file reads on adapters without range support wait until
+  the file is needed. Standalone Parquet range readers accept this option too.
+  Set `equalityDeleteKeyBytes` to limit the estimated key storage across all
+  equality-delete indexes in a scan. Duplicate keys within a delete file
+  share one entry. The limit defaults to 64 MiB. A scan that exceeds the
+  limit returns `DATA_SIZE_LIMIT`.
+  Use `puffinBlobBytes`
+  to cap deletion vectors and statistics blobs, and `puffinFooterBytes` to
+  cap deletion-vector and statistics footers. The same options apply to
+  `openPuffin()` and
+  `readTableStatistics()`. Use `avroStoredBlockBytes`,
+  `avroDecodedBlockBytes`, `avroBlockRecords`, and `avroCollectionItems`
+  for Avro manifest lists, manifests, data and delete files, and standalone
+  reads with `decodeAvro()` or `decodeAvroFile()`.
+  Avro and Puffin byte limits default to 256 MiB. Avro defaults to
+  10 million records per block and 1 million array items and map entries per
+  record. Parquet accepts `parquetStoredPageBytes`, `parquetDecodedPageBytes`,
+  and `parquetPageValues` for stored page bodies, uncompressed page bodies,
+  and values per data or dictionary page. Parquet defaults to the format's
+  signed 32-bit maximum for stored page bodies, 256 MiB for uncompressed page
+  bodies, and 16,777,216 values per page. Limits apply to pages the reader uses.
+  ORC accepts `orcStoredStreamBytes` and `orcDecodedStreamBytes` for each
+  stream or metadata section the reader uses, including selected stream
+  ranges. The decoded cap defaults to 256 MiB with every compression codec.
+  The stored cap is optional. `orcDictionaryItems` caps entries in one
+  string dictionary. `orcCollectionItems` caps the total items in one list
+  or map column per decoded batch. Both default to 10 million items.
+- **`metricsReporter`**. Receives completed planning metrics. Set `estimateRows`
+  to request advisory estimates for direct equality or `IN` predicates when
+  matching Puffin statistics are available.
+
+### JavaScript values returned by scans
+
+| Iceberg value | JavaScript value |
+| --- | --- |
+| Long values, snapshot IDs, and row IDs | `bigint` |
+| Dates | Days since the Unix epoch |
+| `time` | `bigint` microseconds since midnight |
+| `timestamp` and `timestamptz` | `bigint` microseconds since the Unix epoch |
+| `timestamp_ns`, `timestamptz_ns` | `bigint` nanoseconds since the Unix epoch |
+| Decimals | Strings |
+| Binary values | Byte arrays |
+| Maps | JavaScript `Map` objects |
+
+A map with a `-0` key reads as ordered `[key, value]` pairs. This keeps `-0`
+and `0` distinct. Row writes accept maps and ordered pairs.
+
+### Read row metadata
+
+Select or filter on `_file`, `_pos`, `_spec_id`, `_partition`, and `_deleted`.
+Positions are zero-based within the file. Selecting or filtering on `_deleted`
+includes deleted rows so the scan can report their status. For v3 and v4, use
+`_row_id` and `_last_updated_sequence_number` to read lineage.
+
+### Filter spatial data
+
+For `geometry` and `geography` columns, use `bbox-intersects` to match
+rows whose spatial envelopes intersect a query box. Use the column's CRS.
+For geography, a box with `xmin > xmax` crosses the antimeridian.
+Geography filters support spherical edges and the Vincenty, Thomas, Andoyer,
+and Karney algorithms on WGS84, including `OGC:CRS84` and `EPSG:4326`.
+Geography points can use any edge interpolation setting.
+
+```ts
+const rows = table.scan({
+  where: {
+    op: 'bbox-intersects',
+    column: 'route',
+    bounds: { xmin: 175, xmax: -175, ymin: 30, ymax: 65 },
+  },
+});
+```
+
+Geography envelopes include latitude extrema along geodesic edges and poles
+inside the smaller spherical interior of a polygon. Interior rings can exclude
+a pole. Edges with an unambiguous minor arc produce a row envelope. REST scans
+evaluate this predicate in the client.
+
+### Read column batches
+
+Use `scanColumns()` to work with whole columns at a time. Try this loop in
+the quickstart in place of the `scan()` loop. It prints a batch for each ID.
+[Quickstart]
+
+```js
+for await (const { rowCount, columns } of table.scanColumns({
+  columns: ["id"],
+  batchSize: 1,
+})) {
+  console.log(rowCount, columns.id);
+}
+```
+
+### Arrow scans
+
+Install `apache-arrow` in your application to select Arrow output from a
+local, SQL, or REST table. Import from `iceberg-typescript/arrow` in Node.js
+or through a browser or Worker bundler.
+
+- **`scanArrow(table, options?)`**. Apache Arrow record batches, including
+  one zero-row batch for an empty result
+- **`scanArrowIPC(table, options?)`**. Byte chunks from one Arrow IPC stream
+- **`scanRestArrow(catalog, id, options?)`** and
+  **`scanRestArrowIPC(catalog, id, options?)`**. Scan a REST table by identifier
+
+Pass planned file tasks as the third argument to `scanArrow` or
+`scanArrowIPC` when scanning an `IcebergTable` with an existing plan.
+
+### Plan scans
+
+`planFiles()` returns data file tasks and the deletes that apply to them.
+Each task can include a `residual` predicate for filtering rows. Choose which
+stored column metrics to include with `statsFields`. If your reader handles
+filtering separately, set `ignoreResiduals` to leave the predicates out.
+Avro plans can create empty projected metric Maps on first access.
+
+`planTasks()` groups files and Parquet ranges by estimated read cost.
+Use `iterateTaskGroups()` to start processing groups as they become available.
+Handle planning errors around the whole loop, since later manifests are read
+as you go. Pass a group as the second argument to `scan()` or `scanColumns()`.
+Give every worker the same metadata version, snapshot selection, and filters.
+Planned tasks carry this context so scans can catch a mismatch. Use
+`splitScanTasks()` for individual ranges. Row positions and lineage refer
+to the original file.
+
+REST scans choose between server and client planning based on advertised
+capabilities and the selected snapshot. Set `planning: 'server'` or
+`planning: 'client'` to select one explicitly. Use `catalog.scan()` or an
+equivalent catalog batch method for tables with read restrictions. The catalog's
+row filters and masks apply before caller callbacks see the result. See
+[REST configuration](configuration.md#rest-catalog) and
+[draft v4 scan planning].
+
+### Read changes and metadata
+
+- **`scanAppends(options)`**. Read rows added by append snapshots. Select the
+  start with `fromSnapshotExclusive` or `fromSnapshotInclusive` and the end with
+  `toSnapshot`. Bounds can be snapshot IDs or tag names. Select a range where
+  each snapshot records its operation.
+- **`scanChanges(options)`**. Read inserts and deletes in snapshot order. Set
+  `computeUpdates` to pair changes by identifier fields within each snapshot.
+  Use client planning for REST changelogs.
+- **`scanMetadata(name, options)`**. Read Iceberg metadata tables such as
+  `snapshots`, `history`, `files`, `manifests`, or `position_deletes`.
+- **`diffSnapshotFiles(from, to, options)`**. Compare data and delete file
+  membership between two snapshots.
+
+## Write rows and files
+
+The package root and `iceberg-typescript/manifests` export
+`ContentFileDescriptor` for building data and delete file descriptors.
+Manifest readers return `ContentFile`, a union of validated file types.
+Use `DataFile` for the data-file case. When registering existing data files
+with `appendFiles()`, import `DataFileDescriptor` from `iceberg-typescript`.
+
+- **`append(rows, options)`**. Add iterable or async iterable rows to a
+  snapshot.
+- **`replacePartitions(rows, options)`**. Replace the partitions represented by
+  incoming rows. Empty input keeps the current snapshot. On an unpartitioned
+  table, a nonempty input replaces the branch contents. For ambiguous wide
+  integer truncation partitions shared with Java, use `deleteWhere()` and
+  `append()` in one transaction to replace rows by predicate.
+- **`deleteWhere(where, options)`**. Delete matching visible rows.
+- **`updateWhere(where, patch, options)`**. Change top-level fields on matching
+  visible rows. A struct assignment replaces the whole struct.
+- **`mergeInto(rows, options)`**. Insert, update, or delete by key in one
+  commit. Give each source row a unique key. The merge checks keys before
+  writing files.
+- **`appendFiles(files, options)`**. Register existing files. Use
+  `describeDataFile()` to derive a data file descriptor.
+- **`appendManifests(paths, options)`**. Add data files described by unassigned
+  Avro data manifests or native v4 Parquet leaf manifests. Native v4 tables
+  can reuse the Parquet leaf and assign its snapshot and row IDs in the root
+  manifest. V1 manifests are rewritten to assign the new snapshot ID.
+- **`overwriteFiles(where, files, options)`**. Replace whole files proven to
+  match the predicate with prewritten files.
+- **`rowDelta(files, options)` or `rewriteFiles(files, options)`**. Publish
+  changes to prewritten files or equivalent replacements in one snapshot.
+- **`removeFiles(paths, options)`**. Remove live data files from a branch's
+  snapshot.
+
+### Import existing data files
+
+V2 and later data file imports verify physical row counts, schema compatibility,
+partition values, and any declared sort order. They rebuild supplied column
+statistics using the table's metrics settings. Pass `orc.keyProvider` to
+`appendFiles()` when validation needs to read encrypted ORC columns.
+For metadata-only migrations or descriptors from a trusted Iceberg writer,
+pass `{ trustFileMetadata: true }` to use the supplied partitions, sort order,
+and statistics. In v2 and v3, `appendManifests()` uses these values from the
+manifest. In v4, it verifies physical partition values and sort order by default
+and keeps verified statistics when writing native leaves with the commit's
+snapshot ID. Both paths check physical row counts and schema compatibility.
+V2 imports also
+check required values and use identity partitions to fill omitted columns.
+For Avro migration, use files with complete field IDs or files whose columns
+use the table's name mapping throughout.
+For v3 and v4 prewritten imports, supply fields with active write defaults
+in the file or through identity partitions. Use `append()` to apply current
+write defaults as rows are written.
+For historical files, pass `{ allowMissingWriteDefaults: true }` to
+`appendFiles()` or `appendManifests()` to use the schema's initial defaults
+for missing fields.
+Supply key metadata for files that use file-level encryption. V3 and v4 imports
+assign fresh lineage to rows with unassigned lineage fields.
+
+### Write or import row deletes
+
+Use `deletePositions()` with file paths and zero-based physical positions.
+Use `deleteEqual()` for equality deletes. Equality keys can select primitive
+fields inside structs, and `partitionSpec` controls whether a delete is global
+or partition-scoped. Global equality deletes use an existing unpartitioned
+spec. Supply each key explicitly. Use `null` to match null values, including
+null parent structs. See which
+[delete formats](feature-status.md#row-changes-and-delete-formats) each table
+version reads and writes.
+
+For prewritten v2 delete files, supply the physical record count. Sort
+position delete entries by file path, then by zero-based row position.
+The importer validates that order and derives the referenced data file for
+single-file deletes. Imported v2 equality deletes are recorded as unsorted.
+Use `deletePositions()` or `deleteEqual()` to generate delete files with
+column metrics.
+
+### Replace data files safely
+
+For v2 data-file rewrites, pass the snapshot you used to prepare the files as
+`validateFromSnapshot`. The rewrite checks for applicable deletes after that
+snapshot. Use `expectedSnapshotId` to require an exact branch head. By default,
+the rewrite checks the branch history back to its first snapshot. Set
+`dataSequenceNumber` on the rewrite options for replacement data files, and on
+each replacement delete descriptor to assign its sequence explicitly.
+
+In v2 and v3, `rewriteFiles()` verifies that the replacement preserves visible
+rows after applying deletes. In v3, it also verifies assigned row lineage. For
+a trusted rewrite job that already checks row equivalence, pass
+`{ trustRewrittenRows: true, validateFromSnapshot: planningSnapshotId }`.
+The rewrite checks for new deletes on the replaced files after the planning
+snapshot. Use `removeFiles()` to remove visible rows by file.
+
+Direct file overwrites, merges, and deletes retry commit conflicts when the
+changed files are disjoint from the prepared operation. They use
+`commit.retry.num-retries` with a default of four retries. Pass `retries` to
+set the limit for one call. To apply a predicate delete to rows that appear
+during a retry, pass `{ conflict: 'delete-latest' }`.
+
+### Register a deletion vector
+
+When registering a prewritten deletion vector, put the matching data-file
+path in the Puffin footer's `referenced-data-file` field. The draft v4 layout
+also accepts a path relative to the table location.
+
+### Change schema and table settings
+
+Use `updateSchema()`, `updatePartitionSpec()`, `updateSortOrder()`, and
+`updateProperties()` for table evolution. Use an editor callback with
+`updateSchema()` to apply multiple edits in one commit. Field IDs identify
+columns across renames and projections. A custom v3 partition or sort transform
+needs a deterministic `transformResolver` when a write evaluates it.
+Use paths such as `items.element` and `attributes.value` to promote list
+elements and map values or make them optional. Use a nonnegative decimal scale
+in schemas you create or update for v2 tables.
+
+In v3 and later, use `edit.updateColumnDefault(column, value)` to set a default
+for future writes. Pass `null` to clear the write default. Existing rows retain
+their values.
+
+### Publish a transaction
+
+A local `transaction()` publishes several operations in one metadata commit.
+Await each operation and read through `tx.table` to see the latest staged state.
+SQL catalogs accept multiple table identifiers and expose the latest staged
+state through `tx.table(id)`.
+
+REST transactions start with `catalog.transaction(id, work)` or
+`catalog.transaction(ids, work)`. Call write operations on `tx` for one table or
+`tx.table(id)` in a batch. Multi-table commits require server support. Use
+`createTransaction()` or `replaceTransaction()` to publish an initial or
+replacement set of rows with the table metadata.
+
+Use `onProgress` to follow a long write and `signal` to cancel it. If you
+cancel before publication starts, the writer cleans up its staged files once
+it confirms ownership. During publication, it checks the outcome before
+cleaning up so a published snapshot can still use its files. If the status is
+unclear, leave the staged files in place, reload the table, and check whether
+the change is visible before retrying.
+
+### Retry a write
+
+`retries` counts additional commit attempts. Where the operation accepts it,
+`retries: 0` disables commit retries. An explicit count takes precedence over
+`commit.retry.num-retries`. Append and eligible predicate deletes default to
+four retries. Predicate deletes can rebase a prepared change when it is still
+valid. With `conflict: 'delete-latest'`, they can evaluate the predicate
+against a newer snapshot. `updateWhere()` defaults to one attempt and can
+prepare the update again when retries are configured.
+
+REST transport retries have their own budget. `rest.client.max-retries`
+defaults to five retries for eligible transient failures on reads and
+mutations protected by an idempotency key. An unknown commit outcome calls
+for checking the published table before attempting the operation again.
+[Handle errors](#handle-errors)
+
+## Table maintenance
+
+Run maintenance on a writable table handle. With a REST catalog, call the
+corresponding method on the catalog and pass the table identifier first.
+
+### Manage snapshots and references
+
+Create a branch or tag with `setRef()`. To write to a named branch, pass
+`branch` to a write that supports it. Use `fastForwardBranch()` to move a
+branch to a descendant of its current snapshot.
+
+To review an append or partition replacement before publishing it, set
+`stageOnly: true`. Scan the resulting snapshot by ID, then publish it with
+`cherryPick()`.
+
+`rollback()` moves the current snapshot to an ancestor. `rollbackToTime()`
+selects the latest ancestor strictly before the given time.
+`setCurrentSnapshot()` can select any retained snapshot. To inspect history
+with your references in place, scan a specific snapshot. [Snapshot scans]
+
+### Rewrite files and manifests
+
+- **`planCompaction()`**. Preview groups, input sizes, and eligible deletes
+  before writing.
+- **`compact()`**. Rewrite data files under the output partition spec and sort
+  order. It applies deletes and preserves existing v3 lineage.
+- **`rewritePositionDeleteFiles()`**. Consolidate v2 position deletes or migrate
+  legacy position deletes to Puffin deletion vectors after a v3 upgrade.
+- **`convertEqualityDeletes()`**. Convert equality delete files into Puffin
+  deletion vectors on a v3 or v4 branch while retaining the base data files.
+  Pass `paths` to select equality delete files or `branch` to select a branch.
+- **`finalizeV4Upgrade()`**. On a writable local or SQL table, convert
+  inherited deletes to colocated deletion vectors and publish a native v4
+  branch head. The operation preserves data files, row lineage, and historical
+  snapshots, and publishes its maintenance snapshots in one metadata commit.
+  Pass `branch` to finalize a branch other than `main`.
+- **`repairFileMetrics()`**. Preview incorrect record counts and file sizes.
+  Pass `repairColumnMetrics: true` to include supported Parquet and ORC
+  metrics. Apply with `dryRun: false` and use the preview's `snapshotId` as
+  `expectedSnapshotId` to apply to the inspected snapshot. The report lists
+  changed entries and skipped files. The returned `table` holds the result.
+  V4 row count repairs verify attached column file counts and deletion vector
+  positions before applying the correction.
+- **`rewriteManifests()`**. Consolidate live manifest entries by partition spec.
+  Select data, deletes, or both with `content`.
+- **`removeDanglingDeletes()`**. Clean up unused delete entries on the
+  selected branch. Older snapshots keep their references.
+
+Pass the preview's `snapshotId` as `expectedSnapshotId` when running compaction
+based on a plan. Use `paths` for explicit input files or `selection.rewriteAll`
+for a full rewrite. Partial progress publishes groups in separate commits. A
+`PartialCompactionError` reports work already committed.
+
+For v1–v3 UUID equality filters across TypeScript and Java 1.12, run
+`rewriteManifests({ content: 'all' })` on each branch you want to repair.
+This publishes compatible manifest statistics. Use `compact({ paths })` to
+rewrite older Parquet data files with UUID columns so their row-group
+statistics also work with Java. When both data and delete files need a
+rewrite, use `compact({ selection: { rewriteAll: true } })` to apply deletes
+while rewriting the data. Run ordered UUID filters in the same engine when
+you need consistent ordering.
+
+### Compute statistics
+
+Preview partition counts with `computePartitionStatistics()`. Pass
+`exact: true` to get exact counts with legacy row deletes. Use
+`writePartitionStatistics()` to publish the results or
+`registerPartitionStatistics()` to attach an existing file to a retained
+snapshot. Read the registered results with `readPartitionStatistics()` or
+project and filter them with `scanPartitionStatistics()`.
+
+Use `writeTableStatistics()` to register Puffin blobs for a snapshot. Pass
+Iceberg field IDs with each blob. `readTableStatistics()` opens the first
+statistics file registered for the selected snapshot. Pass `{ path }` to
+choose a specific file when the snapshot has several. Use `maxBlobBytes` or
+`maxFooterBytes` to override decoded size budgets
+for an individual write. `encodePuffin()` accepts the same options. Use
+`writeDistinctValueStatistics()` to compute and publish compact Theta
+sketches for scalar fields. These sketches can inform advisory scan estimates.
+For Iceberg Java 1.12.0 consumers, use an uncompressed footer and choose
+uncompressed or Zstandard blobs. TypeScript also supports LZ4 blobs and
+LZ4-compressed footers as defined by the Puffin format.
+Use `PuffinFile.readDeletionVector(index)` for a decoded bitmap.
+`openPuffin()` validates deletion-vector descriptors at open time, and
+both blob readers validate the payload when accessed.
+[Puffin format](https://iceberg.apache.org/puffin-spec/)
+
+### Expire snapshots and clean up
+
+1. Preview retention with `planSnapshotExpiration()`. Account for branches,
+   tags, and the snapshots readers still need.
+2. Run `expireSnapshots()` to commit the retention changes. Local expiration
+   defaults to `cleanupLevel: 'none'`. Select `'metadata-only'` to reclaim
+   expired manifest and statistics files or `'all'` to also reclaim eligible
+   data and delete files. For REST, configure a catalog-supported
+   `metadataLocationGuard` so each expiration commit checks the metadata
+   version used to plan retention. Run storage cleanup as a separate step.
+3. Preview unreferenced files with `removeOrphanFiles()`. The default is a dry
+   run with a three-day age cutoff. Review the candidates and choose a cutoff
+   that gives active writers time to publish. To remove the files, enable
+   garbage collection, use storage with conditional deletion, and set
+   `dryRun: false`. For catalog-managed tables, set `trustedLocation` to a
+   table directory or storage prefix you've authorized for cleanup. A directly
+   opened local table defaults to the directory from `LocalTable.open()` or
+   `LocalTable.create()`.
+
+`catalog.dropTable(id)` removes the catalog entry and keeps the files.
+Pass `true` to request a purge. SQL catalogs also accept `{ purge: true }`
+when you need to pass encryption options.
+
+Snapshot expiration and orphan removal protect files referenced by retained
+snapshots.
+[Iceberg snapshot retention]
+
+## Standalone file codecs
+
+Import a codec to work with a standalone file. Each server entry point
+includes TypeScript types.
+
+- **`iceberg-typescript/parquet`**. `decodeParquet`, `decodeParquetFile`,
+  `decodeParquetFileRows`, `encodeParquet`
+- **`iceberg-typescript/orc`**. `decodeOrc`, `decodeOrcFile`,
+  `encodeEncryptedOrc`
+- **`iceberg-typescript/avro`**. `decodeAvro`, `decodeAvroFile`, `decodeRows`,
+  `encodeRows`. Pass `{ maxCollectionItems }` as the fifth argument to
+  `encodeRows` to set the per-record collection budget.
+
+Parquet, ORC, and Avro check projected column types before yielding rows.
+Iceberg promotions such as `int` to `long` work across all three formats.
+If the types differ in an incompatible way, the reader reports
+`INVALID_ARGUMENT` with the column's name, field ID, and both types.
+Table scans also include the file path.
+
+Use the [table API](#open-a-table) when you need Iceberg snapshots, deletes, or
+catalog-backed commits.
+
+For raw bytes, import the portable Zstandard compressor from
+`iceberg-typescript/zstd` on the server, in browsers, or in workers.
+
+```ts
+import { compressZstd } from 'iceberg-typescript/zstd';
+
+const frame = compressZstd(new TextEncoder().encode('example input'));
+```
+
+`compressZstd(bytes, level?)` takes a `Uint8Array` and returns one Zstandard
+frame as a `Uint8Array`. It runs synchronously in memory. The default
+compression level is 3. Match searches get deeper at levels 3, 6, and 10.
+Levels −131072 through 0 write raw blocks.
+
+`decodeAvroFile()`, `decodeOrcFile()`, and `decodeParquetFile()` stream
+rows from a `RangeFile` whose reads return `Uint8Array` or Node.js `Buffer`
+values.
+`decodeParquetFileRows()` returns the requested rows as an array and holds
+them in memory. Both `decodeParquetFile()` and `decodeParquetFileRows()`
+accept `{ limit: 100 }` as the third argument to read the first 100 rows.
+With page indexes, the reader can stop before the trailing pages.
+A zero limit skips file reads.
+
+## Handle errors
+
+In a `catch` block, call `getIcebergErrorCode(error)` to choose your next
+step. Import it alongside `IcebergError` and `IcebergErrorCode` from the
+root package or `iceberg-typescript/web`.
+Library errors store the category in `.icebergCode`. For more detail, look
+at `.cause`, the HTTP status, the provider's `.code`, or pending cleanup
+paths. Use a default case to handle callbacks, cancellation, and runtime
+errors.
+
+- `COMMIT_CONFLICT`. Refresh and revalidate the operation before retrying.
+- `COMMIT_BASE_REPLACED`. Reopen the object and rebuild the operation
+  against its new identity.
+- `COMMIT_STATE_UNKNOWN`. Confirm the outcome before retrying or deleting
+  staged files.
+- `CATALOG_NOT_FOUND` and `CATALOG_ALREADY_EXISTS`. Check the catalog
+  identifier and the intended operation.
+- `NAMESPACE_NOT_EMPTY`. Move or remove the contents before dropping it.
+- `INVALID_ARGUMENT`, `INVALID_OPERATION`, and `UNSUPPORTED_FEATURE`.
+  Check the inputs, table state, or feature support.
+- `INVALID_METADATA`, `CORRUPT_DATA`, and `INVALID_RESPONSE`. Check the
+  stored metadata, file bytes, or service response indicated by the error.
+- `FILE_WRITE_STATE_UNKNOWN`. Check the object before retrying or cleaning
+  up the write.
+- `FILE_NOT_FOUND`, `FILE_ALREADY_EXISTS`, and `FILE_PRECONDITION_FAILED`.
+  Check the path and the expected object state before proceeding.
+- `AUTHENTICATION_FAILED` and `ACCESS_DENIED`. Check credentials and
+  permissions.
+- `THROTTLED`, `SERVICE_UNAVAILABLE`, `TIMEOUT`, `IO_FAILURE`, and
+  `REST_FAILURE`. Inspect the status or cause and use the operation's retry
+  policy.
+- `DATA_SIZE_LIMIT` and `ENCRYPTION_FAILED`. Check file or batch limits
+  and the encryption configuration.
+- `PARTIAL_COMPACTION`, `SNAPSHOT_CLEANUP_INCOMPLETE`, `PURGE_INCOMPLETE`,
+  `ORPHAN_CLEANUP_INCOMPLETE`, and `FILE_DELETE_INCOMPLETE`. Use the
+  progress fields and child errors to resume unfinished work.
+- `INTERNAL_ERROR`. Record the error and cause for diagnosis.
+
+### Troubleshoot common failures
+
+**The catalog connects, but a scan fails with 401 or 403.** Try
+`catalog.loadTableMetadata(id)` and check the failing service in the error
+or cause. A catalog response points to the catalog token or table grants.
+For an object storage response, check that the credentials cover the file's
+prefix and allow object reads. If the catalog vends credentials, match the
+catalog's access delegation mode and the storage adapter to the table's URIs.
+[REST configuration](configuration.md#rest-catalog) ·
+[File I/O configuration](configuration.md#file-io)
+
+**A scan reports a planning error.** Start with `catalog.scan(id, options)`
+and let it choose a mode from the catalog's capabilities. Client planning
+needs access to the manifests. Server planning needs the catalog's endpoints and
+still needs storage access for the returned data files. If the table requires
+server planning, use the catalog scan API and keep that mode. When server
+planning is optional, try `planning: 'client'` if you can read the manifests.
+[Plan scans](#plan-scans)
+
+**A write reports `COMMIT_STATE_UNKNOWN`.** Keep staged files in place and
+reopen the table through the same catalog or local directory. Inspect the
+intended branch and its snapshot history for the attempted write. Check
+for its snapshot ID or file paths when available, since a later commit may
+already be the branch head. Retry only after confirming the write did not
+publish. If the outcome remains unclear, keep the files for investigation.
+For `FILE_WRITE_STATE_UNKNOWN`, first check the object at the reported path.
+
+[API reference]: development.md#api-reference
+[Quickstart]: ../README.md#quickstart
+[Snapshot scans]: #read-rows
+[Iceberg snapshot retention]:
+https://iceberg.apache.org/spec/#snapshot-retention-policy
+[draft v4 scan planning]: feature-status.md#scan-planning
+[Iceberg partition transforms]:
+https://iceberg.apache.org/spec/#partition-transforms

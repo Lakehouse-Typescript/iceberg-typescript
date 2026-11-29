@@ -1,0 +1,130 @@
+import { IcebergError } from '../../../errors.js';
+import type { Schema } from '../../../metadata/index.js';
+import { onFileRowCount, type ParquetReadProjection }
+  from '../../../io/read-projection.js';
+import { fileReadTypeContext } from '../../../io/read-types.js';
+import { parquetColumnSizes, parquetRowGroupOffsets } from '../../layout.js';
+import type { FileMetaData, SchemaTree } from '../../types.js';
+import {
+  storedParquetField,
+  storedParquetFieldPath,
+  storedParquetType,
+  type ParquetFooterLayout,
+  type ParquetRowGroup,
+} from '../layout.js';
+import { applyParquetNameMapping } from '../name-mapping.js';
+import { validateParquetProjection } from '../projection-types.js';
+
+export function parquetFileRows(
+  metadata: FileMetaData,
+): Pick<ParquetFooterLayout, 'count' | 'groups'> {
+  const count = Number(metadata.num_rows);
+  if (!Number.isSafeInteger(count) || count < 0) {
+    throw new IcebergError('CORRUPT_DATA', 'Invalid Parquet row count');
+  }
+  let start = 0;
+  const groups = metadata.row_groups.map((group, index) => {
+    const length = Number(group.num_rows);
+    const entry = { group, index, length, start };
+    start += length;
+    return entry;
+  });
+  if (
+    groups.some(({ length }) => !Number.isSafeInteger(length) || length < 0) ||
+    start !== count
+  ) {
+    throw new IcebergError('CORRUPT_DATA', 'Invalid Parquet row groups');
+  }
+  return { count, groups };
+}
+
+export function parquetPrefixGroups(
+  { groups, count }: Pick<ParquetFooterLayout, 'count' | 'groups'>,
+  prefix: number | undefined,
+): ParquetRowGroup[] {
+  return prefix === undefined || prefix >= count
+    ? groups
+    : groups.filter(({ start }) => start < prefix);
+}
+
+export function resolveParquetReadSchema(
+  metadata: FileMetaData,
+  original: SchemaTree,
+  requested: Schema,
+  projection: ParquetReadProjection,
+): Schema | null {
+  if (projection[onFileRowCount]) {
+    projection[onFileRowCount](BigInt(parquetFileRows(metadata).count));
+  }
+  if (projection.validateStoredFieldIds || projection.nameMapping) {
+    const storedIds = new Set(metadata.schema.slice(1).flatMap(
+      ({ field_id: id }) => id === undefined ? [] : [id],
+    ));
+    projection.validateStoredFieldIds?.(storedIds);
+    if (projection.nameMapping) {
+      applyParquetNameMapping(
+        original,
+        projection.nameMapping,
+        new Set(storedIds),
+        projection.identity,
+      );
+    }
+  }
+  projection.validateStoredSchema?.(
+    (path) => storedParquetField(original, path) !== undefined,
+    (path) =>
+      storedParquetField(original, path)?.children.map((child) => {
+        if (child.element.field_id === undefined) {
+          throw new IcebergError(
+            'CORRUPT_DATA',
+            'Missing stored Parquet field ID',
+          );
+        }
+        return child.element.field_id;
+      }) ?? [],
+    (path) =>
+      storedParquetField(original, path)?.element.repetition_type ===
+        'REQUIRED',
+  );
+  const schema = projection.resolveSchema
+    ? projection.resolveSchema(
+        (path) => storedParquetType(original, path),
+        (id) => storedParquetFieldPath(original, id),
+      )
+    : requested;
+  const file = projection[fileReadTypeContext];
+  const validation = projection.validationSchema;
+  if (validation && validation !== schema) {
+    validateParquetProjection(original, validation.fields, file);
+  }
+  if (schema) {
+    validateParquetProjection(original, schema.fields, file);
+  }
+  return schema;
+}
+
+export function reportParquetFileLayout(
+  metadata: FileMetaData,
+  original: SchemaTree,
+  projection: ParquetReadProjection,
+): void {
+  if (projection.onFileLayout) {
+    const fieldIds = new Set<number>();
+    const visit = (node: SchemaTree): void => {
+      if (node.element.field_id !== undefined) {
+        fieldIds.add(node.element.field_id);
+      }
+      node.children.forEach(visit);
+    };
+    visit(original);
+    projection.onFileLayout({
+      fieldIds,
+      ...(projection.includeColumnSizes !== false && {
+        columnSizes: parquetColumnSizes(metadata, original),
+      }),
+      ...(metadata.row_groups.every((group) => group.columns[0]?.meta_data) && {
+        splitOffsets: parquetRowGroupOffsets(metadata),
+      }),
+    });
+  }
+}

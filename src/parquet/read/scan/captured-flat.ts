@@ -1,0 +1,206 @@
+import type { Field, Schema } from '../../../metadata/index.js';
+import { combineReadSignals } from '../../../io/file-io.js';
+import type { BufferRangeFile } from '../../../io/file-io.js';
+import { readAheadBufferBudget, readAheadDemand }
+  from '../../../io/read-ahead-budget.js';
+import { rowIdField, sequenceField } from '../../../metadata/columns.js';
+import { missingValue } from '../../../metadata/field-values.js';
+import { parquetNativeColumns } from '../../../metadata/name-mapping.js';
+import type { ParquetReadProjection } from '../../../io/read-projection.js';
+import type { RowBatch } from '../../../rows/batches.js';
+import { rowTemplate } from '../../../rows/wide-row-factory.js';
+import type { ColumnData, FileMetaData, SchemaElement } from '../../types.js';
+import { parquetChunkRows } from '../chunk-rows.js';
+import { parquetChunkColumn } from '../column-page-values.js';
+import { decodeFlatParquetRun } from '../pages.js';
+import type { FlatParquetRange } from '../pages.js';
+import { readParquetRanges } from '../ranges.js';
+import { parquetCompressors, parquetPrimitiveReader } from '../values.js';
+import { smallFlatRanges } from './flat-ranges.js';
+
+function projectedFlatFields(
+  stored: readonly SchemaElement[],
+  fields: readonly Field[],
+): (Field | undefined)[] | undefined {
+  const ids = new Map<number, number>();
+  for (const [index, element] of stored.entries()) {
+    const id = element.field_id;
+    if (id === undefined || ids.has(id) || !element.type ||
+        element.num_children || element.repetition_type === 'REPEATED') {
+      return;
+    }
+    ids.set(id, index);
+  }
+  const projected: (Field | undefined)[] = Array.from(stored, () => undefined);
+  for (const field of fields) {
+    const index = ids.get(field.id);
+    if (index === undefined && !field.required && field.type === 'long' &&
+        (field.id === rowIdField.id || field.id === sequenceField.id)) {
+      continue;
+    }
+    if (index === undefined || projected[index] ||
+        (field.type !== 'int' && field.type !== 'string')) {
+      return;
+    }
+    projected[index] = field;
+  }
+  return projected;
+}
+
+interface FlatReadPlan {
+  ranges: FlatParquetRange[];
+  count: number;
+}
+
+function flatReadPlan(
+  metadata: FileMetaData, schema: Schema, footerOffset: number,
+): FlatReadPlan | undefined {
+  const [group] = metadata.row_groups;
+  const [root, ...stored] = metadata.schema;
+  const count = Number(metadata.num_rows);
+  if (metadata.row_groups.length !== 1 ||
+      group?.num_rows !== metadata.num_rows ||
+      count <= 0 || count > 65_536 || root?.num_children !== stored.length ||
+      stored.length !== group.columns.length ||
+      new Set(stored.map(({ name }) => name)).size !== stored.length) {
+    return;
+  }
+  const fields = projectedFlatFields(stored, schema.fields);
+  const ranges = fields && smallFlatRanges(
+    metadata, fields, group, count, footerOffset,
+  );
+  if (!ranges?.length) {
+    return;
+  }
+  let bytesRemaining = 16n * 1024n * 1024n;
+  for (const { column } of ranges) {
+    const size = column.total_uncompressed_size;
+    bytesRemaining -= size;
+    if (size < 0n || bytesRemaining < 0n ||
+        (column.codec !== 'UNCOMPRESSED' && column.codec !== 'SNAPPY')) {
+      return;
+    }
+  }
+  return { ranges, count };
+}
+
+interface FlatRead {
+  start: number;
+  bytes: Uint8Array;
+  ranges: readonly FlatParquetRange[];
+}
+
+function flatParquetBatch(
+  { ranges, count }: FlatReadPlan,
+  schema: Schema,
+  projection: ParquetReadProjection,
+  reads: readonly FlatRead[],
+): RowBatch {
+  const chunks = new Map<string, ColumnData[]>();
+  const packed = projection[parquetNativeColumns] === 'utf8';
+  const onPage = (page: ColumnData) => {
+    const pages = chunks.get(page.columnName);
+    if (pages) {
+      pages.push(page);
+    } else {
+      chunks.set(page.columnName, [page]);
+    }
+  };
+  for (const { bytes, start, ranges } of reads) {
+    decodeFlatParquetRun(
+      bytes, start, ranges, parquetCompressors, packed, onPage, undefined, true,
+    );
+  }
+  const elements = new Map(ranges.map(({ element }) =>
+    [element.field_id, element],
+  ));
+  const { fields: outputFields } = schema;
+  const names = outputFields.map(({ name }) => name);
+  const integerColumns = outputFields.every(({ type, required }) =>
+    type === 'int' && required,
+  );
+  const direct = integerColumns
+    ? { chunks, physicalNames: names, privateChunks: true }
+    : undefined;
+  const loadColumns = () =>
+    outputFields.map((field) => {
+      const element = elements.get(field.id);
+      const pages = element && chunks.get(element.name);
+      const physicalType = element?.type === 'INT32' ? 'int' : 'string';
+      const read = element
+        ? parquetPrimitiveReader(element, physicalType)
+        : () => missingValue(field, projection);
+      return parquetChunkColumn(field, pages, read, 0, count, !element);
+    });
+  return parquetChunkRows(
+    names, rowTemplate(names), 0, count, loadColumns, direct,
+  );
+}
+
+export function readCapturedFlatParquet(
+  bytes: Uint8Array,
+  metadata: FileMetaData,
+  schema: Schema,
+  projection: ParquetReadProjection,
+  footerOffset: number,
+): RowBatch | undefined {
+  const plan = flatReadPlan(metadata, schema, footerOffset);
+  return plan && flatParquetBatch(
+    plan, schema, projection, [{ bytes, start: 0, ranges: plan.ranges }],
+  );
+}
+
+export async function readProjectedFlatParquet(
+  file: BufferRangeFile,
+  metadata: FileMetaData,
+  schema: Schema,
+  projection: ParquetReadProjection,
+  footerOffset: number,
+  parent: AbortSignal,
+): Promise<RowBatch | undefined> {
+  const plan = flatReadPlan(metadata, schema, footerOffset);
+  const readLimit = projection.readLimits?.inFlightReadBytes ?? file.size;
+  if (
+    !plan || plan.ranges.some(({ offset, end }) => end - offset > readLimit)
+  ) {
+    return;
+  }
+  const budget = projection[readAheadBufferBudget];
+  const release = budget?.tryReserve(
+    plan.ranges.reduce((sum, { offset, end }) => sum + end - offset, 0),
+  );
+  if (budget && !release) {
+    return;
+  }
+  const controller = new AbortController();
+  const signal = combineReadSignals(parent, controller.signal);
+  const reads: FlatRead[] = [];
+  let failure: { error: unknown } | undefined;
+  try {
+    await readParquetRanges(
+      (start, end) => file.read(start, end - start, signal),
+      plan.ranges.map((range) => ({
+        start: range.offset,
+        end: range.end,
+        resolve(bytes) {
+          reads.push({ start: range.offset, bytes, ranges: [range] });
+        },
+        reject(error) {
+          failure ??= { error };
+          controller.abort(error);
+        },
+      })),
+      readLimit,
+      4,
+      signal,
+    );
+    if (failure) {
+      throw failure.error;
+    }
+    await projection[readAheadDemand]?.wait();
+    signal?.throwIfAborted();
+    return flatParquetBatch(plan, schema, projection, reads);
+  } finally {
+    release?.();
+  }
+}

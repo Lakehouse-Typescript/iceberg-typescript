@@ -181,6 +181,8 @@ test(
       },
     );
     const catalog = await RestCatalog.connect(catalogEndpoint, {
+      // The fixture keeps table metadata in its local warehouse.
+      allowLocalFileIO: true,
       azure: { endpoints },
     });
     const namespace = ['azure_interop'];

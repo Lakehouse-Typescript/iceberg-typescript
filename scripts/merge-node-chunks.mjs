@@ -1,0 +1,148 @@
+import { writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { transform } from 'esbuild';
+import { rollup } from 'rollup';
+
+function staticModules(entries, getModuleInfo) {
+  const pending = [...entries];
+  const modules = new Set();
+  while (pending.length) {
+    const path = pending.pop();
+    if (modules.has(path)) {
+      continue;
+    }
+    const info = getModuleInfo(path);
+    if (info && !info.isExternal) {
+      modules.add(path);
+      pending.push(...info.importedIds);
+    }
+  }
+  return modules;
+}
+
+function readPathChunks(dist, chunkDirectory, getModuleInfo) {
+  const tableEntry = staticModules([
+    join(dist, 'entrypoints/table.js'),
+  ], getModuleInfo);
+  const table = new Set([
+    ...tableEntry,
+    ...staticModules([
+      join(dist, 'table/local/metadata-cache.js'),
+    ], getModuleInfo),
+  ]);
+  const plan = staticModules([
+    join(dist, 'scan/planning/file-plans.js'),
+  ], getModuleInfo);
+  const deleteIndex = staticModules([
+    join(dist, 'scan/planning/delete-index.js'),
+  ], getModuleInfo);
+  const plain = staticModules([
+    join(dist, 'parquet/read/plaintext.js'),
+  ], getModuleInfo);
+  const captured = staticModules([
+    join(dist, 'parquet/read/scan/captured-flat.js'),
+  ], getModuleInfo);
+  // These entry points share dependencies with the table reader. Keep those
+  // dependencies available without loading the local filesystem stack.
+  const standalone = staticModules([
+    'zstd', 'puffin', 'encryption', 'r2', 's3', 'gcs', 'azure',
+    'maintenance', 'metadata', 'parquet',
+  ].map((entry) => join(dist, 'entrypoints', entry + '.js')), getModuleInfo);
+  const chunkPrefix = join(dist, chunkDirectory) + sep;
+  const chunks = new Map();
+  const maintenance = staticModules([
+    join(dist, 'entrypoints/maintenance.js'),
+  ], getModuleInfo);
+  for (const path of maintenance) {
+    if (path.startsWith(chunkPrefix)) {
+      chunks.set(path, 'maintenance');
+    }
+  }
+  for (const path of tableEntry) {
+    if (path.startsWith(chunkPrefix) && !standalone.has(path)) {
+      chunks.set(path, 'table');
+    }
+  }
+  for (const path of plan) {
+    if (path.startsWith(chunkPrefix) && !table.has(path) &&
+        !standalone.has(path)) {
+      chunks.set(path, 'planner');
+    }
+  }
+  // Keep the two reader paths lazy and share their common dependencies.
+  for (const path of new Set([...plain, ...captured])) {
+    if (!path.startsWith(chunkPrefix) || table.has(path) || plan.has(path) ||
+        deleteIndex.has(path) || standalone.has(path)) {
+      continue;
+    }
+    let chunk = 'parquet-captured';
+    if (plain.has(path)) {
+      chunk = captured.has(path) ? 'parquet-common' : 'parquet-plain';
+    }
+    chunks.set(path, chunk);
+  }
+  return chunks;
+}
+
+export async function mergeNodeChunks(
+  dist, entries, chunkDirectory, minify, standaloneDependencies,
+) {
+  const input = Object.fromEntries(entries.map((path) => [
+    relative(dist, path).split(sep).join('/').slice(0, -3),
+    path,
+  ]));
+  const bundle = await rollup({
+    input,
+    // Package imports carry the lazy and import.meta boundaries.
+    external: (path) => !path.startsWith('.') && !isAbsolute(path),
+    plugins: [{
+      name: 'original-module-url',
+      resolveImportMeta(property, { moduleId, chunkId }) {
+        const output = join(dist, chunkId);
+        if (property === 'url' && output !== moduleId) {
+          const path = relative(dirname(output), moduleId).split(sep).join('/');
+          return `new URL(${JSON.stringify(path)}, import.meta.url).href`;
+        }
+      },
+    }],
+    logLevel: 'warn',
+    preserveEntrySignatures: 'strict',
+    onLog(level, log, handler) {
+      // The first bundling pass already resolves the supported cycles.
+      if (log.code !== 'CIRCULAR_DEPENDENCY') {
+        handler(level, log);
+      }
+    },
+  });
+  try {
+    let readChunks;
+    const { output } = await bundle.generate({
+      dir: dist,
+      format: 'esm',
+      entryFileNames: '[name].js',
+      chunkFileNames: `${chunkDirectory}/part-[hash].js`,
+      hashCharacters: 'hex',
+      hoistTransitiveImports: false,
+      // Larger merges pull unrelated initialization into small entry points.
+      experimentalMinChunkSize: 4_000,
+      manualChunks(id, { getModuleInfo }) {
+        readChunks ??= readPathChunks(dist, chunkDirectory, getModuleInfo);
+        const chunk = readChunks.get(id);
+        // Standalone APIs share code with table scans, including lazy imports.
+        // Keep unrelated code out of those shared chunks.
+        if (chunk === 'maintenance' || !standaloneDependencies.has(id)) {
+          return chunk;
+        }
+      },
+      onlyExplicitManualChunks: true,
+    });
+    return new Set(await Promise.all(output.map(async (part) => {
+      const path = join(dist, part.fileName);
+      const { code } = await transform(part.code, { ...minify, format: 'esm' });
+      await writeFile(path, code);
+      return path;
+    })));
+  } finally {
+    await bundle.close();
+  }
+}

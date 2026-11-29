@@ -1,0 +1,257 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import {
+  copyFile,
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+import { build } from 'esbuild';
+import { rollup } from 'rollup';
+import { dts } from 'rollup-plugin-dts';
+import { minify } from 'terser';
+import { buildWeb } from './build-web.mjs';
+import { writeReleaseChecksums } from './release-checksums.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const metadataName = 'iceberg-meta';
+const metadataEntry = 'src/entrypoints/metadata.ts';
+
+export const fullPackageSizeLimit = 1_325_000;
+export const metadataPackageSizeLimit = 72_000;
+
+function npmPack(source, destination) {
+  const npm = process.env.npm_execpath;
+  if (!npm) {
+    throw new Error('Run this script through npm');
+  }
+  const pack = execFileSync(
+    process.execPath,
+    [npm, 'pack', '--json', '--pack-destination', destination],
+    { cwd: source, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
+  );
+  const [archive] = JSON.parse(pack);
+  assert.equal(
+    typeof archive?.filename,
+    'string',
+    'npm did not report a package archive',
+  );
+  return archive;
+}
+
+async function buildMetadata(
+  source,
+  destination,
+  { version, license, engines },
+) {
+  await mkdir(join(destination, 'dist'), { recursive: true });
+  const types = './dist/index.d.ts';
+  const manifest = {
+    name: metadataName,
+    version,
+    description: 'Validate and inspect Apache Iceberg table metadata',
+    license,
+    type: 'module',
+    engines,
+    types,
+    exports: {
+      '.': { types, browser: './dist/browser.js', default: './dist/index.js' },
+    },
+    files: ['dist'],
+  };
+  await Promise.all([
+    writeFile(
+      join(destination, 'package.json'),
+      JSON.stringify(manifest, null, 2) + '\n',
+    ),
+    copyFile(join(source, 'LICENSE'), join(destination, 'LICENSE')),
+    copyFile(
+      join(source, 'docs/metadata-package.md'),
+      join(destination, 'README.md'),
+    ),
+  ]);
+
+  const result = await build({
+    absWorkingDir: source,
+    entryPoints: [metadataEntry],
+    outfile: join(destination, 'dist/index.js'),
+    bundle: true,
+    minify: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node22',
+    metafile: true,
+    write: false,
+  });
+  const [output] = Object.values(result.metafile.outputs);
+  assert.ok(
+    output.imports.every(
+      (imported) => imported.external && imported.path.startsWith('node:'),
+    ),
+    'The server metadata package must use only Node built-ins',
+  );
+  assert.ok(
+    Object.keys(result.metafile.inputs).every(
+      (path) => !/(?:^|\/)node_modules\//.test(path),
+    ),
+    'Unexpected bundled dependency in the server metadata entry point',
+  );
+  const [server] = result.outputFiles;
+  const { code } = await minify(server.text, {
+    ecma: 2024,
+    module: true,
+    format: { comments: 'some' },
+  });
+  await writeFile(server.path, code + '\n');
+
+  const bundle = await rollup({
+    input: join(source, metadataEntry),
+    plugins: [dts({ tsconfig: join(source, 'tsconfig.json') })],
+  });
+  try {
+    const {
+      output: [declaration],
+    } = await bundle.write({ file: join(destination, types), format: 'es' });
+    assert.deepEqual(
+      [...declaration.imports, ...declaration.dynamicImports],
+      [],
+      'The metadata declarations must be self-contained',
+    );
+  } finally {
+    await bundle.close();
+  }
+
+  await buildWeb({
+    root: source,
+    entryPoint: metadataEntry,
+    outfile: join(destination, 'dist/browser.js'),
+    gzipOnly: true,
+  });
+}
+
+function packSourceMaps(source, workspace, destination, version) {
+  const tsc = join(root, 'node_modules/typescript/bin/tsc');
+  const outDir = join(workspace, 'source-maps');
+  execFileSync(
+    process.execPath,
+    [
+      tsc,
+      '-p',
+      join(source, 'tsconfig.json'),
+      '--outDir',
+      join(outDir, 'dist'),
+      '--sourceMap',
+      'true',
+      '--inlineSources',
+      'true',
+      '--declaration',
+      'false',
+    ],
+    { stdio: 'inherit' },
+  );
+  const filename = `iceberg-typescript-${version}-source-maps.tar.gz`;
+  execFileSync(
+    'tar',
+    ['-czf', join(destination, filename), '-C', outDir, 'dist'],
+    { stdio: 'inherit' },
+  );
+  return filename;
+}
+
+export async function packRelease({
+  workspace,
+  destination,
+  sourceMaps = false,
+}) {
+  const source = join(workspace, 'source');
+  const metadataSource = join(workspace, 'metadata');
+  const archives = join(workspace, 'archives');
+  await Promise.all([mkdir(source), mkdir(archives)]);
+  await Promise.all([
+    ...[
+      'src',
+      'scripts',
+      'docs',
+      'README.md',
+      'LICENSE',
+      'THIRD_PARTY_NOTICES',
+      'package.json',
+      'tsconfig.json',
+    ].map((file) =>
+      cp(join(root, file), join(source, file), { recursive: true }),
+    ),
+    symlink(
+      join(root, 'node_modules'),
+      join(source, 'node_modules'),
+      'junction',
+    ),
+  ]);
+  const info = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
+  const full = npmPack(source, archives);
+  assert.ok(
+    full.size <= fullPackageSizeLimit,
+    `Full package is ${full.size} bytes (budget ${fullPackageSizeLimit})`,
+  );
+  assert.ok(
+    full.files.every(
+      ({ path }) => !path.endsWith('.node') && !path.endsWith('.map'),
+    ),
+    'The full package must exclude native binaries and source maps',
+  );
+  const webBundle = join(source, info.exports['./web'].default);
+  const webSize = gzipSync(await readFile(webBundle), { level: 9 }).length;
+  assert.ok(
+    webSize <= 550_000,
+    `Web bundle is ${webSize} gzip bytes (budget 550,000)`,
+  );
+
+  await buildMetadata(source, metadataSource, info);
+  const metadata = npmPack(metadataSource, archives);
+  assert.ok(
+    metadata.size <= metadataPackageSizeLimit,
+    `Metadata package is ${metadata.size} bytes ` +
+      `(budget ${metadataPackageSizeLimit})`,
+  );
+  const filenames = [full.filename, metadata.filename];
+  if (sourceMaps) {
+    filenames.push(packSourceMaps(source, workspace, archives, info.version));
+    filenames.push(await writeReleaseChecksums(archives));
+  }
+  await mkdir(destination, { recursive: true });
+  for (const filename of filenames) {
+    await copyFile(join(archives, filename), join(destination, filename));
+  }
+  return { full, metadata, webSize, filenames };
+}
+
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  const workspace = await mkdtemp(join(tmpdir(), 'iceberg-release-'));
+  const destination = resolve(process.argv[2] ?? 'release');
+  try {
+    const { full, metadata, webSize, filenames } = await packRelease({
+      workspace,
+      destination,
+      sourceMaps: true,
+    });
+    console.log(
+      `Full package ${full.size} bytes, metadata package ${metadata
+        .size} bytes, web bundle ${webSize} gzip bytes`,
+    );
+    for (const filename of filenames) {
+      console.log(join(destination, filename));
+    }
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+}

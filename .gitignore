@@ -1,0 +1,7 @@
+node_modules/
+dist/
+interop/target/
+benchmarks/rust/target/
+native/build/
+release/
+api-docs/

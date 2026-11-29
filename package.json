@@ -1,0 +1,238 @@
+{
+  "name": "iceberg-typescript",
+  "version": "0.1.0-rc.1",
+  "description": "Iceberg on Node, Bun, Deno, browsers & Cloudflare Workers",
+  "bin": {
+    "iceberg-ts": "./dist/cli.js",
+    "iceberg-typescript": "./dist/cli.js"
+  },
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.15",
+    "bun": ">=1.4.5",
+    "deno": ">=2.9.6"
+  },
+  "imports": {
+    "#package-metadata": "./package.json",
+    "#parquet-runtime/*": "./dist/*"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "workerd": "./dist/web/root.js",
+      "worker": "./dist/web/root.js",
+      "browser": "./dist/web/root.js",
+      "default": "./dist/index.js"
+    },
+    "./arrow": {
+      "types": "./dist/entrypoints/arrow.d.ts",
+      "workerd": "./dist/web/arrow.js",
+      "worker": "./dist/web/arrow.js",
+      "browser": "./dist/web/arrow.js",
+      "default": "./dist/entrypoints/arrow.js"
+    },
+    "./metadata": {
+      "types": "./dist/entrypoints/metadata.d.ts",
+      "default": "./dist/entrypoints/metadata.js"
+    },
+    "./manifests": {
+      "types": "./dist/entrypoints/manifests.d.ts",
+      "default": "./dist/entrypoints/manifests.js"
+    },
+    "./avro": {
+      "types": "./dist/entrypoints/avro.d.ts",
+      "default": "./dist/entrypoints/avro.js"
+    },
+    "./orc": {
+      "types": "./dist/entrypoints/orc.d.ts",
+      "default": "./dist/entrypoints/orc.js"
+    },
+    "./parquet": {
+      "types": "./dist/entrypoints/parquet.d.ts",
+      "default": "./dist/entrypoints/parquet.js"
+    },
+    "./s3": {
+      "types": "./dist/entrypoints/s3.d.ts",
+      "default": "./dist/entrypoints/s3.js"
+    },
+    "./gcs": {
+      "workerd": null,
+      "worker": null,
+      "browser": null,
+      "types": "./dist/entrypoints/gcs.d.ts",
+      "default": "./dist/entrypoints/gcs.js"
+    },
+    "./azure": {
+      "workerd": null,
+      "worker": null,
+      "browser": null,
+      "types": "./dist/entrypoints/azure.d.ts",
+      "default": "./dist/entrypoints/azure.js"
+    },
+    "./table": {
+      "types": "./dist/entrypoints/table.d.ts",
+      "default": "./dist/entrypoints/table.js"
+    },
+    "./rest": {
+      "types": "./dist/entrypoints/rest.d.ts",
+      "workerd": "./dist/web/rest.js",
+      "worker": "./dist/web/rest.js",
+      "browser": "./dist/web/rest.js",
+      "default": "./dist/entrypoints/rest.js"
+    },
+    "./sql": {
+      "types": "./dist/entrypoints/sql.d.ts",
+      "default": "./dist/entrypoints/sql.js"
+    },
+    "./maintenance": {
+      "types": "./dist/entrypoints/maintenance.d.ts",
+      "default": "./dist/entrypoints/maintenance.js"
+    },
+    "./zstd": {
+      "types": "./dist/entrypoints/zstd.d.ts",
+      "default": "./dist/entrypoints/zstd.js"
+    },
+    "./web": {
+      "types": "./dist/web/index.d.ts",
+      "default": "./dist/web/bundle.js"
+    },
+    "./basin": {
+      "types": "./dist/entrypoints/basin.d.ts",
+      "default": "./dist/entrypoints/basin.js"
+    },
+    "./glue": {
+      "types": "./dist/entrypoints/glue.d.ts",
+      "default": "./dist/entrypoints/glue.js"
+    },
+    "./scan": {
+      "types": "./dist/entrypoints/scan.d.ts",
+      "default": "./dist/entrypoints/scan.js"
+    },
+    "./expressions": {
+      "types": "./dist/entrypoints/expressions.d.ts",
+      "default": "./dist/entrypoints/expressions.js"
+    },
+    "./storage": {
+      "types": "./dist/entrypoints/storage.d.ts",
+      "default": "./dist/entrypoints/storage.js"
+    },
+    "./encryption": {
+      "types": "./dist/entrypoints/encryption.d.ts",
+      "default": "./dist/entrypoints/encryption.js"
+    },
+    "./r2": {
+      "types": "./dist/entrypoints/r2.d.ts",
+      "default": "./dist/entrypoints/r2.js"
+    },
+    "./puffin": {
+      "types": "./dist/entrypoints/puffin.d.ts",
+      "default": "./dist/entrypoints/puffin.js"
+    },
+    "./catalog-metadata": {
+      "types": "./dist/entrypoints/catalog-metadata.d.ts",
+      "default": "./dist/entrypoints/catalog-metadata.js"
+    },
+    "./variant": {
+      "types": "./dist/entrypoints/variant.d.ts",
+      "default": "./dist/entrypoints/variant.js"
+    }
+  },
+  "files": [
+    "THIRD_PARTY_NOTICES",
+    "docs/*.md",
+    "dist",
+    "!dist/**/*.js.map"
+  ],
+  "scripts": {
+    "ci": "node scripts/ci.mjs",
+    "build": "tsc -p tsconfig.json",
+    "build:web": "node scripts/build-web.mjs",
+    "build:package": "npm run build -- --sourceMap false && npm run build:web",
+    "prepack": "npm run build:package && node scripts/prepare-package.mjs",
+    "pack:release": "node scripts/pack-release.mjs",
+    "bench:go": "node benchmarks/run.mjs",
+    "bench:rust": "node benchmarks/rust/run.mjs",
+    "lint": "npm run lint:code && npm run lint:lines && npm run lint:names",
+    "lint:names": "node scripts/check-names.mjs",
+    "lint:code": "oxlint .",
+    "lint:lines": "node scripts/check-line-length.mjs",
+    "pretest": "npm run lint && npm run lint:types -- --build",
+    "test": "npm run test:types && node --test \"test/**/*.test.mjs\"",
+    "lint:types": "node scripts/check-types.mjs",
+    "test:types": "tsc -p test/types/tsconfig.json",
+    "test:package": "node scripts/test-package.mjs",
+    "pretest:catalogs": "npm run build",
+    "test:catalogs": "node --test interop/rest-catalogs.test.mjs",
+    "pretest:catalogs:cloud": "npm run build",
+    "test:catalogs:cloud": "node --test interop/cloud-catalogs.test.mjs",
+    "pretest:cloud-wire": "npm run build",
+    "test:cloud-wire": "node --test interop/cloud-catalog-wire.test.mjs",
+    "pretest:engines": "npm run build",
+    "test:engines": "node --test interop/engine-guides.test.mjs",
+    "pretest:platforms": "npm run build",
+    "test:platforms": "node --test \"interop/platforms/*.test.mjs\"",
+    "pretest:platforms:azurite": "npm run build",
+    "test:platforms:azurite": "node interop/platforms/azurite.mjs",
+    "test:java": "npm run ci -- java",
+    "pretest:verification": "npm run build",
+    "test:verification": "node --test interop/verification.mjs",
+    "pretest:web": "npm run build",
+    "test:web": "npm run build:web && node --test test/web/integration.mjs",
+    "docs:api": "node scripts/build-api-docs.mjs"
+  },
+  "dependencies": {
+    "@noble/ciphers": "^2.4.0"
+  },
+  "peerDependencies": {
+    "@aws-sdk/client-s3": "^3.1175.0",
+    "@aws-sdk/credential-provider-node": "^3.972.98",
+    "@smithy/hash-node": "^4.5.2",
+    "@smithy/protocol-http": "^5.6.2",
+    "@smithy/signature-v4": "^5.7.5",
+    "apache-arrow": "^21.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@aws-sdk/client-s3": {
+      "optional": true
+    },
+    "@aws-sdk/credential-provider-node": {
+      "optional": true
+    },
+    "@smithy/hash-node": {
+      "optional": true
+    },
+    "@smithy/protocol-http": {
+      "optional": true
+    },
+    "@smithy/signature-v4": {
+      "optional": true
+    },
+    "apache-arrow": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@aws-sdk/client-s3": "3.1175.0",
+    "@aws-sdk/credential-provider-node": "3.972.98",
+    "@noble/hashes": "2.4.0",
+    "@smithy/hash-node": "4.5.2",
+    "@smithy/protocol-http": "5.6.2",
+    "@smithy/signature-v4": "5.7.5",
+    "@types/node": "22.20.5",
+    "apache-arrow": "21.2.0",
+    "brotli": "2.1.0",
+    "buffer": "6.0.3",
+    "esbuild": "0.28.2",
+    "miniflare": "4.20260730.0",
+    "oxlint": "1.95.0",
+    "pako": "3.0.3",
+    "pg": "8.23.1",
+    "playwright-core": "1.65.1",
+    "rollup": "4.68.8",
+    "rollup-plugin-dts": "6.5.1",
+    "terser": "5.44.1",
+    "typedoc": "0.28.20",
+    "typescript": "5.9.3"
+  }
+}

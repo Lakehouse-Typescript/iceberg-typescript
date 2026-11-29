@@ -1,0 +1,101 @@
+import type { BigIntStats } from 'node:fs';
+import { lstatSync, realpathSync, unlinkSync } from 'node:fs';
+import { lstat, opendir, realpath } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { literalHadoopPath } from '../data-location.js';
+import type { ListedFile } from '../file-io.js';
+import { isMissingFile, localPath, readLocal } from './path.js';
+
+function fileVersion(stats: BigIntStats): string {
+  return `${stats.dev}/${stats.ino}/${stats.size}/${stats.mtimeNs}/${stats
+    .ctimeNs}`;
+}
+
+async function* listDirectory(
+  path: string,
+  signal?: AbortSignal,
+): AsyncGenerator<ListedFile, void, unknown> {
+  signal?.throwIfAborted();
+  try {
+    for await (const entry of await opendir(path)) {
+      signal?.throwIfAborted();
+      if (entry.name.startsWith('.')) {
+        continue;
+      }
+      const child = join(path, entry.name);
+      if (entry.isDirectory()) {
+        if (
+          (await realpath(child).catch((error: unknown) => {
+            if (!isMissingFile(error)) {
+              throw error;
+            }
+          })) === child
+        ) {
+          yield* listDirectory(child, signal);
+        }
+      } else if (entry.isFile()) {
+        const stats = await lstat(child, { bigint: true }).catch(
+          (error: unknown) => {
+            if (!isMissingFile(error)) {
+              throw error;
+            }
+          },
+        );
+        if (stats?.isFile()) {
+          yield {
+            path: pathToFileURL(child).href,
+            lastModifiedMs: Number(stats.mtimeMs),
+            ...(!process.versions.deno && { version: fileVersion(stats) }),
+          };
+        }
+      }
+    }
+  } catch (error) {
+    if (!isMissingFile(error)) {
+      throw error;
+    }
+  }
+}
+
+export async function* listLocalFiles(
+  location: string,
+  signal?: AbortSignal,
+): AsyncGenerator<ListedFile, void, unknown> {
+  signal?.throwIfAborted();
+  const path = await readLocal(location, (name) => realpath(name)).catch(
+    (error: unknown) => {
+      if (!isMissingFile(error)) {
+        throw error;
+      }
+    },
+  );
+  if (path !== undefined) {
+    yield* listDirectory(path, signal);
+  }
+}
+
+export async function deleteUnchangedLocalFile(
+  file: ListedFile,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  signal?.throwIfAborted();
+  const path = resolve(literalHadoopPath(file.path) ?? localPath(file.path));
+  try {
+    const stats = lstatSync(path, { bigint: true });
+    if (
+      !stats.isFile() ||
+      fileVersion(stats) !== file.version ||
+      realpathSync(path) !== path
+    ) {
+      return false;
+    }
+    unlinkSync(path);
+    return true;
+  } catch (error) {
+    if (isMissingFile(error)) {
+      return false;
+    }
+    throw error;
+  }
+}

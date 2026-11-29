@@ -1,0 +1,111 @@
+import type { UpgradeFormatVersion } from '../../../metadata/values.js';
+import type {
+  AppendFilesOptions, DataFiles, ManifestPaths,
+} from '../../../write/append/index.js';
+import type { TableIdentifier } from '../../types.js';
+import type { CompactOptions } from '../../../maintenance/compact.js';
+import type {
+  DeleteOptions, PositionDelete, PositionDeleteOptions, RowDeleteOptions,
+} from '../../../write/delete/index.js';
+import type { EqualityDeleteOptions } from '../../../write/delete/equality.js';
+import type { ColumnReference } from '../../../metadata/fields.js';
+import type {
+  FileDelta, RewriteFilesOptions, RowDeltaOptions,
+} from '../../../write/file-delta/index.js';
+import type { IcebergTable } from '../../../table/iceberg-table.js';
+import type { PartitionFieldInput, Schema, SortField }
+  from '../../../metadata/index.js';
+import type { MergeOptions } from '../../../write/merge/index.js';
+import type { OverwriteFilesOptions } from '../../../write/overwrite-files.js';
+import type { Predicate } from '../../../predicate/index.js';
+import type {
+  RewriteManifestsOptions,
+} from '../../../maintenance/rewrite-manifests.js';
+import type { RewritePositionDeleteFilesOptions }
+  from '../../../maintenance/rewrite-position-deletes.js';
+import type { ConvertEqualityDeletesOptions }
+  from '../../../maintenance/convert-equality-deletes.js';
+import type { SchemaEdit } from '../../../schema-update/index.js';
+import type { RowUpdate, UpdateOptions } from '../../../write/update.js';
+import type { SnapshotWriteOptions } from '../../../write/control.js';
+import type {
+  AppendOptions, ReplacePartitionsOptions, Rows,
+} from '../../../write/index.js';
+
+interface TransactionMetadataEdits {
+  updateSchema(schema: Schema | SchemaEdit): void;
+  updateProperties(
+    updates: Record<string, string>,
+    removals?: readonly string[],
+  ): void;
+  updatePartitionSpec(
+    fields: readonly PartitionFieldInput[],
+    settings?: Pick<SnapshotWriteOptions, 'transformResolver'>,
+  ): void;
+  updateSortOrder(
+    fields: readonly SortField[],
+    settings?: Pick<SnapshotWriteOptions, 'transformResolver'>,
+  ): void;
+  upgrade(formatVersion: UpgradeFormatVersion): void;
+}
+
+interface TransactionWrites {
+  append(rows: Rows, options?: AppendOptions): Promise<void>;
+  appendFiles(files: DataFiles, options?: AppendFilesOptions): Promise<void>;
+  appendManifests(
+    manifests: ManifestPaths,
+    options?: AppendFilesOptions,
+  ): Promise<void>;
+  overwriteFiles(
+    where: Predicate,
+    files: DataFiles,
+    options?: OverwriteFilesOptions,
+  ): Promise<void>;
+  rowDelta(files: FileDelta, options?: RowDeltaOptions): Promise<void>;
+  rewriteFiles(files: FileDelta, options?: RewriteFilesOptions): Promise<void>;
+  replacePartitions(
+    rows: Rows,
+    options?: ReplacePartitionsOptions,
+  ): Promise<void>;
+  deleteWhere(where: Predicate, options?: RowDeleteOptions): Promise<void>;
+  removeFiles(
+    paths: Iterable<string, unknown, unknown>,
+    options?: DeleteOptions,
+  ): Promise<void>;
+  removeDanglingDeletes(options?: DeleteOptions): Promise<void>;
+  deletePositions(
+    input: Iterable<PositionDelete, unknown, unknown>,
+    options?: PositionDeleteOptions,
+  ): Promise<void>;
+  deleteEqual(
+    columns: readonly ColumnReference[],
+    rows: Rows,
+    options?: EqualityDeleteOptions,
+  ): Promise<void>;
+  updateWhere(
+    where: Predicate,
+    update: RowUpdate,
+    options?: UpdateOptions,
+  ): Promise<void>;
+  mergeInto(rows: Rows, options?: MergeOptions): Promise<void>;
+}
+
+interface TransactionMaintenance {
+  compact(options?: CompactOptions): Promise<void>;
+  rewritePositionDeleteFiles(
+    options?: RewritePositionDeleteFilesOptions,
+  ): Promise<void>;
+  convertEqualityDeletes(
+    options?: ConvertEqualityDeletesOptions,
+  ): Promise<void>;
+  rewriteManifests(options?: RewriteManifestsOptions): Promise<void>;
+}
+
+export interface RestTransaction<Location extends string | undefined = string>
+  extends TransactionMetadataEdits, TransactionWrites, TransactionMaintenance {
+  readonly table: IcebergTable<Location>;
+}
+
+export interface RestMultiTableTransaction {
+  table(identifier: TableIdentifier): RestTransaction;
+}

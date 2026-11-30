@@ -59,13 +59,16 @@ export interface PositionedRow {
   row: Row;
 }
 
-export function scanRows<TRow extends object = Row>(
+export function scanRows<
+  TRow extends object = Row,
+  TOutput extends object = TRow,
+>(
   io: FileIO,
   metadata: TableMetadata,
   options: ScanOptions<TRow> = {},
   tasks?: readonly FileScanTask[],
-): RowStream {
-  return scanRowsForPlan(
+): RowStream<TOutput> {
+  return scanRowsForPlan<TRow, TOutput>(
     io,
     metadata,
     options,
@@ -77,13 +80,16 @@ export function scanRows<TRow extends object = Row>(
  * Scans a subset of a plan produced internally from the selected snapshot's
  * manifests.
  */
-export function scanRowsFromSnapshotTasks<TRow extends object = Row>(
+export function scanRowsFromSnapshotTasks<
+  TRow extends object = Row,
+  TOutput extends object = TRow,
+>(
   io: FileIO,
   metadata: TableMetadata,
   options: ScanOptions<TRow>,
   tasks: readonly FileScanTask[],
-): RowStream {
-  return scanRowsForPlan(
+): RowStream<TOutput> {
+  return scanRowsForPlan<TRow, TOutput>(
     io,
     metadata,
     options,
@@ -94,29 +100,35 @@ export function scanRowsFromSnapshotTasks<TRow extends object = Row>(
   );
 }
 
-function scanRowsForPlan(
+function scanRowsForPlan<
+  TRow extends object,
+  TOutput extends object,
+>(
   io: FileIO,
   metadata: TableMetadata,
-  options: ScanOptions<object>,
+  options: ScanOptions<TRow>,
   plan: ScanResultPlan,
-): RowStream {
+): RowStream<TOutput> {
   return cancellableScan(options, (settings) =>
-    streamScanRows(settings, (output) =>
+    streamScanRows<TRow, TOutput>(settings, (output) =>
       scanResult(io, metadata, settings, output, plan),
     ),
   );
 }
 
-export function scanRowBatches<TRow extends object = Row>(
+export function scanRowBatches<
+  TRow extends object = Row,
+  TOutput extends object = TRow,
+>(
   io: FileIO,
   metadata: TableMetadata,
   options: RowBatchScanOptions<TRow> = {},
   tasks?: readonly FileScanTask[],
-): RowBatchStream {
+): RowBatchStream<TOutput> {
   return cancellableScan(
     options,
     (settings) =>
-      streamScanRowBatches(settings, (output) =>
+      streamScanRowBatches<TRow, TOutput>(settings, (output) =>
         scanResult(io, metadata, settings, output, { tasks }),
       ),
   );

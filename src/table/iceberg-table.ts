@@ -208,24 +208,33 @@ export class IcebergTable<Location extends string | undefined = string> {
   scan<TRow extends object = Row>(
     options: ColumnScanOptions<TRow> = {},
     tasks?: readonly FileScanTask[],
-  ): IcebergTableScan<TRow, ColumnScanOptions<TRow>> {
+  ): IcebergTableScan<TRow, ColumnScanOptions<TRow>, TRow> {
     return new IcebergTableScan({
-      rows: (settings) => this.scanRows(settings, tasks),
-      rowBatches: (settings) => this.scanRowBatches(settings, tasks),
+      rows: <TOutput extends object = TRow>(
+        settings: ColumnScanOptions<TRow>,
+      ) =>
+        this.scanRows<TRow, TOutput>(settings, tasks),
+      rowBatches: <TOutput extends object = TRow>(
+        settings: ColumnScanOptions<TRow>,
+      ) =>
+        this.scanRowBatches<TRow, TOutput>(settings, tasks),
       columns: (settings) => this.scanColumns(settings, tasks),
       planFiles: (settings) => this.planFiles(settings),
       planTasks: (settings) => this.planTasks(settings),
     }, options);
   }
 
-  private scanRows<TRow extends object = Row>(
+  private scanRows<
+    TRow extends object = Row,
+    TOutput extends object = TRow,
+  >(
     options: ScanOptions<TRow> = {},
     tasks?: readonly FileScanTask[],
-  ): RowStream {
+  ): RowStream<TOutput> {
     return deferredRead(
       options,
       async (settings) =>
-        (await import('../scan/index.js')).scanRows<TRow>(
+        (await import('../scan/index.js')).scanRows<TRow, TOutput>(
           this.io,
           this.state,
           settings,
@@ -235,14 +244,17 @@ export class IcebergTable<Location extends string | undefined = string> {
     );
   }
 
-  scanRowBatches<TRow extends object = Row>(
+  scanRowBatches<
+    TRow extends object = Row,
+    TOutput extends object = TRow,
+  >(
     options: RowBatchScanOptions<TRow> = {},
     tasks?: readonly FileScanTask[],
-  ): RowBatchStream {
+  ): RowBatchStream<TOutput> {
     return deferredRead(
       options,
       async (settings) =>
-        (await import('../scan/index.js')).scanRowBatches<TRow>(
+        (await import('../scan/index.js')).scanRowBatches<TRow, TOutput>(
           this.io,
           this.state,
           settings,

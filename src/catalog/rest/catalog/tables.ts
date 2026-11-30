@@ -388,7 +388,7 @@ export abstract class CatalogTables extends CatalogConnection {
   scanRowBatches<TRow extends object = Row>(
     id: TableIdentifier,
     options?: RestBatchScanOptions<TRow>,
-  ): RowBatchStream {
+  ): RowBatchStream<TRow> {
     return this.tableReader(id).scanRowBatches<TRow>(options);
   }
 

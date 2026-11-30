@@ -25,10 +25,17 @@ export function cancellableScan<
   );
 }
 
-export function streamScanRows(
-  options: ScanOptions<object>,
+export function streamScanRows<
+  TFilter extends object = Row,
+  TOutput extends object = TFilter,
+>(
+  options: ScanOptions<TFilter>,
   open: <T>(output: ScanOutput<T>) => AsyncGenerator<T, void, unknown>,
-): RowStream {
+): RowStream<TOutput>;
+export function streamScanRows<TFilter extends object = Row>(
+  options: ScanOptions<TFilter>,
+  open: <T>(output: ScanOutput<T>) => AsyncGenerator<T, void, unknown>,
+): RowStream<object> {
   if (options.filter) {
     return open(rowScanOutput);
   }
@@ -40,10 +47,17 @@ export function streamScanRows(
   );
 }
 
-export async function* streamScanRowBatches(
-  { batchSize = 16_384, signal }: RowBatchScanOptions<object>,
+export function streamScanRowBatches<
+  TFilter extends object = Row,
+  TOutput extends object = TFilter,
+>(
+  options: RowBatchScanOptions<TFilter>,
   open: <T>(output: ScanOutput<T>) => AsyncGenerator<T, void, unknown>,
-): RowBatchStream {
+): RowBatchStream<TOutput>;
+export async function* streamScanRowBatches<TFilter extends object = Row>(
+  { batchSize = 16_384, signal }: RowBatchScanOptions<TFilter>,
+  open: <T>(output: ScanOutput<T>) => AsyncGenerator<T, void, unknown>,
+): RowBatchStream<object> {
   checkBatchSize(batchSize);
   signal?.throwIfAborted();
   const output = batchedRowsOutput();

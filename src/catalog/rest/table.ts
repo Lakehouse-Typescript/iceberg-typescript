@@ -30,39 +30,55 @@ export class RestTableReader {
     options: RestBatchScanOptions<TRow> = {},
   ): TableScan<TRow, RestBatchScanOptions<TRow>> {
     return new TableScan({
-      rows: (settings) => this.scanRows(settings),
-      rowBatches: (settings) => this.scanRowBatches(settings),
+      rows: <TOutput extends object = TRow>(
+        settings: RestBatchScanOptions<TRow>,
+      ) => this.scanRows<TRow, TOutput>(settings),
+      rowBatches: <TOutput extends object = TRow>(
+        settings: RestBatchScanOptions<TRow>,
+      ) => this.scanRowBatches<TRow, TOutput>(settings),
       columns: (settings) => this.scanColumns(settings),
     }, options);
   }
 
-  private scanRows<TRow extends object = Row>(
+  private scanRows<
+    TRow extends object = Row,
+    TOutput extends object = TRow,
+  >(
     options: RestScanOptions<TRow> = {},
-  ): RowStream {
+  ): RowStream<TOutput> {
     return deferredRead(
       options,
       async (settings) => {
         const { streamScanRows } = await import('../../scan/index.js');
         const read = this.#read;
-        return streamScanRows(settings, async function* (output) {
-          yield* await read(settings, () => output);
-        });
+        return streamScanRows<TRow, TOutput>(
+          settings,
+          async function* <T>(output: ScanOutput<T>) {
+            yield* await read(settings, () => output);
+          },
+        );
       },
       scanNeedsCancellation(options),
     );
   }
 
-  scanRowBatches<TRow extends object = Row>(
+  scanRowBatches<
+    TRow extends object = Row,
+    TOutput extends object = TRow,
+  >(
     options: RestBatchScanOptions<TRow> = {},
-  ): RowBatchStream {
+  ): RowBatchStream<TOutput> {
     return deferredRead(
       options,
       async (settings) => {
         const { streamScanRowBatches } = await import('../../scan/index.js');
         const read = this.#read;
-        return streamScanRowBatches(settings, async function* (output) {
-          yield* await read(settings, () => output);
-        });
+        return streamScanRowBatches<TRow, TOutput>(
+          settings,
+          async function* <T>(output: ScanOutput<T>) {
+            yield* await read(settings, () => output);
+          },
+        );
       },
       scanNeedsCancellation(options),
     );

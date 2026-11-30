@@ -10,6 +10,9 @@ import { decodeParquetFile } from 'iceberg-typescript/parquet';
 import { openPuffin } from 'iceberg-typescript/puffin';
 
 type Expect<T extends true> = T;
+type OutputRow<T> = T extends AsyncIterable<
+  infer TOutput extends object, unknown, unknown
+> ? TOutput : never;
 type IsUnknown<T> = 0 extends 1 & T ? false : unknown extends T ? true : false;
 
 type ScanResult = Awaited<ReturnType<ReturnType<IcebergTable['scan']>['next']>>;
@@ -27,22 +30,32 @@ export function typedScanFilters() {
   ];
 }
 
-export function typedScanOutputs() {
+export async function typedScanOutputs() {
   const scan = typedTable.scan<TypedRow>({
     filter: (row) => row.id > 0,
-  }).select(['id']);
-  const iterable: AsyncIterable<Row, unknown, unknown> = scan;
-  const next: Promise<IteratorResult<Row, unknown>> = scan.next();
-  const rows: AsyncGenerator<Row, unknown, unknown> = scan.rows();
-  const batches: AsyncGenerator<Row[], void, unknown> =
+  }).select(['id']).filter((row) => row.name !== null);
+  const iterable: AsyncIterable<{ id: number }, unknown, unknown> = scan;
+  const next: Promise<IteratorResult<{ id: number }, unknown>> = scan.next();
+  const rows: AsyncGenerator<{ id: number }, unknown, unknown> = scan.rows();
+  const batches: AsyncGenerator<{ id: number }[], void, unknown> =
     scan.rowBatches();
-  const directBatches: AsyncGenerator<Row[], void, unknown> =
+  const fullRows: AsyncGenerator<TypedRow, unknown, unknown> =
+    typedTable.scan<TypedRow>().rows();
+  const directBatches: AsyncGenerator<TypedRow[], void, unknown> =
     typedTable.scanRowBatches<TypedRow>();
   const appends: AsyncGenerator<Row, unknown, unknown> =
     typedTable.scanAppends<TypedRow>();
-  // @ts-expect-error The filter type does not infer the returned row shape.
-  const typedRows: AsyncGenerator<TypedRow, unknown, unknown> = scan.rows();
-  return [iterable, next, rows, batches, directBatches, appends, typedRows];
+  type Projected = OutputRow<typeof scan>;
+  const projectionOnlyHasId: Expect<
+    'id' extends keyof Projected ? true : false
+  > = true;
+  const projectionOmitsName: Expect<
+    'name' extends keyof Projected ? false : true
+  > = true;
+  return [
+    iterable, next, rows, batches, fullRows, directBatches, appends,
+    projectionOnlyHasId, projectionOmitsName,
+  ];
 }
 
 const eventSchema = defineSchema([
@@ -55,10 +68,59 @@ export function schemaDerivedScanTypes() {
   const scan = typedTable.scan<EventRow>({
     filter: (row) => row.id >= 10n,
   }).select(['id', 'message']);
-  const rows: AsyncGenerator<Row, unknown, unknown> = scan.rows();
-  // @ts-expect-error Scan outputs stay generic after projection.
-  const typedRows: AsyncGenerator<EventRow, unknown, unknown> = scan.rows();
-  return [rows, typedRows];
+  const projectedEvent = {
+    id: 10n,
+    message: 'hello',
+  } satisfies { id: bigint; message?: string | null };
+  const rows: AsyncGenerator<
+    { id: bigint; message?: string | null },
+    unknown,
+    unknown
+  > = scan.rows();
+  const batches: AsyncGenerator<
+    { id: bigint; message?: string | null }[],
+    void,
+    unknown
+  > = scan.rowBatches();
+  const planned = scan.where({ op: 'gte', column: 'id', value: 10n })
+    .planFiles();
+  return [rows, batches, planned, projectedEvent];
+}
+
+type NestedRow = {
+  id: number;
+  profile?: { name: string; city: string; zip: number };
+  scores: { label: string; value: number }[];
+  attributes: Map<string, { enabled: boolean; note: string }>;
+  'source.name': string;
+};
+
+export function projectedScanTypes() {
+  const table = typedTable;
+  const nested = table.scan<NestedRow>().select(['profile.city']);
+  const nestedRows: AsyncGenerator<
+    { profile?: { city: string } }, unknown, unknown
+  > = nested.rows();
+  const list = table.scan<NestedRow>()
+    .select(['scores.element.label']);
+  const listRows: AsyncGenerator<
+    { scores: { label: string }[] }, unknown, unknown
+  > = list.rows();
+  const map = table.scan<NestedRow>()
+    .select(['attributes.value.enabled']);
+  const mapRows: AsyncGenerator<
+    { attributes: Map<string, { enabled: boolean }> }, unknown, unknown
+  > = map.rows();
+  const dotted = table.scan<NestedRow>().select(['source.name']);
+  const dottedRows: AsyncGenerator<
+    { 'source.name': string }, unknown, unknown
+  > = dotted.rows();
+  const changedSelection = table.scan<NestedRow>()
+    .withOptions({ columns: ['id'] });
+  const changedRows: AsyncGenerator<
+    { id: number }, unknown, unknown
+  > = changedSelection.rows();
+  return [nestedRows, listRows, mapRows, dottedRows, changedRows];
 }
 
 type ArrowRow = NonNullable<ReturnType<ArrowBatch['get']>>;

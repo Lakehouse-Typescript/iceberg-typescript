@@ -2,6 +2,7 @@ import type { ColumnReference } from '../metadata/fields.js';
 import type { LongLike } from '../metadata/index.js';
 import type { Row, RowBatchStream, RowStream } from '../rows/index.js';
 import type { Predicate } from '../predicate/index.js';
+import type { ProjectedRow } from './projection-types.js';
 import type { ColumnBatch } from './output.js';
 import type {
   ColumnScanOptions,
@@ -14,8 +15,10 @@ export interface TableScanExecutor<
   TRow extends object,
   Options extends ColumnScanOptions<TRow>,
 > {
-  rows(options: Options): RowStream;
-  rowBatches(options: Options): RowBatchStream;
+  rows<TOutput extends object = TRow>(options: Options): RowStream<TOutput>;
+  rowBatches<TOutput extends object = TRow>(
+    options: Options,
+  ): RowBatchStream<TOutput>;
   columns(options: Options): AsyncGenerator<ColumnBatch, void, unknown>;
 }
 
@@ -27,6 +30,23 @@ export interface PlannedTableScanExecutor<
   planTasks(options: PlanTasksOptions): Promise<FileScanTask[][]>;
 }
 
+type ScanFactory<
+  TRow extends object,
+  Options extends ColumnScanOptions<TRow>,
+  Executor extends TableScanExecutor<TRow, Options>,
+> = <TOutput extends object>(
+  options: Options,
+) => TableScan<TRow, Options, TOutput, Executor>;
+
+type ScanOutputForOptions<TRow extends object, Current, Patch> =
+  'columns' extends keyof Patch
+    ? Patch extends { columns: infer Columns }
+      ? Columns extends readonly ColumnReference[]
+        ? ProjectedRow<TRow, Columns>
+        : Columns extends undefined ? TRow : Row
+      : Row
+    : Current;
+
 /**
  * An immutable scan configuration that can be iterated as rows or executed
  * with another scan output.
@@ -34,20 +54,31 @@ export interface PlannedTableScanExecutor<
 export class TableScan<
   TRow extends object = Row,
   Options extends ColumnScanOptions<TRow> = ColumnScanOptions<TRow>,
-> implements AsyncIterable<Row, unknown, unknown> {
+  TOutput extends object = TRow,
+  Executor extends TableScanExecutor<TRow, Options> =
+    TableScanExecutor<TRow, Options>,
+> implements AsyncIterable<TOutput, unknown, unknown> {
   protected readonly settings: Options;
-  private iterator: RowStream | undefined;
+  private iterator: RowStream<TOutput> | undefined;
   private iteratorFinished = false;
+  private readonly createScan: ScanFactory<TRow, Options, Executor>;
 
   constructor(
-    protected readonly executor: TableScanExecutor<TRow, Options>,
+    protected readonly executor: Executor,
     options: Options,
+    createScan?: ScanFactory<TRow, Options, Executor>,
   ) {
     this.settings = copyOptions(options);
+    this.createScan = createScan ?? (
+      <TNextOutput extends object>(next: Options) =>
+        new TableScan<TRow, Options, TNextOutput, Executor>(executor, next)
+    );
   }
 
-  protected copy(options: Options): TableScan<TRow, Options> {
-    return new TableScan(this.executor, options);
+  protected copy<TNextOutput extends object = TOutput>(
+    options: Options,
+  ): TableScan<TRow, Options, TNextOutput, Executor> {
+    return this.createScan<TNextOutput>(options);
   }
 
   protected nextOptions(
@@ -68,17 +99,28 @@ export class TableScan<
     return copyOptions(updated);
   }
 
-  withOptions(options: Partial<Options>): TableScan<TRow, Options> {
-    return this.copy(this.nextOptions(options));
+  withOptions<const Patch extends Partial<Options>>(
+    options: Patch,
+  ): TableScan<
+    TRow,
+    Options,
+    ScanOutputForOptions<TRow, TOutput, Patch>,
+    Executor
+  > {
+    return this.copy<ScanOutputForOptions<TRow, TOutput, Patch>>(
+      this.nextOptions(options),
+    );
   }
 
   /** Select the fields returned by the scan. */
-  select(columns: readonly ColumnReference[]): TableScan<TRow, Options> {
-    return this.withScanOptions({ columns });
+  select<const Columns extends readonly ColumnReference[]>(
+    columns: Columns,
+  ): TableScan<TRow, Options, ProjectedRow<TRow, Columns>, Executor> {
+    return this.withScanOptions<ProjectedRow<TRow, Columns>>({ columns });
   }
 
   /** Add a predicate to the scan. Repeated calls combine with `and`. */
-  where(predicate: Predicate): TableScan<TRow, Options> {
+  where(predicate: Predicate): TableScan<TRow, Options, TOutput, Executor> {
     const current = this.settings.where;
     return this.withScanOptions({
       where: current
@@ -88,7 +130,9 @@ export class TableScan<
   }
 
   /** Add a row callback to the scan. Repeated calls combine with `and`. */
-  filter(predicate: (row: TRow) => boolean): TableScan<TRow, Options> {
+  filter(
+    predicate: (row: TRow) => boolean,
+  ): TableScan<TRow, Options, TOutput, Executor> {
     const current = this.settings.filter;
     return this.withScanOptions({
       filter: current
@@ -98,44 +142,48 @@ export class TableScan<
   }
 
   /** Set the maximum number of visible rows. */
-  limit(limit: LongLike): TableScan<TRow, Options> {
+  limit(limit: LongLike): TableScan<TRow, Options, TOutput, Executor> {
     return this.withScanOptions({ limit });
   }
 
   /** Set the maximum number of rows in each batch output. */
-  batchSize(batchSize: number): TableScan<TRow, Options> {
+  batchSize(batchSize: number): TableScan<TRow, Options, TOutput, Executor> {
     return this.withScanOptions({ batchSize });
   }
 
   /** Select a snapshot by ID. */
-  useSnapshot(snapshotId: LongLike): TableScan<TRow, Options> {
+  useSnapshot(
+    snapshotId: LongLike,
+  ): TableScan<TRow, Options, TOutput, Executor> {
     return this.withScanOptions({ snapshotId }, 'snapshot');
   }
 
   /** Select a branch or tag by name. */
-  useRef(ref: string): TableScan<TRow, Options> {
+  useRef(ref: string): TableScan<TRow, Options, TOutput, Executor> {
     return this.withScanOptions({ ref }, 'ref');
   }
 
   /** Select the table version visible at a timestamp. */
   asOf(asOf: NonNullable<ScanOptions<TRow>['asOf']>):
-    TableScan<TRow, Options> {
+    TableScan<TRow, Options, TOutput, Executor> {
     return this.withScanOptions({ asOf }, 'asOf');
   }
 
   /** Set whether column names are resolved with exact case. */
-  caseSensitive(caseSensitive: boolean): TableScan<TRow, Options> {
+  caseSensitive(
+    caseSensitive: boolean,
+  ): TableScan<TRow, Options, TOutput, Executor> {
     return this.withScanOptions({ caseSensitive });
   }
 
   /** Return the configured row stream. */
-  rows(): RowStream {
-    return this.executor.rows(this.settings);
+  rows(): RowStream<TOutput> {
+    return this.executor.rows<TOutput>(this.settings);
   }
 
   /** Return batches of row objects. */
-  rowBatches(): RowBatchStream {
-    return this.executor.rowBatches(this.settings);
+  rowBatches(): RowBatchStream<TOutput> {
+    return this.executor.rowBatches<TOutput>(this.settings);
   }
 
   /** Return batches organized by column. */
@@ -143,18 +191,28 @@ export class TableScan<
     return this.executor.columns(this.settings);
   }
 
-  private rowIterator(): RowStream {
+  private rowIterator(): RowStream<TOutput> {
     return (this.iterator ??= this.rows());
   }
 
   protected withScanOptions(
     options: Partial<ColumnScanOptions<TRow>>,
     selection?: 'snapshot' | 'ref' | 'asOf',
-  ): TableScan<TRow, Options> {
-    return this.copy(this.nextOptions(options, selection));
+  ): TableScan<TRow, Options, TOutput, Executor>;
+  protected withScanOptions<TNextOutput extends object>(
+    options: Partial<ColumnScanOptions<TRow>>,
+    selection?: 'snapshot' | 'ref' | 'asOf',
+  ): TableScan<TRow, Options, TNextOutput, Executor>;
+  protected withScanOptions<TNextOutput extends object = TOutput>(
+    options: Partial<ColumnScanOptions<TRow>>,
+    selection?: 'snapshot' | 'ref' | 'asOf',
+  ): TableScan<TRow, Options, TNextOutput, Executor> {
+    return this.copy<TNextOutput>(this.nextOptions(options, selection));
   }
 
-  async next(...args: [] | [unknown]): Promise<IteratorResult<Row, unknown>> {
+  async next(
+    ...args: [] | [unknown]
+  ): Promise<IteratorResult<TOutput, unknown>> {
     if (this.iteratorFinished) {
       return { done: true, value: undefined };
     }
@@ -168,13 +226,15 @@ export class TableScan<
     }
   }
 
-  async return(...args: [] | [unknown]): Promise<IteratorResult<Row, unknown>> {
+  async return(
+    ...args: [] | [unknown]
+  ): Promise<IteratorResult<TOutput, unknown>> {
     const result = await this.rowIterator().return(args[0]);
     this.iteratorFinished = result.done === true;
     return result;
   }
 
-  async throw(error?: unknown): Promise<IteratorResult<Row, unknown>> {
+  async throw(error?: unknown): Promise<IteratorResult<TOutput, unknown>> {
     try {
       const result = await this.rowIterator().throw(error);
       this.iteratorFinished = result.done === true;
@@ -185,12 +245,36 @@ export class TableScan<
     }
   }
 
-  [Symbol.asyncIterator](): AsyncIterator<Row, unknown, unknown> {
+  [Symbol.asyncIterator](): AsyncIterator<TOutput, unknown, unknown> {
     if (this.iteratorFinished) {
       this.iterator = undefined;
       this.iteratorFinished = false;
     }
     return this;
+  }
+
+  /** Plan data and delete files for an Iceberg table scan. */
+  planFiles(
+    this: TableScan<
+      TRow,
+      Options,
+      TOutput,
+      PlannedTableScanExecutor<TRow, Options>
+    >,
+  ): Promise<FileScanTask[]> {
+    return this.executor.planFiles(this.settings);
+  }
+
+  /** Plan files and group them by estimated read cost. */
+  planTasks(
+    this: TableScan<
+      TRow,
+      Options,
+      TOutput,
+      PlannedTableScanExecutor<TRow, Options>
+    >,
+  ): Promise<FileScanTask[][]> {
+    return this.executor.planTasks(this.settings);
   }
 }
 
@@ -198,93 +282,26 @@ export class TableScan<
 export class IcebergTableScan<
   TRow extends object = Row,
   Options extends ColumnScanOptions<TRow> = ColumnScanOptions<TRow>,
-> extends TableScan<TRow, Options> {
+  TOutput extends object = TRow,
+> extends TableScan<
+  TRow,
+  Options,
+  TOutput,
+  PlannedTableScanExecutor<TRow, Options>
+> {
   constructor(
-    private readonly plannedExecutor:
-      PlannedTableScanExecutor<TRow, Options>,
+    plannedExecutor: PlannedTableScanExecutor<TRow, Options>,
     options: Options,
   ) {
-    super(plannedExecutor, options);
-  }
-
-  private update(
-    options: Partial<Options> | Partial<ColumnScanOptions<TRow>>,
-    selection?: 'snapshot' | 'ref' | 'asOf',
-  ): IcebergTableScan<TRow, Options> {
-    return new IcebergTableScan(
-      this.plannedExecutor,
-      this.nextOptions(options, selection),
+    super(
+      plannedExecutor,
+      options,
+      <TNextOutput extends object>(nextOptions: Options) =>
+        new IcebergTableScan<TRow, Options, TNextOutput>(
+          plannedExecutor,
+          nextOptions,
+        ),
     );
-  }
-
-  override withOptions(
-    options: Partial<Options>,
-  ): IcebergTableScan<TRow, Options> {
-    return this.update(options);
-  }
-
-  override select(
-    columns: readonly ColumnReference[],
-  ): IcebergTableScan<TRow, Options> {
-    return this.update({ columns });
-  }
-
-  override where(predicate: Predicate): IcebergTableScan<TRow, Options> {
-    const current = this.settings.where;
-    return this.update({
-      where: current
-        ? { op: 'and', predicates: [current, predicate] }
-        : predicate,
-    });
-  }
-
-  override filter(
-    predicate: (row: TRow) => boolean,
-  ): IcebergTableScan<TRow, Options> {
-    const current = this.settings.filter;
-    return this.update({
-      filter: current
-        ? (row) => current(row) && predicate(row)
-        : predicate,
-    });
-  }
-
-  override limit(limit: LongLike): IcebergTableScan<TRow, Options> {
-    return this.update({ limit });
-  }
-
-  override batchSize(batchSize: number): IcebergTableScan<TRow, Options> {
-    return this.update({ batchSize });
-  }
-
-  override useSnapshot(snapshotId: LongLike): IcebergTableScan<TRow, Options> {
-    return this.update({ snapshotId }, 'snapshot');
-  }
-
-  override useRef(ref: string): IcebergTableScan<TRow, Options> {
-    return this.update({ ref }, 'ref');
-  }
-
-  override asOf(
-    asOf: NonNullable<ScanOptions<TRow>['asOf']>,
-  ): IcebergTableScan<TRow, Options> {
-    return this.update({ asOf }, 'asOf');
-  }
-
-  override caseSensitive(
-    caseSensitive: boolean,
-  ): IcebergTableScan<TRow, Options> {
-    return this.update({ caseSensitive });
-  }
-
-  /** Plan data and delete files for this scan. */
-  planFiles(): Promise<FileScanTask[]> {
-    return this.plannedExecutor.planFiles(this.settings);
-  }
-
-  /** Plan files and group them by estimated read cost. */
-  planTasks(): Promise<FileScanTask[][]> {
-    return this.plannedExecutor.planTasks(this.settings);
   }
 }
 

@@ -163,10 +163,11 @@ iterated directly for rows or called with `rows()`, `rowBatches()`, or
 and `planTasks()` plan the configured scan.
 
 For TypeScript, `SchemaRow<typeof schema>` derives the row shape from a schema
-created with `defineSchema()`. Pass that type to `scan()` to type rows passed
-to a custom `filter` callback. Scan output uses `Row` (and `Row[]` for batches);
-`select()` controls which fields are present, and narrow values before using
-their field-specific types.
+created with `defineSchema()`. Pass that type to `scan()` to type both the
+custom `filter` callback and the rows returned by the scan. `select()` narrows
+the output to the chosen fields; nested struct paths, list elements, and map
+values keep their selected types. The filter callback continues to receive the
+complete source row.
 
 ```ts
 import type { SchemaRow } from 'iceberg-typescript';
@@ -179,9 +180,11 @@ const scan = table.scan<SchemaRow<typeof schema>>({
   .limit(100);
 
 for await (const row of scan.rows()) {
-  if (typeof row.id === 'bigint') {
-    console.log(row.id, row.message);
-  }
+  console.log(row.id, row.message?.toUpperCase());
+}
+
+for await (const rows of scan.rowBatches()) {
+  console.log(rows.length);
 }
 
 const files = await scan.planFiles();

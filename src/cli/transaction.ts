@@ -1,6 +1,6 @@
 import type { MetastoreTransaction } from '../catalog/sql/transaction.js';
 import { array, object, string } from '../metadata/index.js';
-import type { Schema } from '../metadata/index.js';
+import type { DeepReadonly, Schema } from '../metadata/index.js';
 import type {
   RestMultiTableTransaction,
 } from '../catalog/rest/transaction/types.js';
@@ -9,7 +9,8 @@ import { invalid } from './arguments.js';
 import { isRestCatalog, identifier, invoke } from './connection.js';
 import type { Commands } from './context.js';
 import { decode, decodeRowValue, readJson } from './input.js';
-import { result, writeSettings } from './write.js';
+import { result } from './result.js';
+import { writeSettings } from './write.js';
 
 const operations = new Set([
   'append',
@@ -57,7 +58,7 @@ function steps(input: unknown) {
 
 async function stage(
   table: () => object,
-  schema: () => Schema,
+  schema: () => DeepReadonly<Schema>,
   input: ReturnType<typeof steps>,
 ) {
   for (const { operation, args } of input) {

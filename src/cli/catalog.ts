@@ -2,7 +2,7 @@ import {
   parseFunctionDefinitionInput, parseFunctionImplementationInput,
 } from '../function-metadata/parse.js';
 import { array, object, string } from '../metadata/index.js';
-import { invalid } from './arguments.js';
+import { invalid, positiveInt32 } from './arguments.js';
 import type { Command } from './arguments.js';
 import {
   isRestCatalog,
@@ -13,7 +13,7 @@ import {
 } from './connection.js';
 import type { Commands, Context } from './context.js';
 import { jsonInput } from './input.js';
-import { result } from './write.js';
+import { result } from './result.js';
 
 type CatalogArguments = (
   context: Context,
@@ -44,7 +44,7 @@ function call(
   method: string,
   usage: string,
   description: string,
-  count: number,
+  count: number | readonly [minimum: number, maximum: number],
   values: CatalogArguments,
   options: readonly string[] = [],
   streams = false,
@@ -55,7 +55,9 @@ function call(
     options,
     async run(context) {
       const { args, connection, output } = context;
-      const items = args.positions(count);
+      const items = typeof count === 'number'
+        ? args.positions(count)
+        : args.positions(count[0], count[1]);
       const catalog = connection.requireCatalog();
       const outcome = await invoke(
         catalog,
@@ -96,12 +98,17 @@ const nameArgs: CatalogArguments = (context, [name]) => [
   nameParts(string(name, 'catalog name')),
   ...restSignalOptions(context),
 ];
-const listArgs: CatalogArguments = (context, [name]) => [
-  nameParts(string(name, 'catalog name')),
-  ...(isRestCatalog(context.connection.catalog)
-    ? [undefined, { signal: context.signal }]
-    : []),
-];
+const listArgs: CatalogArguments = (context, [namespace]) => {
+  const parts = namespace === undefined ? [] : nameParts(namespace);
+  const rest = isRestCatalog(context.connection.catalog);
+  if (rest && !parts.length) {
+    invalid('REST catalog object listings need a namespace');
+  }
+  return [
+    parts,
+    ...(rest ? [undefined, { signal: context.signal }] : []),
+  ];
+};
 const readIdentifierArgs: CatalogArguments = (context, [name]) => [
   identifier(string(name, 'catalog name')),
   ...restSignalOptions(context),
@@ -145,36 +152,48 @@ export const catalogCommands: Commands = {
     async run({ args, connection, output, signal }) {
       const [parent] = args.positions(0, 1);
       const catalog = connection.requireCatalog();
-      const namespace = parent ? nameParts(parent) : [];
+      const namespace = parent === undefined ? [] : nameParts(parent);
       const entries = isRestCatalog(catalog)
         ? catalog.listNamespaces(namespace, undefined, { signal })
         : await catalog.listNamespaces(namespace);
       await output.rows(entries);
     },
   },
-  'list-tables': call(
-    'listTables',
-    'NAMESPACE',
-    'List registered tables',
-    1,
-    listArgs,
-    [],
-    true,
-  ),
+  'list-tables': {
+    usage: '[NAMESPACE]',
+    description: 'List registered tables',
+    async run({ args, connection, output, signal }) {
+      const [namespace] = args.positions(0, 1);
+      const parts = namespace === undefined ? [] : nameParts(namespace);
+      const catalog = connection.requireCatalog();
+      if (isRestCatalog(catalog)) {
+        if (!parts.length) {
+          invalid('REST catalog object listings need a namespace');
+        }
+        await output.rows(catalog.iterateTables(parts, { signal }));
+      } else {
+        const tables = await invoke(catalog, 'listTables', [parts]);
+        if (!isRows(tables)) {
+          invalid('Catalog response must provide a list');
+        }
+        await output.rows(tables);
+      }
+    },
+  },
   'list-views': call(
     'listViews',
-    'NAMESPACE',
+    '[NAMESPACE]',
     'List registered views',
-    1,
+    [0, 1],
     listArgs,
     [],
     true,
   ),
   'list-functions': call(
     'listFunctions',
-    'NAMESPACE',
+    '[NAMESPACE]',
     'List registered SQL functions',
-    1,
+    [0, 1],
     listArgs,
     [],
     true,
@@ -323,7 +342,7 @@ export const catalogCommands: Commands = {
     2,
     (context, [name, version]) => [
       identifier(string(name, 'catalog name')),
-      Number(version),
+      positiveInt32(string(version, 'command argument'), 'View version'),
       ...restSignalOptions(context),
     ],
   ),
@@ -382,10 +401,7 @@ export const catalogCommands: Commands = {
     description: 'Select an earlier version of a SQL function overload',
     async run(context) {
       const [name, signature, version] = context.args.positions(3);
-      const versionId = Number(version);
-      if (!/^\d+$/.test(version) || versionId < 1 || versionId > 0x7fffffff) {
-        invalid('Function version must be a positive 32-bit integer');
-      }
+      const versionId = positiveInt32(version, 'Function version');
       await context.output.result(
         await functionCatalog(context).rollbackFunction(
           identifier(name), signature, versionId,

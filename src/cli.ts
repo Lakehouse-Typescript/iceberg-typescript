@@ -2,7 +2,11 @@
 import process, { argv, stderr, stdout } from 'node:process';
 import packageMetadata from '#package-metadata' with { type: 'json' };
 import { hasErrorCode } from './errors.js';
-import { invalid, parseCommand } from './cli/arguments.js';
+import {
+  invalid,
+  isBooleanOption,
+  parseCommand,
+} from './cli/arguments.js';
 import { catalogCommands } from './cli/catalog.js';
 import { Connection } from './cli/connection.js';
 import type { Commands } from './cli/context.js';
@@ -20,6 +24,59 @@ const commands: Commands = {
   ...transactionCommands,
 };
 const executable = 'iceberg-typescript';
+const optionValues: Readonly<Record<string, string>> = {
+  'as-of': 'TIME',
+  branch: 'NAME',
+  columns: 'NAME,...',
+  'field-ids': 'ID,...',
+  'format-version': '1|2|3|4',
+  format: 'avro|orc|parquet',
+  from: 'SNAPSHOT|TAG',
+  input: 'FILE',
+  'input-format': 'json|ndjson',
+  'identifier-columns': 'NAME,...',
+  limit: 'N',
+  location: 'URI',
+  'max-ref-age-ms': 'MILLISECONDS',
+  'max-snapshot-age-ms': 'MILLISECONDS',
+  mode: 'logical|file',
+  'min-snapshots-to-keep': 'N',
+  names: 'NAME,...',
+  'older-than': 'TIME',
+  options: 'FILE',
+  'options-module': 'FILE',
+  output: 'text|json|ndjson',
+  planning: 'client|server',
+  properties: 'NAME,...',
+  ref: 'NAME',
+  'retain-last': 'N',
+  snapshot: 'ID',
+  'table-location': 'URI',
+  to: 'SNAPSHOT|TAG',
+  type: 'branch|tag',
+  'trusted-location': 'PATH|URI',
+  where: 'JSON',
+};
+const optionDefaults: Readonly<Record<string, string>> = {
+  'format-version': '2',
+  'input-format': 'json',
+  type: 'branch',
+};
+const optionNotes: Readonly<Record<string, string>> = {
+  'format-version': 'v4 is a draft',
+};
+
+function optionHelp(name: string): string {
+  const value = optionValues[name];
+  const usage = isBooleanOption(name)
+    ? `--${name}`
+    : `--${name} <${value || 'value'}>`;
+  const defaultValue = optionDefaults[name];
+  const note = optionNotes[name];
+  return `  ${usage}${defaultValue ? ` (default: ${defaultValue})` : ''}${
+    note ? ` (${note})` : ''
+  }`;
+}
 
 function help(name?: string): string {
   if (name) {
@@ -37,9 +94,9 @@ function help(name?: string): string {
         ? [
             '',
             'Command options',
-            ...command.options.map((option) => `  --${option}`),
+            ...command.options.map(optionHelp),
             ...(command.options.includes('options')
-              ? ['  --options-module']
+              ? [optionHelp('options-module')]
               : []),
           ]
         : []),
@@ -53,14 +110,17 @@ function help(name?: string): string {
     '',
     'Targets are local tables, metadata JSON paths, or catalog identifiers.',
     '  --rest URI                 Connect to an Iceberg REST catalog',
-    '  --sqlite DATABASE          Open a SQLite catalog with --warehouse',
+    '  --sqlite DATABASE          Open a SQLite catalog',
+    '  --warehouse LOCATION       Set a REST warehouse or SQLite warehouse',
+    '  --catalog-name NAME        Set the SQLite catalog name',
     '  --config FILE              Load JSON connection settings or profiles',
     '  --catalog NAME             Select a profile from the config',
     '  --catalog-module FILE      Load a catalog connection from an ES module',
     '  --file-io-module FILE      Load a storage adapter from an ES module',
     '  --table-location URI       Set the base location of a relocatable table',
     '  --allow-local-io           Enable local files for trusted REST catalogs',
-    '  --output text|json|ndjson  Select output format. --json selects JSON',
+    '  --output text|json|ndjson  Select output format (default: text)',
+    '                             --json selects JSON',
     '  --lossless                 Tag 64-bit integers in JSON and NDJSON',
     '  --version                  Print the package version',
     '',

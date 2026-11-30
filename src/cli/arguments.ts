@@ -59,6 +59,10 @@ const booleans = new Set([
   'compute',
 ]);
 
+export function isBooleanOption(name: string): boolean {
+  return booleans.has(name);
+}
+
 export interface Command<Context> {
   usage: string;
   description: string;
@@ -222,14 +226,17 @@ export class Arguments {
 }
 
 export function id(value: string, label: string): bigint {
-  if (!/^-?\d+$/.test(value)) {
+  if (!/^[+-]?\d+$/.test(value)) {
     invalid(`${label} must be a decimal snapshot ID`);
   }
   return asLong(BigInt(value), label);
 }
 
 export function refRetention(args: Arguments) {
-  const minSnapshotsToKeep = args.integer('min-snapshots-to-keep');
+  const minimum = args.text('min-snapshots-to-keep');
+  const minSnapshotsToKeep = minimum === undefined
+    ? undefined
+    : positiveInt32(minimum, '--min-snapshots-to-keep');
   const maxSnapshotAge = args.text('max-snapshot-age-ms');
   const maxRefAge = args.text('max-ref-age-ms');
   return {
@@ -264,13 +271,43 @@ export function formatVersion(
   }
 }
 
+export function positiveInt32(value: string, label: string): number {
+  const number = Number(value);
+  if (!/^\d+$/.test(value) || number < 1 || number > 0x7fffffff) {
+    invalid(`${label} must be a positive 32-bit integer`);
+  }
+  return number;
+}
+
 export function timestamp(value: string): bigint {
   if (/^-?\d+$/.test(value)) {
     return id(value, 'timestamp');
   }
-  const time = Date.parse(value);
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const dateTime = new RegExp(
+    '^\\d{4}-\\d{2}-\\d{2}T' +
+    '\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d{1,3})?)?' +
+    '(?:Z|[+-]\\d{2}:\\d{2})$',
+    'i',
+  ).test(value);
+  const message = [
+    'Use YYYY-MM-DD, an ISO date-time with Z or an offset, or',
+    'milliseconds since the Unix epoch',
+  ].join(' ');
+  if (!dateOnly && !dateTime) {
+    invalid(message);
+  }
+  const date = value.slice(0, 10);
+  const midnight = Date.parse(`${date}T00:00:00Z`);
+  if (
+    !Number.isFinite(midnight) ||
+    new Date(midnight).toISOString().slice(0, 10) !== date
+  ) {
+    invalid(message);
+  }
+  const time = dateOnly ? midnight : Date.parse(value);
   if (!Number.isFinite(time)) {
-    invalid('Use an ISO timestamp or milliseconds since the Unix epoch');
+    invalid(message);
   }
   return BigInt(time);
 }

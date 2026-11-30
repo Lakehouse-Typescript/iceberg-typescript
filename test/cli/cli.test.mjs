@@ -27,6 +27,9 @@ const schema = {
     { id: 2, name: 'value', type: 'string', required: false },
   ],
 };
+const selectionUsage =
+  String.raw`\[--snapshot ID \| --ref NAME` +
+  String.raw` \| --as-of TIME\]`;
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'iceberg-cli-'));
@@ -200,6 +203,11 @@ test('CLI publishes and inspects a native v4 table and its historical rows', asy
       '--min-snapshots-to-keep', '2'),
     /only to branches/,
   );
+  await assert.rejects(
+    json('set-ref', table, 'invalid-retention', snapshot,
+      '--min-snapshots-to-keep', '0'),
+    /--min-snapshots-to-keep must be a positive 32-bit integer/,
+  );
   const refs = await json('refs', table);
   assert.equal(
     refs.find(({ name }) => name === 'before').snapshot_id,
@@ -227,9 +235,17 @@ test('CLI loads SQLite profiles and manages catalog registrations', async (t) =>
   );
   const run = (...args) => json(...args, '--config', config);
   await run('create-namespace', 'db');
+  await assert.rejects(
+    run('list-namespaces', ''),
+    /Catalog name parts must not be empty/,
+  );
   await run('create', 'db.table', '--input', definition);
   assert.deepEqual(await run('list-tables', 'db'), [
     { namespace: ['db'], name: 'table' },
+  ]);
+  await run('create', 'root_table', '--input', definition);
+  assert.deepEqual(await run('list-tables'), [
+    { namespace: [], name: 'root_table' },
   ]);
   const settings = join(directory, 'create-options.json');
   const custom = join(directory, 'custom');
@@ -253,6 +269,38 @@ test('CLI loads SQLite profiles and manages catalog registrations', async (t) =>
   await assert.rejects(run('drop-table', 'db.next'), /Pass --yes/);
   await run('drop-table', 'db.next', '--yes');
   assert.equal(await run('table-exists', 'db.next'), false);
+});
+
+test('CLI passes FileIO to a catalog module', async (t) => {
+  const { directory } = await fixture(t);
+  const fileIO = join(directory, 'file-io.mjs');
+  await writeFile(fileIO, `
+    export default { read: async () => new Uint8Array() };
+  `);
+  const catalogModule = join(directory, 'catalog.mjs');
+  await writeFile(catalogModule, `
+    export function connect({ fileIO }) {
+      if (!fileIO || typeof fileIO.read !== 'function') {
+        throw new Error('catalog module did not receive FileIO');
+      }
+      return {
+        catalog: {
+          loadTable() {},
+          listNamespaces: async function* () { yield ['db']; },
+          transaction() {},
+        },
+        close() {},
+      };
+    }
+  `);
+  assert.deepEqual(
+    await json(
+      'list-namespaces',
+      '--catalog-module', catalogModule,
+      '--file-io-module', fileIO,
+    ),
+    [['db']],
+  );
 });
 
 test('CLI manages SQL function overloads by signature', async (t) => {
@@ -287,6 +335,76 @@ test('CLI manages SQL function overloads by signature', async (t) => {
     definition['current-version-id']), [1, 1]);
 });
 
+test('CLI validates view rollback version arguments', async (t) => {
+  const { directory } = await fixture(t);
+  const run = (...args) => json(
+    ...args,
+    '--sqlite', join(directory, 'catalog.db'),
+    '--warehouse', join(directory, 'warehouse'),
+  );
+  await run('create-namespace', 'db');
+  const definition = join(directory, 'view.json');
+  const view = (value) => ({
+    schema: {
+      type: 'struct', 'schema-id': 0,
+      fields: [{ id: 1, name: 'value', type: 'int', required: true }],
+    },
+    representations: [{
+      type: 'sql', dialect: 'spark', sql: `SELECT ${value} AS value`,
+    }],
+  });
+  await writeFile(definition, JSON.stringify(view(1)));
+  await run('create-view', 'db.daily', '--input', definition);
+  await writeFile(definition, JSON.stringify(view(2)));
+  await run('replace-view', 'db.daily', '--input', definition);
+
+  for (const version of ['1e0', '1.0', '0', '2147483648']) {
+    await assert.rejects(run('rollback-view', 'db.daily', version), {
+      code: 1,
+      stderr: /View version must be a positive 32-bit integer/,
+    });
+  }
+  await run('rollback-view', 'db.daily', '1');
+});
+
+test('CLI writes and removes table and partition statistics', async (t) => {
+  const { table, directory } = await fixture(t);
+  let current = await LocalTable.create(table, schema, {
+    formatVersion: 3,
+    partitionSpec: {
+      'spec-id': 0,
+      fields: [{
+        'source-id': 2, 'field-id': 1000, name: 'value', transform: 'identity',
+      }],
+    },
+  });
+  current = await current.append([{ id: 1n, value: 'first' }]);
+  const snapshot = String(current.metadata['current-snapshot-id']);
+  const blobs = join(directory, 'statistics.json');
+  await writeFile(blobs, JSON.stringify([{
+    type: 'test-blob-v1', fields: [1], data: { $binary: 'AQI=' },
+  }]));
+
+  await json(
+    'table-stats-write', table, '--input', blobs, '--snapshot', snapshot,
+  );
+  const statistics = await json('table-stats', table, '--snapshot', snapshot);
+  assert.equal(statistics.blobs[0].type, 'test-blob-v1');
+  assert.deepEqual(statistics.blobs[0].fields, [1]);
+  await json('table-stats-remove', table, snapshot);
+  assert.equal(await json('table-stats', table, '--snapshot', snapshot), null);
+
+  await json('partition-stats-write', table, '--snapshot', snapshot);
+  assert.ok(
+    (await json('partition-stats', table, '--snapshot', snapshot)).length,
+  );
+  await json('partition-stats-remove', table, snapshot);
+  assert.deepEqual(
+    await json('partition-stats', table, '--snapshot', snapshot),
+    [],
+  );
+});
+
 test('CLI scans a REST table and inspects catalog namespaces', async (t) => {
   const { table, directory } = await fixture(t);
   const empty = await LocalTable.create(table, schema, { formatVersion: 4 });
@@ -309,6 +427,8 @@ test('CLI scans a REST table and inspects catalog namespaces', async (t) => {
       } : {};
     } else if (path === '/v1/namespaces') {
       body = { namespaces: [['db']] };
+    } else if (path === '/v1/namespaces/db/tables') {
+      body = { identifiers: [{ namespace: ['db'], name: 'table' }] };
     } else if (path === '/v1/namespaces/db/tables/table') {
       const current = simulateConcurrentCommit && tableLoads++ > 0
         ? updated
@@ -355,7 +475,15 @@ test('CLI scans a REST table and inspects catalog namespaces', async (t) => {
   t.after(() => server.close());
   const uri = `http://127.0.0.1:${server.address().port}`;
   const run = (...args) => json(...args, '--rest', uri, '--allow-local-io');
+  for (const command of ['list-tables', 'list-views', 'list-functions']) {
+    await assert.rejects(
+      run(command), /REST catalog object listings need a namespace/,
+    );
+  }
   assert.deepEqual(await run('list-namespaces'), [['db']]);
+  assert.deepEqual(await run('list-tables', 'db'), [
+    { namespace: ['db'], name: 'table' },
+  ]);
   assert.deepEqual(await run('scan', 'db.table'), [
     { id: '17', value: 'remote' },
   ]);
@@ -472,10 +600,144 @@ test('CLI uses the current schema for branches and the historical schema for sna
   }
   for (const selection of [
     ['--snapshot', snapshot], ['--as-of', time], ['--ref', 'tag'],
+    [
+      '--as-of',
+      new Date(Number(time) + 60 * 60 * 1000)
+        .toISOString().replace(/Z$/, '+01:00'),
+    ],
+    [
+      '--as-of',
+      new Date(Number(time) + 24 * 60 * 60 * 1000)
+        .toISOString().slice(0, 10),
+    ],
   ]) {
     const result = await json('schema', table, ...selection);
     assert.deepEqual(names(result.fields), ['id', 'value']);
   }
+  await assert.rejects(cli('schema', table, '--as-of', '2026-02-30'), {
+    code: 1,
+    stderr: /Use YYYY-MM-DD/,
+  });
+  await assert.rejects(
+    cli('schema', table, '--as-of', '2026-02-28T12:00:00'),
+    { code: 1, stderr: /Use YYYY-MM-DD/ },
+  );
+});
+
+test('CLI incremental commands accept snapshot IDs and explicit tag bounds', async (t) => {
+  const { table } = await fixture(t);
+  let current = await LocalTable.create(table, schema);
+  current = await current.append([{ id: 1n, value: 'first' }]);
+  const first = String(current.metadata['current-snapshot-id']);
+  current = await current.append([{ id: 2n, value: 'second' }]);
+  const second = String(current.metadata['current-snapshot-id']);
+  await json('set-ref', table, 'start', first, '--type', 'tag');
+  await json('set-ref', table, '123', second, '--type', 'tag');
+
+  const range = ['--from', first, '--to', second];
+  const appends = await json('appends', table, ...range);
+  assert.deepEqual(appends, [{ id: '2', value: 'second' }]);
+  const changes = await json('changes', table, ...range);
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].type, 'INSERT');
+  assert.equal(changes[0].row.id, '2');
+  assert.equal(
+    (await json('append-file-plan', table, ...range)).length,
+    1,
+  );
+  assert.deepEqual(
+    await json('appends', table, '--from', 'start', '--to', 'tag:123'),
+    [{ id: '2', value: 'second' }],
+  );
+  assert.deepEqual(
+    await json('appends', table, '--from', `+${first}`, '--to', second),
+    [{ id: '2', value: 'second' }],
+  );
+});
+
+test('CLI plans appended files through REST server planning', async (t) => {
+  const { table } = await fixture(t);
+  let current = await LocalTable.create(table, schema, { formatVersion: 4 });
+  current = await current.append([{ id: 1n, value: 'first' }]);
+  const from = String(current.metadata['current-snapshot-id']);
+  current = await current.append([{ id: 2n, value: 'second' }]);
+  const to = String(current.metadata['current-snapshot-id']);
+  const [expected] = await current.planAppendFiles({
+    fromSnapshotExclusive: BigInt(from),
+    toSnapshot: BigInt(to),
+  });
+  assert.ok(expected);
+  const requests = [];
+  const server = createServer(async (request, response) => {
+    const path = new URL(request.url, 'http://localhost').pathname;
+    let body;
+    if (path === '/v1/config') {
+      body = { endpoints: [
+        'GET /v1/{prefix}/namespaces/{namespace}/tables/{table}',
+        'POST /v1/{prefix}/namespaces/{namespace}/tables/{table}/plan',
+      ] };
+    } else if (path === '/v1/namespaces/db/tables/events') {
+      body = {
+        metadata: current.metadata,
+        'metadata-location': current.metadataLocation,
+        config: {
+          'scan-planning-mode': 'server',
+          'scan-planning-v4-column-files': 'true',
+        },
+      };
+    } else if (path === '/v1/namespaces/db/tables/events/plan') {
+      const chunks = [];
+      for await (const chunk of request) {
+        chunks.push(chunk);
+      }
+      requests.push(Buffer.concat(chunks).toString());
+      body = {
+        status: 'completed',
+        'file-scan-tasks': [{
+          'data-sequence-number': expected.dataSequenceNumber,
+          'data-file': {
+            content: 'data',
+            'file-path': expected.file.path,
+            'file-format': expected.file.format,
+            'file-size-in-bytes': expected.file.fileSize,
+            'record-count': expected.file.recordCount,
+            'spec-id': expected.specId,
+            partition: [],
+            'first-row-id': expected.file.firstRowId,
+            'column-files': [],
+          },
+        }],
+      };
+    } else {
+      response.statusCode = 404;
+      body = { error: { code: 404, type: 'NotFound', message: 'Missing' } };
+    }
+    response.setHeader('content-type', 'application/json');
+    response.end(stringifyIcebergJson(body));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const uri = `http://127.0.0.1:${server.address().port}`;
+  const run = (...args) => json(
+    'append-file-plan', 'db.events', ...args,
+    '--rest', uri, '--allow-local-io',
+  );
+
+  for (const planning of [undefined, 'server']) {
+    const result = await run(
+      '--from', from,
+      '--to', to,
+      ...(planning ? ['--planning', planning] : []),
+    );
+    assert.equal(result.length, 1);
+    assert.equal(result[0].file.path, expected.file.path);
+  }
+  assert.equal(requests.length, 2);
+  assert.match(requests[0], new RegExp(`"start-snapshot-id":${from}`));
+  assert.match(requests[0], new RegExp(`"end-snapshot-id":${to}`));
 });
 
 test('CLI lossless JSON and NDJSON scan output can be appended', async (t) => {
@@ -639,6 +901,42 @@ test('CLI reports command options without a command as usage errors', async () =
   });
   assert.match(await cli(), /^Usage:/);
   assert.match(await cli('--help'), /^Usage:/);
+  assert.match(
+    await cli('--help'),
+    /--warehouse LOCATION\s+Set a REST warehouse or SQLite warehouse/,
+  );
+});
+
+test('CLI command help shows option values and defaults', async () => {
+  const scan = await cli('scan', '--help');
+  assert.match(
+    scan,
+    new RegExp(`^iceberg-typescript scan TABLE ${selectionUsage}`),
+  );
+  assert.match(scan, /--where <JSON>/);
+  assert.match(scan, /--planning <client\|server>/);
+
+  const append = await cli('append', '--help');
+  assert.match(append, /--input-format <json\|ndjson> \(default: json\)/);
+
+  const create = await cli('create', '--help');
+  assert.match(create, /--format-version <1\|2\|3\|4> \(default: 2\)/);
+  assert.match(create, /v4 is a draft/);
+
+  const setRef = await cli('set-ref', '--help');
+  assert.match(setRef, /--type <branch\|tag> \(default: branch\)/);
+
+  for (const command of [
+    'info', 'columns', 'arrow', 'count', 'inspect', 'validate',
+    'aggregate', 'partition-stats', 'table-stats',
+  ]) {
+    const help = await cli(command, '--help');
+    assert.ok(
+      new RegExp(`^iceberg-typescript [\\w-]+ .*${selectionUsage}`)
+        .test(help),
+      command,
+    );
+  }
 });
 
 test('CLI opens table directories ending in .json and defers JSON output', async (t) => {
@@ -662,10 +960,14 @@ test('CLI aborts while waiting for REST configuration or a catalog page', {
   for (const [stallPath, command] of [
     ['/v1/config', ['list-namespaces']],
     ['/v1/namespaces', ['list-namespaces']],
+    ['/v1/namespaces/db/tables', ['list-tables', 'db']],
     ['/v1/namespaces/db/views', ['list-views', 'db']],
     ['/v1/namespaces/db/functions', ['list-functions', 'db']],
     ['/v1/namespaces/db', ['namespace-info', 'db']],
     ['/v1/namespaces/db/tables/events', ['table-exists', 'db.events']],
+    ['/v1/namespaces/db/tables/events', [
+      'table-stats-remove', 'db.events', '1',
+    ]],
     ['/v1/namespaces/db/tables/events', [
       'update-schema', 'db.events', '--input', definition,
     ]],
@@ -700,11 +1002,90 @@ test('CLI aborts while waiting for REST configuration or a catalog page', {
   }
 });
 
+test('CLI aborts a table statistics file read on either termination signal', {
+  skip: process.platform === 'win32',
+}, async (t) => {
+  const { directory, table } = await fixture(t);
+  let base = await LocalTable.create(table, schema);
+  base = await base.append([{ id: 1n }]);
+  base = await base.writeTableStatistics([{
+    type: 'test-blob-v1', fields: [1], data: Buffer.from([1]),
+  }], { snapshotId: base.metadata['current-snapshot-id'] });
+  const adapter = join(directory, 'slow-file-io.mjs');
+  await writeFile(adapter, `
+    import process from 'node:process';
+    export default {
+      read(_path, signal) {
+        process.stderr.write('reading statistics signal=' +
+          Boolean(signal) + '\\n');
+        return new Promise((_, reject) => {
+          const keepAlive = setInterval(() => {}, 60_000);
+          signal.addEventListener('abort', () => {
+            clearInterval(keepAlive);
+            reject(signal.reason);
+          }, {
+            once: true,
+          });
+        });
+      },
+    };
+  `);
+  const server = createServer((request, response) => {
+    const path = new URL(request.url, 'http://localhost').pathname;
+    response.setHeader('content-type', 'application/json');
+    if (path === '/v1/config') {
+      response.end('{}');
+    } else if (path === '/v1/namespaces/db/tables/events') {
+      response.end(stringifyIcebergJson({
+        metadata: base.metadata,
+        'metadata-location': base.metadataLocation,
+      }));
+    } else {
+      response.statusCode = 404;
+      response.end('{}');
+    }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const uri = `http://127.0.0.1:${server.address().port}`;
+  try {
+    for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
+      const child = spawn(process.execPath, cliArgs(
+        executable,
+        '--rest', uri,
+        '--file-io-module', adapter,
+        'table-stats', 'db.events',
+        '--snapshot', String(base.metadata['current-snapshot-id']),
+      ), { stdio: ['ignore', 'ignore', 'pipe'] });
+      child.stderr.setEncoding('utf8');
+      try {
+        const [message] = await once(child.stderr, 'data', {
+          signal: AbortSignal.timeout(10_000),
+        });
+        assert.match(String(message), /reading statistics signal=true/);
+        const closed = once(child, 'close', {
+          signal: AbortSignal.timeout(10_000),
+        });
+        process.kill(child.pid, signal);
+        assert.deepEqual(await closed, [code, null]);
+      } finally {
+        child.kill('SIGKILL');
+      }
+    }
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test('CLI reports an unknown outcome when an in-flight REST mutation is interrupted', {
   skip: process.platform === 'win32',
 }, async (t) => {
   const { definition, table } = await fixture(t);
-  const base = await LocalTable.create(table, schema);
+  let base = await LocalTable.create(table, schema);
+  base = await base.append([{ id: 1n }]);
+  base = await base.writeTableStatistics([{
+    type: 'test-blob-v1', fields: [1], data: Buffer.from([1]),
+  }], { snapshotId: base.metadata['current-snapshot-id'] });
   const changes = structuredClone(schema);
   changes.fields.push({ id: 3, name: 'extra', type: 'int', required: false });
   await writeFile(definition, JSON.stringify(changes));
@@ -713,6 +1094,10 @@ test('CLI reports an unknown outcome when an in-flight REST mutation is interrup
     ['POST', ['create', 'db.events', '--input', definition]],
     ['POST', ['create-namespace', 'db']],
     ['POST', ['update-schema', 'db.events', '--input', definition]],
+    ['POST', [
+      'table-stats-remove', 'db.events',
+      String(base.metadata['current-snapshot-id']),
+    ]],
   ]) {
     let dispatched = false;
     const server = createServer((request, response) => {

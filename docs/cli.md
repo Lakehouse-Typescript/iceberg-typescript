@@ -70,11 +70,15 @@ Use `--config` or `ICEBERG_CONFIG` to load a JSON file with named profiles.
 }
 ```
 
-Pass `--catalog dev` to select the SQLite profile. Use a JSON array for names
-that contain literal dots, such as `'["sales.eu","events"]'`. For PostgreSQL
-and managed catalogs, pass `--catalog-module ./catalog.mjs`. The module exports
-`connect({ settings, signal })` and returns `{ catalog, close? }`. Use
-`--file-io-module` to select an ES module with a default FileIO export.
+Pass `--catalog dev` to select the SQLite profile. If a namespace part contains
+a dot, pass the namespace as a JSON array, such as `'["sales.eu","events"]'`.
+For PostgreSQL and managed catalogs, pass `--catalog-module ./catalog.mjs`.
+The module exports `connect({ settings, signal, fileIO })`, which returns
+`{ catalog, close? }`.
+`fileIO` is the adapter loaded by `--file-io-module`, when supplied. The module
+exports a default FileIO object with a `read` method.
+`list-tables`, `list-views`, and `list-functions` accept an optional namespace;
+omit it to list objects at the catalog root when supported.
 
 - **Local tables** support create, read, write, transactions, and maintenance.
 - **Metadata JSON paths** support inspection and reads of a specific version.
@@ -117,14 +121,25 @@ table directory throughout the example. Add `--format-version 4` to
 Install `apache-arrow` alongside the CLI to export an Arrow IPC stream with
 `iceberg-typescript arrow ./events > events.arrow`.
 
-Use `--snapshot`, `--ref`, or `--as-of` to select a point in time. Use
-`schema`, `columns`, or `info` to inspect that selection. Branches show the
-current table schema. Tags, snapshot IDs, and timestamps show the schema
-associated with the selected snapshot.
+Use `--snapshot`, `--ref`, or `--as-of` to select a point in time. Time
+arguments accept milliseconds since the Unix epoch, a UTC date in `YYYY-MM-DD`
+form, or an ISO date-time with `Z` or an explicit offset. Use `schema`,
+`columns`, or `info` to inspect that selection. Branches show the current
+table schema. Tags, snapshot IDs, and timestamps show the schema associated
+with the selected snapshot.
+
+Use `appends`, `changes`, or `append-file-plan` with `--from` and `--to` to
+select a snapshot range. Decimal values select snapshot IDs; pass a tag name
+directly, or prefix it with `tag:` when it contains only digits. The `--from`
+snapshot is exclusive and `--to` is inclusive.
+For REST tables that use server-side planning, `append-file-plan` uses the
+catalog planner automatically. Pass `--planning server` to request server
+planning explicitly, or `--planning client` when the table permits client
+planning.
 
 Use `--json` for a JSON document and `--output ndjson` to stream records.
-Check the exit status before using the output. A failure after rows have
-started streaming can leave partial output.
+Check the exit status before using streamed output. A command can print some
+rows before it exits with an error.
 Output uses decimal strings for 64-bit integer values and tagged objects for
 binary, map, and non-finite number values.
 Supply long row values as integer literals or `{"$long":"9007199254740993"}`.
@@ -137,6 +152,13 @@ when piping rows to a table with a compatible schema.
 iceberg-typescript scan ./events --output ndjson --lossless \
   | iceberg-typescript append ./events-copy --input=- --input-format ndjson
 ```
+
+Publish Puffin statistics with `table-stats-write TABLE --input BLOBS`, passing
+a JSON array of blobs. Encode each blob's `data` as `{"$binary":"AQI="}`.
+Use `--snapshot`, `--ref`, or `--as-of` to select its snapshot. Remove a
+registered table or partition statistics entry with
+`table-stats-remove TABLE SNAPSHOT` or
+`partition-stats-remove TABLE SNAPSHOT`.
 
 Pass `--options FILE` for library options such as file sizes, retry counts,
 and merge keys. Commands that accept options can also use
@@ -160,16 +182,47 @@ multi-table transactions.
 
 ## Inspect and maintain
 
-- `info`, `schema`, `metadata`, and `inspect` show table definitions.
-- `files`, `manifests`, `diff`, and `validate` inspect files and planning.
-- `scan`, `count`, `aggregate`, `appends`, `changes`, and `arrow` read data.
-- `set-ref`, `fast-forward`, `rollback`, and `cherry-pick` manage snapshots.
-- `update-schema`, `update-partition-spec`, and `upgrade` evolve tables.
-- `compact`, `expire-snapshots`, and `clean-orphan-files` maintain storage.
-- `rewrite-manifests` and `repair-file-metrics` maintain file metadata.
-- `partition-stats-write` and `ndv-stats-write` publish statistics.
-- `update-constraints` and `validate-constraints` manage draft v4 constraints.
-- `list-tables`, `register-table`, and `create-view` manage catalog objects.
+- **Table metadata.** Use `info`, `schema`, `columns`, `metadata`, `snapshots`,
+  `history`, `refs`, and `metadata-log-entries`. Read metadata rows with
+  `inspect TABLE METADATA_TABLE`. Valid Iceberg names include `snapshots`,
+  `history`, `refs`, `metadata_log_entries`, `files`, `data_files`,
+  `delete_files`, `entries`, `manifests`, `all_manifests`, `all_files`,
+  `all_data_files`, `all_delete_files`, `all_entries`, `partitions`, and
+  `position_deletes`. The direct scan commands `snapshots`, `history`, `refs`,
+  `manifests`, `entries`, `partitions`, `delete-files`, `position-deletes`,
+  and `metadata-log-entries` are shortcuts. `files TABLE` plans live scan
+  tasks; use `inspect TABLE files` to read the `files` metadata table.
+- **Rows and plans.** Use `scan`, `count`, `aggregate`, `arrow`, `appends`,
+  `changes`, `append-file-plan`, `diff`, `describe-file`, and `validate`.
+- **Write rows and files.** Use `create`, `append`, `append-files`,
+  `append-manifests`, `replace-partitions`, `delete-equal`, `delete-positions`,
+  `delete-where`, `update-where`, `merge`, `overwrite-files`, `row-delta`,
+  `rewrite-files`, `remove-files`, and `remove-dangling-deletes`.
+- **Evolve tables.** Use `update-schema`, `update-partition-spec`,
+  `update-sort-order`, `update-location`, `set-properties`,
+  `remove-properties`, `upgrade`, and `add-stats-fields`.
+- **Manage snapshots.** Use `set-ref`, `remove-ref`, `rename-branch`,
+  `fast-forward`, `rollback`, `rollback-to-time`, `set-current-snapshot`, and
+  `cherry-pick`.
+- **Maintain tables and files.** Use `compact`, `plan-expiration`,
+  `expire-snapshots`, `clean-orphan-files`, `rewrite-manifests`,
+  `rewrite-position-deletes`, `convert-equality-deletes`, and
+  `repair-file-metrics`.
+- **Manage statistics.** Use `partition-stats`, `partition-stats-write`,
+  `partition-stats-remove`, `ndv-stats-write`, `table-stats`,
+  `table-stats-write`, and `table-stats-remove`.
+- **Manage catalog objects.** Use `list-namespaces`, `create-namespace`,
+  `namespace-info`, `update-namespace`, `drop-namespace`, `list-tables`,
+  `table-exists`, `register-table`, `rename-table`, `drop-table`,
+  `unregister-table`, `list-views`, `create-view`, `view-info`, `replace-view`,
+  `register-view`, `rename-view`, `rollback-view`, `drop-view`,
+  `list-functions`, `function-info`, `create-function`, `replace-function`,
+  `rollback-function`, and `run-metadata-cleanup`.
+- **Use transactions and constraints.** Use `transaction`, `update-constraints`,
+  and `validate-constraints`.
+
+Run `iceberg-typescript --help` for the complete command list and
+`iceberg-typescript COMMAND --help` for each command's arguments and options.
 
 Use `create-function FUNCTION --input DEFINITIONS` with a JSON array of
 overloads in SQLite or PostgreSQL. Each overload includes `parameters`,

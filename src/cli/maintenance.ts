@@ -1,5 +1,7 @@
 import { planSnapshotExpiration } from '../maintenance/expiration-plan.js';
+import { array, string } from '../metadata/index.js';
 import {
+  id,
   invalid,
   selection,
   selectionOptions,
@@ -8,9 +10,10 @@ import {
 import type { Arguments } from './arguments.js';
 import { isRestCatalog } from './connection.js';
 import type { Commands, Context } from './context.js';
+import { jsonInput } from './input.js';
+import { result } from './result.js';
 import {
   fromOptions,
-  result,
   rowWriteOptions,
   write,
   writeSettings,
@@ -97,6 +100,43 @@ export const maintenanceCommands: Commands = {
         },
       ),
       { ...(await writeSettings(context)), ...selection(context.args) },
+    ],
+  ),
+  'table-stats-write': write(
+    'writeTableStatistics',
+    'TABLE --input BLOBS [--snapshot ID | --ref NAME | --as-of TIME]',
+    'Publish Puffin table statistics',
+    [...selectionOptions, 'input', 'options'],
+    0,
+    async (context) => [
+      array(await jsonInput(context), 'statistics blobs'),
+      { ...(await writeSettings(context)), ...selection(context.args) },
+    ],
+  ),
+  'table-stats-remove': write(
+    'removeStatistics',
+    'TABLE SNAPSHOT',
+    'Remove registered Puffin table statistics for a snapshot',
+    [],
+    1,
+    (context, [snapshot]) => [
+      id(string(snapshot, 'command argument'), 'statistics snapshot'),
+      ...(isRestCatalog(context.connection.catalog)
+        ? [{ signal: context.signal }]
+        : []),
+    ],
+  ),
+  'partition-stats-remove': write(
+    'removePartitionStatistics',
+    'TABLE SNAPSHOT',
+    'Remove registered partition statistics for a snapshot',
+    [],
+    1,
+    (context, [snapshot]) => [
+      id(string(snapshot, 'command argument'), 'statistics snapshot'),
+      ...(isRestCatalog(context.connection.catalog)
+        ? [{ signal: context.signal }]
+        : []),
     ],
   ),
   compact: {

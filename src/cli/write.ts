@@ -1,6 +1,5 @@
 import {
   array,
-  isRecord,
   object,
   string,
   validateSchema,
@@ -14,6 +13,7 @@ import { isRestCatalog, identifier, invoke } from './connection.js';
 import type { Commands, Context } from './context.js';
 import { decodeRowValue, inputRows, jsonInput, readJson } from './input.js';
 import { requirePredicate } from './predicate.js';
+import { result } from './result.js';
 
 type OperationArguments = (
   context: Context,
@@ -40,24 +40,6 @@ export async function writeSettings({ args, signal }: Context) {
     ...(format !== undefined && { format }),
     ...(branch !== undefined && { branch }),
   };
-}
-
-export function result(value: unknown): unknown {
-  if (value && typeof value === 'object' && 'metadata' in value) {
-    const metadata = value.metadata;
-    if (
-      isRecord(metadata) &&
-      typeof metadata['format-version'] === 'number'
-    ) {
-      return {
-        metadataLocation:
-          'metadataLocation' in value ? value.metadataLocation : undefined,
-        formatVersion: metadata['format-version'],
-        currentSnapshotId: metadata['current-snapshot-id'] ?? null,
-      };
-    }
-  }
-  return value ?? { ok: true };
 }
 
 export function write(
@@ -163,6 +145,7 @@ export const writeCommands: Commands = {
             ...settings,
             formatVersion: requestedVersion,
             ...(location !== undefined && { location }),
+            signal,
           },
         ]);
       } else {
@@ -177,6 +160,7 @@ export const writeCommands: Commands = {
             ...(requestedVersion !== undefined && {
               formatVersion: requestedVersion,
             }),
+            signal,
           },
         );
       }

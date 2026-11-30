@@ -175,7 +175,7 @@ export class Connection {
         invalid('The catalog module must export connect()');
       }
       const adapter = object(
-        await invoke(module, 'connect', [{ settings, signal }]),
+        await invoke(module, 'connect', [{ settings, signal, fileIO }]),
         'catalog adapter',
       );
       const { catalog } = adapter;

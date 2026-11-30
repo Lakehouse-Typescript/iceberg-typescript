@@ -10,7 +10,8 @@ import {
   object,
   parseIcebergJson,
 } from '../metadata/index.js';
-import type { IcebergType, MapType } from '../metadata/index.js';
+import type { DeepReadonly, IcebergType, MapType } from '../metadata/index.js';
+import type { Row, RowStream } from '../rows/index.js';
 import { mapValue } from '../values/map.js';
 import { invalid } from './arguments.js';
 import type { Context } from './context.js';
@@ -66,7 +67,10 @@ export function decode(value: unknown): unknown {
   );
 }
 
-export function decodeRowValue(value: unknown, type: IcebergType): unknown {
+export function decodeRowValue(
+  value: unknown,
+  type: DeepReadonly<IcebergType>,
+): unknown {
   if (typeof type === 'string') {
     return decode(value);
   }
@@ -92,7 +96,7 @@ export function decodeRowValue(value: unknown, type: IcebergType): unknown {
   }
 }
 
-function decodeRowMap(value: unknown, type: MapType): unknown {
+function decodeRowMap(value: unknown, type: DeepReadonly<MapType>): unknown {
   if (isRecord(value)) {
     if (Object.keys(value).length === 1 && '$map' in value &&
         (type.key !== 'string' || isArray(value.$map))) {
@@ -156,8 +160,8 @@ export async function jsonInput(context: Context): Promise<unknown> {
 
 export async function* inputRows(
   context: Context,
-  schema: IcebergType,
-): AsyncGenerator<Record<string, unknown>, void, unknown> {
+  schema: DeepReadonly<IcebergType>,
+): RowStream<Row, void> {
   const { args, signal } = context;
   const format = args.oneOf('input-format', ['json', 'ndjson']) ?? 'json';
   if (format === 'json') {

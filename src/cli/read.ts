@@ -6,8 +6,7 @@ import {
   string,
 } from '../metadata/index.js';
 import { missingDependency } from '../errors.js';
-import type { Field, TableMetadata } from '../metadata/index.js';
-import type { MetadataTableType } from '../metadata-tables/index.js';
+import type { DeepReadonly, Field, TableMetadata } from '../metadata/index.js';
 import type { ScanAggregate } from '../scan/aggregates.js';
 import type { ScanOptions } from '../scan/options.js';
 import { scanSchema } from '../scan/planning/scan-schema.js';
@@ -24,35 +23,13 @@ import type { Commands, Context } from './context.js';
 import { jsonInput } from './input.js';
 import { requirePredicate } from './predicate.js';
 import { checkValidationOptions, verifyRows } from './validation.js';
-
-const metadataTables: readonly MetadataTableType[] = [
-  'snapshots',
-  'history',
-  'refs',
-  'metadata_log_entries',
-  'files',
-  'data_files',
-  'delete_files',
-  'entries',
-  'manifests',
-  'all_manifests',
-  'all_files',
-  'all_data_files',
-  'all_delete_files',
-  'all_entries',
-  'partitions',
-  'position_deletes',
-];
-
-const incrementalOptions = [
-  'from',
-  'to',
-  'branch',
-  'where',
-  'columns',
-  'limit',
-  'lineage',
-];
+import { tableStatisticsCommand } from './table-statistics.js';
+import { incrementalBound } from './incremental-bound.js';
+import {
+  incrementalOptions,
+  metadataTables,
+  selectionUsage,
+} from './read-options.js';
 
 function aggregateRequest(value: unknown): ScanAggregate {
   const { op, column } = object(value, 'aggregate');
@@ -110,8 +87,8 @@ async function scan(context: Context) {
 function incremental(context: Context) {
   const { args, signal } = context;
   const branch = args.text('branch');
-  const to = args.text('to');
-  const from = args.text('from');
+  const to = incrementalBound(args.text('to'), 'to');
+  const from = incrementalBound(args.text('from'), 'from');
   const { planning: _planning, ...options } = reads(args);
   return {
     ...options,
@@ -138,7 +115,10 @@ async function files(
   };
 }
 
-function schemaSelection(metadata: TableMetadata, args: Arguments) {
+function schemaSelection(
+  metadata: DeepReadonly<TableMetadata>,
+  args: Arguments,
+) {
   const options = selection(args);
   const snapshot = selectSnapshot(metadata, options);
   const schema = snapshot
@@ -148,7 +128,7 @@ function schemaSelection(metadata: TableMetadata, args: Arguments) {
 }
 
 function summary(
-  metadata: TableMetadata,
+  metadata: DeepReadonly<TableMetadata>,
   metadataLocation: string | undefined,
   args: Arguments,
 ) {
@@ -167,7 +147,7 @@ function summary(
   };
 }
 
-function schemaColumns(fields: readonly Field[]): unknown[] {
+function schemaColumns(fields: readonly DeepReadonly<Field>[]): unknown[] {
   return fields.map((field) => ({
     id: field.id,
     name: field.name,
@@ -196,7 +176,7 @@ const metadataCommands = Object.fromEntries(
   metadataDescriptions.map(([type, description]) => [
     type.replaceAll('_', '-'),
     {
-      usage: 'TABLE [--snapshot ID | --ref NAME | --as-of TIME]',
+      usage: `TABLE ${selectionUsage}`,
       description,
       options: selectionOptions,
       async run({ args, connection, output, signal }: Context) {
@@ -213,7 +193,10 @@ const metadataCommands = Object.fromEntries(
 export const readCommands: Commands = {
   ...metadataCommands,
   aggregate: {
-    usage: 'TABLE --input AGGREGATES [--where JSON]',
+    usage: [
+      `TABLE --input AGGREGATES ${selectionUsage}`,
+      '[--where JSON] [--options FILE]',
+    ].join(' '),
     description: 'Compute count, null count, minimum, and maximum',
     options: [...selectionOptions, 'input', 'where', 'options'],
     async run(context) {
@@ -241,19 +224,51 @@ export const readCommands: Commands = {
     },
   },
   'append-file-plan': {
-    usage: 'TABLE [--from SNAPSHOT] [--to SNAPSHOT]',
+    usage: [
+      'TABLE [--from SNAPSHOT] [--to SNAPSHOT] [--branch NAME] [--where JSON]',
+      '[--planning client|server]',
+    ].join(' '),
     description: 'List files appended across a snapshot range',
-    options: ['from', 'to', 'branch', 'where'],
+    options: ['from', 'to', 'branch', 'where', 'planning'],
     async run(context) {
       const [target] = context.args.positions(1);
+      const planning = context.args.oneOf('planning', ['client', 'server']);
+      const settings = incremental(context);
+      const { catalog } = context.connection;
+      if (isRestCatalog(catalog)) {
+        const table = identifier(target);
+        if (planning === 'server') {
+          const { tasks } = await catalog.planTableAppendScan(table, {
+            ...settings,
+            planning,
+          });
+          await context.output.rows(tasks);
+          return;
+        }
+        if (planning === undefined) {
+          const loaded = await catalog.loadTableMetadata(table, {
+            signal: context.signal,
+          });
+          if (loaded.config['scan-planning-mode'] === 'server') {
+            const { tasks } = await catalog.planTableAppendScan(table, {
+              ...settings,
+              planning: 'server',
+            });
+            await context.output.rows(tasks);
+            return;
+          }
+        }
+      } else if (planning !== undefined) {
+        invalid('Scan planning mode requires a REST catalog');
+      }
       const table = await context.connection.openTable(target);
       await context.output.rows(
-        await table.planAppendFiles(incremental(context)),
+        await table.planAppendFiles(settings),
       );
     },
   },
   info: {
-    usage: 'TABLE',
+    usage: `TABLE ${selectionUsage}`,
     description: 'Show table and snapshot details',
     options: selectionOptions,
     async run({ args, connection, output }) {
@@ -273,7 +288,7 @@ export const readCommands: Commands = {
     },
   },
   schema: {
-    usage: 'TABLE [--snapshot ID | --ref NAME | --as-of TIME]',
+    usage: `TABLE ${selectionUsage}`,
     description: 'Print the schema and column defaults',
     options: selectionOptions,
     async run({ args, connection, output }) {
@@ -283,7 +298,7 @@ export const readCommands: Commands = {
     },
   },
   columns: {
-    usage: 'TABLE',
+    usage: `TABLE ${selectionUsage}`,
     description: 'List top-level columns and field IDs',
     options: selectionOptions,
     async run({ args, connection, output }) {
@@ -294,7 +309,10 @@ export const readCommands: Commands = {
     },
   },
   files: {
-    usage: 'TABLE [--where JSON] [--snapshot ID | --ref NAME | --as-of TIME]',
+    usage: [
+      `TABLE ${selectionUsage} [--where JSON]`,
+      '[--planning client|server] [--options FILE]',
+    ].join(' '),
     description: 'Plan live data files with their deletes and residuals',
     options: [...selectionOptions, 'where', 'planning', 'options'],
     async run(context) {
@@ -304,32 +322,43 @@ export const readCommands: Commands = {
     },
   },
   scan: {
-    usage: 'TABLE [--where JSON] [--columns NAME,...] [--limit N]',
+    usage: [
+      `TABLE ${selectionUsage} [--where JSON] [--columns NAME,...]`,
+      '[--limit N] [--lineage]',
+      '[--planning client|server] [--options FILE]',
+    ].join(' '),
     description: 'Stream selected rows',
     options: scanOptions,
     async run(context) {
       const [target] = context.args.positions(1);
       const table = await context.connection.table(target);
-      await context.output.rows(table.scan(await scan(context)));
+      await context.output.rows(table.scan(await scan(context)).rows());
     },
   },
   arrow: {
-    usage: 'TABLE [--columns NAME,...] [--limit N] > file.arrow',
+    usage: [
+      `TABLE ${selectionUsage} [--where JSON] [--columns NAME,...]`,
+      '[--limit N] [--lineage]',
+      '[--planning client|server] [--options FILE] > file.arrow',
+    ].join(' '),
     description: 'Stream rows as Arrow IPC',
     options: scanOptions,
     async run(context) {
       const [target] = context.args.positions(1);
       const options = await scan(context);
-      const { scanArrowIPC } = await import('../entrypoints/arrow.js')
+      const { scanArrowIPC } = await import('../entrypoints/arrow.js');
+      const table = await context.connection.table(target);
+      await context.output.bytes(scanArrowIPC(table, options))
         .catch((error: unknown) => {
           throw missingDependency(error, 'apache-arrow');
         });
-      const table = await context.connection.table(target);
-      await context.output.bytes(scanArrowIPC(table, options));
     },
   },
   count: {
-    usage: 'TABLE [--where JSON]',
+    usage: [
+      `TABLE ${selectionUsage} [--where JSON]`,
+      '[--planning client|server] [--options FILE]',
+    ].join(' '),
     description: 'Count visible rows',
     options: [...selectionOptions, 'where', 'planning', 'options'],
     async run(context) {
@@ -339,7 +368,7 @@ export const readCommands: Commands = {
     },
   },
   inspect: {
-    usage: 'TABLE METADATA_TABLE',
+    usage: `TABLE METADATA_TABLE ${selectionUsage}`,
     description: 'Read an Iceberg metadata table',
     options: selectionOptions,
     async run({ args, connection, output, signal }) {
@@ -355,7 +384,10 @@ export const readCommands: Commands = {
     },
   },
   validate: {
-    usage: 'TABLE [--snapshot ID] [--verify-rows]',
+    usage: [
+      `TABLE ${selectionUsage} [--planning client|server] [--verify-rows]`,
+      '[--options FILE]',
+    ].join(' '),
     description: 'Check scan planning or read every row with --verify-rows',
     options: [...selectionOptions, 'planning', 'verify-rows', 'options'],
     async run(context) {
@@ -384,7 +416,10 @@ export const readCommands: Commands = {
     },
   },
   appends: {
-    usage: 'TABLE [--from SNAPSHOT] [--to SNAPSHOT] [--branch NAME]',
+    usage: [
+      'TABLE [--from SNAPSHOT] [--to SNAPSHOT] [--branch NAME] [--where JSON]',
+      '[--columns NAME,...] [--limit N] [--lineage]',
+    ].join(' '),
     description: 'Stream rows appended across a snapshot range',
     options: incrementalOptions,
     async run(context) {
@@ -398,7 +433,12 @@ export const readCommands: Commands = {
     },
   },
   changes: {
-    usage: 'TABLE [--from SNAPSHOT] [--to SNAPSHOT] [--branch NAME]',
+    usage: [
+      'TABLE [--from SNAPSHOT] [--to SNAPSHOT] [--branch NAME] [--where JSON]',
+      '[--columns NAME,...] [--limit N] [--lineage]',
+      '[--mode logical|file] [--compute-updates]',
+      '[--identifier-columns NAME,...]',
+    ].join(' '),
     description: 'Stream a row changelog across a snapshot range',
     options: [
       ...incrementalOptions,
@@ -437,7 +477,7 @@ export const readCommands: Commands = {
     },
   },
   'partition-stats': {
-    usage: 'TABLE [--snapshot ID] [--compute]',
+    usage: `TABLE ${selectionUsage} [--compute] [--options FILE]`,
     description: 'Read published partition statistics or compute them',
     options: [...selectionOptions, 'compute', 'options'],
     async run({ args, connection, output, signal }) {
@@ -455,19 +495,5 @@ export const readCommands: Commands = {
       );
     },
   },
-  'table-stats': {
-    usage: 'TABLE [--snapshot ID]',
-    description: 'Read registered Puffin table statistics',
-    options: [...selectionOptions, 'options'],
-    async run({ args, connection, output }) {
-      const [target] = args.positions(1);
-      const table = await connection.openTable(target);
-      await output.result(
-        await table.readTableStatistics({
-          ...(await args.options()),
-          ...selection(args),
-        }),
-      );
-    },
-  },
+  'table-stats': tableStatisticsCommand,
 };

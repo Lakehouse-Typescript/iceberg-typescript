@@ -97,7 +97,8 @@ export async function* decodeAvroFileBatches(
     }
   };
   const refill = async (offset: number, length: number): Promise<Buffer> => {
-    const previous = window.subarray(offset - start);
+    // A range source can reuse its buffer on the next read.
+    const previous = Buffer.from(window.subarray(offset - start));
     const nextSize = Math.min(
       file.size - offset,
       Math.max(length, AVRO_READ_WINDOW),

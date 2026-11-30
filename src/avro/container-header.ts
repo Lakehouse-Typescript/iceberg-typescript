@@ -118,7 +118,7 @@ export function parseAvroHeader(
     return corruptData(error);
   }
   const codec = metadata['avro.codec']?.toString('utf8') ?? 'null';
-  const sync = bytes.subarray(header.offset, offset);
+  const sync = Buffer.from(bytes.subarray(header.offset, offset));
   return {
     metadata, schema: decoded.schema, codec, sync, offset,
     get type() {

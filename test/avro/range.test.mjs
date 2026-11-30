@@ -471,3 +471,26 @@ for (const size of [32_000, 92_000]) {
     assert.equal(closes, opens);
   });
 }
+
+test('reads Avro ranges from a source that reuses its buffer', async () => {
+  const records = [{ id: 1n, value: 'x'.repeat(3 * AVRO_READ_WINDOW) }];
+  const avroSchema = {
+    type: 'record', name: 'row',
+    fields: [
+      { name: 'id', type: 'long', 'field-id': 1 },
+      { name: 'value', type: 'string', 'field-id': 2 },
+    ],
+  };
+  for (const metadata of [{}, { description: 'd'.repeat(2 * AVRO_READ_WINDOW) }]) {
+    const bytes = encodeAvro(avroSchema, records, metadata, 'null');
+    const scratch = new Uint8Array(bytes.length);
+    const file = {
+      size: bytes.length,
+      async read(offset, length) {
+        scratch.set(bytes.subarray(offset, offset + length));
+        return scratch.subarray(0, length);
+      },
+    };
+    assert.deepEqual(await Array.fromAsync(decodeAvroFile(file, schema)), records);
+  }
+});

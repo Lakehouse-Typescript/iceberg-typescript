@@ -22,7 +22,7 @@ app's directory, run the command below. Replace the example path with the path
 to the downloaded file.
 
 ```sh
-npm install /path/to/iceberg-typescript-0.1.0-rc.2.tgz
+npm install /path/to/iceberg-typescript-0.1.0.tgz
 ```
 
 Save the code below as `example.mjs`. It creates a temporary table, adds two

@@ -1,6 +1,6 @@
 {
   "name": "iceberg-typescript",
-  "version": "0.1.0-rc.2",
+  "version": "0.1.0",
   "description": "Iceberg on Node, Bun, Deno, browsers & Cloudflare Workers",
   "bin": {
     "iceberg-ts": "./dist/cli.js",

@@ -81,12 +81,13 @@ jobs:
           if-no-files-found: ignore
 
   java:
-    name: Java table exchange ${{ matrix.shard }}
+    name: Java table exchange JDK ${{ matrix.jdk }} ${{ matrix.shard }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
+        jdk: ["17", "21"]
         shard: ["1/4", "2/4", "3/4", "4/4"]
     services:
       postgres: *postgres
@@ -97,7 +98,7 @@ jobs:
       - uses: &java actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "${{ matrix.jdk }}"
           cache: maven
           cache-dependency-path: interop/pom.xml
       - run: npm run ci -- java
@@ -110,7 +111,8 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: java-interop-${{ strategy.job-index }}-failure
+          name: >-
+            java-interop-jdk-${{ matrix.jdk }}-${{ strategy.job-index }}-failure
           path: ${{ runner.temp }}/java.xml
           if-no-files-found: ignore
 

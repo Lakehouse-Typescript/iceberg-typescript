@@ -331,6 +331,7 @@ public final class Interop {
         args[2],
         args.length > 3 ? args[3] : "2"
       );
+      case "inspect-orc-decimals" -> inspectOrcDecimals(configuration, path);
       case "write-encrypted-orc" -> writeEncryptedOrc(
         catalog,
         configuration,
@@ -2035,7 +2036,9 @@ public final class Interop {
               "\t" +
               row.getField("generation") +
               "\t" +
-              row.getField("weight")
+              row.getField("weight") +
+              "\t" +
+              row.getField("optional_null")
           );
         }
       }
@@ -3467,6 +3470,33 @@ public final class Interop {
                   java.nio.charset.StandardCharsets.UTF_8
                 );
           System.out.println(ids.vector[index] + "\t" + value);
+        }
+      }
+    }
+  }
+
+  private static void inspectOrcDecimals(Configuration conf, Path path)
+    throws Exception {
+    var file = new org.apache.hadoop.fs.Path(path.toUri());
+    try (
+      var reader = OrcFile.createReader(file, OrcFile.readerOptions(conf));
+      var rows = reader.rows()
+    ) {
+      var batch = reader.getSchema().createRowBatch();
+      while (rows.nextBatch(batch)) {
+        var values = (DecimalColumnVector) batch.cols[0];
+        for (int index = 0; index < batch.size; index++) {
+          int position = values.isRepeating ? 0 : index;
+          if (!values.noNulls && values.isNull[position]) {
+            System.out.println("null");
+          } else {
+            System.out.println(
+              values.vector[position]
+                .getHiveDecimal()
+                .bigDecimalValue()
+                .toPlainString()
+            );
+          }
         }
       }
     }

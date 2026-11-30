@@ -58,6 +58,7 @@ function checks() {
 
 function tests(...files) {
   const report = process.env.ICEBERG_CI_JUNIT;
+  const testConcurrency = files.includes(javaInterop) ? '1' : concurrency;
   const reporters = report ? [
     '--test-reporter-destination=stdout', '--test-reporter=junit',
     '--test-reporter-destination=' + report,
@@ -66,7 +67,7 @@ function tests(...files) {
     '--test',
     '--test-reporter=dot',
     ...reporters,
-    '--test-concurrency=' + concurrency,
+    '--test-concurrency=' + testConcurrency,
     ...files,
   ]);
 }

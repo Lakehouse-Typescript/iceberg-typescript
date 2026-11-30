@@ -7,7 +7,8 @@ import fs, { mkdtemp, readFile, readdir, rm, writeFile }
 import { availableParallelism, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { before, test as nodeTest } from 'node:test';
+import { after, before, test as nodeTest } from 'node:test';
+import { createJavaInteropBuild } from './java-build.mjs';
 import { fileTask } from '../test/scans/scan-task-fixture.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -83,6 +84,7 @@ const javaCommand = process.env.JAVA_HOME
   : 'java';
 const root = fileURLToPath(new URL('.', import.meta.url));
 let classpath;
+let javaBuild;
 
 const shard = process.env.ICEBERG_JAVA_TEST_SHARD ?? '1/1';
 const match = /^([1-9]\d*)\/([1-9]\d*)$/u.exec(shard);
@@ -99,25 +101,43 @@ function test(...args) {
 }
 
 before(async () => {
+  const { stderr } = await execFile(javaCommand, ['-version']);
+  const major = /version "(\d+)/u.exec(stderr)?.[1];
+  if (major !== '17' && major !== '21') {
+    throw new Error(
+      'Iceberg Java tests require JDK 17 or 21. ' +
+      `Set JAVA_HOME to a supported JDK (found ${major ?? 'unknown'}).`,
+    );
+  }
+  javaBuild = await createJavaInteropBuild(root);
   try {
     await execFile(
       'mvn',
       [
         '-q',
+        '-f',
+        javaBuild.pomFile,
         'compile',
         'dependency:build-classpath',
-        '-Dmdep.outputFile=target/classpath.txt',
+        '-Dmdep.outputFile=' + javaBuild.classpathFile,
       ],
-      { cwd: root },
+      { cwd: javaBuild.directory },
     );
   } catch (error) {
     throw new Error(error.stdout + '\n' + error.stderr);
   }
   const dependencies = await readFile(
-    join(root, 'target/classpath.txt'),
+    javaBuild.classpathFile,
     'utf8',
   );
-  classpath = join(root, 'target/classes') + delimiter + dependencies.trim();
+  classpath =
+    javaBuild.classesDirectory + delimiter + dependencies.trim();
+});
+
+after(async () => {
+  if (javaBuild) {
+    await rm(javaBuild.directory, { force: true, recursive: true });
+  }
 });
 
 async function java(...args) {
@@ -756,7 +776,7 @@ test(
     });
     await java('append', dir);
     table = await table.refresh();
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     metadata['partition-specs'][0].fields[0].transform = 'external_string';
     await writeFile(
       new URL(table.metadataLocation),
@@ -1396,7 +1416,7 @@ test(
     t.after(() => rm(dir, { force: true, recursive: true }));
     const schema7 = { ...schema, 'schema-id': 7 };
     let table = await LocalTable.create(dir, schema7, { formatVersion: 1 });
-    const legacy = table.metadata;
+    const legacy = structuredClone(table.metadata);
     delete legacy.schemas;
     delete legacy['current-schema-id'];
     await writeFile(
@@ -1412,7 +1432,7 @@ test(
     assert.deepEqual((await java('inspect', dir)).slice(2), ['41\texternal']);
     await java('append', dir);
     table = await table.refresh();
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     delete metadata['current-schema-id'];
     delete metadata['default-spec-id'];
     delete metadata['default-sort-order-id'];
@@ -1460,7 +1480,7 @@ test('Java reopens an upgraded v1 table with recovered listed specs', async (t) 
   table = await table.append([{ id: 1n, message: 'old' }]);
   table = await table.updatePartitionSpec(partitionSpec.fields);
   table = await table.append([{ id: 2n, message: 'new' }]);
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   delete metadata['partition-specs'];
   delete metadata['default-spec-id'];
   delete metadata['last-partition-id'];
@@ -1483,7 +1503,7 @@ for (const operation of ['append', 'upgrade']) {
       table = await table.append([{ id: 1n, message: 'old' }]);
       const snapshotId = table.metadata['current-snapshot-id'];
       table = await table.updatePartitionSpec(partitionSpec.fields);
-      const metadata = table.metadata;
+      const metadata = structuredClone(table.metadata);
       delete metadata['partition-specs'];
       delete metadata['default-spec-id'];
       delete metadata['last-partition-id'];
@@ -1516,7 +1536,7 @@ test('Java reopens writes to legacy v1 tables with listed specs', async (t) => {
   const historical = table.metadata['current-snapshot-id'];
   table = await table.updatePartitionSpec(partitionSpec.fields);
   table = await table.append([{ id: 2n, message: 'current' }]);
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   delete metadata['partition-specs'];
   delete metadata['default-spec-id'];
   delete metadata['last-partition-id'];
@@ -1680,7 +1700,7 @@ test('Java appends after TypeScript repairs ambiguous v1 sort metadata',
       });
       table = await table.append([{ id: 1n, message: 'first' }]);
       table = await table.updateSortOrder([{ ...field, direction: 'desc' }]);
-      const metadata = table.metadata;
+      const metadata = structuredClone(table.metadata);
       delete metadata['default-sort-order-id'];
       await writeFile(
         new URL(table.metadataLocation),
@@ -2406,7 +2426,7 @@ test(
         await Array.fromAsync(table.scanPartitionStatistics(statsScan)),
         [{ partition: { id_bucket: 2 } }],
       );
-      const foreign = table.metadata;
+      const foreign = structuredClone(table.metadata);
       foreign['partition-specs'][0].fields[0].transform = 'external_bucket';
       const reads = [];
       const inspected = IcebergTable.fromMetadataJson(
@@ -4903,6 +4923,38 @@ test(
 );
 
 test(
+  'Java reads v2 position delete row payloads from Avro, Parquet, and ORC',
+  async (t) => {
+    const rows = [1n, 2n, 3n].map((id) => ({
+      id,
+      message: 'row ' + id,
+    }));
+    for (const format of ['avro', 'parquet', 'orc']) {
+      const dir = await mkdtemp(
+        join(tmpdir(), 'iceberg-delete-payload-java-'),
+      );
+      t.after(() => rm(dir, { force: true, recursive: true }));
+      let table = await LocalTable.create(dir, schema, { formatVersion: 2 });
+      table = await table.append(rows, { format: 'parquet' });
+      const [{ file }] = await table.planFiles();
+      table = await table.deletePositions(
+        [{ path: file.path, position: 1n, row: rows[1] }],
+        { format, payloadColumns: ['message'] },
+      );
+
+      assert.deepEqual(
+        (await java('inspect', dir)).slice(2),
+        ['1\trow 1', '3\trow 3'],
+      );
+      assert.deepEqual(
+        await Array.fromAsync(table.scan()),
+        [rows[0], rows[2]],
+      );
+    }
+  },
+);
+
+test(
   'Java reads shared v2 position deletes before and after migration to deletion vectors',
   async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'iceberg-shared-position-java-'));
@@ -5188,6 +5240,32 @@ test('Java reads TypeScript LZ4-compressed ORC files', async (t) => {
   assert.deepEqual(actual, [`1\t${message}`, '2\tnull']);
 });
 
+test('Java reads negative-scale decimals from TypeScript ORC files', async (
+  t,
+) => {
+  const directory = await mkdtemp(join(tmpdir(), 'iceberg-orc-decimal-scale-'));
+  t.after(() => rm(directory, { force: true, recursive: true }));
+  const file = join(directory, 'negative-scale.orc');
+  const decimalSchema = {
+    type: 'struct',
+    'schema-id': 0,
+    fields: [
+      { id: 1, name: 'amount', type: 'decimal(10,-2)', required: false },
+    ],
+  };
+  const rows = [
+    { amount: '-1E+2' },
+    { amount: '123400' },
+    { amount: null },
+  ];
+  await writeFile(file, encodeOrc(decimalSchema, rows).bytes);
+  assert.deepEqual(await java('inspect-orc-decimals', file), [
+    '-100',
+    '123400',
+    'null',
+  ]);
+});
+
 test(
   'Java reads ORC local timestamps around the epoch with UTC instants',
   async (t) => {
@@ -5407,15 +5485,18 @@ test(
         },
       ],
     });
+    table = await table.updateSchema((edit) =>
+      edit.addColumn('optional_null', 'long'),
+    );
     table = await table.updatePartitionSpec(partitionSpec.fields);
     table = await table.append([{ id: 2n, label: 'parquet' }]);
     table = await table.append([{ id: 3n, label: 'avro' }], { format: 'avro' });
     assert.deepEqual(await java('inspect-evolved', dir), [
-      '1\told\t5.20\tnull\t1.0',
+      '1\told\t5.20\tnull\t1.0\tnull',
       '2\tparquet\t999999999999999999999999999999999999.99\t' +
-        '9223372036854775807\t-0.0',
+        '9223372036854775807\t-0.0\tnull',
       '3\tavro\t999999999999999999999999999999999999.99\t' +
-        '9223372036854775807\t-0.0',
+        '9223372036854775807\t-0.0\tnull',
     ]);
     for (const [type, op] of [
       ['gt', 'gt'],

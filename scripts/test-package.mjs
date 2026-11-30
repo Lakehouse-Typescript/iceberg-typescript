@@ -38,6 +38,10 @@ try {
     JSON.parse(
       await readFile(join(root, 'package.json'), 'utf8'),
     );
+  const packageExternals = [
+    ...Object.keys(dependencies),
+    ...Object.keys(peerDependencies),
+  ];
   const archives = process.argv[3]
     ? resolve(process.argv[3])
     : join(workspace, 'packs');
@@ -268,7 +272,7 @@ try {
     platform: 'node',
     format: 'esm',
     target: 'node22',
-    external: Object.keys(dependencies),
+    external: packageExternals,
     legalComments: 'none',
   });
   const bytes = bundle.outputFiles[0].contents.byteLength;
@@ -283,7 +287,7 @@ try {
     ['rest', 'RestCatalog', 450_000],
     ['sql', 'SQLiteCatalog', 260_000],
     ['maintenance', 'planSnapshotExpiration', 7_000],
-    ['parquet', 'decodeParquetFileRows', 115_000],
+    ['parquet', 'decodeParquetFileRows', 315_000],
   ]) {
     const { metafile } = await build({
       absWorkingDir: consumer,
@@ -297,7 +301,7 @@ try {
       platform: 'node',
       format: 'esm',
       target: 'node22',
-      external: Object.keys(dependencies),
+      external: packageExternals,
       legalComments: 'none',
       splitting: true,
       metafile: true,

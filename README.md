@@ -17,12 +17,10 @@ Use one of these runtimes. The versions below are the minimum.
 - Bun 1.4.5
 - Deno 2.9.6
 
-Download a [release archive](docs/development.md#release-archives). In your
-app's directory, run the command below. Replace the example path with the path
-to the downloaded file.
+Install [iceberg-typescript from npm][npm].
 
 ```sh
-npm install /path/to/iceberg-typescript-0.1.0.tgz
+npm install iceberg-typescript
 ```
 
 Save the code below as `example.mjs`. It creates a temporary table, adds two
@@ -105,7 +103,7 @@ read from a browser.
   [Opt-in draft v4]
 - Check which local, cloud, and emulated scenarios have verification coverage.
   [Platform scenarios](docs/platform-scenarios.md)
-- Validate metadata with the standalone package. [iceberg-meta]
+- [Read and validate table metadata][Metadata guide].
 
 ## Development
 
@@ -137,4 +135,5 @@ see `benchmarks/README.md` in the source checkout.
 [Web setup]: docs/configuration.md#browsers-and-cloudflare-workers
 [Feature status]: docs/feature-status.md
 [Opt-in draft v4]: docs/feature-status.md#draft-v4
-[iceberg-meta]: docs/metadata-package.md
+[Metadata guide]: docs/metadata-package.md
+[npm]: https://www.npmjs.com/package/iceberg-typescript

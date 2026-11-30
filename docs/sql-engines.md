@@ -4,8 +4,7 @@ Use Node.js to create an Iceberg table. Then query the same table from
 ClickHouse or DuckDB. This guide also shows how to write to a local table
 from ClickHouse and how to write through a shared REST catalog.
 
-Install the [release archive](development.md#release-archives) in your app
-before running the Node.js examples.
+Run `npm install iceberg-typescript` in your app before the Node.js examples.
 
 On this page
 

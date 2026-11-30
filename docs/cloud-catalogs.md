@@ -2,7 +2,7 @@
 
 Use Node.js to read a table that already exists in your cloud catalog.
 
-1. Install the [release archive](development.md#release-archives).
+1. Run `npm install iceberg-typescript` in your app.
 2. Save the connection example for your catalog as `cloud.mjs`.
 3. Add the code from [List and scan](#list-and-scan) to list tables and read
    rows. Put it at the end of `cloud.mjs`.

@@ -4,8 +4,8 @@ Read an existing Iceberg table from Node.js with `iceberg-typescript/rest`.
 The catalog finds the table by name. Its files are stored in S3 or in
 storage that works with the S3 API.
 
-- Install the [release archive](development.md#release-archives) and
-  `@aws-sdk/client-s3`. For remote signing, also install
+- Run `npm install iceberg-typescript @aws-sdk/client-s3` in your app.
+  For remote signing, also install
   `@smithy/protocol-http`.
 - Have your catalog URL, table name, and read permissions ready. Use HTTPS
   for remote catalogs.

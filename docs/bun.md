@@ -7,10 +7,10 @@ table files.
 
 ## Install the package
 
-In your app directory, install the [release archive] with Bun.
+Install the npm package in your app directory with Bun.
 
 ```sh
-bun add /absolute/path/to/iceberg-typescript-0.1.0-rc.2.tgz
+bun add iceberg-typescript
 ```
 
 ## Save the script
@@ -96,5 +96,4 @@ bun sqlite-roundtrip.mts scan ./iceberg-demo
 Keep the same catalog name, database, and warehouse paths when both
 runtimes use the table. [SQLite catalog configuration]
 
-[release archive]: development.md#release-archives
 [SQLite catalog configuration]: configuration.md#sqlite-and-postgresql-catalogs

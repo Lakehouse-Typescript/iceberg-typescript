@@ -311,7 +311,7 @@ Use `iceberg-sql` to query a REST table from your browser. Install both
 packages at the same version:
 
 ```sh
-npm install iceberg-typescript@0.1.0 iceberg-sql@0.1.0
+npm install iceberg-typescript iceberg-sql
 ```
 
 The example assumes a REST catalog with an `analytics.events` table and a

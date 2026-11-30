@@ -22,7 +22,8 @@ export async function commitTableMetadata(
   if (current.location !== expectedMetadataLocation) {
     throw new CommitConflictError('Table metadata changed before publication');
   }
-  if (current.state['table-uuid'] !== proposed['table-uuid']) {
+  const currentUuid = current.state['table-uuid'];
+  if (currentUuid !== undefined && currentUuid !== proposed['table-uuid']) {
     throw new CommitConflictError(
       'Table UUID changed before publication',
       'COMMIT_BASE_REPLACED',

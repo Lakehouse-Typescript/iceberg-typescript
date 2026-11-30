@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { applyTableCommit } from '../../dist/entrypoints/rest.js';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 import { SQLiteCatalog } from '../../dist/entrypoints/sql.js';
 import { stringifyIcebergJson } from '../../dist/index.js';
@@ -338,3 +339,33 @@ test(
     assert.equal(await exists(upgraded.metadataLocation), true);
   },
 );
+
+test('SQLite catalog commits can assign the first table UUID', async (t) => {
+  const { root, warehouse, catalog } = await workspace(t);
+  const written = await LocalTable.create(join(warehouse, 'legacy'), schema, {
+    formatVersion: 1,
+  });
+  const metadata = structuredClone(written.metadata);
+  delete metadata['table-uuid'];
+  const location = pathToFileURL(join(root, 'legacy.metadata.json')).href;
+  await writeFile(new URL(location), stringifyIcebergJson(metadata));
+  const id = { namespace, name: 'legacy' };
+  const table = await catalog.registerTable(id, location);
+  const proposed = applyTableCommit(table.metadata, [], [
+    { action: 'upgrade-format-version', 'format-version': 2 },
+  ]);
+  assert.ok(proposed['table-uuid']);
+
+  const committed = await catalog.commitTableMetadata(id, location, proposed);
+  const reopened = await catalog.loadTable(id);
+  assert.equal(reopened.metadataLocation, committed.metadataLocation);
+  assert.equal(reopened.metadata['format-version'], 2);
+  assert.equal(reopened.metadata['table-uuid'], proposed['table-uuid']);
+
+  await assert.rejects(catalog.commitTableMetadata(
+    id, committed.metadataLocation, {
+      ...proposed,
+      'table-uuid': 'd2d6cb1c-67ae-4b17-a5a6-4b3a6be7a207',
+    },
+  ), { icebergCode: 'COMMIT_BASE_REPLACED' });
+});

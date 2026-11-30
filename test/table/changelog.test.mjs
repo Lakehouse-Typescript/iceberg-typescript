@@ -116,6 +116,14 @@ test(
       expected,
     );
     assert.deepEqual(
+      await changes(table, { ...range, computeUpdates: true, limit: 1 }),
+      expected.slice(0, 1),
+    );
+    assert.deepEqual(
+      await changes(table, { ...range, computeUpdates: true, limit: 2 }),
+      expected.slice(0, 2),
+    );
+    assert.deepEqual(
       await changes(table, { ...range, identifierColumns: ['id'] }),
       expected,
     );
@@ -140,6 +148,38 @@ test(
     await assert.rejects(
       changes(table, { fromSnapshotExclusive: appended, computeUpdates: true }),
       /duplicate identifier values/,
+    );
+  },
+);
+
+test(
+  'applies one changelog limit after diffing, filtering, and across snapshots',
+  async (t) => {
+    let table = await local(t, 2);
+    table = await table.append([row(1), row(2), row(3)]);
+    const start = head(table);
+    const [{ file: { path } }] = await table.planFiles();
+    table = await table.deletePositions([{ path, position: 0n }]);
+    const deletion = head(table);
+    const range = { fromSnapshotExclusive: start };
+    assert.deepEqual(await changes(table, { ...range, limit: 1 }), [
+      image('DELETE', deletion, 0, row(1)),
+    ]);
+    assert.deepEqual(await changes(table, { ...range, limit: 0 }), []);
+
+    table = await table.append([row(4)]);
+    const appended = head(table);
+    assert.deepEqual(await changes(table, { ...range, limit: 2 }), [
+      image('DELETE', deletion, 0, row(1)),
+      image('INSERT', appended, 1, row(4)),
+    ]);
+    assert.deepEqual(
+      await changes(table, {
+        ...range,
+        limit: 1,
+        filter: (value) => value.id === 4n,
+      }),
+      [image('INSERT', appended, 1, row(4))],
     );
   },
 );

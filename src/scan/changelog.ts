@@ -22,8 +22,14 @@ import type { FileScanTask, PlannedFile } from './planning.js';
 import type { ScanReadRestrictions } from './tasks.js';
 import { cancellableScan, scanPlannedRowsWithPosition } from './index.js';
 import type { PositionedRow } from './index.js';
+import { changePlanning, limitChangelogEntries } from './changelog-options.js';
 
 export interface ChangelogScanOptions extends IncrementalAppendScanOptions {
+  /**
+   * Maximum entries emitted after diffing and filters. Each update image
+   * counts separately.
+   */
+  limit?: IncrementalAppendScanOptions['limit'];
   mode?: 'logical' | 'file';
   computeUpdates?: boolean;
   identifierColumns?: readonly ColumnReference[];
@@ -353,14 +359,18 @@ export function scanChanges(
   restrictions?: ScanReadRestrictions,
 ): AsyncGenerator<ChangelogEntry, void, unknown> {
   return cancellableScan(options, (settings) =>
-    scanChangeSnapshots(
-      withReadSignal(
-        withReadBudget(io, settings.readLimits?.inFlightReadBytes),
-        settings.signal,
+    limitChangelogEntries(
+      scanChangeSnapshots(
+        withReadSignal(
+          withReadBudget(io, settings.readLimits?.inFlightReadBytes),
+          settings.signal,
+        ),
+        table,
+        settings,
+        restrictions,
       ),
-      table,
-      settings,
-      restrictions,
+      settings.limit,
+      settings.signal,
     ),
   );
 }
@@ -397,25 +407,6 @@ async function changeRange(
   return { snapshots, byId, mode };
 }
 
-function changePlanning(
-  options: ChangelogScanOptions,
-  readOptions: Omit<ChangelogScanOptions, 'columns' | 'filter'>,
-  restricted: boolean,
-  computesUpdates: boolean,
-): ChangelogScanOptions {
-  if (readOptions.orc) {
-    readOptions.orc = { ...readOptions.orc, missingKey: 'error' };
-  }
-  const planning = { ...options };
-  if (restricted || computesUpdates) {
-    delete planning.where;
-  }
-  if (computesUpdates) {
-    delete readOptions.where;
-  }
-  return planning;
-}
-
 async function* scanChangeSnapshots(
   io: FileIO,
   table: TableMetadata,
@@ -425,7 +416,7 @@ async function* scanChangeSnapshots(
   if (hasLegacySpecs(table)) {
     table = await recoverLegacySpecs(io, table, options);
   }
-  const { columns, filter, ...readOptions } = options;
+  const { columns, filter, limit: _limit, ...readOptions } = options;
   const { signal } = readOptions;
   signal?.throwIfAborted();
   const range = await changeRange(table, options, signal);

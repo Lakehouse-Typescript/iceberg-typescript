@@ -19,7 +19,7 @@ const where = { op: 'eq', column: 'id', value: 1n };
 const ids = async (table) =>
   (await Array.fromAsync(table.scan(), ({ id }) => Number(id))).sort();
 
-async function start(t, formatVersion = 2) {
+async function start(t, formatVersion = 2, properties = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'iceberg-row-rebase-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const definition = formatVersion === 4
@@ -27,8 +27,83 @@ async function start(t, formatVersion = 2) {
     : { ...schema, 'identifier-field-ids': [1] };
   return (await LocalTable.create(dir, definition, {
     formatVersion,
-    properties: { 'commit.retry.min-wait-ms': '0' },
+    properties: { 'commit.retry.min-wait-ms': '0', ...properties },
   })).append([{ id: 1n }]);
+}
+
+async function restConflictCatalog(tables, concurrent) {
+  const local = new Map(Object.entries(tables));
+  const metadata = new Map(
+    [...local].map(([name, table]) => [name, structuredClone(table.metadata)]),
+  );
+  const names = new Map(
+    [...local.keys()].map((name) => [name, {
+      namespace: ['test'], name,
+    }]),
+  );
+  const response = (name) => new Response(stringifyIcebergJson({
+    metadata: metadata.get(name),
+    'metadata-location': local.get(name).metadataLocation,
+  }));
+  const conflict = () => new Response(JSON.stringify({
+    error: { type: 'CommitFailedException', message: 'conflict' },
+  }), { status: 409 });
+  const apply = (name, updates) => {
+    const state = metadata.get(name);
+    for (const update of updates) {
+      if (update.action === 'add-snapshot') {
+        const { snapshot } = update;
+        state.snapshots.push(snapshot);
+        state['current-snapshot-id'] = snapshot['snapshot-id'];
+        state['last-sequence-number'] = snapshot['sequence-number'];
+      } else if (update.action === 'set-snapshot-ref') {
+        state.refs[update['ref-name']] = {
+          ...state.refs[update['ref-name']],
+          'snapshot-id': update['snapshot-id'],
+        };
+      }
+    }
+  };
+  let commits = 0;
+  let raced = false;
+  const catalog = await RestCatalog.connect('http://catalog.invalid', {
+    allowLocalFileIO: true,
+    async fetch(url, request) {
+      if (url.pathname === '/v1/config') {
+        return new Response('{}');
+      }
+      if (request.method === 'GET') {
+        return response(url.pathname.split('/').at(-1));
+      }
+      if (!raced) {
+        raced = true;
+        const [name] = local.keys();
+        const updated = await concurrent(local.get(name));
+        local.set(name, updated);
+        metadata.set(name, structuredClone(updated.metadata));
+        commits++;
+        return conflict();
+      }
+      commits++;
+      if (url.pathname.endsWith('/transactions/commit')) {
+        const { 'table-changes': changes } = parseIcebergJson(request.body);
+        for (const change of changes) {
+          apply(change.identifier.name, change.updates);
+        }
+        return new Response(null, { status: 204 });
+      }
+      const name = url.pathname.split('/').at(-1);
+      const { updates } = parseIcebergJson(request.body);
+      apply(name, updates);
+      return response(name);
+    },
+  });
+  return {
+    catalog,
+    id: (name) => names.get(name),
+    commits: () => commits,
+    names: [...names.keys()],
+  };
 }
 
 const operations = [
@@ -145,6 +220,88 @@ test('REST overwrite republishes against a disjoint append', async (t) => {
   await catalog.overwriteFiles(id, where, []);
   assert.equal(attempts, 2);
   assert.deepEqual(await ids(await catalog.openTable(id)), [2]);
+});
+
+test('REST row update rejects a retry after a same-row update', async (t) => {
+  const base = await start(t, 2, { 'write.update.mode': 'merge-on-read' });
+  const rest = await restConflictCatalog(
+    { table: base },
+    (table) => table.updateWhere(where, { id: 2n }),
+  );
+  await assert.rejects(
+    rest.catalog.transaction(rest.id('table'), (tx) =>
+      tx.updateWhere(where, { id: 3n })
+    ),
+    { icebergCode: 'COMMIT_CONFLICT' },
+  );
+  assert.equal(rest.commits(), 1);
+  assert.deepEqual(
+    await ids(await rest.catalog.openTable(rest.id('table'))),
+    [2],
+  );
+});
+
+for (const version of [2, 3]) {
+  test(
+    `REST row update rejects a retry after a v${version} equality delete`,
+    async (t) => {
+      const base = await start(t, version, {
+        'write.update.mode': 'merge-on-read',
+      });
+      const rest = await restConflictCatalog(
+        { table: base },
+        (table) => table.deleteEqual(['id'], [{ id: 1n }].values()),
+      );
+      await assert.rejects(
+        rest.catalog.transaction(rest.id('table'), (tx) =>
+          tx.updateWhere(where, { id: 2n })
+        ),
+        { icebergCode: 'COMMIT_CONFLICT' },
+      );
+      assert.equal(rest.commits(), 1);
+      assert.deepEqual(
+        await ids(await rest.catalog.openTable(rest.id('table'))),
+        [],
+      );
+    },
+  );
+}
+
+test('multi-table REST row update rejects a retry after a same-row update', async (
+  t,
+) => {
+  const first = await start(t, 2, { 'write.update.mode': 'merge-on-read' });
+  const second = await start(t);
+  const rest = await restConflictCatalog(
+    { first, second },
+    (table) => table.updateWhere(where, { id: 2n }),
+  );
+  const [firstId, secondId] = rest.names.map(rest.id);
+  await assert.rejects(
+    rest.catalog.transaction([firstId, secondId], (tx) =>
+      tx.table(firstId).updateWhere(where, { id: 3n })
+    ),
+    { icebergCode: 'COMMIT_CONFLICT' },
+  );
+  assert.equal(rest.commits(), 1);
+  assert.deepEqual(await ids(await rest.catalog.openTable(firstId)), [2]);
+  assert.deepEqual(await ids(await rest.catalog.openTable(secondId)), [1]);
+});
+
+test('REST row update safely retries after a disjoint append', async (t) => {
+  const base = await start(t, 2, { 'write.update.mode': 'merge-on-read' });
+  const rest = await restConflictCatalog(
+    { table: base },
+    (table) => table.append([{ id: 2n }]),
+  );
+  await rest.catalog.transaction(rest.id('table'), (tx) =>
+    tx.updateWhere(where, { id: 3n })
+  );
+  assert.equal(rest.commits(), 2);
+  assert.deepEqual(
+    await ids(await rest.catalog.openTable(rest.id('table'))),
+    [2, 3],
+  );
 });
 
 test('file overwrite follows the current head through repeated conflicts',

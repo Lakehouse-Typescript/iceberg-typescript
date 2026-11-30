@@ -153,6 +153,29 @@ test('routes v2 spec-width long deletes at the signed limits', async (t) => {
   assert.deepEqual(await Array.fromAsync(deleted.scan()), [maximum]);
 });
 
+test('applies v2 global equality deletes across partition specs', async (t) => {
+  let table = await create(t, 2, []);
+  table = await table.append([
+    { id: 1, region: 'west' },
+    { id: 2, region: 'east' },
+  ]);
+  table = await table.updatePartitionSpec([
+    { 'source-id': 2, name: 'region', transform: 'identity' },
+  ]);
+  table = await table.append([
+    { id: 1, region: 'north' },
+    { id: 3, region: 'south' },
+  ]);
+
+  const deleted = await table.deleteEqual(['id'], [{ id: 1 }]);
+  const remaining = await Array.fromAsync(deleted.scan());
+  remaining.sort((left, right) => left.id - right.id);
+  assert.deepEqual(remaining, [
+    { id: 2, region: 'east' },
+    { id: 3, region: 'south' },
+  ]);
+});
+
 test(
   'reuses existing specs and field IDs for equivalent transform parameters in v1 through v3',
   async (t) => {

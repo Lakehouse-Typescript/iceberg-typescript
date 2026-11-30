@@ -215,7 +215,9 @@ export async function preparePositionDeletes(
     stageLocalFile?: boolean;
     payload?: PositionDeletePayload;
   } = {},
-): Promise<PreparedChange> {
+): Promise<PreparedChange & {
+  conflictScope: NonNullable<PreparedChange['conflictScope']>;
+}> {
   const encryption = assertWritableMetadata(table, options.encryption);
   const version = table['format-version'];
   if (version < 2) {

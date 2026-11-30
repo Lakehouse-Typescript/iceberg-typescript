@@ -288,6 +288,7 @@ export async function prepareUpdate(
       ],
       removed,
       created: [...paths, ...deletes.created],
+      conflictScope: deletes.conflictScope,
       summary: {
         ...summary,
         ...deletes.summary,

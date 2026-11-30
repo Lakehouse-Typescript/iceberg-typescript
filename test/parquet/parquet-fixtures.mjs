@@ -52,14 +52,19 @@ export function readColumnIndex(reader) {
   };
 }
 
-export function parquetV1Page(payload, count, encoding = 0) {
+export function parquetV1Page(
+  payload,
+  count,
+  encoding = 0,
+  uncompressedSize = payload.length,
+) {
   return {
     count,
     encoding,
     bytes: Buffer.concat([
       compactStruct({
         field_1: 0,
-        field_2: payload.length,
+        field_2: uncompressedSize,
         field_3: payload.length,
         field_4: crc32(payload) | 0,
         field_5: { field_1: count, field_2: encoding, field_3: 3, field_4: 3 },
@@ -72,7 +77,7 @@ export function parquetV1Page(payload, count, encoding = 0) {
 export function parquetFixture(schema, columns, rows) {
   const parts = [Buffer.from('PAR1')];
   let offset = 4;
-  const chunks = columns.map(({ path, type, pages, dictionary }) => {
+  const chunks = columns.map(({ path, type, pages, dictionary, codec = 0 }) => {
     const start = BigInt(offset);
     let count = 0;
     let size = dictionary?.length ?? 0;
@@ -93,7 +98,7 @@ export function parquetFixture(schema, columns, rows) {
           ...(dictionary ? [0] : []), ...pages.map((page) => page.encoding),
         ])],
         field_3: path,
-        field_4: 0,
+        field_4: codec,
         field_5: BigInt(count),
         field_6: BigInt(size),
         field_7: BigInt(size),

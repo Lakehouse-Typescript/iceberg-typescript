@@ -3,6 +3,7 @@ import type { DecodedArray, Encoding, ParquetType } from '../../types.js';
 import { writeLengthPrefixedRle } from '../../hybrid-encoding.js';
 import { ByteWriter } from '../byte-writer.js';
 import { buildDictionary, encodeDictionaryPage } from '../dictionary.js';
+import { encodeParquetAlp } from '../alp.js';
 import type { PageData } from '../nested-values.js';
 import type { ColumnEncoder } from '../types.js';
 import { parquetPhysicalValues } from '../values.js';
@@ -131,10 +132,11 @@ export function prepareColumnEncoding(
     writer, column, input, type, allPresent, utf8, optimizations,
   );
   const decimal = element.converted_type === 'DECIMAL';
-  let encoding: Encoding = byteStreamSplit
-    ? 'BYTE_STREAM_SPLIT'
-    : (column.encoding ??
-      (type === 'BOOLEAN' && values.length > 16 ? 'RLE' : 'PLAIN'));
+  let encoding: Encoding = column.encoding ??
+    (type === 'BOOLEAN' && values.length > 16 ? 'RLE' : 'PLAIN');
+  if (byteStreamSplit && column.encoding !== 'ALP') {
+    encoding = 'BYTE_STREAM_SPLIT';
+  }
   if (physicalDictionary) {
     encoding = 'RLE_DICTIONARY';
   }
@@ -230,6 +232,11 @@ export function encodeColumnPage(
     bytes = encodeDictionaryPage(
       indexes, start, end, nullCount,
       physicalDictionary ? physicalDictionary.length - 1 : undefined,
+    );
+  } else if (encoding === 'ALP') {
+    const present = encoded.slice(start, end).filter((value) => value != null);
+    bytes = encodeParquetAlp(
+      present, type, settings.maxDecodedPageBytes, settings.columnName,
     );
   } else {
     bytes = adaptive?.bytes ??

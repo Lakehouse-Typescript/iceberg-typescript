@@ -1,5 +1,6 @@
 import type { Row } from '../rows/index.js';
 import { integer, asLong, object } from '../metadata/index.js';
+import { nullableInt, nullableLong } from '../metadata/values.js';
 import type { FileIO } from '../io/file-io.js';
 import type { PartitionStatisticsFile, Schema } from '../metadata/index.js';
 import type { ReadProjection } from '../io/read-projection.js';
@@ -13,10 +14,6 @@ import type { PartitionStatistics } from './model.js';
 export function readStatisticsRow(
   row: Row,
 ): PartitionStatistics {
-  const optionalInt = (key: string) =>
-    row[key] == null ? null : integer(row[key], key);
-  const optionalLong = (key: string) =>
-    row[key] == null ? null : asLong(row[key], key);
   return {
     partition: object(row.partition, 'statistics partition'),
     spec_id: integer(row.spec_id, 'spec_id'),
@@ -26,13 +23,25 @@ export function readStatisticsRow(
       row.total_data_file_size_in_bytes,
       'total_data_file_size_in_bytes',
     ),
-    position_delete_record_count: optionalLong('position_delete_record_count'),
-    position_delete_file_count: optionalInt('position_delete_file_count'),
-    equality_delete_record_count: optionalLong('equality_delete_record_count'),
-    equality_delete_file_count: optionalInt('equality_delete_file_count'),
-    total_record_count: optionalLong('total_record_count'),
-    last_updated_at: optionalLong('last_updated_at'),
-    last_updated_snapshot_id: optionalLong('last_updated_snapshot_id'),
+    position_delete_record_count: nullableLong(
+      row.position_delete_record_count, 'position_delete_record_count',
+    ),
+    position_delete_file_count: nullableInt(
+      row.position_delete_file_count, 'position_delete_file_count',
+    ),
+    equality_delete_record_count: nullableLong(
+      row.equality_delete_record_count, 'equality_delete_record_count',
+    ),
+    equality_delete_file_count: nullableInt(
+      row.equality_delete_file_count, 'equality_delete_file_count',
+    ),
+    total_record_count: nullableLong(
+      row.total_record_count, 'total_record_count',
+    ),
+    last_updated_at: nullableLong(row.last_updated_at, 'last_updated_at'),
+    last_updated_snapshot_id: nullableLong(
+      row.last_updated_snapshot_id, 'last_updated_snapshot_id',
+    ),
     ...(row.dv_count !== undefined && {
       dv_count: integer(row.dv_count, 'dv_count'),
     }),

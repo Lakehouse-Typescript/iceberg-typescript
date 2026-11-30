@@ -1,5 +1,5 @@
 import { binary } from '../values/index.js';
-import { asLong, integer } from '../metadata/values.js';
+import { asLong, nullableInt, nullableLong } from '../metadata/values.js';
 import { isEntryStatus, type EntryStatus } from './wire.js';
 import { IcebergError } from '../errors.js';
 
@@ -7,31 +7,27 @@ export function bytesOrNull(value: unknown): Uint8Array | null {
   return value == null ? null : binary(value);
 }
 
-export function optionalLong(value: unknown, label: string): bigint | null {
-  return value == null ? null : asLong(value, label);
-}
-
-export function optionalInt(value: unknown, label: string): number | null {
-  return value == null ? null : integer(value, label);
-}
-
-export function nonnegative(value: unknown, label: string): bigint {
-  const result = asLong(value, label);
+function checkedNonnegative(result: bigint, label: string): bigint {
   if (result < 0n) {
     throw new IcebergError('CORRUPT_DATA', `Negative ${label}`);
   }
   return result;
 }
 
+export function nonnegative(value: unknown, label: string): bigint {
+  return checkedNonnegative(asLong(value, label), label);
+}
+
 export function optionalNonnegativeLong(
   value: unknown,
   label: string,
 ): bigint | null {
-  return value == null ? null : nonnegative(value, label);
+  const result = nullableLong(value, label);
+  return result === null ? null : checkedNonnegative(result, label);
 }
 
 export function optionalCount(value: unknown, label: string): number | null {
-  const result = optionalInt(value, label);
+  const result = nullableInt(value, label);
   if (result !== null && result < 0) {
     throw new IcebergError('CORRUPT_DATA', `Negative ${label}`);
   }

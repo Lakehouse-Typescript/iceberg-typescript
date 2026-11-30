@@ -68,14 +68,6 @@ export function manifestInfo(
   return info;
 }
 
-export function trackedFilePaths(file: V4TrackedFile): string[] {
-  return [
-    file.location,
-    ...(file.deletionVector ? [file.deletionVector.location] : []),
-    ...(file.columnFiles?.map((column) => column.location) ?? []),
-  ];
-}
-
 export function trackedLeaf(
   { table, sequence, snapshotId }: V4SnapshotManifestOptions,
   location: string,

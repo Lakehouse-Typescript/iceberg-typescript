@@ -1,5 +1,12 @@
 import { IcebergError } from '../errors.js';
-import { array, integer, isArray, string } from '../metadata/values.js';
+import {
+  array,
+  integer,
+  isArray,
+  isRecord,
+  isString,
+  string,
+} from '../metadata/values.js';
 import { readAvroCollection } from './datum.js';
 import type { AvroCursor, AvroWriter, EncodedAvroDatum } from './datum.js';
 import {
@@ -92,7 +99,6 @@ const isInt = (value: unknown): value is number =>
   isNumber(value) && (value | 0) === value;
 const isLong = (value: unknown): value is bigint =>
   typeof value === 'bigint' && BigInt.asIntN(64, value) === value;
-const isString = (value: unknown): value is string => typeof value === 'string';
 const isBoolean = (value: unknown): value is boolean =>
   typeof value === 'boolean';
 const isNull = (value: unknown): value is null => value === null;
@@ -174,7 +180,7 @@ export function setAvroField(
 export function isRecordValue(
   value: unknown,
 ): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !isArray(value);
+  return isRecord(value);
 }
 
 export function readAvroArray(cursor: AvroCursor, read: ReadDatum): unknown[] {

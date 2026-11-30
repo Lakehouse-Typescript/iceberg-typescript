@@ -34,12 +34,12 @@ import { encodeV4Manifest } from '../../../manifests/v4/codec.js';
 import type { V4TrackedFile, V4Tracking } from '../../../manifests/v4/codec.js';
 import type { V4FieldStats, V4ManifestWriteOptions, V4TrackedDataFile }
   from '../../../manifests/v4/types.js';
-import { liveTracking, v4DataEntry, v4DataSpec }
+import { liveTracking, trackedFilePaths, v4DataEntry, v4DataSpec }
   from '../../../manifests/v4/data-files.js';
 import { childLocation, schemaForPartitionSpec } from '../../index.js';
 import {
   dataTracking, legacyTrackedManifest, partitionFields,
-  partitionFieldsForWrite, trackedFilePaths, trackedLeaf,
+  partitionFieldsForWrite, trackedLeaf,
 } from './tracking.js';
 
 type LeafLayout =

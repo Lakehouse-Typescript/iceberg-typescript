@@ -25,6 +25,10 @@ export function asLong(value: unknown, label: string): bigint {
   return n;
 }
 
+export function nullableLong(value: unknown, label: string): bigint | null {
+  return value == null ? null : asLong(value, label);
+}
+
 export function positiveLongProperty(
   text: string,
   key: string,
@@ -108,8 +112,12 @@ export function propertyInt(
   return value;
 }
 
+export function isString(value: unknown): value is string {
+  return typeof value === 'string';
+}
+
 export function string(value: unknown, label: string): string {
-  if (typeof value !== 'string') {
+  if (!isString(value)) {
     throw new IcebergError('INVALID_ARGUMENT', `Expected string for ${label}`);
   }
   return value;
@@ -123,6 +131,10 @@ export function integer(value: unknown, label: string): number {
     );
   }
   return value;
+}
+
+export function nullableInt(value: unknown, label: string): number | null {
+  return value == null ? null : integer(value, label);
 }
 
 export function metadataId(value: unknown, label: string): number {

@@ -9,7 +9,9 @@ import { IcebergError } from '../../errors.js';
 import type { ReadLimits } from '../../io/read-limits.js';
 import type { IntegerRange } from '../../predicate/types.js';
 import { decodeInternalAvro } from '../../avro/container.js';
-import { integer, asLong, object, string } from '../../metadata/values.js';
+import {
+  asLong, integer, nullableInt, nullableLong, object, string,
+} from '../../metadata/values.js';
 import { schemaFor } from '../../metadata/schema.js';
 import type { Schema, PartitionSpec, TableMetadata }
   from '../../metadata/index.js';
@@ -52,9 +54,7 @@ import {
 import {
   nonnegative,
   optionalNonnegativeLong,
-  optionalInt,
   nullableArray,
-  optionalLong,
   bytesOrNull,
   manifestEntryStatus,
   validateEntrySequenceOrder,
@@ -245,7 +245,7 @@ export function* manifestEntries(
       descriptor.sequenceNumber === 0n || status === EntryStatus.Added
         ? descriptor.sequenceNumber
         : null;
-    const snapshotId = optionalLong(
+    const snapshotId = nullableLong(
       getEntry(manifestField.snapshotId), 'entry snapshot ID',
     );
     const fileSequenceNumber = optionalNonnegativeLong(
@@ -401,7 +401,7 @@ function manifestDataFileReader(
       fileSize: nonnegative(raw.file_size_in_bytes, 'file size'),
       sortOrderId: content === FileContent.PositionDeletes
         ? null
-        : optionalInt(raw.sort_order_id, 'sort order ID'),
+        : nullableInt(raw.sort_order_id, 'sort order ID'),
       firstRowId,
       equalityIds: nullableArray(
         raw.equality_ids,
@@ -412,10 +412,10 @@ function manifestDataFileReader(
         legacy && reference !== null
           ? legacyAbsoluteMetadataPath(reference, prefix)
           : reference,
-      contentOffset: optionalLong(
+      contentOffset: nullableLong(
         raw.content_offset, 'content offset',
       ),
-      contentSize: optionalLong(raw.content_size_in_bytes, 'content size'),
+      contentSize: nullableLong(raw.content_size_in_bytes, 'content size'),
       keyMetadata: bytesOrNull(raw.key_metadata),
       splitOffsets: nullableArray(
         raw.split_offsets,

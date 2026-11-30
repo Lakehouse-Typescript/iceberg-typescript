@@ -17,6 +17,14 @@ export function liveTracking(file: V4TrackedFile): boolean {
   return isLiveTrackingStatus(file.tracking.status);
 }
 
+export function trackedFilePaths(file: V4TrackedFile): readonly string[] {
+  return [
+    file.location,
+    ...(file.deletionVector ? [file.deletionVector.location] : []),
+    ...(file.columnFiles?.map((column) => column.location) ?? []),
+  ];
+}
+
 export function v4DataSpec(
   table: TableMetadata,
   file: V4TrackedFile,

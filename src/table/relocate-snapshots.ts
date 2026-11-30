@@ -21,6 +21,7 @@ import { encodePuffin, puffinTableWriteLimits }
 import { defaultPuffinBytes } from '../puffin/format.js';
 import { liveTracking, readV4Leaf, readV4Root }
   from '../manifests/v4/read-tree.js';
+import { trackedFilePaths } from '../manifests/v4/data-files.js';
 import { encodeV4Manifest } from '../manifests/v4/codec.js';
 import type {
   V4DeletionVector,
@@ -39,14 +40,6 @@ type ManifestLocator = Pick<
   V4TrackedFile,
   'location' | 'fileSize' | 'keyMetadata'
 >;
-
-function dependencies(file: V4TrackedFile): string[] {
-  return [
-    file.location,
-    ...(file.deletionVector ? [file.deletionVector.location] : []),
-    ...(file.columnFiles?.map((column) => column.location) ?? []),
-  ];
-}
 
 interface RelocateContext {
   io: FileIO;
@@ -153,7 +146,7 @@ async function rebase(
   masked = false,
 ): Promise<V4TrackedFile> {
   const { absolute } = context;
-  if (dependencies(file).every((path) => absolute(path) === path)) {
+  if (trackedFilePaths(file).every((path) => absolute(path) === path)) {
     return file;
   }
   const location = absolute(file.location);
@@ -189,7 +182,7 @@ function copyManifest(
   artifacts.push({
     path,
     bytes: sealed.bytes,
-    dependencies: files.flatMap(dependencies),
+    dependencies: files.flatMap(trackedFilePaths),
   });
   return {
     location: path,

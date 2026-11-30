@@ -166,23 +166,25 @@ function betterCandidate(candidate: AlpVector, best: AlpVector | undefined) {
 
 function vectorPresets(
   values: number[],
+  originals: bigint[],
   float: boolean,
   bitView: DataView,
 ): AlpVector[] {
   const maxExponent = float ? 10 : 18;
   const sampleSize = Math.min(256, values.length);
   const step = values.length / sampleSize;
-  const sample = Array.from(
+  const sampleIndexes = Array.from(
     { length: sampleSize },
-    (_, index) => values[Math.floor(index * step)] ?? 0,
+    (_, index) => Math.floor(index * step),
   );
-  const originals = sample.map((value) => floatBits(bitView, value, float));
+  const sample = sampleIndexes.map((index) => values[index] ?? 0);
+  const sampleOriginals = sampleIndexes.map((index) => originals[index] ?? 0n);
   const presets: AlpVector[] = [];
 
   for (let exponent = 0; exponent <= maxExponent; exponent++) {
     for (let factor = 0; factor <= exponent; factor++) {
       const candidate = encodeCandidate(
-        sample, originals, bitView, float, exponent, factor,
+        sample, sampleOriginals, bitView, float, exponent, factor,
       );
       let index = 0;
       while (
@@ -202,12 +204,15 @@ function vectorPresets(
   return presets;
 }
 
-function chooseVector(values: number[], float: boolean): AlpVector {
+function chooseVector(
+  values: number[],
+  originals: bigint[],
+  float: boolean,
+): AlpVector {
   const bitView = new DataView(new ArrayBuffer(8));
-  const originals = values.map((value) => floatBits(bitView, value, float));
   let best: AlpVector | undefined;
 
-  for (const preset of vectorPresets(values, float, bitView)) {
+  for (const preset of vectorPresets(values, originals, float, bitView)) {
     const candidate = encodeCandidate(
       values, originals, bitView, float, preset.exponent, preset.factor,
     );
@@ -229,8 +234,8 @@ function appendUint16(writer: ByteWriter, value: number): void {
 
 function encodeVector(
   writer: ByteWriter,
-  values: number[],
   vector: AlpVector,
+  originals: bigint[],
   float: boolean,
 ): void {
   const stride = float ? 4 : 8;
@@ -272,9 +277,13 @@ function encodeVector(
     }
     writer.ensure(stride);
     if (float) {
-      writer.view.setFloat32(writer.offset, values[index] ?? 0, true);
+      writer.view.setUint32(
+        writer.offset,
+        Number(originals[index] ?? 0n),
+        true,
+      );
     } else {
-      writer.view.setFloat64(writer.offset, values[index] ?? 0, true);
+      writer.view.setBigUint64(writer.offset, originals[index] ?? 0n, true);
     }
     writer.offset += stride;
   }
@@ -311,12 +320,38 @@ export function encodeParquetAlp(
     throw new IcebergError('DATA_SIZE_LIMIT', 'Parquet ALP page is too large');
   }
 
-  const vectors: { values: number[]; encoding: AlpVector }[] = [];
+  let rawInputView: DataView | undefined;
+  if (float && input instanceof Float32Array) {
+    rawInputView = new DataView(
+      input.buffer,
+      input.byteOffset,
+      input.byteLength,
+    );
+  } else if (!float && input instanceof Float64Array) {
+    rawInputView = new DataView(
+      input.buffer,
+      input.byteOffset,
+      input.byteLength,
+    );
+  }
+  const bitView = new DataView(new ArrayBuffer(8));
+  const originals = values.map((value, index) => {
+    if (rawInputView) {
+      if (float) {
+        return BigInt(rawInputView.getUint32(index * 4, true));
+      }
+      return rawInputView.getBigUint64(index * 8, true);
+    }
+    return floatBits(bitView, value, float);
+  });
+
+  const vectors: { encoding: AlpVector; originals: bigint[] }[] = [];
   let encodedSize = 7 + 4 * Math.ceil(values.length / vectorSize);
   for (let start = 0; start < values.length; start += vectorSize) {
     const vectorValues = values.slice(start, start + vectorSize);
-    const encoding = chooseVector(vectorValues, float);
-    vectors.push({ values: vectorValues, encoding });
+    const vectorOriginals = originals.slice(start, start + vectorSize);
+    const encoding = chooseVector(vectorValues, vectorOriginals, float);
+    vectors.push({ encoding, originals: vectorOriginals });
     encodedSize += encoding.bytes;
   }
   checkParquetPageLimit(
@@ -333,8 +368,8 @@ export function encodeParquetAlp(
     writer.appendUint32(offset);
     offset += encoding.bytes;
   }
-  for (const { values: vectorValues, encoding } of vectors) {
-    encodeVector(writer, vectorValues, encoding, float);
+  for (const { encoding, originals: vectorOriginals } of vectors) {
+    encodeVector(writer, encoding, vectorOriginals, float);
   }
   return writer.getBytes();
 }

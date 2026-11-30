@@ -939,6 +939,28 @@ test('CLI command help shows option values and defaults', async () => {
   }
 });
 
+test('CLI command list stays in sync with the guide', async () => {
+  const help = await cli('--help');
+  const commands = [...help.matchAll(/^  ([a-z][a-z-]+)\s{2,}.+$/gm)]
+    .map(([, command]) => command);
+  const guideText = await readFile(
+    new URL('../../docs/cli.md', import.meta.url),
+    'utf8',
+  );
+  const guide = guideText.replace(/^```[\s\S]*?^```/gm, '');
+  const documented = [...guide.matchAll(/`([^`\n]+)`/g)]
+    .map(([, text]) => text);
+
+  assert.ok(commands.length > 0, 'Top-level help must list commands');
+  for (const command of commands) {
+    assert.ok(
+      documented.some((text) =>
+        text === command || text.startsWith(`${command} `)),
+      `${command} should be named in docs/cli.md`,
+    );
+  }
+});
+
 test('CLI opens table directories ending in .json and defers JSON output', async (t) => {
   const { table, definition } = await fixture(t);
   const path = table + '.json';

@@ -88,6 +88,9 @@ Run embedded SQL with `iceberg-sql` by registering an open table with
 `icebergSource(table)`. For other SQL engines, see the [ClickHouse] and
 [DuckDB] guides.
 
+For a browser query through a REST catalog, follow the
+[browser SQL guide](docs/configuration.md#query-a-browser-table-with-sql).
+
 Follow the [web quickstarts][Web setup] to write from Cloudflare Workers and
 read from a browser.
 

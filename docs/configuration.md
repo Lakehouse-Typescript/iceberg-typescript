@@ -305,6 +305,65 @@ for a single attempt. A PUT precondition error still tells you to check the
 object's state, including after a lost response. When the upload status is
 unclear, an object can exist before the table references it.
 
+### Query a browser table with SQL
+
+Use `iceberg-sql` to query a REST table from your browser. Install both
+packages at the same version:
+
+```sh
+npm install iceberg-typescript@0.1.0 iceberg-sql@0.1.0
+```
+
+The example assumes a REST catalog with an `analytics.events` table and a
+`long` field named `event_id`. `resolveAuthorizedFileUrl` is your app's
+function for asking a backend for a short-lived URL for each authorized file
+request. It receives the table location and the `GET` or `HEAD` method, then
+returns the URL from your backend.
+
+```js
+import { createHttpFileIO } from "iceberg-typescript";
+import { RestCatalog } from "iceberg-typescript/rest";
+import { icebergRestCatalog, SqlSession } from "iceberg-sql";
+
+export async function queryEvents({
+  catalogUrl, token, warehouse, resolveAuthorizedFileUrl, minEventId, signal,
+}) {
+  const io = createHttpFileIO({
+    resolve: resolveAuthorizedFileUrl,
+    signal,
+  });
+  const catalog = await RestCatalog.connect(catalogUrl, {
+    token,
+    warehouse,
+    fileIO: () => io,
+  });
+  const sql = new SqlSession().attachCatalog(
+    "lake",
+    icebergRestCatalog(catalog),
+    ["analytics"],
+  );
+
+  return sql.query(
+    "SELECT event_id FROM lake.analytics.events " +
+      "WHERE event_id >= $1 ORDER BY event_id LIMIT 100",
+    { parameters: [minEventId], signal },
+  );
+}
+```
+
+Pass `minEventId` as a `bigint`, for example `1n`; Iceberg `long` values keep
+their full 64-bit precision. The result's `rows` are arrays in the order of
+the selected columns. `LIMIT` bounds the rows collected for a page. Pass an
+`AbortSignal` from your page lifecycle to stop work when the view closes.
+
+Give the page a short-lived, read-only catalog token and keep OAuth client
+secrets on your backend. Configure CORS on the catalog for your app origin
+and the `Authorization` and `X-Client-Version` headers. Configure object
+storage for `HEAD` and `GET` requests, including the `Range` header. Expose
+`Content-Range`, `Content-Length`, and `Content-Encoding`, and return range
+reads as `206 Partial Content` with identity encoding. The browser setup above
+covers file URL resolution and storage responses.
+
 ### Cloudflare Workers
 
 Add the R2 binding to your Wrangler configuration. Set `bucket_name` to the

@@ -3319,6 +3319,52 @@ test(
 );
 
 test(
+  'retains deletion vectors for surviving data files during selective compaction',
+  async (t) => {
+    let table = await local(t, { formatVersion: 3 });
+    table = await table.append(
+      [row(1), row(2), row(3), row(4), row(5), row(6)],
+      { maxRowsPerFile: 3 },
+    );
+    const [first, second] = await table.planFiles();
+    table = await table.deletePositions([
+      { path: first.file.path, position: 0n },
+      { path: second.file.path, position: 0n },
+    ]);
+    const before = new Map(
+      (await table.planFiles()).map((task) => [task.file.path, task]),
+    );
+    const firstVector = before.get(first.file.path).deletes[0].file;
+    const secondVector = before.get(second.file.path).deletes[0].file;
+    assert.equal(firstVector.path, secondVector.path);
+    assert.notEqual(firstVector.contentOffset, secondVector.contentOffset);
+
+    table = await table.compact({ paths: [first.file.path] });
+    const after = new Map(
+      (await table.planFiles()).map((task) => [task.file.path, task]),
+    );
+    assert.equal(after.has(first.file.path), false);
+    assert.ok(after.has(second.file.path));
+    assert.deepEqual(
+      after.get(second.file.path).deletes.map(({ file }) => [
+        file.path,
+        file.contentOffset,
+      ]),
+      [[secondVector.path, secondVector.contentOffset]],
+    );
+    const deletes = await Array.fromAsync(table.scanMetadata('delete_files'));
+    assert.equal(deletes.length, 1);
+    assert.equal(deletes[0].content_offset, secondVector.contentOffset);
+    assert.deepEqual(sorted(await Array.fromAsync(table.scan())), [
+      row(2),
+      row(3),
+      row(5),
+      row(6),
+    ]);
+  },
+);
+
+test(
   'rolls partition position deletes with scope matching each emitted file',
   async (t) => {
     const target = 1300n;

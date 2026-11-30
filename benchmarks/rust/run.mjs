@@ -18,11 +18,14 @@ const { values } = parseArgs({
     fixtures: { type: 'string' },
     output: { type: 'string' },
     'ts-entry': { type: 'string' },
+    'baseline-ts-entry': { type: 'string' },
     'ts-executable': { type: 'string' },
     'rust-binary': { type: 'string' },
+    'require-speed-wins': { type: 'boolean', default: false },
     'require-wins': { type: 'boolean', default: false },
     'require-cold-wins': { type: 'boolean', default: false },
     'consume-plan-metrics': { type: 'boolean', default: false },
+    'batch-size': { type: 'string' },
     samples: { type: 'string', default: '5' },
     cases: { type: 'string' },
   },
@@ -36,23 +39,39 @@ const output = resolve(values.output);
 const samples = Number(values.samples);
 assert(Number.isSafeInteger(samples) && samples > 0,
   '--samples must be a positive integer');
+const batchSize = values['batch-size'] === undefined
+  ? undefined : Number(values['batch-size']);
+assert(batchSize === undefined ||
+  (Number.isSafeInteger(batchSize) && batchSize > 0 &&
+    batchSize <= 0xffffffff),
+'--batch-size must be a positive array length');
 
 const bench = import.meta.dirname;
 const entry = resolve(values['ts-entry'] ?? join(bench, '../../dist/index.js'));
+const baselineEntry = values['baseline-ts-entry'] &&
+  resolve(values['baseline-ts-entry']);
 const executable = values['ts-executable'] && resolve(values['ts-executable']);
 const binary = resolve(values['rust-binary'] ??
   join(bench, 'target/release/iceberg-scan-bench'));
+const typescriptRunner = [process.execPath, join(bench, 'typescript.mjs')];
 const engines = {
   typescript: executable
     ? [executable]
-    : [process.execPath, join(bench, 'typescript.mjs'), entry],
+    : [...typescriptRunner, entry],
   rust: [binary],
+  ...(baselineEntry && { baseline: [...typescriptRunner, baselineEntry] }),
 };
 const workloads = JSON.parse(await readFile(join(fixtureRoot, 'cases.json')));
 const ids = new Set(workloads.map(({ id }) => id));
-assert.equal(workloads.length, 20);
+assert(workloads.length > 0, 'Expected at least one workload');
+const { formatVersion } = workloads[0];
+assert(workloads.every((job) => job.formatVersion === formatVersion),
+  'Expected one format version');
 assert.equal(ids.size, workloads.length);
 const selected = values.cases?.split(',');
+if (!selected && values['require-speed-wins'] && formatVersion === 3) {
+  assert.equal(workloads.length, 30, 'Generate the full 30-workload v3 suite');
+}
 for (const id of selected ?? []) {
   assert(ids.has(id), `Unknown workload ${id}`);
 }
@@ -132,6 +151,7 @@ async function sample(engine, job, origin, verify = false) {
   const completion = once(child, 'close');
   child.stdin.end(JSON.stringify({
     ...job,
+    ...(batchSize !== undefined && { batchSize }),
     verify,
     consumePlanMetrics: values['consume-plan-metrics'],
     ...(job.delay !== undefined && { origin }),
@@ -173,14 +193,23 @@ async function verifyCase(job, origin) {
     assert.equal(typescript.metricsFingerprint.length, 6);
     assert.deepEqual(typescript.metricsFingerprint, rust.metricsFingerprint);
   }
+  if (baselineEntry) {
+    const baseline = await sample('baseline', job, origin, true);
+    assert.deepEqual(baseline.fingerprint, rust.fingerprint,
+      `Baseline results differ from Rust for ${job.id}`);
+    if (job.statsFields?.length) {
+      assert.deepEqual(baseline.metricsFingerprint, rust.metricsFingerprint,
+        `Baseline metrics differ from Rust for ${job.id}`);
+    }
+  }
   return {
     fingerprint: typescript.fingerprint,
     metricsFingerprint: typescript.metricsFingerprint,
   };
 }
 
-function median(data, key) {
-  const sorted = data.map((value) => value[key]).sort((a, b) => a - b);
+function median(data, select) {
+  const sorted = data.map(select).sort((a, b) => a - b);
   const middle = sorted.length >> 1;
   return sorted.length % 2
     ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
@@ -188,10 +217,11 @@ function median(data, key) {
 
 async function measureCase(job, origin) {
   const verification = await verifyCase(job, origin);
-  const trials = { typescript: [], rust: [] };
-  const order = Object.keys(trials);
+  const order = Object.keys(engines);
+  const trials = Object.fromEntries(order.map((engine) => [engine, []]));
   for (let trial = 0; trial < samples; trial++) {
-    for (const engine of trial % 2 === 0 ? order : order.toReversed()) {
+    const first = trial % order.length;
+    for (const engine of [...order.slice(first), ...order.slice(0, first)]) {
       const result = await sample(engine, job, origin);
       if (values['consume-plan-metrics'] && job.statsFields?.length) {
         assert.deepEqual(result.metricsFingerprint,
@@ -202,15 +232,20 @@ async function measureCase(job, origin) {
   }
   const summary = Object.fromEntries(Object.entries(trials)
     .map(([engine, data]) => [engine, {
-      ms: median(data, 'ms'),
-      processMs: median(data, 'processMs'),
-      peakRssKiB: median(data, 'peakRssKiB'),
-      requests: median(data, 'requests'),
-      bytes: median(data, 'bytes'),
+      ms: median(data, (result) => result.ms),
+      processMs: median(data, (result) => result.processMs),
+      peakRssKiB: median(data, (result) => result.peakRssKiB),
+      requests: median(data, (result) => result.requests),
+      bytes: median(data, (result) => result.bytes),
     }]));
   const { typescript, rust } = summary;
   return {
     summary,
+    typescriptToRustTimeRatio: typescript.ms / rust.ms,
+    ...(baselineEntry && {
+      typescriptToBaselineTimeRatio: median(trials.typescript,
+        (result, index) => result.ms / trials.baseline[index].ms),
+    }),
     speedWin: typescript.ms < rust.ms,
     coldSpeedWin: typescript.processMs < rust.processMs,
     memoryWin: typescript.peakRssKiB < rust.peakRssKiB,
@@ -221,13 +256,14 @@ async function measureCase(job, origin) {
 
 const report = {
   configuration: {
-    formatVersion: workloads[0].formatVersion,
+    formatVersion,
     samples,
     node: process.version,
     cpu: cpus()[0]?.model,
     logicalCpusAvailable: availableParallelism(),
     platform: process.platform,
     typescript: executable ?? entry,
+    ...(baselineEntry && { baselineTypeScript: baselineEntry }),
     rustBinary: binary,
     consumePlanMetrics: values['consume-plan-metrics'],
   },
@@ -243,6 +279,7 @@ try {
       report.workloads.push({ id: job.id, ...result });
       console.log(job.id, JSON.stringify(result.summary));
       if (
+        (values['require-speed-wins'] && !result.speedWin) ||
         (values['require-wins'] && !(result.speedWin && result.memoryWin)) ||
         (values['require-cold-wins'] &&
           !(result.coldSpeedWin && result.memoryWin))

@@ -19,6 +19,21 @@ if (job.origin) {
     },
   });
 }
+const arrow = job.mode === 'scan'
+  ? await import(new URL('entrypoints/arrow.js', entry))
+  : undefined;
+const scan = job.mode === 'scan'
+  ? undefined
+  : await import(new URL('entrypoints/scan.js', entry));
+if (arrow) {
+  await arrow.prepareArrowScan({
+    includeDeleteReaders: job.includeDeleteReaders === true,
+  });
+} else {
+  await scan.prepareScan({
+    includeDeleteReaders: job.includeDeleteReaders === true,
+  });
+}
 const rssAtStartKiB = Math.ceil(process.memoryUsage.rss() / 1024);
 const start = performance.now();
 const table = await IcebergTable.fromMetadata(job.metadata, io);
@@ -90,7 +105,6 @@ let firstMs;
 let units;
 let rows;
 let sum;
-let arrow;
 for (let round = 0; round < (job.repetitions ?? 1); round++) {
   fingerprint?.fill(0);
   metrics?.fill(0);
@@ -132,12 +146,9 @@ for (let round = 0; round < (job.repetitions ?? 1); round++) {
   } else {
     const settings = {
       ...options, columns: job.columns, limit: job.limit,
-      batchSize: 4096, fileConcurrency: job.concurrency,
+      batchSize: job.batchSize ?? 16_384, fileConcurrency: job.concurrency,
     };
-    const batches = typeof table.scanArrow === 'function'
-      ? table.scanArrow(settings)
-      : (await (arrow ??= import(new URL('entrypoints/arrow.js', entry))))
-        .scanArrow(table, settings);
+    const batches = arrow.scanArrow(table, settings);
     for await (const batch of batches) {
       if (batch.numRows === 0) {
         continue;
@@ -145,7 +156,8 @@ for (let round = 0; round < (job.repetitions ?? 1); round++) {
       firstMs ??= performance.now() - start;
       units++;
       rows += batch.numRows;
-      const ids = batch.getChildAt(0).toArray();
+      const ids = batch.getChildAt(0).data[0]?.values;
+      assert(ids instanceof Int32Array && ids.length === batch.numRows);
       for (const value of ids) {
         sum += value;
       }

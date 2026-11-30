@@ -208,10 +208,76 @@ const cases = [
   scan('scan-local-wide', wideData, 32768, sum(0, 32768),
     { columns: allColumns }),
   scan(`scan-http-${deleteKind}`, position, 57344,
-    sum(0, 65536) - 8 * sum(0, 8192), { delay: 12 }),
+    sum(0, 65536) - 8 * sum(0, 8192), {
+      delay: 12, includeDeleteReaders: true,
+    }),
   scan('scan-http-equality-deletes', equality, 61440,
-    sum(0, 65536) - 16 * sum(0, 4096), { delay: 12 }),
+    sum(0, 65536) - 16 * sum(0, 4096), {
+      delay: 12, includeDeleteReaders: true,
+    }),
 ];
-assert.equal(cases.length, 20);
+if (hasLineage) {
+  const rowsPerDay = 16384;
+  const days = 8;
+  let events = await LocalTable.create(join(root, 'daily-events'),
+    schema([...baseFields, partitionField]), {
+      formatVersion, durability: 'buffered', partitionSpec,
+      properties: { ...properties, 'write.parquet.compression-codec': 'zstd' },
+    });
+  for (let day = 0; day < days; day++) {
+    const rows = Array.from({ length: rowsPerDay }, (_, index) => ({
+      ...baseRow(day * rowsPerDay + index), shard: day,
+    }));
+    events = await events.append(rows);
+  }
+  const eventData = events.metadataLocation;
+  const recent = filter('shard', 6, 8);
+  const lineage = ['id', '_row_id', '_last_updated_sequence_number'];
+  const scanWhere = (id, metadata, end, predicate, options) => {
+    let rows = 0;
+    let checksum = 0;
+    for (let row = 0; row < end; row++) {
+      if (predicate(row)) {
+        rows++;
+        checksum += row;
+      }
+    }
+    return scan(id, metadata, rows, checksum, options);
+  };
+  cases.push(
+    plan('plan-local-metrics-subset', widePlan, 5120 * wideRows, 10240, {
+      statsFields: ['amount', 'col12'],
+    }),
+    plan('plan-http-recent-partitions', eventData, 2 * rowsPerDay, 2, {
+      delay: 12, filter: recent,
+    }),
+    scan('scan-local-full-32-files', base, 524288, sum(0, 524288)),
+    scanWhere('scan-local-residual-amount', base, 524288,
+      (id) => baseRow(id).amount < 20, { filter: filter('amount', 0, 20) }),
+    scanWhere('scan-local-wide-filter', wideData, 32768,
+      (id) => id % 13 !== 0 && (id * 6) % 4093 < 256, {
+        filter: filter('col1', 0, 256), columns: ['id', 'col7', 'col12'],
+      }),
+    scan('scan-local-partition-lineage', shard, 4096, sum(20480, 24576), {
+      columns: lineage, filter: filter('shard', 5, 6),
+    }),
+    scan('scan-local-deletion-vector-lineage', position, 57344,
+      sum(0, 65536) - 8 * sum(0, 8192), {
+        columns: lineage, includeDeleteReaders: true,
+      }),
+    scanWhere('scan-http-deletion-vector-filter', position, 40000,
+      (id) => id >= 12000 && id % 8 !== 0,
+      {
+        delay: 12, filter: filter('id', 12000, 40000),
+        includeDeleteReaders: true,
+      }),
+    scan('scan-local-zstd-events', eventData, days * rowsPerDay,
+      sum(0, days * rowsPerDay), { columns: ['id', 'amount', 'shard'] }),
+    scan('scan-http-recent-lineage', eventData, 2 * rowsPerDay,
+      sum(6 * rowsPerDay, 8 * rowsPerDay),
+      { delay: 12, columns: lineage, filter: recent }),
+  );
+}
+assert.equal(cases.length, hasLineage ? 30 : 20);
 await writeFile(join(root, 'cases.json'),
   JSON.stringify(cases, null, 2) + '\n');

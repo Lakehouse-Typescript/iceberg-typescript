@@ -31,6 +31,7 @@ struct Case {
     stats_fields: Option<Vec<String>>,
     filter: Option<Filter>,
     limit: Option<usize>,
+    batch_size: Option<usize>,
     repetitions: Option<usize>,
     origin: Option<String>,
     delay: Option<u64>,
@@ -158,6 +159,7 @@ async fn main() -> Result<()> {
         None => FileIO::new_with_fs(),
     };
     let has_lineage = case.format_version == Some(3);
+    let batch_size = case.batch_size.unwrap_or(16_384);
     let mut fingerprint = vec![
         0u32;
         if case.mode == "plan" {
@@ -266,12 +268,12 @@ async fn main() -> Result<()> {
             }
         } else {
             let mut settings = ArrowReaderOptions::builder()
-                .with_batch_size(4096)
+                .with_batch_size(batch_size)
                 .with_row_selection_enabled(true)
                 .build();
             if case.ordered || case.concurrency.is_some() {
                 settings = ArrowReaderOptions::builder()
-                    .with_batch_size(4096)
+                    .with_batch_size(batch_size)
                     .with_row_selection_enabled(true)
                     .with_data_file_concurrency_limit(if case.ordered {
                         1

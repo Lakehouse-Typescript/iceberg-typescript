@@ -267,12 +267,19 @@ export async function createLocalMetadata(
   codec: MetadataCodec,
   metadata: TableMetadata,
   syncFiles: boolean,
+  signal?: AbortSignal,
 ): Promise<{ location: string; identity: MetadataIdentity }> {
+  signal?.throwIfAborted();
   const created = await mkdir(directory, { recursive: true });
+  signal?.throwIfAborted();
   if (syncFiles && created !== undefined) {
     await syncLocalDirectory(directory, created);
   }
-  return commitMetadata(directory, 1, contents, codec, metadata, { syncFiles });
+  signal?.throwIfAborted();
+  return commitMetadata(directory, 1, contents, codec, metadata, {
+    syncFiles,
+    signal,
+  });
 }
 
 const rejectedLinkCodes = [
@@ -399,6 +406,24 @@ async function observedBase(
   return result.value;
 }
 
+async function persistStagedFiles(
+  staged: Promise<void>,
+  persistSnapshot?: () => Promise<void>,
+): Promise<PromiseSettledResult<void> | undefined> {
+  if (!persistSnapshot) {
+    await staged;
+    return;
+  }
+  const [metadata, snapshot] = await Promise.allSettled([
+    staged,
+    Promise.resolve().then(persistSnapshot),
+  ]);
+  if (metadata.status === 'rejected') {
+    throw metadata.reason;
+  }
+  return snapshot;
+}
+
 export async function commitMetadata(
   directory: string,
   version: number,
@@ -410,13 +435,16 @@ export async function commitMetadata(
     persistSnapshot,
     beforeCommit,
     syncFiles = true,
+    signal,
   }: {
     base?: MetadataIdentity | undefined;
     syncFiles?: boolean;
     persistSnapshot?: (() => Promise<void>) | undefined;
     beforeCommit?: (() => Promise<void>) | undefined;
+    signal?: AbortSignal | undefined;
   } = {},
 ): Promise<{ location: string; identity: MetadataIdentity }> {
+  signal?.throwIfAborted();
   const path = metadataPath(directory, version, codec);
   const location = localFileLocation(path);
   const id = randomUuid();
@@ -439,22 +467,12 @@ export async function commitMetadata(
           (error: unknown) => ({ error }),
         )
       : undefined;
-  const files =
-    persistSnapshot &&
-    (await Promise.allSettled([
-      staged,
-      Promise.resolve().then(persistSnapshot),
-    ]));
-  if (!files) {
-    await staged;
-  } else if (files[0].status === 'rejected') {
-    throw files[0].reason;
-  }
-
   let removeTemp = true;
   try {
-    if (files?.[1].status === 'rejected') {
-      throw files[1].reason;
+    const snapshot = await persistStagedFiles(staged, persistSnapshot);
+    signal?.throwIfAborted();
+    if (snapshot?.status === 'rejected') {
+      throw snapshot.reason;
     }
     const [latest, expected] = await observedBase(observe, observed);
     if ((latest?.version ?? 0) !== version - 1) {
@@ -463,7 +481,9 @@ export async function commitMetadata(
     if (beforeCommit) {
       await beforeCommit();
     }
+    signal?.throwIfAborted();
     await checkMetadataBase(latest, base);
+    signal?.throwIfAborted();
     await claimMetadata(directory, version, path, temp, expected);
 
     // Any opener can finish publication after the claim. Preserve it on an

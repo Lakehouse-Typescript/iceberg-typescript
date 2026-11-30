@@ -301,7 +301,7 @@ test(
           olderThan: Number.MAX_SAFE_INTEGER,
           retainLast: 1,
         });
-        const metadata = table.metadata;
+        const metadata = structuredClone(table.metadata);
         // Java's clean-expired-metadata retains manifest specs and prunes
         // unused snapshot schemas.
         metadata.schemas = [table.schema];

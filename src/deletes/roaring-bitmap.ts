@@ -54,7 +54,7 @@ export function readBitmap(
     throw new IcebergError('CORRUPT_DATA', 'Invalid Roaring bitmap cookie');
   }
   const count = run ? (cookie >>> 16) + 1 : bytes.readUInt32LE(start + 4);
-  if (count > 65536) {
+  if (count > CONTAINER_SIZE) {
     throw new IcebergError(
       'CORRUPT_DATA',
       'Too many Roaring bitmap containers',

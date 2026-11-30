@@ -1,3 +1,4 @@
+import type { Row } from '../../rows/index.js';
 import {
   BloomFilterAlgorithmField,
   BloomFilterCompressionField,
@@ -78,7 +79,7 @@ const timeUnitField = {
 
 function logicalType(
   logical: SchemaElement['logical_type'],
-): Record<string, unknown> | undefined {
+): Row | undefined {
   if (!logical) {
     return;
   }
@@ -160,7 +161,7 @@ function logicalType(
   }
 }
 
-function schemaElement(element: SchemaElement): Record<string, unknown> {
+function schemaElement(element: SchemaElement): Row {
   return {
     [SchemaElementField.type]:
       element.type && enumId(physicalTypes, element.type),
@@ -181,7 +182,7 @@ function schemaElement(element: SchemaElement): Record<string, unknown> {
 function statistics(
   element: SchemaElement,
   stats: ChunkStatistics,
-): Record<string, unknown> {
+): Row {
   const lower = parquetStatistic(element, stats.min_value, false);
   const upper = parquetStatistic(element, stats.max_value, true);
   return {
@@ -217,7 +218,7 @@ function bounds(box: BoundingBox): Record<string, WireNumber> {
 function columnMetadata(
   column: WrittenColumnMetadata,
   element: SchemaElement,
-): Record<string, unknown> {
+): Row {
   const spatial = column.geospatial_statistics;
   return {
     [ColumnMetaDataField.type]: enumId(physicalTypes, column.type),

@@ -65,7 +65,7 @@ test('REST append scans surface legacy snapshots with unknown operations',
     t.after(() => rm(dir, { recursive: true, force: true }));
     let table = await LocalTable.create(dir, schema, { formatVersion: 1 });
     table = await table.append([{ id: 1n }]);
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     metadata.snapshots[0].summary = { operation: 'unknown' };
     const catalog = await RestCatalog.connect('http://catalog.invalid', {
       fileIO() {

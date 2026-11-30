@@ -15,6 +15,9 @@ import {
   canonicalParquetSpan,
 } from './column-page-values.js';
 
+const minimumSparseIntegerRangeRows = 1_024;
+const minimumSortedIntegerPageValues = 1_024;
+
 // Decoded Parquet integer pages stay private to the scan and its cache.
 const ascendingParquetInts = new WeakMap<Int32Array, boolean>();
 // One sparse result per decoded page. The result expires with the page's
@@ -95,7 +98,7 @@ export function collectIntegerPositions(
     const { columnData, rowStart, rowEnd } = parquetPageAt(pages, page++);
     const stop = Math.min(rowEnd, end);
     if (
-      end - start >= 1024 &&
+      end - start >= minimumSparseIntegerRangeRows &&
       columnData instanceof Int32Array &&
       columnData.length >= 256 &&
       columnData.length <= 32_768
@@ -148,7 +151,7 @@ export function sortedInt32Range(
   const { columnData, rowStart, rowEnd } = page;
   if (
     !(columnData instanceof Int32Array) ||
-    columnData.length < 1024 ||
+    columnData.length < minimumSortedIntegerPageValues ||
     rowStart > start ||
     rowEnd < end ||
     !orderedInt32Page(columnData)

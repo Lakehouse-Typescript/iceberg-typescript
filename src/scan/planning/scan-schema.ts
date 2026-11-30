@@ -1,13 +1,23 @@
 import { indexSchema, schemaFor } from '../../metadata/index.js';
 import type {
-  Field, Schema, Snapshot, SnapshotSelection, TableMetadata,
+  DeepReadonly, Field, Schema, Snapshot, SnapshotSelection, TableMetadata,
 } from '../../metadata/index.js';
 
 export function scanSchema(
   metadata: TableMetadata,
   snapshot: Snapshot,
   options: SnapshotSelection,
-): Schema {
+): Schema;
+export function scanSchema(
+  metadata: DeepReadonly<TableMetadata>,
+  snapshot: DeepReadonly<Snapshot>,
+  options: SnapshotSelection,
+): DeepReadonly<Schema>;
+export function scanSchema(
+  metadata: TableMetadata | DeepReadonly<TableMetadata>,
+  snapshot: Snapshot | DeepReadonly<Snapshot>,
+  options: SnapshotSelection,
+): Schema | DeepReadonly<Schema> {
   const asOfSchema =
     options.snapshotId !== undefined ||
     options.asOf !== undefined ||

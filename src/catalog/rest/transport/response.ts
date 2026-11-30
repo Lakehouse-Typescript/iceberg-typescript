@@ -6,8 +6,9 @@ import type { RequestScope, RestResponse } from './transport.js';
 import { RestOAuth2Error } from '../oauth2-session.js';
 import { awaitWithSignal } from '../../../runtime/abort.js';
 import { IcebergError } from '../../../errors.js';
+import { bytesPerMebibyte } from '../../../units/bytes.js';
 
-const maxRestResponseBytes = 64 * 1024 * 1024;
+const maxRestResponseBytes = 64 * bytesPerMebibyte;
 
 interface BodyTimeout {
   signal: AbortSignal;
@@ -83,7 +84,22 @@ export async function readRestResponse(
   if (response.status === 304 && scope.ifNoneMatch !== undefined) {
     return { body: undefined, notModified: true };
   }
-  const raw = await readBody(response, timeout).catch(fail);
+  let raw: string;
+  try {
+    raw = await readBody(response, timeout);
+  } catch (error) {
+    if (response.ok) {
+      return fail(error);
+    }
+    // The status is already definitive even when the error body is truncated
+    // or the caller cancels while it is being read.
+    return fail(new RestCatalogError(
+      response.status,
+      response.statusText,
+      `REST catalog returned HTTP ${response.status}`,
+      scope.errorOperation,
+    ));
+  }
   let decoded: unknown;
   if (raw) {
     try {

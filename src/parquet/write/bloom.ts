@@ -10,6 +10,7 @@ import type { ParquetWriter } from './file-writer.js';
 import { parquetFieldName, parquetSchemaPaths } from '../layout.js';
 import { encodeNestedValues } from './nested-values.js';
 import type { ParquetColumnData } from './nested-values.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
 const enabledPrefix = 'write.parquet.bloom-filter-enabled.column.';
 const fppPrefix = 'write.parquet.bloom-filter-fpp.column.';
@@ -17,8 +18,8 @@ const ndvPrefix = 'write.parquet.bloom-filter-ndv.column.';
 const maxBytesProperty = 'write.parquet.bloom-filter-max-bytes';
 const adaptiveProperty = 'write.parquet.bloom-filter-adaptive-enabled';
 const minBytes = 32;
-const defaultMaxBytes = 1024 * 1024;
-const formatMaxBytes = 128 * 1024 * 1024;
+const defaultMaxBytes = bytesPerMebibyte;
+const formatMaxBytes = 128 * bytesPerMebibyte;
 
 interface BloomColumn {
   path: SchemaTree[];

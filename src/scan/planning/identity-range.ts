@@ -103,7 +103,7 @@ export function planIdentityRange(
       }
       const { lowerBound, upperBound, containsNull } = summary;
       if (lowerBound === null && upperBound === null) {
-        return !containsNull;
+        return summary.boundsOmitted === true || !containsNull;
       }
       if (lowerBound?.byteLength !== 4 || upperBound?.byteLength !== 4) {
         return true;
@@ -115,7 +115,7 @@ export function planIdentityRange(
   };
   return {
     pruning,
-    residual(task: FileScanTask) {
+    residual(task: Pick<FileScanTask, 'specId' | 'file'>) {
       const name = names.get(task.specId);
       if (name === undefined || matches(task.file.partition[name]) !== true) {
         return where;

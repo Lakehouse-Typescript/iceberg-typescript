@@ -3,6 +3,7 @@ import { IcebergError } from '../errors.js';
 import { isDeepStrictEqual } from 'node:util';
 import { allowsPrimitivePromotion } from '../values/index.js';
 import { fileChildCount } from '../values/file.js';
+import { namedField } from '../metadata/fields.js';
 import type { ColumnReference } from '../metadata/fields.js';
 import {
   MAX_USER_FIELD_ID,
@@ -13,14 +14,20 @@ import type {
   Field,
   FormatVersion,
   IcebergType,
-  ListType,
-  MapType,
   Primitive,
   Schema,
   TableMetadata,
 } from '../metadata/index.js';
 import { rekeyDefault } from './defaults.js';
 import { assignFieldIds, assignTypeIds } from './field-ids.js';
+import {
+  checkName,
+  locate,
+  locateColumn,
+  parentFields,
+  pathParts,
+  validateCaseInsensitiveNames,
+} from './locate.js';
 
 export { rekeyDefault } from './defaults.js';
 
@@ -33,123 +40,11 @@ export interface AddColumnOptions {
 
 export type SchemaEdit = (update: SchemaUpdate) => void | SchemaUpdate;
 
-function pathParts(
-  fields: readonly Field[],
-  ref: ColumnReference,
-): readonly string[] {
-  if (typeof ref !== 'string') {
-    return ref;
-  }
-  return fields.some((field) => field.name === ref) ? [ref] : ref.split('.');
-}
-
-function parentFields(
-  type: IcebergType,
-  remaining: readonly string[],
-): Field[] | undefined {
-  if (typeof type === 'string') {
-    return;
-  }
-  if (type.type === 'struct') {
-    if (!remaining.length) {
-      return type.fields;
-    }
-    const child = type.fields.find((field) => field.name === remaining[0]);
-    if (child) {
-      return parentFields(child.type, remaining.slice(1));
-    }
-    return;
-  }
-  if (type.type === 'list') {
-    return parentFields(
-      type.element,
-      remaining[0] === 'element' ? remaining.slice(1) : remaining,
-    );
-  }
-  if (remaining[0] === 'key') {
-    throw new IcebergError('INVALID_OPERATION', 'Cannot edit map keys');
-  }
-  return parentFields(
-    type.value,
-    remaining[0] === 'value' ? remaining.slice(1) : remaining,
-  );
-}
-
-type StructColumn = { field: Field; siblings: Field[] };
-type LocatedColumn = StructColumn | ListType | MapType;
-
-function findColumn(
-  type: IcebergType,
-  path: readonly string[],
-): LocatedColumn | undefined {
-  if (!path.length || typeof type === 'string') {
-    return;
-  }
-  const name = path[0];
-  if (type.type === 'struct') {
-    const field = type.fields.find((item) => item.name === name);
-    if (field) {
-      return path.length === 1
-        ? { field, siblings: type.fields }
-        : findColumn(field.type, path.slice(1));
-    }
-    return;
-  }
-  if (type.type === 'list') {
-    if (name === 'element' && path.length === 1) {
-      return type;
-    }
-    return findColumn(type.element, name === 'element' ? path.slice(1) : path);
-  }
-  if (name === 'key') {
-    throw new IcebergError('INVALID_OPERATION', 'Cannot edit map keys');
-  }
-  if (name === 'value' && path.length === 1) {
-    return type;
-  }
-  return findColumn(type.value, name === 'value' ? path.slice(1) : path);
-}
-
-function locateColumn(schema: Schema, ref: ColumnReference): LocatedColumn {
-  const path = pathParts(schema.fields, ref);
-  const found = findColumn(schema, path);
-  if (!found) {
-    throw new IcebergError(
-      'INVALID_ARGUMENT',
-      `Unknown column ${path.join('.')}`,
-    );
-  }
-  return found;
-}
-
-function locate(schema: Schema, ref: ColumnReference): StructColumn {
-  const column = locateColumn(schema, ref);
-  if (!('field' in column)) {
-    throw new IcebergError(
-      'INVALID_OPERATION', 'This edit requires a named struct field',
-    );
-  }
-  return column;
-}
-
-function checkName(
-  fields: readonly Field[],
-  name: string,
-  current?: Field,
-): void {
-  if (
-    typeof name !== 'string' ||
-    !name ||
-    fields.some((field) => field !== current && field.name === name)
-  ) {
-    throw new IcebergError(
-      'INVALID_ARGUMENT',
-      `Invalid or duplicate column name ${name}`,
-    );
-  }
-}
-
-type UnionContext = { version: FormatVersion; nextId: () => number };
+type UnionContext = {
+  version: FormatVersion;
+  nextId: () => number;
+  caseSensitive: boolean;
+};
 
 function unionNestedTypes(
   before: Exclude<IcebergType, string>,
@@ -249,11 +144,10 @@ function unionFields(
   incoming: readonly Field[],
   context: UnionContext,
 ): Field[] {
-  const beforeByName = new Map(before.map((field) => [field.name, field]));
   const updates = new Map<string, Field>();
   const additions: Field[] = [];
   for (const field of incoming) {
-    const old = beforeByName.get(field.name);
+    const old = namedField(before, field.name, context.caseSensitive);
     if (!old) {
       additions.push(field);
       continue;
@@ -288,7 +182,7 @@ function unionFields(
         old['write-default'],
       );
     }
-    updates.set(field.name, result);
+    updates.set(old.name, result);
   }
   return [
     ...before.map((field) => updates.get(field.name) ?? field),
@@ -301,6 +195,7 @@ function unionFields(
 export class SchemaUpdate {
   readonly #schema: Schema;
   #lastId: number;
+  #caseSensitive = true;
 
   constructor(
     schema: Schema,
@@ -309,6 +204,12 @@ export class SchemaUpdate {
   ) {
     this.#schema = structuredClone(schema);
     this.#lastId = lastId;
+  }
+
+  /** Sets name matching for edits. Defaults to case-sensitive. */
+  caseSensitive(caseSensitive: boolean): this {
+    this.#caseSensitive = caseSensitive;
+    return this;
   }
 
   addColumn(
@@ -320,14 +221,18 @@ export class SchemaUpdate {
     const fields =
       parent === undefined
         ? this.#schema.fields
-        : parentFields(this.#schema, pathParts(this.#schema.fields, parent));
+        : parentFields(
+          this.#schema,
+          pathParts(this.#schema.fields, parent, this.#caseSensitive),
+          this.#caseSensitive,
+        );
     if (!fields) {
       throw new IcebergError(
         'INVALID_ARGUMENT',
         `Column parent ${String(parent)} must identify a struct`,
       );
     }
-    checkName(fields, name);
+    checkName(fields, name, this.#caseSensitive);
     const field = structuredClone({
       name,
       type,
@@ -343,20 +248,24 @@ export class SchemaUpdate {
   }
 
   renameColumn(ref: ColumnReference, name: string): this {
-    const { field, siblings } = locate(this.#schema, ref);
-    checkName(siblings, name, field);
+    const { field, siblings } = locate(
+      this.#schema, ref, this.#caseSensitive,
+    );
+    checkName(siblings, name, this.#caseSensitive, field);
     field.name = name;
     return this;
   }
 
   deleteColumn(ref: ColumnReference): this {
-    const { field, siblings } = locate(this.#schema, ref);
+    const { field, siblings } = locate(
+      this.#schema, ref, this.#caseSensitive,
+    );
     siblings.splice(siblings.indexOf(field), 1);
     return this;
   }
 
   updateColumn(ref: ColumnReference, type: Primitive): this {
-    const column = locateColumn(this.#schema, ref);
+    const column = locateColumn(this.#schema, ref, this.#caseSensitive);
     let before: IcebergType;
     if ('field' in column) {
       before = column.field.type;
@@ -389,7 +298,7 @@ export class SchemaUpdate {
   }
 
   makeColumnOptional(ref: ColumnReference): this {
-    const column = locateColumn(this.#schema, ref);
+    const column = locateColumn(this.#schema, ref, this.#caseSensitive);
     if ('field' in column) {
       column.field.required = false;
     } else if (column.type === 'list') {
@@ -401,7 +310,7 @@ export class SchemaUpdate {
   }
 
   updateColumnDoc(ref: ColumnReference, doc: string | null): this {
-    const { field } = locate(this.#schema, ref);
+    const { field } = locate(this.#schema, ref, this.#caseSensitive);
     if (doc === null) {
       delete field.doc;
     } else {
@@ -412,7 +321,7 @@ export class SchemaUpdate {
 
   /** Sets the default for future writes. Pass null to clear it. */
   updateColumnDefault(ref: ColumnReference, value: unknown): this {
-    const { field } = locate(this.#schema, ref);
+    const { field } = locate(this.#schema, ref, this.#caseSensitive);
     if (value === undefined) {
       throw new IcebergError(
         'INVALID_ARGUMENT', 'Pass a default value or null to clear it',
@@ -428,7 +337,7 @@ export class SchemaUpdate {
 
   setIdentifierFields(fields: readonly ColumnReference[]): this {
     const ids = new Set(fields.map((ref) =>
-      locate(this.#schema, ref).field.id,
+      locate(this.#schema, ref, this.#caseSensitive).field.id,
     ));
     if (ids.size) {
       this.#schema['identifier-field-ids'] = [...ids];
@@ -439,7 +348,9 @@ export class SchemaUpdate {
   }
 
   moveFirst(ref: ColumnReference): this {
-    const { field, siblings } = locate(this.#schema, ref);
+    const { field, siblings } = locate(
+      this.#schema, ref, this.#caseSensitive,
+    );
     siblings.splice(siblings.indexOf(field), 1);
     siblings.unshift(field);
     return this;
@@ -456,8 +367,8 @@ export class SchemaUpdate {
   private move(
     ref: ColumnReference, anchor: ColumnReference, offset: number,
   ): this {
-    const source = locate(this.#schema, ref);
-    const target = locate(this.#schema, anchor);
+    const source = locate(this.#schema, ref, this.#caseSensitive);
+    const target = locate(this.#schema, anchor, this.#caseSensitive);
     if (source.field === target.field || source.siblings !== target.siblings) {
       throw new IcebergError(
         'INVALID_ARGUMENT',
@@ -478,6 +389,7 @@ export class SchemaUpdate {
       this.#schema.fields = unionFields(this.#schema.fields, input.fields, {
         version: this.version,
         nextId: this.nextId,
+        caseSensitive: this.#caseSensitive,
       });
     } catch (error) {
       this.#lastId = start;
@@ -497,6 +409,9 @@ export class SchemaUpdate {
   };
 
   proposal(): Schema {
+    if (!this.#caseSensitive) {
+      validateCaseInsensitiveNames(this.#schema.fields);
+    }
     return structuredClone(this.#schema);
   }
 }

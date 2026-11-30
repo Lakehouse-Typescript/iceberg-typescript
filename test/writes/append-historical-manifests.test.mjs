@@ -188,7 +188,7 @@ for (const retainIntSchema of [false, true]) {
       olderThan: Number.MAX_SAFE_INTEGER,
       retainLast: 1,
     });
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const namedSchemas = new Set(
       metadata.snapshots.map((snapshot) => snapshot['schema-id']),
     );

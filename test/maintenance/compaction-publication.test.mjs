@@ -78,7 +78,7 @@ test('commits at most the requested number of REST compaction batches', async (
   for (const id of [1, 2, 3, 4, 5]) {
     original = await original.append([row(id)]);
   }
-  let metadata = original.metadata;
+  let metadata = structuredClone(original.metadata);
   let metadataLocation = original.metadataLocation;
   let commits = 0;
   const catalog = await RestCatalog.connect('http://catalog.invalid', {

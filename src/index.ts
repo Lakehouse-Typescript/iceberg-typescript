@@ -12,10 +12,12 @@ export { defineSchema, optional, required } from './metadata/define-schema.js';
 export type {
   FieldDefinition, FieldOptions, SchemaOptions, TypeDefinition,
 } from './metadata/define-schema.js';
+export type { SchemaRow, SchemaWithRow } from './metadata/define-schema.js';
 export { bucket, day, partitionBy, truncate } from './metadata/partition-by.js';
 export type { PartitionDefinition } from './metadata/partition-by.js';
 export { createMetadata } from './metadata/schema-json.js';
 export type {
+  DeepReadonly,
   Field,
   FormatVersion,
   IcebergType,
@@ -26,6 +28,7 @@ export type { ListTablesOptions, Namespace, TableIdentifier }
   from './catalog/types.js';
 export type { FileIO, ScanOptions, WritableFileIO } from './scan/index.js';
 export { IcebergTable } from './table/iceberg-table.js';
+export { IcebergTableScan, TableScan } from './scan/builder.js';
 export type { ReadLimits } from './io/read-limits.js';
 export {
   RestCatalog,
@@ -36,6 +39,12 @@ export type {
   RestAccessDelegation, RestCatalogOptions, RestCreateTableOptions,
 } from './catalog/rest/types.js';
 export type { Predicate } from './predicate/index.js';
+export type {
+  ReadonlyRow,
+  Row,
+  RowBatchStream,
+  RowStream,
+} from './rows/index.js';
 export type { RestTable } from './catalog/rest/table.js';
 export { createHttpFileIO } from './io/http/file-io.js';
 export type { HttpFileIOOptions } from './io/http/file-io.js';

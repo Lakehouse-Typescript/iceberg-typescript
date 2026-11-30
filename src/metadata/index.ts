@@ -47,6 +47,7 @@ export {
   type ParseMetadataOptions,
 } from './table-metadata.js';
 export type {
+  DeepReadonly,
   EncryptedKey,
   Field,
   FormatVersion,

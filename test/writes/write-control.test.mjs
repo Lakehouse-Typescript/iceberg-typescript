@@ -307,7 +307,7 @@ test(
         properties: { 'commit.retry.min-wait-ms': '0' },
       })
     ).append([{ id: 1n }]);
-    let metadata = table.metadata;
+    let metadata = structuredClone(table.metadata);
     const identifier = { namespace: ['test'], name: 'writes' };
     let posts = 0;
     let uncertain = false;
@@ -338,7 +338,7 @@ test(
         }
         if (posts === 1) {
           table = await table.append([{ id: 2n }]);
-          metadata = table.metadata;
+          metadata = structuredClone(table.metadata);
           return new Response(
             JSON.stringify({
               error: { type: 'CommitFailedException', message: 'conflict' },

@@ -1,3 +1,5 @@
+import { bytesPerMebibyteBigInt } from '../units/bytes.js';
+
 export const ENCRYPTION_KEY_ID = 'encryption.key-id';
 export const GC_ENABLED = 'gc.enabled';
 export const METADATA_COMPRESSION_CODEC = 'write.metadata.compression-codec';
@@ -15,4 +17,4 @@ export const PARQUET_COMPRESSION_CODEC = 'write.parquet.compression-codec';
 
 export const DEFAULT_WRITE_FORMAT = 'parquet';
 export const DEFAULT_MIN_MANIFESTS_TO_MERGE = 100;
-export const DEFAULT_MANIFEST_TARGET_SIZE = 8n * 1024n * 1024n;
+export const DEFAULT_MANIFEST_TARGET_SIZE = 8n * bytesPerMebibyteBigInt;

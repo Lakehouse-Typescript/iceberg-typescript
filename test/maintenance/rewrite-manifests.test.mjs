@@ -343,7 +343,7 @@ test(
 
       // An external catalog may discard schemas that no surviving snapshot
       // names.
-      const metadata = table.metadata;
+      const metadata = structuredClone(table.metadata);
       const current = metadata['current-schema-id'];
       assert.equal(metadata.snapshots.length, 1);
       metadata.schemas = metadata.schemas.filter(

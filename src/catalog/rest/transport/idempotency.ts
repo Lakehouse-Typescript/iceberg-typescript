@@ -1,4 +1,12 @@
 import { randomBytes } from 'node:crypto';
+import {
+  nanosecondPrecisionDigits,
+  nanosecondsPerMillisecond,
+  nanosecondsPerSecond,
+  secondsPerDay,
+  secondsPerHour,
+  secondsPerMinute,
+} from '../../../units/time.js';
 
 export function uuidV7(): string {
   const bytes = randomBytes(16);
@@ -37,19 +45,20 @@ export function idempotencyLifetimeMs(value: unknown): number | undefined {
     fraction = '',
   ] = match;
   const wholeSeconds =
-    BigInt(days) * 86400n +
-    BigInt(hours) * 3600n +
-    BigInt(minutes) * 60n +
+    BigInt(days) * secondsPerDay +
+    BigInt(hours) * secondsPerHour +
+    BigInt(minutes) * secondsPerMinute +
     BigInt(seconds);
   const fractionalNanos =
-    BigInt(fraction.padEnd(9, '0')) * (seconds.startsWith('-') ? -1n : 1n);
+    BigInt(fraction.padEnd(nanosecondPrecisionDigits, '0')) *
+    (seconds.startsWith('-') ? -1n : 1n);
   const nanos =
-    (wholeSeconds * 1_000_000_000n + fractionalNanos) *
+    (wholeSeconds * nanosecondsPerSecond + fractionalNanos) *
     (sign === '-' ? -1n : 1n);
   if (nanos <= 0n) {
     return 0;
   }
-  if (nanos <= 0x7fff_ffff_ffff_ffffn * 1_000_000n) {
-    return Number(nanos) / 1_000_000;
+  if (nanos <= 0x7fff_ffff_ffff_ffffn * nanosecondsPerMillisecond) {
+    return Number(nanos) / Number(nanosecondsPerMillisecond);
   }
 }

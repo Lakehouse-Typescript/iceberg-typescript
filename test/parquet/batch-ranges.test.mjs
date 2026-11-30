@@ -89,7 +89,7 @@ test(
     assert.equal((await interrupted.next()).done, true);
     assert.equal(closed, 2);
 
-    const invalid = table.metadata;
+    const invalid = structuredClone(table.metadata);
     invalid.schemas[0].fields[0].required = true;
     const readInvalid = IcebergTable.fromMetadataJson(
       stringifyIcebergJson(invalid),

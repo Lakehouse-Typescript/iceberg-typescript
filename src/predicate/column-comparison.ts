@@ -11,15 +11,20 @@ import {
 import type { BoundColumn } from './column.js';
 import {
   bindIn, boundsMightMatch, complement, equalityTest, ownedLiteral,
-  testComparison,
+  sortBoundValues, sortedValueStart, testComparison,
 } from './comparison.js';
 import {
   bindIntegerComparison, bindIntegerSetBounds, integerComparisonRange,
   isNumeric, smallIntegerPoints,
 } from './integers.js';
+import {
+  denseLookupSpanPerMember,
+  maxDenseLongLookupSpan,
+  minimumDenseLookupMembers,
+} from '../values/lookup-limits.js';
 import { valueKinds } from './statistics.js';
 import type {
-  BoundPredicate, Comparison, ComparisonPredicate, Evaluate,
+  BoundPredicate, Comparison, ComparisonPredicate, Evaluate, PredicateMetrics,
 } from './types.js';
 
 type IntegerType = 'int' | 'long';
@@ -74,7 +79,7 @@ interface ColumnMembership {
 }
 
 function denseLongLookup(members: ReadonlySet<bigint>): IntegerLookup {
-  if (members.size < 32) {
+  if (members.size < minimumDenseLookupMembers) {
     return members;
   }
   let min = Infinity;
@@ -88,7 +93,12 @@ function denseLongLookup(members: ReadonlySet<bigint>): IntegerLookup {
     max = Math.max(max, number);
   }
   const span = max - min + 1;
-  if (span > Math.min(8 * 1024 * 1024, 128 * members.size)) {
+  if (
+    span > Math.min(
+      maxDenseLongLookupSpan,
+      denseLookupSpanPerMember * members.size,
+    )
+  ) {
     return members;
   }
   const bits = new Uint8Array(Math.ceil(span / 8));
@@ -298,15 +308,57 @@ interface ComparisonValues {
   matchesNaN: boolean;
 }
 
+function bindSetMetricBounds(
+  id: number,
+  type: Primitive,
+  literals: readonly unknown[],
+  contains: Evaluate<unknown>,
+): (file: PredicateMetrics, negated: boolean) => boolean | undefined {
+  const sorted = sortBoundValues(type, literals);
+  return (file, negated) => {
+    const lowerBytes = file.lowerBounds?.get(id);
+    const upperBytes = file.upperBounds?.get(id);
+    if (negated) {
+      if (lowerBytes === undefined || upperBytes === undefined) {
+        return true;
+      }
+      const [lower, upper] = decodeMetricBounds(type, lowerBytes, upperBytes);
+      return lower === undefined || upper === undefined ||
+        compareValues(type, lower, upper) !== 0 || !contains(lower);
+    }
+    if (lowerBytes === undefined && upperBytes === undefined) {
+      return;
+    }
+    const [lower, upper] = decodeMetricBounds(type, lowerBytes, upperBytes);
+    const start = sortedValueStart(type, sorted, lower);
+    for (let index = start; index < sorted.length; index++) {
+      const value = sorted[index];
+      if (value === undefined) {
+        return true;
+      }
+      if (upper !== undefined && compareValues(type, value, upper) > 0) {
+        break;
+      }
+      if (file.mightContain?.(id, type, value) !== false) {
+        return true;
+      }
+    }
+    return false;
+  };
+}
+
 function bindColumnBounds(
   column: BoundColumn,
   primitive: Primitive,
   { op, literals, matchesNull, matchesNaN }: ComparisonValues,
-  { integerType, members }: ColumnMembership,
+  { integerType, members, contains }: ColumnMembership,
 ): BoundPredicate['mightMatch'] {
   const { id, metricsField } = column;
   const integerSetBounds =
     integerType && members && bindIntegerSetBounds(id, integerType, members);
+  const setMetricBounds = !integerSetBounds && contains && literals.length >= 8
+    ? bindSetMetricBounds(id, primitive, literals, contains)
+    : undefined;
   const floating = primitive === 'float' || primitive === 'double';
   return (file, negated = false) => {
     if (file.recordCount === 0n) {
@@ -329,6 +381,12 @@ function bindColumnBounds(
     }
     if (integerSetBounds && id === column.id) {
       return integerSetBounds(file, negated);
+    }
+    if (setMetricBounds && id === column.id) {
+      const match = setMetricBounds(file, negated);
+      if (match !== undefined) {
+        return match;
+      }
     }
     let bounds: readonly [unknown, unknown] | undefined;
     const comparison = negated ? complement[op] : op;

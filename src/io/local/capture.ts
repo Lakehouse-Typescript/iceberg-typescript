@@ -7,8 +7,10 @@ import {
 } from 'node:fs';
 import { literalHadoopPath } from '../data-location.js';
 import { localPath } from './path.js';
+import { bytesPerKibibyteBigInt } from '../../units/bytes.js';
+import { nanosecondsPerSecond } from '../../units/time.js';
 
-const smallLocalReadLimit = 128n * 1024n;
+const smallLocalReadLimit = 128n * bytesPerKibibyteBigInt;
 
 type SmallFileIdentity = [
   device: bigint,
@@ -80,8 +82,8 @@ function consumePortableLocalMetadata<Result>(
             if (
               device === dev &&
               inode === ino &&
-              mtime * 1_000_000_000n + nanos === mtimeNs &&
-              ctime * 1_000_000_000n + changedNanos === ctimeNs
+              mtime * nanosecondsPerSecond + nanos === mtimeNs &&
+              ctime * nanosecondsPerSecond + changedNanos === ctimeNs
             ) {
               return finish(previous);
             }
@@ -113,10 +115,10 @@ function consumePortableLocalMetadata<Result>(
                   const identity: SmallFileIdentity = [
                     dev,
                     ino,
-                    mtimeNs / 1_000_000_000n,
-                    mtimeNs % 1_000_000_000n,
-                    ctimeNs / 1_000_000_000n,
-                    ctimeNs % 1_000_000_000n,
+                    mtimeNs / nanosecondsPerSecond,
+                    mtimeNs % nanosecondsPerSecond,
+                    ctimeNs / nanosecondsPerSecond,
+                    ctimeNs % nanosecondsPerSecond,
                   ];
                   finish({
                     path,

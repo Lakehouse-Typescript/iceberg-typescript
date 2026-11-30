@@ -23,7 +23,7 @@ export function schemaMembers(
   }
 }
 
-function namedField(
+export function namedField(
   fields: readonly Field[],
   name: string,
   caseSensitive: boolean,

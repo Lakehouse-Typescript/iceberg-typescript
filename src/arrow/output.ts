@@ -18,7 +18,7 @@ export function arrowScanOutput(
     true,
   );
   const writer = arrowBatchWriter(layout, options.signal);
-  const batchSize = options.batchSize ?? 4096;
+  const batchSize = options.batchSize ?? 16_384;
   let emitted = false;
 
   function convert(batch: NativeColumnBatch): ArrowBatch {

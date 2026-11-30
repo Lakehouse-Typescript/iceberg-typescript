@@ -1,3 +1,4 @@
+import type { Row } from '../../rows/index.js';
 import type { ParquetReadColumn } from './row-materialization.js';
 
 interface ColumnWindow {
@@ -5,7 +6,7 @@ interface ColumnWindow {
   offset: number;
 }
 
-type Cursor = Iterator<Record<string, unknown>, unknown, unknown>;
+type Cursor = Iterator<Row, unknown, unknown>;
 function columnWindow(
   column: ParquetReadColumn, start: number, end: number,
 ): ColumnWindow | undefined {
@@ -33,7 +34,7 @@ function columnWindow(
 export function typedParquetRowCursor(
   names: readonly string[],
   columns: readonly ParquetReadColumn[],
-  template: Record<string, unknown>,
+  template: Row,
   start: number,
   end: number,
 ): Cursor | undefined {

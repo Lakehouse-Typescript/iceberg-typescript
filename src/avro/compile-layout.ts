@@ -2,6 +2,7 @@ import { getIcebergErrorCode } from '../errors.js';
 import { asLong, array, isArray, string } from '../metadata/values.js';
 import { AvroWriter } from './datum.js';
 import { bindRowReader } from './record-readers.js';
+import type { AvroRecordReuseSlot } from './record-readers.js';
 import {
   arrayLayout,
   enumLayout,
@@ -122,10 +123,12 @@ function aliases(value: unknown, namespace: string): string[] {
 class LayoutCompiler {
   private readonly names = new Map<string, Layout>();
   private readonly defaults: Array<[RecordField, unknown]> = [];
+  private reusableReads?: Map<object, Layout['read']>;
 
   constructor(
     private readonly omitDefaults: boolean,
     private readonly projections?: ArrayProjection,
+    private readonly reuse?: ReadonlyMap<object, AvroRecordReuseSlot>,
   ) {}
 
   compile(schema: AvroSchema): Layout {
@@ -135,7 +138,9 @@ class LayoutCompiler {
       writeDefault(field.layout, writer, value);
       field.initial = writer.finishDatum();
     }
-    return result;
+    const reused = typeof schema === 'object'
+      ? this.reusableReads?.get(schema) : undefined;
+    return reused ? { ...result, read: reused } : result;
   }
 
   private layout(
@@ -215,12 +220,29 @@ class LayoutCompiler {
       fields.push(this.field(field, scope));
     }
     if (this.projections && generateRecordReader) {
-      const read = bindRowReader(
-        fields.map((field) => field.name),
-        fields.map((field, index) => ({ index, read: field.layout.read })),
-      );
+      const names = fields.map((field) => field.name);
+      const plan = fields.map((field, index) => ({
+        index, read: field.layout.read,
+      }));
+      const read = bindRowReader(names, plan);
       if (read) {
         Object.assign(result, { read });
+      }
+      const slot = this.reuse?.get(schema);
+      if (slot) {
+        // Named references keep the ordinary reader. Only the projected
+        // entry and its direct file field borrow the cursor's records.
+        const reusable = bindRowReader(names, plan.map(({ index, read }) => {
+          const type = schema.fields?.[index]?.type;
+          return {
+            index,
+            read: typeof type === 'object'
+              ? this.reusableReads?.get(type) ?? read : read,
+          };
+        }), slot);
+        if (reusable) {
+          (this.reusableReads ??= new Map()).set(schema, reusable);
+        }
       }
     }
     return result;
@@ -244,6 +266,7 @@ export function compileLayout(
   schema: AvroSchema,
   omitDefaults: boolean,
   projections?: ArrayProjection,
+  reuse?: ReadonlyMap<object, AvroRecordReuseSlot>,
 ): Layout {
-  return new LayoutCompiler(omitDefaults, projections).compile(schema);
+  return new LayoutCompiler(omitDefaults, projections, reuse).compile(schema);
 }

@@ -299,7 +299,7 @@ function validateColumnFiles(
   manifest: boolean,
 ): void {
   if (
-    file.columnFiles?.length &&
+    file.columnFiles !== undefined &&
     manifest &&
     file.manifestInfo?.formatVersion !== 4
   ) {

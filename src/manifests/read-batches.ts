@@ -2,6 +2,7 @@ import { IcebergError } from '../errors.js';
 import { withReadSignal } from '../io/file-io.js';
 import type { FileIO } from '../io/file-io.js';
 import { readBudgetLimit } from '../io/read-budget.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
 export type ManifestRead<T> = { length: bigint } & (
   { cached: T } | { read(io: FileIO): Promise<T | undefined> }
@@ -30,7 +31,9 @@ export async function* readManifestBatches<T>(
   readers = 4,
   refill: 'batch' | 'rolling' = 'batch',
 ): AsyncGenerator<T, void, unknown> {
-  const maxBytes = BigInt(Math.min(16 * 1024 * 1024, readBudgetLimit(io)));
+  const maxBytes = BigInt(
+    Math.min(16 * bytesPerMebibyte, readBudgetLimit(io)),
+  );
   const maxReaders = Math.max(1, readers);
   const pending: Promise<ManifestReadResult<T>>[] = [];
   let next = 0;

@@ -50,7 +50,7 @@ test('v4 reuses legacy lineage validation across metadata refreshes', async (
   await checkRowIdAllocation(io, table.metadata);
   assert.equal(reads.length, 3);
 
-  const invalid = table.metadata;
+  const invalid = structuredClone(table.metadata);
   invalid.snapshots[0]['sequence-number'] = 0n;
   await assert.rejects(checkRowIdAllocation(io, invalid), /positive sequence/);
   await assert.rejects(checkRowIdAllocation(io, invalid), /positive sequence/);

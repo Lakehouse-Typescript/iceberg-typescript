@@ -28,6 +28,7 @@ import { isStatisticsPath, tableStatisticsEntries } from './statistics.js';
 import { INT_MAX, mainBranch } from './values.js';
 import { transformType } from '../values/partition.js';
 import { defaultPartitionSpec, validateSpec } from '../partition/spec.js';
+import { legacyPartitionFieldIdStart } from '../partition/field-ids.js';
 import { rowOrdering } from '../write/sort.js';
 
 export {
@@ -219,8 +220,9 @@ export function validateLegacyTableLayout(
   validatePartitionNames(schema, [spec]);
   for (const [index, field] of spec.fields.entries()) {
     const id = field['field-id'];
-    if (!Number.isInteger(id) || id < 1000 || id > INT_MAX ||
-      (version === 1 && id !== 1000 + index)) {
+    if (!Number.isInteger(id) || id < legacyPartitionFieldIdStart ||
+      id > INT_MAX || (version === 1 &&
+        id !== legacyPartitionFieldIdStart + index)) {
       throw new IcebergError(
         'INVALID_ARGUMENT', `Invalid partition field ${field.name} (ID ${id})`,
       );

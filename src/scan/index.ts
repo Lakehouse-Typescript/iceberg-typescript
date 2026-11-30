@@ -1,5 +1,6 @@
 import type { FileIO } from '../io/file-io.js';
 import type { Schema, Snapshot, TableMetadata } from '../metadata/index.js';
+import type { Row, RowBatchStream, RowStream } from '../rows/index.js';
 import { scanRowBatch } from '../rows/batches.js';
 import type { ScanRowsItem } from '../rows/batches.js';
 import type {
@@ -55,32 +56,42 @@ export {
 export interface PositionedRow {
   task: FileScanTask;
   position: bigint;
-  row: Record<string, unknown>;
+  row: Row;
 }
 
-export function scanRows(
+export function scanRows<TRow extends object = Row>(
   io: FileIO,
   metadata: TableMetadata,
-  options: ScanOptions = {},
+  options: ScanOptions<TRow> = {},
   tasks?: readonly FileScanTask[],
-): AsyncGenerator<Record<string, unknown>, unknown, unknown> {
-  return scanRowsForPlan(io, metadata, options, { tasks });
+): RowStream<TRow> {
+  return scanRowsForPlan(
+    io,
+    metadata,
+    options as unknown as ScanOptions,
+    { tasks },
+  ) as unknown as RowStream<TRow>;
 }
 
 /**
  * Scans a subset of a plan produced internally from the selected snapshot's
  * manifests.
  */
-export function scanRowsFromSnapshotTasks(
+export function scanRowsFromSnapshotTasks<TRow extends object = Row>(
   io: FileIO,
   metadata: TableMetadata,
-  options: ScanOptions,
+  options: ScanOptions<TRow>,
   tasks: readonly FileScanTask[],
-): AsyncGenerator<Record<string, unknown>, unknown, unknown> {
-  return scanRowsForPlan(io, metadata, options, {
-    tasks,
-    readEqualityManifests: true,
-  });
+): RowStream<TRow> {
+  return scanRowsForPlan(
+    io,
+    metadata,
+    options as unknown as ScanOptions,
+    {
+      tasks,
+      readEqualityManifests: true,
+    },
+  ) as unknown as RowStream<TRow>;
 }
 
 function scanRowsForPlan(
@@ -88,7 +99,7 @@ function scanRowsForPlan(
   metadata: TableMetadata,
   options: ScanOptions,
   plan: ScanResultPlan,
-): AsyncGenerator<Record<string, unknown>, unknown, unknown> {
+): RowStream {
   return cancellableScan(options, (settings) =>
     streamScanRows(settings, (output) =>
       scanResult(io, metadata, settings, output, plan),
@@ -96,17 +107,19 @@ function scanRowsForPlan(
   );
 }
 
-export function scanRowBatches(
+export function scanRowBatches<TRow extends object = Row>(
   io: FileIO,
   metadata: TableMetadata,
-  options: RowBatchScanOptions = {},
+  options: RowBatchScanOptions<TRow> = {},
   tasks?: readonly FileScanTask[],
-): AsyncGenerator<Record<string, unknown>[], void, unknown> {
-  return cancellableScan(options, (settings) =>
-    streamScanRowBatches(settings, (output) =>
-      scanResult(io, metadata, settings, output, { tasks }),
-    ),
-  );
+): RowBatchStream<TRow> {
+  return cancellableScan(
+    options as unknown as RowBatchScanOptions,
+    (settings) =>
+      streamScanRowBatches(settings, (output) =>
+        scanResult(io, metadata, settings, output, { tasks }),
+      ),
+  ) as unknown as RowBatchStream<TRow>;
 }
 
 export function scanRowsForWrite(
@@ -119,7 +132,7 @@ export function scanRowsForWrite(
     positioned = false,
   }: {
     tasks?: readonly FileScanTask[];
-    map?: ScanOutput<Record<string, unknown>, FileScanTask>['row'];
+    map?: ScanOutput<Row, FileScanTask>['row'];
     positioned?: boolean;
   } = {},
 ): AsyncGenerator<ScanRowsItem, void, unknown> {
@@ -146,33 +159,37 @@ export function scanRowsForWrite(
   );
 }
 
-export function scanColumns(
+export function scanColumns<TRow extends object = Row>(
   io: FileIO,
   metadata: TableMetadata,
-  options: ColumnScanOptions = {},
+  options: ColumnScanOptions<TRow> = {},
   tasks?: readonly FileScanTask[],
 ): AsyncGenerator<ColumnBatch, void, unknown> {
-  return cancellableScan(options, async function* (settings) {
-    yield* scanResult(
-      io,
-      metadata,
-      settings,
-      {
-        ...columnScanOutput(
-          settings.batchSize, settings.signal, settings.limit,
-        ),
-        decimalCoefficients: settings.decimalRepresentation === 'coefficient',
-      },
-      { tasks },
-    );
-  });
+  return cancellableScan(
+    options as unknown as ColumnScanOptions,
+    async function* (settings) {
+      yield* scanResult(
+        io,
+        metadata,
+        settings,
+        {
+          ...columnScanOutput(
+            settings.batchSize, settings.signal, settings.limit,
+          ),
+          decimalCoefficients:
+            settings.decimalRepresentation === 'coefficient',
+        },
+        { tasks },
+      );
+    },
+  );
 }
 
 export async function matchingFileTasks(
   io: FileIO,
   metadata: TableMetadata,
   options: ScanOptions,
-  matches: (row: Record<string, unknown>) => boolean,
+  matches: (row: Row) => boolean,
 ): Promise<FileScanTask[]> {
   const files: FileScanTask[] = [];
   let lastMatch: FileScanTask | undefined;
@@ -268,7 +285,7 @@ export function scanRestRows(
   plan: () => readonly ScanSourceTask[] | Promise<readonly ScanSourceTask[]>,
   restrictions?: ScanReadRestrictions,
   sequenceFor?: (task: ScanSourceTask) => Promise<bigint | undefined>,
-): AsyncGenerator<Record<string, unknown>, void, unknown> {
+): RowStream<Row, void> {
   return scanRestOutput(
     io,
     metadata,

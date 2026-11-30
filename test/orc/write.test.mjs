@@ -454,6 +454,52 @@ test(
   },
 );
 
+test('writes negative-scale decimals as scale-zero ORC values', () => {
+  const schema = define([
+    field(1, 'amount', 'decimal(10,-2)'),
+    field(2, 'fee', 'decimal(8,-1)'),
+  ]);
+  const rows = [
+    { amount: '-1E+2', fee: '6E+1' },
+    { amount: '123400', fee: null },
+    { amount: null, fee: '-50' },
+  ];
+  const { bytes } = encodeOrc(schema, rows);
+
+  const postscriptOffset = bytes.length - 1 - bytes.at(-1);
+  const postscript = new Proto(bytes.subarray(postscriptOffset, -1));
+  const footerStart = postscriptOffset - postscript.number(1);
+  const footer = new Proto(
+    orcDecompress(
+      bytes.subarray(footerStart, postscriptOffset),
+      postscript.number(2),
+      postscript.number(3),
+    ),
+  );
+  const decimalTypes = footer.messages(4).slice(1);
+  assert.deepEqual(decimalTypes.map((type) => type.number(5)), [12, 9]);
+  assert.ok(
+    decimalTypes.every(
+      (type) => type.number(1) === 14 && type.number(6) === 0,
+    ),
+  );
+
+  assert.deepEqual([...decodeOrc(bytes, schema)], [
+    { amount: '-1E+2', fee: '6E+1' },
+    { amount: '1234E+2', fee: null },
+    { amount: null, fee: '-5E+1' },
+  ]);
+  assert.throws(
+    () => encodeOrc(define([field(3, 'tooWide', 'decimal(2,-39)')]), [
+      { tooWide: '1E+39' },
+    ]),
+    {
+      icebergCode: 'UNSUPPORTED_FEATURE',
+      message: /physical decimal precision exceeds 38/u,
+    },
+  );
+});
+
 test('guards the near-epoch ORC instant range at both timestamp precisions',
   () => {
     for (const [type, firstUnsupported] of [

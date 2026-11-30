@@ -1,3 +1,4 @@
+import type { ReadRowField, Row } from '../../rows/index.js';
 import { mayHaveAddedOrExistingFiles } from '../../manifests/model.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import type { RowDeleteOptions } from './index.js';
@@ -26,10 +27,9 @@ import {
 import {
   maxIntTruncateWidthWithoutOverflow, overflowedJavaIntTruncate,
 } from '../../values/partition.js';
-import type { ReadRowField } from '../../rows/index.js';
 
 function partitionPathValue(
-  row: Record<string, unknown>,
+  row: Row,
   path: readonly Field[],
   read: ReadRowField,
 ): unknown {
@@ -45,7 +45,7 @@ function partitionPathValue(
 }
 
 function partitionSource(
-  row: Record<string, unknown>,
+  row: Row,
   path: readonly Field[],
   read: ReadRowField,
   aliases: ReadonlyMap<number, Field[][]> | undefined,
@@ -85,7 +85,7 @@ export function equalityPartitionSource(
       widths.set(id, sourceWidths);
     }
   }
-  return (row: Record<string, unknown>, path: readonly Field[]): unknown => {
+  return (row: Row, path: readonly Field[]): unknown => {
     const value = partitionSource(row, path, read, aliases);
     const source = path.at(-1);
     if (source?.type === 'int' && value != null) {

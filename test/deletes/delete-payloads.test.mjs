@@ -212,7 +212,7 @@ test(
       olderThan: Number.MAX_SAFE_INTEGER,
       retainLast: 1,
     });
-    const state = table.metadata;
+    const state = structuredClone(table.metadata);
     state.schemas = state.schemas.filter(
       (item) => item['schema-id'] === state['current-schema-id'],
     );

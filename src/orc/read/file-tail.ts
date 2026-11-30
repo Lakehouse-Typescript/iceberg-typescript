@@ -1,5 +1,6 @@
 import {
-  orcAttribute, orcMagic, orcMagicText, orcSoftwareVersion,
+  defaultOrcCompressionBlockBytes, orcAttribute, orcMagic, orcMagicText,
+  orcSoftwareVersion,
 } from '../constants.js';
 import type { StripeEncryption, OrcEncryption } from './encryption.js';
 import type { OrcType } from '../schema.js';
@@ -156,7 +157,7 @@ export function orcLayout(tail: Buffer, fileLength: number): OrcLayout {
     );
   }
   const codec = ps.number(2);
-  const blockSize = ps.number(3, 256 * 1024);
+  const blockSize = ps.number(3, defaultOrcCompressionBlockBytes);
   if (blockSize < 1 || blockSize > 0x7fffff) {
     throw new IcebergError(
       'CORRUPT_DATA',

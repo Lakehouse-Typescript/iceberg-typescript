@@ -238,7 +238,7 @@ test(
     let table = await (
       await LocalTable.create(root, schema)
     ).append([{ id: 1n }]);
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     selectSnapshot(metadata).summary = {
       operation: 'append',
       'total-data-files': '1',

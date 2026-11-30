@@ -263,7 +263,7 @@ export abstract class CatalogTransactions extends CatalogViews {
         {
           delegateStorage: true,
           signal,
-          commit: !stageCreate && signal !== undefined,
+          commit: !stageCreate,
           errorOperation: 'create',
         },
       ),

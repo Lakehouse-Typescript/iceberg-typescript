@@ -19,7 +19,8 @@ import {
 const thirdFlattening = flattening / (2 - flattening);
 const tolerance = Math.sqrt(Number.EPSILON);
 const tol1 = 200 * Number.EPSILON;
-const xthresh = 1000 * tolerance;
+const xThresholdToleranceFactor = 1_000;
+const xthresh = xThresholdToleranceFactor * tolerance;
 const shortLineTolerance =
   (0.1 * tolerance) /
   Math.sqrt((Math.max(0.001, flattening) * (1 - flattening / 2)) / 2);

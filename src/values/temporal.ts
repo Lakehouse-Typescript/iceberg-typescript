@@ -2,10 +2,16 @@ import { IcebergError } from '../errors.js';
 import { asLong, string } from '../metadata/values.js';
 import type { IcebergType, Primitive } from '../metadata/index.js';
 import { bloomInteger, floorDivide, int32 } from './conversion.js';
+import {
+  microsecondPrecisionDigits,
+  microsecondsPerDay,
+  microsecondsPerMillisecond,
+  nanosecondPrecisionDigits,
+  nanosecondsPerDay,
+  nanosecondsPerMillisecond,
+  secondsPerDay,
+} from '../units/time.js';
 
-const SECONDS_PER_DAY = 86_400n;
-const MICROS_PER_DAY = SECONDS_PER_DAY * 1_000_000n;
-const NANOS_PER_DAY = SECONDS_PER_DAY * 1_000_000_000n;
 const DAYS_PER_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 export function parseDate(value: unknown): number {
@@ -65,7 +71,7 @@ export function dateToTimestamp(
 ): bigint {
   return asLong(
     BigInt(days) *
-      (type === 'timestamp' ? MICROS_PER_DAY : NANOS_PER_DAY),
+      (type === 'timestamp' ? microsecondsPerDay : nanosecondsPerDay),
     type,
   );
 }
@@ -81,14 +87,14 @@ export function bloomEpochDay(
   if (type !== 'timestamp' && type !== 'timestamp_ns') {
     return;
   }
-  const units = type === 'timestamp' ? MICROS_PER_DAY : NANOS_PER_DAY;
+  const units = type === 'timestamp' ? microsecondsPerDay : nanosecondsPerDay;
   return time % units === 0n ? time / units : undefined;
 }
 
 export function parseTime(value: unknown): bigint {
   if (typeof value === 'number' || typeof value === 'bigint') {
     const n = asLong(value, 'time');
-    if (n < 0n || n >= MICROS_PER_DAY) {
+    if (n < 0n || n >= microsecondsPerDay) {
       throw new IcebergError(
         'INVALID_ARGUMENT',
         'Time must fall within the day',
@@ -96,7 +102,9 @@ export function parseTime(value: unknown): bigint {
     }
     return n;
   }
-  return parseClock(string(value, 'time'), 6, 'time');
+  return parseClock(
+    string(value, 'time'), microsecondPrecisionDigits, 'time',
+  );
 }
 
 function parseClock(text: string, digits: number, label: string): bigint {
@@ -125,7 +133,9 @@ export function parseTimestamp(type: string, value: unknown): bigint {
   const nanos = type.endsWith('_ns');
   if (value instanceof Date) {
     return asLong(
-      BigInt(value.getTime()) * (nanos ? 1_000_000n : 1_000n),
+      BigInt(value.getTime()) * (nanos
+        ? nanosecondsPerMillisecond
+        : microsecondsPerMillisecond),
       type,
     );
   }
@@ -143,7 +153,9 @@ export function parseTimestamp(type: string, value: unknown): bigint {
     throw new IcebergError('INVALID_ARGUMENT', `Invalid ${type} ${text}`);
   }
   const days = BigInt(parseDate(match[1]));
-  const digits = nanos ? 9 : 6;
+  const digits = nanos
+    ? nanosecondPrecisionDigits
+    : microsecondPrecisionDigits;
   const zone = match[3];
   const offset =
     zone && zone.length > 1
@@ -151,7 +163,7 @@ export function parseTimestamp(type: string, value: unknown): bigint {
         (zone.startsWith('-') ? -1n : 1n)
       : 0n;
   return asLong(
-    (days * SECONDS_PER_DAY - offset) * 10n ** BigInt(digits) +
+    (days * secondsPerDay - offset) * 10n ** BigInt(digits) +
       parseClock(match[2], digits, type),
     type,
   );
@@ -206,10 +218,12 @@ export function canonicalTemporalLiteral(
     return formatDate(BigInt(parseDate(value)));
   }
   if (type === 'time') {
-    return formatClock(parseTime(value), 6);
+    return formatClock(parseTime(value), microsecondPrecisionDigits);
   }
-  const digits = type.endsWith('_ns') ? 9 : 6;
-  const unitsPerDay = SECONDS_PER_DAY * 10n ** BigInt(digits);
+  const digits = type.endsWith('_ns')
+    ? nanosecondPrecisionDigits
+    : microsecondPrecisionDigits;
+  const unitsPerDay = secondsPerDay * 10n ** BigInt(digits);
   const timestamp = parseTimestamp(type, value);
   const days = floorDivide(timestamp, unitsPerDay);
   const offset = type.startsWith('timestamptz') ? '+00:00' : '';

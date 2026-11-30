@@ -11,6 +11,12 @@ import {
 import { decodeSingleValue, encodeSingleValue } from './bounds-values.js';
 import { maxIntTruncateWidthWithoutOverflow } from '../values/partition.js';
 import { truncateBound } from './truncation.js';
+import {
+  microsecondsPerHour,
+  microsecondsPerSecond,
+  nanosecondsPerHour,
+  nanosecondsPerSecond,
+} from '../units/time.js';
 
 interface SourceBounds {
   lower: unknown;
@@ -84,7 +90,6 @@ export function microsecondHourBounds(
   ) {
     return;
   }
-  const microsPerHour = 3_600_000_000n;
   const min = -0x8000_0000_0000_0000n;
   const max = -min - 1n;
   const wrap = 0x1_0000_0000n;
@@ -95,8 +100,10 @@ export function microsecondHourBounds(
     const first = BigInt(lowerHour) + shift;
     const end = BigInt(upperHour) + shift + 1n;
     // Include the historical Java assignments around negative hour boundaries.
-    const startMicros = (first <= 0n ? first - 1n : first) * microsPerHour;
-    const endMicros = end * microsPerHour - 1n + (end < 0n ? 1_000_000n : 0n);
+    const startMicros =
+      (first <= 0n ? first - 1n : first) * microsecondsPerHour;
+    const endMicros = end * microsecondsPerHour - 1n +
+      (end < 0n ? microsecondsPerSecond : 0n);
     if (startMicros > max || endMicros < min) {
       continue;
     }
@@ -147,7 +154,7 @@ export function partitionSourceBounds(
   // negative values.
   const first =
     period <= 0n && !(type === 'date' && kind === 'day') ? period - 1n : period;
-  const unitsPerHour = nano ? 3_600_000_000_000n : 3_600_000_000n;
+  const unitsPerHour = nano ? nanosecondsPerHour : microsecondsPerHour;
   const start = (index: bigint) =>
     kind === 'hour'
       ? index * unitsPerHour
@@ -165,9 +172,9 @@ export function partitionSourceBounds(
     (() => {
       if (type !== 'date' && end < 0n) {
         if (nano) {
-          return 1_000_000_000n;
+          return nanosecondsPerSecond;
         }
-        return 1_000_000n;
+        return microsecondsPerSecond;
       }
       return 0n;
     })();

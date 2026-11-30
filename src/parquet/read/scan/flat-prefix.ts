@@ -2,6 +2,7 @@ import { getIcebergErrorCode, IcebergError } from '../../../errors.js';
 import type { BufferRangeFile } from '../../../io/file-io.js';
 import type { Schema } from '../../../metadata/index.js';
 import { wideRowFactory } from '../../../rows/wide-row-factory.js';
+import type { Row } from '../../../rows/index.js';
 import { offsetIndex } from '../../page-index/reader.js';
 import type { IndexRead } from '../../page-index/reader.js';
 import type { PageLocation } from '../../page-index.js';
@@ -98,7 +99,7 @@ export async function readFlatParquetPrefix(
   file: BufferRangeFile, footerOffset: number, metadata: FileMetaData,
   schema: Schema, prefix: number, signal: AbortSignal,
   tailOffset: number, tail: Buffer,
-): Promise<Record<string, unknown>[] | undefined> {
+): Promise<Row[] | undefined> {
   const fields = schema.fields;
   if (!fields.length || fields.length > 8 || prefix > 8192) {
     return;
@@ -149,7 +150,7 @@ export async function readFlatParquetPrefix(
     if (columns.some((values) => values === undefined)) {
       return;
     }
-    const rows = new Array<Record<string, unknown>>(prefix);
+    const rows = new Array<Row>(prefix);
     for (let row = 0; row < prefix; row++) {
       rows[row] = make(columns, row);
     }

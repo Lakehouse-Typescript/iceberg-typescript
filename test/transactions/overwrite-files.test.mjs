@@ -280,7 +280,7 @@ test(
       format: 'avro',
     });
     const id = { namespace: ['test'], name: 'overwrite' };
-    const state = start.metadata;
+    const state = structuredClone(start.metadata);
     const response = () =>
       new Response(
         stringifyIcebergJson({
@@ -393,7 +393,7 @@ for (const formatVersion of [2, 3, 4]) {
           partitionSpec,
         });
         const id = { namespace: ['test'], name: 'empty' };
-        const state = table.metadata;
+        const state = structuredClone(table.metadata);
         const added = await incoming(table, [row(1, 'west')]);
         const where = eq('region', 'west');
         let commits = 0;

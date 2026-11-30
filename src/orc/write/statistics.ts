@@ -1,7 +1,5 @@
-import { LONG_MAX } from '../../metadata/values.js';
+import { LONG_MAX, LONG_MIN } from '../../metadata/values.js';
 import { OrcProtoWriter } from './wire.js';
-
-const LONG_MIN = -LONG_MAX - 1n;
 
 export interface OrcIntegerBounds {
   kind: 'integer' | 'date';

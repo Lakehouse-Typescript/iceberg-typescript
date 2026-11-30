@@ -70,7 +70,7 @@ test('writes V1 metadata without sequence numbers and upgrades with zeroes',
       formatVersion: 1,
     });
     const written = await created.append([{ id: 1 }], { format: 'avro' });
-    const metadata = written.metadata;
+    const metadata = structuredClone(written.metadata);
     metadata['last-sequence-number'] = 7n;
     metadata.snapshots[0]['sequence-number'] = 7n;
     await writeFile(new URL(written.metadataLocation),
@@ -96,7 +96,7 @@ test('reads imported V1 defaults and requires V3 to publish them', async (t) => 
     formatVersion: 1,
   });
   const written = await created.append([{ id: 1 }], { format: 'avro' });
-  const metadata = written.metadata;
+  const metadata = structuredClone(written.metadata);
   delete metadata.schemas;
   delete metadata['current-schema-id'];
   metadata.schema.fields[0]['initial-default'] = 5;
@@ -217,7 +217,7 @@ test(
       IcebergTable.fromMetadata(metadataLocation, localFileIO, mismatch),
       /Table UUID changed/,
     );
-    const legacy = table.metadata;
+    const legacy = structuredClone(table.metadata);
     delete legacy['table-uuid'];
     assert.throws(
       () => parseMetadata(stringifyIcebergJson(legacy), { expectedUuid }),
@@ -255,7 +255,7 @@ test('opens and upgrades a standalone v1 schema with a nonzero ID', async (
   const table = await LocalTable.create(directory, schema7, {
     formatVersion: 1,
   });
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   delete metadata.schemas;
   delete metadata['current-schema-id'];
   await writeFile(
@@ -283,7 +283,7 @@ test('preserves retained spec IDs when evolving a legacy v1 table',
     };
     table = await table.updatePartitionSpec([bucket]);
     table = await table.append([{ id: 2 }]);
-    const legacy = table.metadata;
+    const legacy = structuredClone(table.metadata);
     delete legacy['partition-specs'];
     delete legacy['default-spec-id'];
     delete legacy['last-partition-id'];
@@ -331,7 +331,7 @@ test('writes the recovered active v1 schema, partition and sort IDs', async (
   const table = await LocalTable.create(directory, schema7, {
     formatVersion: 1, partitionSpec, sortOrder,
   });
-  const input = table.metadata;
+  const input = structuredClone(table.metadata);
   delete input['current-schema-id'];
   delete input['default-spec-id'];
   delete input['default-sort-order-id'];
@@ -375,7 +375,7 @@ test(
     const original = await (
       await LocalTable.create(path, schema(id), { formatVersion: 3 })
     ).append([{ id: 1 }]);
-    const metadata = original.metadata;
+    const metadata = structuredClone(original.metadata);
     const added = {
       id: 2,
       name: 'score',

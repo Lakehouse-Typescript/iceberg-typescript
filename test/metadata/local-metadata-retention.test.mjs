@@ -64,7 +64,7 @@ test(
       table = await table.append([{ id }]);
     }
     const outside = await create(t, 'none');
-    const old = table.metadata;
+    const old = structuredClone(table.metadata);
     old['metadata-log'].unshift({
       'timestamp-ms': 0,
       'metadata-file': outside.metadataLocation,

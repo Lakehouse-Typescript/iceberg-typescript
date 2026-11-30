@@ -64,7 +64,7 @@ test(
     table = await table.append([{ id: 3n }], { format: 'avro' });
     table = await table.expireSnapshots({ olderThan: Date.now() + 1000 });
     const tasks = await table.planFiles();
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     assert.equal(metadata.snapshots.length, 1);
     metadata.schemas = metadata.schemas.filter(
       (item) => item['schema-id'] === metadata['current-schema-id'],

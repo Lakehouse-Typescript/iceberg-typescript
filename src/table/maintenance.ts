@@ -110,6 +110,8 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
             batch,
           ),
         settings.retries,
+        settings.expectedSnapshotId === undefined &&
+          settings.partialProgress === undefined,
       );
     if (settings.partialProgress === undefined) {
       return apply(self, settings);
@@ -261,7 +263,7 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
       return self.stagedTransaction.current;
     }
     return self.retryWriteCommit(
-      commitRetryPolicy(self.metadata, options),
+      commitRetryPolicy(self[metadataState], options),
       async (table) => table,
       (table) => table.transaction((draft) => finalize(draft.table), options),
       control,
@@ -275,7 +277,7 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
     const settings = { ...options };
     const control = new WriteControl(settings);
     const io = control.fileIO(self.io);
-    const waitForRetry = commitRetryPolicy(self.metadata, settings);
+    const waitForRetry = commitRetryPolicy(self[metadataState], settings);
     const branch = settings.branch ?? mainBranch;
     const { planManifestRewrite } =
       await import('../maintenance/rewrite-manifests.js');
@@ -283,7 +285,7 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
       waitForRetry,
       async (table) => {
         settings.signal?.throwIfAborted();
-        const base = table.metadata;
+        const base = table[metadataState];
         assertWritableMetadata(base, settings.encryption);
         const parent = writeBranchSnapshot(base, branch);
         const rewrite = await planManifestRewrite(io, base, parent, settings);

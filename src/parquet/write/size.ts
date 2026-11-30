@@ -17,6 +17,7 @@ import { writeOffsetIndex } from './file-writer.js';
 import type { ParquetWriter } from './file-writer.js';
 import type { ParquetColumnData } from './nested-values.js';
 import { parquetSchema } from '../schema.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
 export { parquetLeafGroupWriter } from './leaf-group-writer.js';
 export { canEncodeWholeFlatGroup } from './row-group-probes.js';
@@ -121,9 +122,13 @@ export function parquetWriteSizes(
     );
   }
   return {
-    rowGroupSize: positiveInteger('row-group-size-bytes', 128 * 1024 * 1024),
+    rowGroupSize: positiveInteger(
+      'row-group-size-bytes', 128 * bytesPerMebibyte,
+    ),
     pageSize: Number(
-      positiveInteger('page-size-bytes', 1024 * 1024, maxParquetPageField),
+      positiveInteger(
+        'page-size-bytes', bytesPerMebibyte, maxParquetPageField,
+      ),
     ),
     maxDecodedPageBytes: Number(positiveInteger(
       'max-decoded-page-bytes', maxDecodedPageBytes, maxParquetPageField,
@@ -136,7 +141,9 @@ export function parquetWriteSizes(
     ),
     pageType,
     dictionarySize: Number(
-      positiveInteger('dict-size-bytes', 2 * 1024 * 1024, maxParquetPageField),
+      positiveInteger(
+        'dict-size-bytes', 2 * bytesPerMebibyte, maxParquetPageField,
+      ),
     ),
     trackUncompressed:
       properties[

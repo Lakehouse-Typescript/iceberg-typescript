@@ -16,7 +16,8 @@ import {
 import { IcebergError, invalidMetadata } from '../errors.js';
 import { validateRetention } from './ref-retention.js';
 import type {
-  FormatVersion, LongLike, Snapshot, SnapshotReference, TableMetadata,
+  DeepReadonly, FormatVersion, LongLike, Snapshot, SnapshotReference,
+  TableMetadata,
 } from './types.js';
 
 export function validateSnapshotOperation(
@@ -313,7 +314,15 @@ export interface SnapshotSelection {
 export function storedSnapshotRef(
   metadata: TableMetadata,
   name: string,
-): SnapshotReference | undefined {
+): SnapshotReference | undefined;
+export function storedSnapshotRef(
+  metadata: DeepReadonly<TableMetadata>,
+  name: string,
+): DeepReadonly<SnapshotReference> | undefined;
+export function storedSnapshotRef(
+  metadata: TableMetadata | DeepReadonly<TableMetadata>,
+  name: string,
+): SnapshotReference | DeepReadonly<SnapshotReference> | undefined {
   const refs = metadata.refs;
   return refs && Object.hasOwn(refs, name) ? refs[name] : undefined;
 }
@@ -358,9 +367,17 @@ export function selectSnapshot(
   options?: SnapshotSelection,
 ): Snapshot | undefined;
 export function selectSnapshot(
-  metadata: TableMetadata,
+  metadata: DeepReadonly<TableMetadata>,
+  options: SnapshotSelection & { snapshotId: LongLike },
+): DeepReadonly<Snapshot>;
+export function selectSnapshot(
+  metadata: DeepReadonly<TableMetadata>,
+  options?: SnapshotSelection,
+): DeepReadonly<Snapshot> | undefined;
+export function selectSnapshot(
+  metadata: TableMetadata | DeepReadonly<TableMetadata>,
   options: SnapshotSelection = {},
-): Snapshot | undefined {
+): Snapshot | DeepReadonly<Snapshot> | undefined {
   const { snapshotId, ref, asOf } = options;
   if (
     Number(snapshotId !== undefined) +
@@ -417,7 +434,15 @@ export function selectSnapshot(
 
 export function snapshotsById(
   metadata: Pick<TableMetadata, 'snapshots'>,
-): Map<bigint, Snapshot> {
+): Map<bigint, Snapshot>;
+
+export function snapshotsById(
+  metadata: DeepReadonly<Pick<TableMetadata, 'snapshots'>>,
+): Map<bigint, DeepReadonly<Snapshot>>;
+export function snapshotsById(
+  metadata: Pick<TableMetadata, 'snapshots'> |
+    DeepReadonly<Pick<TableMetadata, 'snapshots'>>,
+): Map<bigint, Snapshot | DeepReadonly<Snapshot>> {
   return new Map(
     (metadata.snapshots ?? []).map((snapshot) => [
       snapshot['snapshot-id'], snapshot,

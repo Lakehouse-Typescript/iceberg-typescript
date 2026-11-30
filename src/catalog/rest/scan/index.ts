@@ -8,6 +8,8 @@ export {
 export { scanTaskReader } from './task-reader.js';
 export type {
   RestAppendRange,
+  RestBatchScanOptions,
+  RestCountRowsOptions,
   RestFileScanTask,
   RestIncrementalAppendOptions,
   RestScanFile,

@@ -171,7 +171,7 @@ test(
         { op: 'lte', column: 'id', value: 2n },
         { encryption },
       );
-      const metadata = table.metadata;
+      const metadata = structuredClone(table.metadata);
       const snapshot = selectSnapshot(metadata);
       const list = snapshot['manifest-list'];
       const manifests = await loadSnapshotManifests(
@@ -229,7 +229,7 @@ test(
     const table = await (
       await LocalTable.create(dir, schema, { formatVersion: 1 })
     ).append(rows);
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const snapshot = selectSnapshot(metadata);
     const list = snapshot['manifest-list'];
     const [manifest] = await loadSnapshotManifests(

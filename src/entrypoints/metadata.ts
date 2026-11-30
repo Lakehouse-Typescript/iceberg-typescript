@@ -9,7 +9,12 @@ export { selectSnapshot } from '../metadata/snapshots.js';
 export { specsFor } from '../metadata/layout.js';
 export { defineSchema, optional, required } from '../metadata/define-schema.js';
 export type {
-  FieldDefinition, FieldOptions, SchemaOptions, TypeDefinition,
+  FieldDefinition,
+  FieldOptions,
+  SchemaOptions,
+  SchemaRow,
+  SchemaWithRow,
+  TypeDefinition,
 } from '../metadata/define-schema.js';
 export { bucket, day, partitionBy, truncate }
   from '../metadata/partition-by.js';

@@ -115,8 +115,12 @@ export function canonicalParquetSpan(
       page.rowStart > covered ||
       page.rowEnd <= covered ||
       (page.packedInt32 && !integerArrays) ||
-      page.columnData.length !== page.rowEnd - page.rowStart ||
+      (page.packedUtf8?.length ?? page.packedInt32?.length ??
+        page.columnData.length) !==
+        page.rowEnd - page.rowStart ||
       !((page.decodedPrimitive === type && (!page.hasNulls || nullable)) ||
+        (type === 'int' && integerArrays === 'nullable' &&
+          page.packedInt32 !== undefined) ||
         (type === 'string'
           ? page.decodedStrings || (nullable && page.utf8)
           : canonicalNumericPage(type, page.columnData, integerArrays)))

@@ -17,6 +17,7 @@ import type { FlatParquetRange } from '../pages.js';
 import { readParquetRanges } from '../ranges.js';
 import { parquetCompressors, parquetPrimitiveReader } from '../values.js';
 import { smallFlatRanges } from './flat-ranges.js';
+import { bytesPerMebibyteBigInt } from '../../../units/bytes.js';
 
 function projectedFlatFields(
   stored: readonly SchemaElement[],
@@ -72,12 +73,13 @@ function flatReadPlan(
   if (!ranges?.length) {
     return;
   }
-  let bytesRemaining = 16n * 1024n * 1024n;
+  let bytesRemaining = 16n * bytesPerMebibyteBigInt;
   for (const { column } of ranges) {
     const size = column.total_uncompressed_size;
     bytesRemaining -= size;
     if (size < 0n || bytesRemaining < 0n ||
-        (column.codec !== 'UNCOMPRESSED' && column.codec !== 'SNAPPY')) {
+        (column.codec !== 'UNCOMPRESSED' && column.codec !== 'SNAPPY' &&
+          column.codec !== 'ZSTD')) {
       return;
     }
   }

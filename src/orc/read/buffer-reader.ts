@@ -12,6 +12,7 @@ import type { Schema } from '../../metadata/index.js';
 import type { OrcReadProjection } from '../../io/read-projection.js';
 import type { OrcReadLimitOptions } from '../../io/read-limits.js';
 import type { RowBatch } from '../../rows/batches.js';
+import type { Row } from '../../rows/index.js';
 import {
   orcKeyCache,
   resolveOrcKeysSync,
@@ -246,10 +247,10 @@ export function decodeOrc(
   input: Uint8Array,
   requested: Schema,
   projection: OrcBufferReadOptions = {},
-): Iterable<Record<string, unknown>, unknown, unknown> {
+): Iterable<Row, unknown, unknown> {
   const batches = decodeOrcBatches(input, requested, projection);
   return {
-    *[Symbol.iterator](): Generator<Record<string, unknown>, void, unknown> {
+    *[Symbol.iterator](): Generator<Row, void, unknown> {
       for (const batch of batches) {
         yield* batch;
       }

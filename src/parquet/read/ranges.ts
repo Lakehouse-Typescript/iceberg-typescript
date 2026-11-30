@@ -2,17 +2,18 @@ import { IcebergError } from '../../errors.js';
 import { lowerBound } from '../../values/binary-search.js';
 import type { BufferRangeFile } from '../../io/file-io.js';
 import type { ReadAheadBufferBudget } from '../../io/read-ahead-budget.js';
+import { bytesPerKibibyte, bytesPerMebibyte } from '../../units/bytes.js';
 
 interface CachedRange {
   offset: number;
   bytes: Buffer;
 }
-const dictionaryBudget = 256 * 1024;
+const dictionaryBudget = 256 * bytesPerKibibyte;
 const dictionaryLimit = 64;
-const maxMergedPageRead = 2 * 1024 * 1024;
-const maxPrefetchedPageBytes = 8 * 1024 * 1024;
-const maxPageReadGap = 32 * 1024;
-const maxPageReadOverfetch = 128 * 1024;
+const maxMergedPageRead = 2 * bytesPerMebibyte;
+const maxPrefetchedPageBytes = 8 * bytesPerMebibyte;
+const maxPageReadGap = 32 * bytesPerKibibyte;
+const maxPageReadOverfetch = 128 * bytesPerKibibyte;
 
 export interface ParquetByteRange {
   start: number;

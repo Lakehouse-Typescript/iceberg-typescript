@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import { isLineageMetadataId, partitionField, scanMetadataFields }
   from '../metadata/columns.js';
 import { IcebergError } from '../errors.js';
@@ -159,7 +160,7 @@ export interface ScanMetadataColumns {
   partitionProjection: PartitionProjection | undefined;
   values(
     task: ScanSourceTask,
-  ): (position: bigint, deleted: boolean) => Record<string, unknown>;
+  ): (position: bigint, deleted: boolean) => Row;
 }
 
 export function scanMetadataColumns(
@@ -228,14 +229,14 @@ export function scanMetadataColumns(
     lineageFields: selectedLineage,
     partitionProjection: layout,
     values(task) {
-      const constants: Record<string, unknown> = {};
+      const constants: Row = {};
       if (requested.has('_file')) {
         constants._file = task.file.path;
       }
       if (requested.has('_spec_id')) {
         constants._spec_id = task.specId;
       }
-      let partition: Record<string, unknown> | null = null;
+      let partition: Row | null = null;
       if (layout?.fields.length) {
         const spec = allSpecs?.find((spec) => spec['spec-id'] === task.specId);
         if (!spec) {

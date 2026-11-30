@@ -22,7 +22,9 @@ export class ParquetColumnCursor {
     const { columns, start, end } = this;
     return (this.appenders ??= columns.map(({ field, pages, firstPage }) =>
       pages
-        ? nativeParquetAppender(field.type, pages, start, end, firstPage)
+        ? nativeParquetAppender(
+            field.type, pages, start, end, firstPage, !field.required,
+          )
         : undefined,
     ));
   }
@@ -44,9 +46,16 @@ export class ParquetColumnCursor {
     if (!positions?.length) {
       return;
     }
-    const readers = this.pointReaders();
+    const appenders = this.columnAppenders();
+    let readers: readonly ((row: number) => unknown)[] | undefined;
     for (const [output, target] of targets.entries()) {
       const index = outputs[output];
+      const append = index === undefined ? undefined : appenders[index];
+      if (append) {
+        append.appendPositions(target, positions, matched);
+        continue;
+      }
+      readers ??= this.pointReaders();
       const read = index === undefined ? undefined : readers[index];
       if (!read) {
         throw new IcebergError(

@@ -268,7 +268,10 @@ export function planConstraintEdits(
     );
   }
   const changes = new Map(
-    table.constraints?.map((constraint) => [constraint.name, constraint]),
+    table.constraints?.map((constraint) => [
+      constraint.name,
+      structuredClone(constraint),
+    ]),
   );
   let last = table['last-constraint-id'] ?? 0;
   let changed = false;

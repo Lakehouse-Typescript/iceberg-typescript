@@ -9,6 +9,7 @@ import { readRowBatches } from '../io/read-data-file.js';
 import { readBudgetLimit } from '../io/read-budget.js';
 import { combineReadSignals, withReadSignal } from '../io/file-io.js';
 import type { ScanContext } from './task-types.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
 export function openTaskBatches<T, Task extends ScanSourceTask>(
   scan: ScanContext<T, Task>,
@@ -31,7 +32,7 @@ export function openTaskBatches<T, Task extends ScanSourceTask>(
   if (
     file.format === 'PARQUET' &&
     file.fileSize > 0n &&
-    file.fileSize <= Math.min(1024 * 1024, readBudgetLimit(scanIO)) &&
+    file.fileSize <= Math.min(bytesPerMebibyte, readBudgetLimit(scanIO)) &&
     file.keyMetadata == null &&
     /^[a-z][a-z0-9+.-]*:\/\//i.test(file.path) &&
     !/^file:/i.test(file.path) &&

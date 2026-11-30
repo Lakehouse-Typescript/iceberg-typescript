@@ -33,7 +33,7 @@ test('rejects an unknown native v4 snapshot operation', async (t) => {
   t.after(() => rm(location, { recursive: true, force: true }));
   const table = await LocalTable.create(location, schema, { formatVersion: 4 });
   const written = await table.append([{ id: 1 }]);
-  const metadata = written.metadata;
+  const metadata = structuredClone(written.metadata);
   metadata.snapshots[0].summary.operation = 'typo';
   assert.throws(() => parseMetadata(stringifyIcebergJson(metadata)), {
     icebergCode: 'INVALID_METADATA',

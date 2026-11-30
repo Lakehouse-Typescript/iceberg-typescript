@@ -10,6 +10,7 @@ import type { ColumnPartitionObservers, ColumnScanOptions } from './options.js';
 import type { ScanPlanReport } from './metrics.js';
 import { splitScanTasks } from './planning/splits.js';
 import type { FileScanTask } from './planning.js';
+import { bytesPerMebibyteBigInt } from '../units/bytes.js';
 
 export interface ColumnPartitionJob {
   readonly location: string;
@@ -171,11 +172,11 @@ export async function runLocalColumnPartitions(
     return;
   }
   const bytes = files.reduce((total, { file }) => total + file.fileSize, 0n);
-  if (bytes < 32n * 1024n * 1024n) {
+  if (bytes < 32n * bytesPerMebibyteBigInt) {
     return;
   }
   const concurrency = Math.min(
-    bytes >= 128n * 1024n * 1024n ? 12 : 6, processors,
+    bytes >= 128n * bytesPerMebibyteBigInt ? 12 : 6, processors,
   );
   const tasks = splitScanTasks(files, bytes / BigInt(concurrency));
   const count = Math.min(tasks.length, concurrency);

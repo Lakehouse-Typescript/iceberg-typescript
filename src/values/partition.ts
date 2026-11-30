@@ -11,6 +11,11 @@ import { primitiveValue } from './primitive.js';
 import {
   canonicalTemporalLiteral, civilDate, isTemporalLiteralType, pad,
 } from './temporal.js';
+import {
+  microsecondsPerHour,
+  nanosecondsPerHour,
+  nanosecondsPerMicrosecond,
+} from '../units/time.js';
 
 export function partitionKey(
   partition: Readonly<Record<string, unknown>>,
@@ -217,7 +222,7 @@ export function bucketHash(type: Primitive, value: unknown): number {
   const bytes = Buffer.alloc(8);
   let n = BigInt(canonical);
   if (type.endsWith('_ns')) {
-    n = floorDivide(n, 1000n);
+    n = floorDivide(n, nanosecondsPerMicrosecond);
   }
   bytes.writeBigInt64LE(n);
   return murmur3(bytes);
@@ -448,8 +453,8 @@ export function applyTransform(
   }
   const n = BigInt(canonical);
   const unitsPerHour = source.endsWith('_ns')
-    ? 3_600_000_000_000n
-    : 3_600_000_000n;
+    ? nanosecondsPerHour
+    : microsecondsPerHour;
   if (kind === 'hour') {
     return Number(BigInt.asIntN(32, floorDivide(n, unitsPerHour)));
   }

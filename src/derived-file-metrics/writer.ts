@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import type {
   Primitive,
   TableMetadata,
@@ -28,7 +29,7 @@ interface PartitionStatistic extends FileStatistic {
   name: string;
 }
 interface ExpressionStatistic extends FileStatistic {
-  evaluate(row: Record<string, unknown>): unknown;
+  evaluate(row: Row): unknown;
 }
 
 function applyMetric(
@@ -141,7 +142,7 @@ export function prepareDerivedFileMetrics(
       const active = new Map(
         expressions.map((stat) => [stat, derivedValueSummary(stat.type)]),
       );
-      const add = (row: Record<string, unknown>) => {
+      const add = (row: Row) => {
         for (const [stat, summary] of active) {
           try {
             summary.add(stat.evaluate(row));
@@ -178,7 +179,7 @@ async function summarizeExpressionRows(
   table: TableMetadata,
   file: ContentFileDescriptor,
   projection: Schema,
-  add: (row: Record<string, unknown>) => boolean,
+  add: (row: Row) => boolean,
   encryption: EncryptionOptions | undefined,
   signal: AbortSignal | undefined,
 ): Promise<boolean> {

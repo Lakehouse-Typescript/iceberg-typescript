@@ -8,6 +8,7 @@ import { primitiveValueForWrite } from '../../values/primitive.js';
 import type { OrcWriteColumn } from './schema.js';
 import { checkOrcWriteBytes } from './limits.js';
 import { integerBounds, type OrcIntegerBounds } from './statistics.js';
+import { nanosecondsPerMicrosecond } from '../../units/time.js';
 
 export interface LocalTimestampColumn {
   column: number;
@@ -80,7 +81,7 @@ function writeTimestampStreams(
       'Invalid ORC timestamp type',
     );
   }
-  const multiplier = type.endsWith('_ns') ? 1n : 1000n;
+  const multiplier = type.endsWith('_ns') ? 1n : nanosecondsPerMicrosecond;
   const nanos = nonnull.map(
     (value) => parseTimestamp(type, value) * multiplier,
   );
@@ -148,15 +149,19 @@ export function writeScalarColumn(
       if (!column.decimal || typeof type !== 'string') {
         throw new IcebergError('INTERNAL_ERROR', 'Invalid ORC decimal type');
       }
-      const scale = BigInt(column.decimal[1]);
+      const scale = column.decimal[1];
+      const physicalScale = Math.max(0, scale);
+      const multiplier = 10n ** BigInt(Math.max(0, -scale));
       stream(
         Stream.Data,
-        orcSignedVarints(nonnull.map((value) => decimalValue(type, value))),
+        orcSignedVarints(
+          nonnull.map((value) => decimalValue(type, value) * multiplier),
+        ),
       );
       stream(
         Stream.Secondary,
         orcWriteIntegers(
-          nonnull.map(() => scale),
+          nonnull.map(() => BigInt(physicalScale)),
           true,
         ),
       );

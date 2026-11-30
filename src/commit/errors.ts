@@ -1,7 +1,7 @@
 import type { OrphanFileCleanupResult }
   from '../maintenance/orphan-files.js';
 import { IcebergError } from '../errors.js';
-import type { TableMetadata } from '../metadata/index.js';
+import type { DeepReadonly, TableMetadata } from '../metadata/index.js';
 
 type CommitConflictCode =
   | 'COMMIT_CONFLICT'
@@ -45,7 +45,7 @@ export class LocalCommitUnknownError
 }
 
 export interface CompactionState {
-  readonly metadata: TableMetadata;
+  readonly metadata: DeepReadonly<TableMetadata>;
 }
 
 export class PartialCompactionError<

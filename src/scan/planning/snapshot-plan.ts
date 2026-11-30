@@ -44,6 +44,7 @@ interface SnapshotPlanExecution {
 }
 
 const remoteManifestReaders = 24;
+const remotePlanningReaders = 40;
 
 export function planSnapshotFiles(
   io: FileIO,
@@ -158,9 +159,9 @@ function manifestReaders(
   if (stream === 'limited') {
     return 1;
   }
-  return prefersRangeReadAhead(io, location)
-    ? remoteManifestReaders
-    : undefined;
+  if (prefersRangeReadAhead(io, location)) {
+    return stream ? remoteManifestReaders : remotePlanningReaders;
+  }
 }
 
 function canStreamDataTasks(

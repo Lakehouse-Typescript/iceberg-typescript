@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import type { Schema, Snapshot, Field, TableMetadata }
   from '../metadata/index.js';
 import type { FileIO } from '../io/file-io.js';
@@ -20,8 +21,8 @@ import type { PositionDeleteStream } from './delete-files/position-stream.js';
  */
 export interface ScanReadRestrictions {
   fieldIds: ReadonlySet<number>;
-  accepts(row: Record<string, unknown>): boolean;
-  project(row: Record<string, unknown>): Record<string, unknown>;
+  accepts(row: Row): boolean;
+  project(row: Row): Row;
 }
 
 export type ScanTaskPlan<Task> =

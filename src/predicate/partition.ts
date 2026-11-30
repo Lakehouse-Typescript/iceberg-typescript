@@ -1,4 +1,4 @@
-import type { PartitionSummary } from '../manifests/index.js';
+import type { Partition, PartitionSummary } from '../manifests/index.js';
 import type { Field, Primitive } from '../metadata/index.js';
 import {
   compareValues, decodeMetricBounds, decodeSingleValue, hasBounds,
@@ -12,7 +12,8 @@ import {
 } from '../values/index.js';
 import { overflowedJavaIntTruncate } from '../values/partition.js';
 import {
-  bindIn, boundsMightMatch, complement, testComparison, testSpecial,
+  bindIn, boundsMightMatch, complement, sortBoundValues,
+  sortedValueInRange, testComparison, testSpecial,
 } from './comparison.js';
 import type { BoundPredicate, PartitionFilter, PartitionTest, Special }
   from './types.js';
@@ -68,7 +69,7 @@ export function projectPrefix(
         }
         const { lowerBound, upperBound } = summary;
         if (lowerBound === null && upperBound === null &&
-          summary.containsNull) {
+          summary.containsNull && !summary.boundsOmitted) {
           return false;
         }
         try {
@@ -170,9 +171,11 @@ function summaryMightMatch(
   type: Primitive,
   test: PartitionTest,
   summary: PartitionSummary,
+  sortedLiterals?: readonly unknown[],
 ): boolean {
   const { lowerBound, upperBound, containsNull, containsNaN } = summary;
   if (
+    summary.boundsOmitted ||
     (lowerBound === null) !== (upperBound === null) ||
     (lowerBound === null && !containsNull && containsNaN !== true)
   ) {
@@ -197,17 +200,20 @@ function summaryMightMatch(
   if ((containsNull && test.matchesNull) || (mayHaveNaN && test.matchesNaN)) {
     return true;
   }
-  return hasOrdinaryValues && test.literals.some((literal) =>
-    boundsMightMatch(
-      test.op,
-      lower === undefined
-        ? undefined
-        : compareValues(type, lower, literal),
-      upper === undefined
-        ? undefined
-        : compareValues(type, upper, literal),
-    ),
-  );
+  const mayMatch = sortedLiterals
+    ? sortedValueInRange(type, sortedLiterals, lower, upper)
+    : test.literals.some((literal) =>
+        boundsMightMatch(
+          test.op,
+          lower === undefined
+            ? undefined
+            : compareValues(type, lower, literal),
+          upper === undefined
+            ? undefined
+            : compareValues(type, upper, literal),
+        ),
+      );
+  return hasOrdinaryValues && mayMatch;
 }
 
 function sourcePartitionFilter(
@@ -268,109 +274,190 @@ export function projectField(
     const test = negated ? negateTest(original) : original;
     const filters: PartitionFilter[] = [];
     for (const [index, partition] of spec.fields.entries()) {
-      if (partition['source-id'] !== field.id) {
-        continue;
-      }
-      const { name, transform } = partition;
-      if (
-        promoted &&
-        !canProjectAfterPromotion?.(field, transform, spec['spec-id'])
-      ) {
-        continue;
-      }
-      if (multiple) {
-        if (
-          transform === 'identity' &&
-          hasBounds(type) &&
-          original.op === 'eq' &&
-          original.literals.length
-        ) {
-          filters.push(notInPartition(type, original.literals, name, index));
-        }
-        continue;
-      }
-      try {
-        const resultType = transformType(transform, type);
-        if (!hasBounds(resultType)) {
-          continue;
-        }
-        const projected = projectTest(test, type, transform);
-        const source = sourcePartitionFilter(type, transform, test);
-        const microsecondHour =
-          transform === 'hour' &&
-          (type === 'timestamp' || type === 'timestamptz');
-        if (!projected && !source) {
-          continue;
-        }
-        filters.push((values) => {
-          try {
-            if (Array.isArray(values)) {
-              const summary = values[index];
-              if (!summary) {
-                return true;
-              }
-              if (projected) {
-                return summaryMightMatch(resultType, projected, summary);
-              }
-              const { lowerBound, upperBound, containsNull } = summary;
-              if (
-                !source ||
-                (containsNull && 'literals' in test && test.matchesNull)
-              ) {
-                return true;
-              }
-              if (lowerBound === null || upperBound === null) {
-                return (
-                  lowerBound !== null || upperBound !== null || !containsNull
-                );
-              }
-              if (microsecondHour) {
-                return source(
-                  Number(decodeSingleValue('int', lowerBound)),
-                  Number(decodeSingleValue('int', upperBound)),
-                );
-              }
-              const lower = decodeSingleValue(resultType, lowerBound);
-              const upper = decodeSingleValue(resultType, upperBound);
-              return compareValues(resultType, lower, upper) !== 0 ||
-                source(lower);
-            }
-            if (!Object.hasOwn(values, name)) {
-              return true;
-            }
-            const value = values[name];
-            if (projected) {
-              if (!('literals' in projected)) {
-                return testSpecial(value, projected.op);
-              }
-              if (value == null) {
-                return projected.matchesNull;
-              }
-              if (Number.isNaN(value)) {
-                return projected.matchesNaN;
-              }
-              if (
-                !projected.literals.some((literal) =>
-                  testComparison(
-                    projected.op,
-                    compareValues(resultType, value, literal),
-                  ),
-                )
-              ) {
-                return false;
-              }
-            }
-            return source?.(value) ?? true;
-          } catch {
-            return true;
-          }
-        });
-      } catch {
-        // An unknown transform or an unrepresentable literal supplies no
-        // partition constraint.
+      const filter = projectOnePartition(
+        field,
+        type,
+        original,
+        test,
+        promoted,
+        multiple,
+        spec['spec-id'],
+        canProjectAfterPromotion,
+        index,
+        partition['source-id'],
+        partition.name,
+        partition.transform,
+      );
+      if (filter) {
+        filters.push(filter);
       }
     }
     return (values) => filters.every((filter) => filter(values));
+  };
+}
+
+function projectOnePartition(
+  field: Field,
+  type: Primitive,
+  original: PartitionTest,
+  test: PartitionTest,
+  promoted: boolean,
+  multiple: boolean,
+  specId: number,
+  canProjectAfterPromotion: ((
+    field: Field, transform: string, specId: number,
+  ) => boolean) | undefined,
+  index: number,
+  sourceId: number | undefined,
+  name: string,
+  transform: string,
+): PartitionFilter | undefined {
+  if (sourceId !== field.id) {
+    return;
+  }
+  if (promoted && !canProjectAfterPromotion?.(field, transform, specId)) {
+    return;
+  }
+  if (multiple) {
+    if (
+      transform === 'identity' && hasBounds(type) && original.op === 'eq' &&
+      original.literals.length
+    ) {
+      return notInPartition(type, original.literals, name, index);
+    }
+    return;
+  }
+  try {
+    const resultType = transformType(transform, type);
+    if (!hasBounds(resultType)) {
+      return;
+    }
+    const projected = projectTest(test, type, transform);
+    const sortedProjected = projected && 'literals' in projected &&
+        projected.op === 'eq' && projected.literals.length >= 8
+      ? sortBoundValues(resultType, projected.literals)
+      : undefined;
+    const source = sourcePartitionFilter(type, transform, test);
+    const microsecondHour =
+      transform === 'hour' &&
+      (type === 'timestamp' || type === 'timestamptz');
+    if (!projected && !source) {
+      return;
+    }
+    return buildPartitionFilter(
+      index,
+      name,
+      resultType,
+      projected,
+      sortedProjected,
+      source,
+      microsecondHour,
+      test,
+    );
+  } catch {
+    // An unknown transform or an unrepresentable literal supplies no
+    // partition constraint.
+  }
+}
+
+function summaryPartitionMightMatch(
+  summaries: PartitionSummary[],
+  index: number,
+  resultType: Primitive,
+  projected: PartitionTest | undefined,
+  sortedProjected: readonly unknown[] | undefined,
+  source: ((value: unknown, upper?: number) => boolean) | undefined,
+  microsecondHour: boolean,
+  test: PartitionTest,
+): boolean {
+  const summary = summaries[index];
+  if (!summary) {
+    return true;
+  }
+  if (projected) {
+    return summaryMightMatch(resultType, projected, summary, sortedProjected);
+  }
+  const { lowerBound, upperBound, containsNull } = summary;
+  if (!source || (containsNull && 'literals' in test && test.matchesNull)) {
+    return true;
+  }
+  if (lowerBound === null || upperBound === null) {
+    return (
+      summary.boundsOmitted || !containsNull ||
+      lowerBound !== null || upperBound !== null
+    );
+  }
+  if (microsecondHour) {
+    return source(
+      Number(decodeSingleValue('int', lowerBound)),
+      Number(decodeSingleValue('int', upperBound)),
+    );
+  }
+  const lower = decodeSingleValue(resultType, lowerBound);
+  const upper = decodeSingleValue(resultType, upperBound);
+  return compareValues(resultType, lower, upper) !== 0 || source(lower);
+}
+
+function valuePartitionMightMatch(
+  values: Partition,
+  name: string,
+  resultType: Primitive,
+  projected: PartitionTest | undefined,
+  sortedProjected: readonly unknown[] | undefined,
+  source: ((value: unknown, upper?: number) => boolean) | undefined,
+): boolean {
+  if (!Object.hasOwn(values, name)) {
+    return true;
+  }
+  const value = values[name];
+  if (projected) {
+    if (!('literals' in projected)) {
+      return testSpecial(value, projected.op);
+    }
+    if (value == null) {
+      return projected.matchesNull;
+    }
+    if (Number.isNaN(value)) {
+      return projected.matchesNaN;
+    }
+    const matchesProjected = sortedProjected
+      ? sortedValueInRange(resultType, sortedProjected, value, value)
+      : projected.literals.some((literal) =>
+        testComparison(
+          projected.op,
+          compareValues(resultType, value, literal),
+        ),
+      );
+    if (!matchesProjected) {
+      return false;
+    }
+  }
+  return source?.(value) ?? true;
+}
+
+function buildPartitionFilter(
+  index: number,
+  name: string,
+  resultType: Primitive,
+  projected: PartitionTest | undefined,
+  sortedProjected: readonly unknown[] | undefined,
+  source: ((value: unknown, upper?: number) => boolean) | undefined,
+  microsecondHour: boolean,
+  test: PartitionTest,
+): PartitionFilter {
+  return (values) => {
+    try {
+      return Array.isArray(values)
+        ? summaryPartitionMightMatch(
+            values, index, resultType, projected, sortedProjected,
+            source, microsecondHour, test,
+          )
+        : valuePartitionMightMatch(
+            values, name, resultType, projected, sortedProjected, source,
+          );
+    } catch {
+      return true;
+    }
   };
 }
 

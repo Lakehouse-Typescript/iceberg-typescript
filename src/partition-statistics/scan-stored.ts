@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import type { FileIO } from '../io/file-io.js';
 import type { TableMetadata, Field, Schema } from '../metadata/index.js';
 import { withReadSignal, cancellableReadIterator } from '../io/file-io.js';
@@ -42,7 +43,7 @@ export function scanPartitionStatistics(
   io: FileIO,
   table: TableMetadata,
   options: PartitionStatisticsScanOptions = {},
-): AsyncGenerator<Record<string, unknown>, void, unknown> {
+): AsyncGenerator<Row, void, unknown> {
   return cancellableReadIterator(options.signal, (signal) =>
     scanStoredPartitionStatistics(withReadSignal(io, signal), table, {
       ...options,
@@ -55,7 +56,7 @@ async function* scanStoredPartitionStatistics(
   io: FileIO,
   table: TableMetadata,
   options: PartitionStatisticsScanOptions,
-): AsyncGenerator<Record<string, unknown>, void, unknown> {
+): AsyncGenerator<Row, void, unknown> {
   options.signal?.throwIfAborted();
   const snapshot = selectSnapshot(table, options);
   const descriptor = table['partition-statistics']?.find(

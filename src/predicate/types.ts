@@ -9,6 +9,7 @@ import type {
 import type { Field, IcebergType, PartitionSpec, Primitive }
   from '../metadata/index.js';
 import type { BoundingBox } from '../parquet/types.js';
+import type { Row } from '../rows/index.js';
 
 export type Comparison = 'eq' | 'neq' | 'lt' | 'lte' | 'gt' | 'gte';
 export type Special = 'is-null' | 'not-null' | 'is-nan' | 'not-nan';
@@ -137,7 +138,7 @@ export interface BoundPredicate {
   variantFields?: readonly VariantField[];
   // When omitted, every referenced field requires its full value.
   fullFieldIds?: readonly number[];
-  evaluate(row: Record<string, unknown>): boolean;
+  evaluate(row: Row): boolean;
   bindColumns?(bindPath: BindColumnPath): Evaluate<ColumnValues> | undefined;
   mightMatch(file: PredicateMetrics, negated?: boolean): boolean;
   allMatch?(file: PredicateMetrics, negated?: boolean): boolean;
@@ -154,7 +155,7 @@ export interface BoundPredicate {
 export interface BoundValue {
   type: IcebergType;
   fieldIds: ReadonlySet<number>;
-  evaluate(row: Record<string, unknown>): unknown;
+  evaluate(row: Row): unknown;
   field?: MetricsField;
   variant?: VariantField;
   statsKey?: string | undefined;

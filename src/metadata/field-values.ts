@@ -13,6 +13,7 @@ import type {
   Field, FormatVersion, IcebergType, Primitive, Schema, TableMetadata,
 } from './index.js';
 import type { ReadProjection } from '../io/read-projection.js';
+import type { Row } from '../rows/index.js';
 import { allowsPrimitivePromotion } from '../values/conversion.js';
 import { equalKey } from '../values/equality-key.js';
 import { mapValue, type MapEntry } from '../values/map.js';
@@ -435,7 +436,7 @@ export function missingValue(
 }
 
 export function valueForWrite(
-  row: Record<string, unknown>,
+  row: Row,
   path: readonly Field[],
 ): unknown {
   let value: unknown = row;

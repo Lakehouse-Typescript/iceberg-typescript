@@ -128,6 +128,7 @@ export abstract class LocalTableRowChanges extends LocalTableWrites {
       root: string,
     ) => Promise<PreparedChange | undefined>,
     retry?: number | 'rebase' | 'replan',
+    rebasePreparedChange = false,
   ): Promise<LocalTable> {
     const control = new WriteControl(options);
     control.signal?.throwIfAborted();
@@ -135,7 +136,7 @@ export abstract class LocalTableRowChanges extends LocalTableWrites {
     if (options.branch !== undefined && options.branch !== mainBranch) {
       assertSnapshotRefsWritable(initial);
     }
-    const rebase = retry === 'rebase';
+    const rebase = retry === 'rebase' || rebasePreparedChange;
     const retries = typeof retry === 'number' ? retry : options.retries;
     const waitForRetry =
       (retry === undefined &&

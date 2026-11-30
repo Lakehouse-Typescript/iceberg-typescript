@@ -1,4 +1,6 @@
 import { IcebergError } from '../errors.js';
+import { bytesPerKibibyte } from '../units/bytes.js';
+
 export interface AvroCachedText {
   /** Triples of wire start, wire end, and end in the joined string. */
   readonly offsets: Uint16Array | Uint32Array;
@@ -16,7 +18,7 @@ export class RootTextCapture {
   constructor(capacity: number, payloadLength: number) {
     const OffsetArray = payloadLength <= 0xffff ? Uint16Array : Uint32Array;
     this.offsets = new OffsetArray(capacity * 3);
-    this.textLimit = Math.min(payloadLength, 256 * 1024);
+    this.textLimit = Math.min(payloadLength, 256 * bytesPerKibibyte);
   }
 
   add(start: number, end: number, value: string): void {
@@ -52,6 +54,13 @@ export class TruncatedAvroRecord extends IcebergError<'CORRUPT_DATA'> {
   constructor() {
     super('CORRUPT_DATA', 'Truncated Avro record');
   }
+}
+
+export function decodeAvroBoolean(value: number): boolean {
+  if (value !== 0 && value !== 1) {
+    throw new IcebergError('CORRUPT_DATA', 'Invalid Avro boolean');
+  }
+  return value === 1;
 }
 
 const oneByteLongs = Array.from(

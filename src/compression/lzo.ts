@@ -1,4 +1,5 @@
 import { IcebergError } from '../errors.js';
+import { bytesPerKibibyte } from '../units/bytes.js';
 function copyLzoMatch(
   output: Buffer,
   written: number,
@@ -61,7 +62,10 @@ export function lzoBlock(input: Buffer, limit: number): Buffer {
       return;
     }
     const next = Buffer.allocUnsafe(
-      Math.min(limit, Math.max(needed, 1024, output.length * 2)),
+      Math.min(
+        limit,
+        Math.max(needed, bytesPerKibibyte, output.length * 2),
+      ),
     );
     output.copy(next, 0, 0, written);
     output = next;

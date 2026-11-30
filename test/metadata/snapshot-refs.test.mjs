@@ -21,7 +21,7 @@ test(
     let table = await create(t);
     table = await table.append([row(1)]);
     table = await table.append([row(2)]);
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const [first, head] = metadata.snapshots;
     first['parent-snapshot-id'] = head['snapshot-id'];
     await writeFile(
@@ -41,7 +41,7 @@ test('rejects a v1 self-cycle outside the current ancestry', async (t) => {
   const firstId = table.metadata['current-snapshot-id'];
   table = await table.append([row(2)]);
   table = await table.rollback(firstId);
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   const detached = metadata.snapshots[1];
   detached['parent-snapshot-id'] = detached['snapshot-id'];
   assert.throws(
@@ -324,7 +324,7 @@ test('Iceberg v1 keeps legacy refs readable and uses v2 for ref writes', async (
 
   table = await table.append([row(2)]);
   const head = table.metadata['current-snapshot-id'];
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   metadata.refs = {
     main: { type: 'branch', 'snapshot-id': head },
     release: { type: 'tag', 'snapshot-id': first, 'max-ref-age-ms': 1n },
@@ -366,7 +366,7 @@ test('Iceberg v1 time travel uses the first log entry on a timestamp tie',
     let table = await create(t, 1);
     table = await table.append([row(1)]);
     table = await table.append([row(2)]);
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const [first, second] = metadata['snapshot-log'];
     const timestamp = second['timestamp-ms'];
     first['timestamp-ms'] = timestamp;

@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import { IcebergError } from '../errors.js';
 import { fieldPath, nestedValue } from '../metadata/fields.js';
 import type { Field } from '../metadata/index.js';
@@ -237,7 +238,7 @@ export function columnSelection(
             singleDelete?.keys.int32Members?.() ?? deleteMembership.members,
         }
       : undefined;
-  const row: Record<string, unknown> = { __proto__: null };
+  const row: Row = { __proto__: null };
   const matches = (input: readonly unknown[]): boolean => {
     for (const deleted of deleteMatches) {
       if (deleted(input)) {

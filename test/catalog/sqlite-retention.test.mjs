@@ -287,7 +287,7 @@ test(
         formatVersion: 1,
       },
     );
-    const base = owned.metadata;
+    const base = structuredClone(owned.metadata);
     base.properties = { ...base.properties, [enabled]: 'true', [limit]: '1' };
     base['metadata-log'] = [owned, foreign].map((table) => ({
       'metadata-file': table.metadataLocation,
@@ -315,7 +315,7 @@ test(
     const written = await LocalTable.create(join(warehouse, 'legacy'), schema, {
       formatVersion: 1,
     });
-    const metadata = written.metadata;
+    const metadata = structuredClone(written.metadata);
     delete metadata['table-uuid'];
     metadata.properties = {
       ...metadata.properties,

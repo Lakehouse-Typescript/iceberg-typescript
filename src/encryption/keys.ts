@@ -14,6 +14,9 @@ import type { EncryptedKey, TableMetadata } from '../metadata/index.js';
 import { binary } from '../values/index.js';
 import { aesGcmNonceBytes, aesGcmTagBytes, cipherOverhead }
   from './framing.js';
+import { millisecondsPerDay } from '../units/time.js';
+
+const keyReuseWindowMs = 730 * millisecondsPerDay;
 
 export interface EncryptionOptions {
   /** Uses the caller's KMS to unwrap a key under the table's master key. */
@@ -345,7 +348,7 @@ export async function wrapSnapshotKey(
       continue;
     }
     const age = now - Number(timestamp);
-    if (age >= 0 && age < 730 * 24 * 60 * 60 * 1000) {
+    if (age >= 0 && age < keyReuseWindowMs) {
       previous = { key, timestamp };
       break;
     }

@@ -101,7 +101,7 @@ async function publish(state, request) {
     body.requirements.find((rule) => rule.type === 'test-metadata-pointer'),
     { type: 'test-metadata-pointer', location: state['metadata-location'] },
   );
-  const metadata = state.metadata;
+  const metadata = structuredClone(state.metadata);
   const added = body.updates.find((update) => update.action === 'add-snapshot');
   const snapshot = added.snapshot;
   const id = snapshot['snapshot-id'];
@@ -116,6 +116,7 @@ async function publish(state, request) {
   metadata['last-sequence-number'] = snapshot['sequence-number'];
   metadata['last-updated-ms'] = snapshot['timestamp-ms'];
   metadata['next-row-id'] = snapshot['first-row-id'] + snapshot['added-rows'];
+  state.metadata = metadata;
   state['metadata-location'] = metadata.location + '/metadata/http.json';
   return state;
 }

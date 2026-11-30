@@ -10,9 +10,12 @@ import { OrcStripeOutput } from './stripe-output.js';
 import type { OrcColumnStatistics } from './statistics.js';
 import { checkOrcWriteItems } from './limits.js';
 import { orcWriteBits, orcWriteIntegers } from './wire.js';
+import {
+  nanosecondsPerMillisecond,
+  nanosecondsPerMinute,
+  nanosecondsPerSecond,
+} from '../../units/time.js';
 
-const nanosecondsPerSecond = 1_000_000_000n;
-const nanosecondsPerMinute = 60n * nanosecondsPerSecond;
 const orcEpochSeconds = 1_420_070_400n;
 const timestampGap = -999_000_000n;
 const maxTimezoneMinutes = 1439;
@@ -52,7 +55,7 @@ function orcTimeParts(timestamp: bigint, offsetSeconds: bigint) {
   }
   const stored =
     seconds +
-    (seconds < 0n && fraction >= 1_000_000n ? 1n : 0n) -
+    (seconds < 0n && fraction >= nanosecondsPerMillisecond ? 1n : 0n) -
     orcEpochSeconds +
     offsetSeconds;
   let divisor = 1n;

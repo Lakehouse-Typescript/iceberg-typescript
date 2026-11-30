@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import { IcebergError } from '../errors.js';
 import { defaultPromotion, jsonDefault } from '../metadata/field-values.js';
 import { isArray, isRecord } from '../metadata/index.js';
@@ -9,6 +10,7 @@ import { isStoredValueExpression } from './stored-expression.js';
 import { copyWriteRow } from '../write/copy-row.js';
 import { mapEntries, mapValue, type MapEntry } from '../values/map.js';
 import { checkMapKeys } from '../values/map-write.js';
+import { microsecondsPerMillisecond } from '../units/time.js';
 
 interface PrepareValue {
   type: IcebergType;
@@ -26,7 +28,7 @@ function prepareType(
   }
   if (type.type === 'struct') {
     const fields: StructType['fields'] = [];
-    const fill: ((record: Record<string, unknown>) => void)[] = [];
+    const fill: ((record: Row) => void)[] = [];
     for (const field of type.fields) {
       const child = prepareType(field.type, evaluate);
       const raw = field['write-default'];
@@ -125,11 +127,11 @@ export function prepareWriteDefaults(
 ):
   | {
       schema: Schema;
-      fill(row: Record<string, unknown>): Record<string, unknown>;
+      fill(row: Row): Row;
     }
   | undefined {
   const resolved = new WeakMap<
-    Record<string, unknown>,
+    Row,
     Map<IcebergType, () => unknown>
   >();
   const resolveFunction: WriteDefaultFunctionResolver = (reference, args) => {
@@ -146,7 +148,10 @@ export function prepareWriteDefaults(
           'current_timestamp takes no arguments',
         );
       }
-      return { type: 'timestamptz', evaluate: () => BigInt(nowMs) * 1000n };
+      return {
+        type: 'timestamptz',
+        evaluate: () => BigInt(nowMs) * microsecondsPerMillisecond,
+      };
     }
     return resolve?.(reference, args);
   };

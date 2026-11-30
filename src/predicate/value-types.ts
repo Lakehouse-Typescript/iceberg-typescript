@@ -3,6 +3,7 @@ import { decimalParts, sameIcebergType } from '../metadata/schema.js';
 import type { IcebergType, Primitive } from '../metadata/index.js';
 import { INT_MAX, INT_MIN } from '../metadata/values.js';
 import { dateToTimestamp, int32, primitiveValue } from '../values/index.js';
+import type { Row } from '../rows/index.js';
 import type { BoundValue } from './types.js';
 
 export function combinedFieldIds(
@@ -72,7 +73,7 @@ export function promoteValue(
 export function evaluateAs(
   source: BoundValue,
   type: IcebergType,
-  row: Record<string, unknown>,
+  row: Row,
 ): unknown {
   return promoteValue(source.evaluate(row), source.type, type);
 }

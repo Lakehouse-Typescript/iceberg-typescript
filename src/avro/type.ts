@@ -1,6 +1,7 @@
 import { IcebergError } from '../errors.js';
 import { AvroCursor, AvroWriter } from './datum.js';
 import { compileLayout } from './compile-layout.js';
+import type { AvroRecordReuseSlot } from './record-readers.js';
 import {
   avroLayoutName,
   longLayout,
@@ -99,8 +100,9 @@ export function compile(schema: AvroSchema): AvroDatumType {
 export function compileAvroArrayProjection(
   schema: AvroSchema,
   arrays: ArrayProjection,
+  reuse?: ReadonlyMap<object, AvroRecordReuseSlot>,
 ): AvroDatumType {
-  return new AvroDatumType(compileLayout(schema, true, arrays));
+  return new AvroDatumType(compileLayout(schema, true, arrays, reuse));
 }
 
 export function compileCheckedSchema(
@@ -120,15 +122,11 @@ class IncompatibleSchema extends IcebergError<'INVALID_ARGUMENT'> {
   }
 }
 
-function shortName(name: string): string {
-  return name.slice(name.lastIndexOf('.') + 1);
-}
-
 function namedMatch(
   reader: { name: string; aliases: readonly string[] },
   writer: { name: string },
 ): boolean {
-  return shortName(reader.name) === shortName(writer.name) ||
+  return reader.name === writer.name ||
     reader.aliases.includes(writer.name);
 }
 

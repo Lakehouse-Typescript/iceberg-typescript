@@ -21,7 +21,7 @@ export function legacyManifest(bytes, spec, omitId = () => true) {
 }
 
 export async function useLegacyInlineSnapshot(table, spec) {
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   const snapshot = metadata.snapshots.at(-1);
   const manifests = await loadSnapshotManifests(localFileIO, snapshot);
   snapshot.manifests = await Promise.all(manifests.map(async (manifest, i) => {

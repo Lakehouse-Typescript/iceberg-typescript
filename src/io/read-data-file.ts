@@ -24,9 +24,11 @@ import { readBudgetLimit } from './read-budget.js';
 import { readAheadDemand } from './read-ahead-budget.js';
 import { rowsFromBatches } from '../rows/batches.js';
 import type { RowBatch } from '../rows/batches.js';
+import type { Row, RowStream } from '../rows/index.js';
 import { fileReadTypeContext } from './read-types.js';
 import { parquetFooterOpening, prefetchParquetOpening }
   from '../parquet/read/opening-range.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
 let avroDecoder: typeof import('../avro/table-reader.js') | undefined;
 let orcDecoder: typeof import('../orc/index.js') | undefined;
@@ -51,7 +53,7 @@ export function readRows(
   schema: Schema,
   projection?: ReadProjection,
   encryption?: EncryptionOptions,
-): AsyncGenerator<Record<string, unknown>, void, unknown> {
+): RowStream<Row, void> {
   return rowsFromBatches(
     readRowBatches(io, file, schema, projection, encryption),
   );
@@ -175,7 +177,7 @@ async function* readLocalOrc(
     : { path: file.path, fingerprint: range.fingerprint };
   // One bounded read can serve the footer and every stripe of a small file.
   if (
-    range.size <= 1024 * 1024 &&
+    range.size <= bytesPerMebibyte &&
     !projection.orcPruning &&
     !hasOrcReadLimits(projection.readLimits)
   ) {
@@ -226,7 +228,11 @@ async function* readLocalParquet(
   const local = capturedFile(file, range, tableRead);
   const readSmallFile = parquet.canReadSmallLocalParquet(schema, projection);
   const load = await parquet.openParquetFileReader(
-    range, local && { ...local, ...(readSmallFile && { readSmallFile }) },
+    range,
+    local && { ...local, ...(readSmallFile && { readSmallFile }) },
+    undefined,
+    false,
+    projection.readLimits?.parquetFooterBytes,
   );
   const batches = load(schema, projection);
   if (Array.isArray(batches)) {

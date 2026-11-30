@@ -22,6 +22,11 @@ import type { OrcStreamFormat } from '../read-limits.js';
 import type { PredicateBloom, PredicateMetrics }
   from '../../predicate/index.js';
 import { dateToTimestamp, floorDivide } from '../../values/index.js';
+import {
+  millisecondsPerDayBigInt,
+  nanosecondsPerMillisecond,
+  nanosecondsPerMicrosecond,
+} from '../../units/time.js';
 
 interface StatisticsFormat extends OrcStreamFormat {
   calendar: Calendar;
@@ -58,18 +63,21 @@ function instantValue(
   if (millis === undefined) {
     return;
   }
-  const storedNanos = message.number(upper ? 6 : 5, upper ? 1_000_000 : 1);
-  if (storedNanos < 1 || storedNanos > 1_000_000) {
+  const maxStoredNanos = Number(nanosecondsPerMillisecond);
+  const storedNanos = message.number(upper ? 6 : 5, upper ? maxStoredNanos : 1);
+  if (storedNanos < 1 || storedNanos > maxStoredNanos) {
     return;
   }
-  const day = floorDivide(millis, 86_400_000n);
+  const day = floorDivide(millis, millisecondsPerDayBigInt);
   // In the hybrid calendar, different leap-day timestamps can map to the same
   // date.
   if (calendar !== Calendar.ProlepticGregorian && day < -141427n) {
     return;
   }
-  const nanos = millis * 1_000_000n + BigInt(storedNanos - 1);
-  return type === 'timestamptz_ns' ? nanos : floorDivide(nanos, 1000n);
+  const nanos = millis * nanosecondsPerMillisecond + BigInt(storedNanos - 1);
+  return type === 'timestamptz_ns'
+    ? nanos
+    : floorDivide(nanos, nanosecondsPerMicrosecond);
 }
 
 function floatingBounds(

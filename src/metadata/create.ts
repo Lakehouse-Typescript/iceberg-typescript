@@ -4,6 +4,7 @@ import type { ConstraintEdit, ConstraintInput } from './constraints.js';
 import { legacyAbsoluteMetadataPath, qualifiedMetadataPath }
   from './location.js';
 import { IcebergError } from '../errors.js';
+import { initialLastAssignedPartitionFieldId } from '../partition/field-ids.js';
 import { transformSourceIds } from './layout.js';
 import type { TransformResolver } from '../partition/runtime-transform.js';
 import {
@@ -59,7 +60,7 @@ export function buildInitialMetadata(
   for (const id of fields.keys()) {
     lastColumnId = Math.max(lastColumnId, id);
   }
-  let lastPartitionId = 999;
+  let lastPartitionId = initialLastAssignedPartitionFieldId;
   for (const field of spec.fields) {
     for (const id of transformSourceIds(field)) {
       if (!fields.has(id)) {

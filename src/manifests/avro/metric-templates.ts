@@ -1,4 +1,8 @@
+import { bytesPerKibibyte } from '../../units/bytes.js';
+
 export type MetricValue = bigint | Uint8Array;
+
+const maxSharedMetricPatternBytes = bytesPerKibibyte;
 
 export class MetricTemplate {
   private readonly counts?: Map<number, MetricValue>;
@@ -79,7 +83,7 @@ export class MetricPatterns {
   remember(source: Buffer, start: number, end: number, items: number): void {
     const size = end - start;
     if (this.patterns.length >= 2 || items < 4 || end > source.length ||
-        size > 1024) {
+        size > maxSharedMetricPatternBytes) {
       return;
     }
     const bytes = Buffer.allocUnsafeSlow(size);

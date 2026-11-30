@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import { IcebergError } from '../errors.js';
 import type {
   AvroOutputColumn,
@@ -39,12 +40,12 @@ function match(selection: IntegerSelection): (value: unknown) => boolean {
 function rowWriter(columns: readonly AvroOutputColumn[]) {
   const [first, second] = columns;
   if (columns.length === 1 && first) {
-    return (values: ArrayLike<unknown>): Record<string, unknown> => ({
+    return (values: ArrayLike<unknown>): Row => ({
       [first.name]: values[first.position],
     });
   }
   if (columns.length === 2 && first && second) {
-    return (values: ArrayLike<unknown>): Record<string, unknown> => ({
+    return (values: ArrayLike<unknown>): Row => ({
       [first.name]: values[first.position],
       [second.name]: values[second.position],
     });
@@ -59,8 +60,8 @@ function rowWriter(columns: readonly AvroOutputColumn[]) {
     return (values: ArrayLike<unknown>) => wide(values, 0);
   }
   const template = rowTemplate(names);
-  return (values: ArrayLike<unknown>): Record<string, unknown> => {
-    const record: Record<string, unknown> = { ...template };
+  return (values: ArrayLike<unknown>): Row => {
+    const record: Row = { ...template };
     for (const { name, position } of columns) {
       record[name] = values[position];
     }
@@ -211,7 +212,7 @@ export function valueBlock(
       const write = rowWriter(selection.outputs.map(selectedColumn));
       return {
         *[Symbol.iterator](): Generator<
-          Record<string, unknown>,
+          Row,
           void,
           unknown
         > {
@@ -251,7 +252,7 @@ export function valueBlock(
         })();
       let row = 0;
       return {
-        next(): IteratorResult<Record<string, unknown>, unknown> {
+        next(): IteratorResult<Row, unknown> {
           try {
             if (row < count) {
               row++;

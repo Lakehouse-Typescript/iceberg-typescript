@@ -1,5 +1,6 @@
 import { hasParquetPageLimits } from '../../io/read-limits.js';
 import type { RowBatch } from '../../rows/batches.js';
+import type { Row } from '../../rows/index.js';
 import type { Field, Schema, TableMetadata } from '../../metadata/index.js';
 import type { EqualityKeyIndex } from '../../deletes/equality-key-index.js';
 import { nestedValue, includePath } from '../../metadata/fields.js';
@@ -14,16 +15,17 @@ import { readRowBatches, readRows } from '../../io/read-data-file.js';
 import { equalityKeyIndex } from '../../deletes/equality-key-index.js';
 import { scanRangeOpeners } from '../../io/file-io.js';
 import { sameFileKeyMetadata } from '../../encryption/index.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
 export interface EqualityDelete {
   paths: Field[][];
   keys: EqualityKeyIndex;
-  matches(row: Record<string, unknown>): boolean;
+  matches(row: Row): boolean;
 }
 
 export function rowKeyReaders(
   paths: readonly Field[][],
-): ((row: Record<string, unknown>) => unknown)[] {
+): ((row: Row) => unknown)[] {
   return paths.map((path) => {
     if (path.length > 1) {
       return (row) => nestedValue(row, path);
@@ -43,7 +45,7 @@ export function rowKeyReaders(
 const cachedEqualityKeys = new LocalReadCache<{
   keys: EqualityKeyIndex;
   bytes: number;
-}>(2 * 1024 * 1024, (value) => 256 + value.bytes);
+}>(2 * bytesPerMebibyte, (value) => 256 + value.bytes);
 
 export async function readEqualityFieldPaths(
   io: FileIO,
@@ -82,7 +84,7 @@ export async function readEqualityFieldPaths(
 
 async function collectEqualityColumns(
   batches: AsyncIterable<RowBatch, unknown, unknown>,
-  add: (row: Record<string, unknown>) => void,
+  add: (row: Row) => void,
   addValue: (value: unknown) => void,
 ): Promise<void> {
   const values: unknown[] = [];

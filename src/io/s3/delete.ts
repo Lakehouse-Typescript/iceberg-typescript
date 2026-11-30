@@ -5,6 +5,8 @@ import { isS3EntityTag, s3Status } from './upload.js';
 import type { loadS3Sdk } from './sdk.js';
 import { s3Location, s3Prefix, type S3Location } from './location.js';
 import type { s3ListingOperations } from './listing.js';
+import { millisecondsPerSecond } from '../../units/time.js';
+import { maxConcurrentSignedS3Deletes } from './constants.js';
 
 async function deleteObjects(
   { DeleteObjectCommand, DeleteObjectsCommand }: ReturnType<typeof loadS3Sdk>,
@@ -16,7 +18,9 @@ async function deleteObjects(
 ): Promise<void> {
   const batches = new Map<string, Set<string>>();
   const failures: unknown[] = [];
-  const batchSize = signed ? Math.min(deleteBatchSize, 16) : deleteBatchSize;
+  const batchSize = signed
+    ? Math.min(deleteBatchSize, maxConcurrentSignedS3Deletes)
+    : deleteBatchSize;
   const flush = async (bucket: string, keys: Set<string>): Promise<void> => {
     request?.abortSignal.throwIfAborted();
     if (signed) {
@@ -161,7 +165,9 @@ export function s3DeleteOperations(
           // HEAD rounds Last-Modified to seconds. Re-list the key to verify the
           // original precision.
           if (
-            modified !== Math.floor(file.lastModifiedMs / 1000) * 1000 ||
+            modified !== Math.floor(
+              file.lastModifiedMs / millisecondsPerSecond,
+            ) * millisecondsPerSecond ||
             !(await matchesListedObject(location, file, signal))
           ) {
             return false;

@@ -1,4 +1,5 @@
 import { avroFieldNames } from '../../avro/record-schema.js';
+import type { AvroField } from '../../avro/schema.js';
 import type { PartitionSpec } from '../../metadata/index.js';
 import { manifestField, manifestMetricFields } from '../wire.js';
 
@@ -27,6 +28,25 @@ export const fileFieldIds = new Map<string, number>([
   ['content_size_in_bytes', manifestField.contentSize],
   ...manifestMetricFields.map(([, name, id]): [string, number] => [name, id]),
 ]);
+
+export function manifestFileFieldRemap(fields: ReadonlyMap<number, AvroField>) {
+  // Normalize files with alternate Avro names by Iceberg field ID.
+  const names = Array.from(fileFieldIds, ([name, id]):
+    [name: string, source: string | undefined] =>
+    [name, fields.get(id)?.name],
+  );
+  if (names.every(([name, source]) => source === name)) {
+    return;
+  }
+  const values: Record<string, unknown> = {};
+  Object.setPrototypeOf(values, null);
+  return (row: Readonly<Record<string, unknown>>) => {
+    for (const [name, source] of names) {
+      values[name] = source === undefined ? undefined : row[source];
+    }
+    return values;
+  };
+}
 
 const partitions = new WeakMap<PartitionSpec, ReadonlyMap<string, number>>();
 

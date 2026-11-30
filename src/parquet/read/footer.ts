@@ -1,4 +1,6 @@
-import { parquetMagic } from '../format.js';
+import {
+  defaultParquetFooterBytes, parquetMagic,
+} from '../format.js';
 import {
   ColumnChunkField,
   ColumnMetaDataField,
@@ -34,6 +36,7 @@ import {
 import { schemaElement } from './footer-schema.js';
 import { parquetFooterReadBytes } from './opening-range.js';
 import { ownParquetRange } from './ranges.js';
+import { checkReadLimit, parquetFooterLimit } from '../../io/read-limits.js';
 
 function chunk(
   wire: WireStruct,
@@ -136,19 +139,22 @@ function rowGroup(
 export function parseParquetFooter(
   footer: Uint8Array,
   authenticated = false,
+  maxFooterBytes = defaultParquetFooterBytes,
 ): ReturnType<typeof decodeFooter> {
-  return decodeFooter(footer, authenticated, true);
+  return decodeFooter(footer, authenticated, true, true, maxFooterBytes);
 }
 
 /** Scans use the encoded bounds directly for pruning. */
 export function parseParquetScanFooter(
-  footer: Uint8Array, includePruning = true,
+  footer: Uint8Array,
+  includePruning = true,
+  maxFooterBytes = defaultParquetFooterBytes,
 ): {
   metadata: FileMetaData;
   statistics: ParquetPruningStatistics;
 } {
   const { metadata, statistics } = decodeFooter(
-    footer, false, false, includePruning,
+    footer, false, false, includePruning, maxFooterBytes,
   );
   return { metadata, statistics };
 }
@@ -158,11 +164,13 @@ function decodeFooter(
   authenticated: boolean,
   includeColumnStatistics: boolean,
   includePruning = true,
+  maxFooterBytes = defaultParquetFooterBytes,
 ): {
   metadata: FileMetaData;
   wire: WireStruct;
   statistics: ParquetPruningStatistics;
 } {
+  checkReadLimit(footer.byteLength, maxFooterBytes, 'Parquet footer');
   const reader = {
     view: new DataView(footer.buffer, footer.byteOffset, footer.byteLength),
     offset: 0,
@@ -256,7 +264,11 @@ export interface ParquetFooter {
   statistics: ParquetPruningStatistics;
 }
 
-export function parquetFooterLength(bytes: Buffer, size: number): number {
+export function parquetFooterLength(
+  bytes: Buffer,
+  size: number,
+  maxFooterBytes = defaultParquetFooterBytes,
+): number {
   if (
     bytes.length < 8 || bytes.subarray(-4).toString('ascii') !== parquetMagic
   ) {
@@ -266,6 +278,7 @@ export function parquetFooterLength(bytes: Buffer, size: number): number {
   if (length === 0 || length > size - 12) {
     throw new IcebergError('CORRUPT_DATA', 'Invalid Parquet footer length');
   }
+  checkReadLimit(length, maxFooterBytes, 'Parquet footer');
   return length;
 }
 
@@ -333,14 +346,17 @@ export async function readParquetFooter(
   footerWindow = parquetFooterReadBytes,
   checkLeading = true,
   includePruning = true,
+  maxFooterBytes?: number,
 ): Promise<ParquetFooter> {
+  const footerLimit = parquetFooterLimit(maxFooterBytes);
   if (ranges.size < 12) {
     throw new IcebergError('CORRUPT_DATA', 'Invalid Parquet file header');
   }
-  const suffixOffset = Math.max(0, ranges.size - footerWindow);
+  const window = Math.min(footerWindow, footerLimit + 8);
+  const suffixOffset = Math.max(0, ranges.size - window);
   if (captured?.byteLength === ranges.size) {
     checkParquetHeader(captured);
-    const length = parquetFooterLength(captured, ranges.size);
+    const length = parquetFooterLength(captured, ranges.size, footerLimit);
     const start = ranges.size - length - 8;
     // For larger files, retain just the serialized footer.
     const suffix =
@@ -354,7 +370,7 @@ export async function readParquetFooter(
       suffix,
       start,
       ...parseParquetScanFooter(
-        suffix.subarray(start - offset, -8), includePruning,
+        suffix.subarray(start - offset, -8), includePruning, footerLimit,
       ),
     };
   }
@@ -388,14 +404,14 @@ export async function readParquetFooter(
     }
     suffix = result.value;
   }
-  const length = parquetFooterLength(suffix, ranges.size);
+  const length = parquetFooterLength(suffix, ranges.size, footerLimit);
   const start = ranges.size - length - 8;
   const footer =
     start >= suffixOffset
       ? suffix.subarray(start - suffixOffset)
       : Buffer.concat([await ranges.read(start, suffixOffset - start), suffix]);
   const { metadata, statistics } = parseParquetScanFooter(
-    footer.subarray(0, -8), includePruning,
+    footer.subarray(0, -8), includePruning, footerLimit,
   );
   if (
     start < suffixOffset &&

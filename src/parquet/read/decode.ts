@@ -1,3 +1,4 @@
+import type { Row } from '../../rows/index.js';
 import { withIcebergErrorCode } from '../../errors.js';
 import type { RangeFile } from '../../io/file-io.js';
 import { bufferRangeFile, cancellableReadIterator } from '../../io/file-io.js';
@@ -32,7 +33,7 @@ export interface ParquetFileReadOptions extends
 
 function appendParquetRows(
   batch: RowBatch,
-  rows: Record<string, unknown>[],
+  rows: Row[],
 ): void {
   const append = batch.readRows?.();
   if (append) {
@@ -48,9 +49,9 @@ export async function decodeParquet(
   bytes: Uint8Array,
   schema: Schema,
   options: ParquetReadOptions = {},
-): Promise<Record<string, unknown>[]> {
+): Promise<Row[]> {
   const { decodeParquetBatches } = await readPlaintext();
-  let rows: Record<string, unknown>[] | undefined;
+  let rows: Row[] | undefined;
   for await (const batch of decodeParquetBatches(bytes, schema, options)) {
     if (!rows && Array.isArray(batch)) {
       rows = batch;
@@ -112,7 +113,7 @@ export async function decodeParquetFileRows(
   ranges: RangeFile,
   schema: Schema,
   options: ParquetFileReadOptions = {},
-): Promise<Record<string, unknown>[]> {
+): Promise<Row[]> {
   let prepared: AsyncIterable<RowBatch, void, unknown> | undefined;
   const { limit } = options;
   if (typeof limit === 'number' && Number.isSafeInteger(limit) &&
@@ -132,7 +133,7 @@ export async function decodeParquetFileRows(
       prepared = result;
     }
   }
-  const rows: Record<string, unknown>[] = [];
+  const rows: Row[] = [];
   for await (const { [scanRowBatch]: batch } of readBatches(
     ranges,
     schema,
@@ -149,7 +150,7 @@ export function decodeParquetFile(
   ranges: RangeFile,
   schema: Schema,
   options: ParquetFileReadOptions = {},
-): AsyncGenerator<Record<string, unknown>, void, unknown> {
+): AsyncGenerator<Row, void, unknown> {
   const open = (projection: ParquetFileReadOptions) =>
     iterateScanRows(readBatches(ranges, schema, projection), () => true);
   if (options.limit === undefined) {

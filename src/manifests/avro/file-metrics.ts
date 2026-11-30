@@ -1,4 +1,5 @@
-import { manifestMetricFields, type MetricField } from '../wire.js';
+import { manifestField, manifestMetricFields, type MetricField }
+  from '../wire.js';
 import type {
   AvroHeader,
   AvroRecordDecoder,
@@ -22,6 +23,8 @@ import {
   MetricPatterns, MetricTemplate, metricProperty, rememberMetrics,
 } from './metric-templates.js';
 import type { MetricValue, PendingMetrics } from './metric-templates.js';
+
+const initialFieldMarkCapacity = 1_024;
 
 const metricFieldIds = new Set(manifestMetricFields.map((metric) => metric[2]));
 const manifestDecoders = new WeakMap<
@@ -94,7 +97,7 @@ function metricArrayReader(
 ) {
   const [, , , , , kind] = metric;
   const omitValues = selected?.size === 0;
-  const patterns = intBoundId === undefined && selected && selected.size >= 8
+  const patterns = intBoundId === undefined && selected && selected.size > 0
     ? new MetricPatterns() : undefined;
   let fieldMarks: Uint32Array | undefined;
   // Values such as record counts often repeat across a manifest's columns.
@@ -132,7 +135,7 @@ function metricArrayReader(
       }
     }
     const metrics = omitValues ? undefined : new Map<number, MetricValue>();
-    const marks = (fieldMarks ??= new Uint32Array(1024));
+    const marks = (fieldMarks ??= new Uint32Array(initialFieldMarkCapacity));
     let otherFields: Set<number> | undefined;
     if (generation === 0xffff_ffff) {
       marks.fill(0);
@@ -215,10 +218,7 @@ export function selectedFileMetrics(
   if (previous !== undefined) {
     return previous ?? undefined;
   }
-  const arrays = selectedMetricArrays(writer, selected);
-  const decoder = arrays.size
-    ? { type: compileAvroArrayProjection(writer, arrays) }
-    : undefined;
+  const decoder = projectedManifestDecoder(writer, selected);
   if (!cached) {
     projectedManifestDecoders.set(writer, (cached = new Map()));
   }
@@ -232,32 +232,35 @@ export function selectedFileMetrics(
   return decoder;
 }
 
-function selectedMetricArrays(
-  writer: AvroSchema,
+function projectedManifestDecoder(
+  writer: Exclude<AvroSchema, string>,
   selected: ReadonlySet<number> | undefined,
-): ReadonlyMap<object, (cursor: AvroArrayCursor) => unknown> {
+): AvroRecordDecoder | undefined {
+  if (isArray(writer) || writer.type !== 'record') {
+    return;
+  }
+  const file = writer.fields?.find(
+    (field) => field['field-id'] === manifestField.dataFile,
+  )?.type;
+  if (!file || typeof file === 'string' || isArray(file) ||
+      file.type !== 'record') {
+    return;
+  }
   const arrays = new Map<object, (cursor: AvroArrayCursor) => unknown>();
-  if (
-    typeof writer !== 'string' &&
-    !isArray(writer) &&
-    writer.type === 'record'
-  ) {
-    const file = writer.fields?.find((field) => field['field-id'] === 2)?.type;
-    if (
-      file &&
-      typeof file !== 'string' &&
-      !isArray(file) &&
-      file.type === 'record'
-    ) {
-      for (const metric of manifestMetricFields) {
-        const array = selectedMetricArray(file, metric);
-        if (array) {
-          arrays.set(array, metricArrayReader(metric, selected));
-        }
-      }
+  for (const metric of manifestMetricFields) {
+    const array = selectedMetricArray(file, metric);
+    if (array) {
+      arrays.set(array, metricArrayReader(metric, selected));
     }
   }
-  return arrays;
+  if (arrays.size) {
+    // Manifest normalization consumes the entry and file before advancing.
+    return {
+      type: compileAvroArrayProjection(writer, arrays, new Map([
+        [writer, 'outerRecord'], [file, 'innerRecord'],
+      ])),
+    };
+  }
 }
 
 function selectedMetricArray(

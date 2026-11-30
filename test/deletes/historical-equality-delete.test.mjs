@@ -60,7 +60,7 @@ for (const formatVersion of [2, 3]) {
         olderThan: Number.MAX_SAFE_INTEGER,
         retainLast: 1,
       });
-      const metadata = table.metadata;
+      const metadata = structuredClone(table.metadata);
       metadata.schemas = retainIntSchema
         ? [intSchema, table.schema]
         : [table.schema];

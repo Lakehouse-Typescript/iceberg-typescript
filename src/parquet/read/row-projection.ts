@@ -1,3 +1,4 @@
+import type { Row } from '../../rows/index.js';
 import type { ParquetReadProjection } from '../../io/read-projection.js';
 import { parquetNativeColumns } from '../../metadata/name-mapping.js';
 import type { SchemaTree, ColumnData as ParquetChunk } from '../types.js';
@@ -41,7 +42,7 @@ type ParquetProjection = Pick<
 > & { aliases: ReadonlyMap<SchemaTree, string> };
 
 export interface ParquetRowProjection {
-  row(value: unknown): Record<string, unknown>;
+  row(value: unknown): Row;
   fromChunks(
     chunks: ReadonlyMap<string, ParquetChunk[]>,
     start: number,
@@ -131,7 +132,7 @@ function flattenedStructReader(
       );
       return (row) => (parent?.(row) === null ? null : make(checked, row));
     }
-    const template: Record<string, unknown> = rowTemplate(names);
+    const template: Row = rowTemplate(names);
     return (row) => {
       if (parent?.(row) === null) {
         return null;
@@ -326,10 +327,10 @@ export function parquetRecordReader(
     )
       ? bindings.flatMap(({ name }) => (name === undefined ? [] : [name]))
       : undefined;
-  const template: Record<string, unknown> = rowTemplate(names);
+  const template: Row = rowTemplate(names);
 
   return {
-    row(value: unknown): Record<string, unknown> {
+    row(value: unknown): Row {
       const row = object(value, 'Parquet row');
       const record = { ...template };
       for (const { field, name, read } of bindings) {

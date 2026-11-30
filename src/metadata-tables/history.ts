@@ -11,9 +11,10 @@ import type {
   MetadataRow,
   MetadataSnapshotRow,
 } from './types.js';
+import { microsecondsPerMillisecond } from '../units/time.js';
 
 export function micros(milliseconds: number | bigint): bigint {
-  return BigInt(milliseconds) * 1000n;
+  return BigInt(milliseconds) * microsecondsPerMillisecond;
 }
 
 export function* tableRows(

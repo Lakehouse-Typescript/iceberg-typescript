@@ -1,11 +1,13 @@
+import type { Row } from '../../rows/index.js';
 import { IcebergError } from '../../errors.js';
 import type { ColumnData } from '../types.js';
 import type { RowBatchAppender } from '../../rows/batches.js';
 import type { ParquetReadColumn } from './row-materialization.js';
 import { runtimeCodeGeneration } from '../../runtime/codegen.js';
+import { maxGeneratedParquetKeyLength } from './codegen-limits.js';
 
 type AppendBinary = (
-  target: Record<string, unknown>[], buffer: ArrayBufferLike, offset: number,
+  target: Row[], buffer: ArrayBufferLike, offset: number,
   width: number, count: number,
 ) => void;
 const binaryRowFactories = new Map<string, AppendBinary>();
@@ -19,12 +21,12 @@ function binaryRowFactory(name: string): AppendBinary {
   let append: AppendBinary = (target, buffer, offset, width, count) => {
     const stride = width + 4;
     for (let index = 0; index < count; index++, offset += stride) {
-      const row: Record<string, unknown> = { ...template };
+      const row: Row = { ...template };
       row[name] = new Uint8Array(buffer, offset, width);
       target.push(row);
     }
   };
-  if (runtimeCodeGeneration && name.length <= 1024) {
+  if (runtimeCodeGeneration && name.length <= maxGeneratedParquetKeyLength) {
     try {
       const key = name === '__proto__' ? '["__proto__"]' : JSON.stringify(name);
       const generate = new Function(
@@ -44,7 +46,7 @@ function binaryRowFactory(name: string): AppendBinary {
       }
     }
   }
-  if (name.length <= 1024) {
+  if (name.length <= maxGeneratedParquetKeyLength) {
     const first = binaryRowFactories.keys().next();
     if (binaryRowFactories.size === 64 && !first.done) {
       binaryRowFactories.delete(first.value);
@@ -139,7 +141,7 @@ export function parquetBinaryCursor(
   column: ParquetReadColumn | undefined,
   start: number,
   end: number,
-): Iterator<Record<string, unknown>, unknown, unknown> | undefined {
+): Iterator<Row, unknown, unknown> | undefined {
   if (name === undefined || column?.field.type !== 'binary' || !column.pages) {
     return;
   }

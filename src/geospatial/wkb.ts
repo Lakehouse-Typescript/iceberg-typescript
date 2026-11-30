@@ -1,5 +1,7 @@
 import { IcebergError } from '../errors.js';
 
+const wkbDimensionTypeStride = 1_000;
+
 export class InvalidWkb extends Error {}
 export type Point = [longitude: number, latitude: number];
 const ordinateCount: readonly number[] = [2, 3, 3, 4];
@@ -17,8 +19,8 @@ function geometryType(
   expectedKinds?: readonly number[],
   expectedDimensions?: number,
 ) {
-  const kind = code % 1000;
-  const dimensions = Math.floor(code / 1000);
+  const kind = code % wkbDimensionTypeStride;
+  const dimensions = Math.floor(code / wkbDimensionTypeStride);
   const width = ordinateCount[dimensions];
   const members = collectionMembers[kind];
   if (

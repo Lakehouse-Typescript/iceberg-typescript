@@ -13,8 +13,9 @@ import {
 import type { ColumnMetaData, RowGroup } from '../types.js';
 import { chunkRange, type CryptoContext } from './modules.js';
 import { openColumn, openColumnPage } from './open-column.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
-const maxCombinedChunkBytes = 2 * 1024 * 1024;
+const maxCombinedChunkBytes = 2 * bytesPerMebibyte;
 
 export interface PlainChunk {
   column: ColumnMetaData;

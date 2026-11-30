@@ -90,7 +90,7 @@ export abstract class LocalTableWrites extends LocalTableTransactions {
     return self.retryWriteCommit(
       waitForRetry,
       (table) => {
-        const base = table.metadata;
+        const base = table[metadataState];
         return prepareFileAppend(
           io,
           base,
@@ -131,7 +131,7 @@ export abstract class LocalTableWrites extends LocalTableTransactions {
     if (!paths.length) {
       return self;
     }
-    const waitForRetry = commitRetryPolicy(self.metadata, settings);
+    const waitForRetry = commitRetryPolicy(self[metadataState], settings);
     const branch = settings.branch ?? mainBranch;
     return self.retryWriteCommit(
       waitForRetry,

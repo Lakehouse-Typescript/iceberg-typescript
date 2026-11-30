@@ -8,6 +8,7 @@ import {
 } from 'node:zlib';
 import { geospatialType } from '../../geospatial/index.js';
 import { decodeHadoopLz4, lz4Block } from '../../compression/lz4.js';
+import { lzoBlock } from '../../compression/lzo.js';
 import { asLong, decimalParts } from '../../metadata/index.js';
 import type { Primitive } from '../../metadata/index.js';
 import type {
@@ -28,6 +29,22 @@ import {
   int32,
   primitiveValue,
 } from '../../values/index.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
+export { parquetDecoderElement } from './decoder-element.js';
+import {
+  microsecondsPerMillisecond,
+  nanosecondsPerMicrosecond,
+  nanosecondsPerDay,
+  nanosecondsPerMillisecond,
+} from '../../units/time.js';
+
+const parquetFloat16FractionBits = 10;
+const parquetFloat16FractionScale = 2 ** parquetFloat16FractionBits;
+const parquetFloat16FractionMask = parquetFloat16FractionScale - 1;
+const parquetFloat16SignMask = 1 << 15;
+const parquetFloat16ExponentMask = (1 << 5) - 1;
+const parquetFloat16ExponentBias = 15;
+const parquetFloat16SmallestNormalExponent = 1 - parquetFloat16ExponentBias;
 
 export const parquetCompressors: Compressors = {
   SNAPPY: (value, length) => decompressSnappy(value, length),
@@ -45,6 +62,11 @@ export const parquetCompressors: Compressors = {
     return zstdDecompressSync(value, { maxOutputLength: Math.max(1, length) });
   },
   LZ4: decodeHadoopLz4,
+  LZO: (value, length) =>
+    lzoBlock(
+      Buffer.from(value.buffer, value.byteOffset, value.byteLength),
+      length,
+    ),
   LZ4_RAW: (value, length) =>
     lz4Block(
       Buffer.from(value.buffer, value.byteOffset, value.byteLength),
@@ -57,7 +79,7 @@ export function parquetUtf8Value(value: unknown): string {
   return decodeUtf8(binary(value));
 }
 
-const maxShortUtf8PageBytes = 8 * 1024 * 1024;
+const maxShortUtf8PageBytes = 8 * bytesPerMebibyte;
 
 function readShortUtf8Page(
   bytes: Uint8Array, view: DataView, count: number,
@@ -237,8 +259,17 @@ export function decompressParquetValues(
 ): Uint8Array | undefined {
   const decode =
     compressors[codec] ?? (codec === 'SNAPPY' ? decompressSnappy : undefined);
-  const plain = codec === 'UNCOMPRESSED' ? bytes : decode?.(bytes, size);
-  return plain?.length === size ? plain : undefined;
+  try {
+    const plain = codec === 'UNCOMPRESSED' ? bytes : decode?.(bytes, size);
+    return plain?.length === size ? plain : undefined;
+  } catch (error) {
+    if (error instanceof IcebergError) {
+      throw error;
+    }
+    throw new IcebergError(
+      'CORRUPT_DATA', 'Invalid compressed Parquet values', { cause: error },
+    );
+  }
 }
 
 export function parquetDecodedValueReader(
@@ -254,7 +285,7 @@ export function parquetDecodedValueReader(
         );
       }
       const days = (value >> 64n) - 2_440_588n;
-      return days * 86_400_000_000_000n + BigInt.asUintN(64, value);
+      return days * nanosecondsPerDay + BigInt.asUintN(64, value);
     };
   }
   if (converted === 'INTERVAL') {
@@ -318,48 +349,21 @@ export function parquetDecodedValueReader(
         bytes.byteOffset,
         bytes.byteLength,
       ).getUint16(0, true);
-      const sign = bits & 0x8000 ? -1 : 1;
-      const exponent = (bits >>> 10) & 31;
-      const fraction = (bits & 1023) / 1024;
-      if (exponent === 31) {
+      const sign = bits & parquetFloat16SignMask ? -1 : 1;
+      const exponent =
+        (bits >>> parquetFloat16FractionBits) & parquetFloat16ExponentMask;
+      const fraction =
+        (bits & parquetFloat16FractionMask) / parquetFloat16FractionScale;
+      if (exponent === parquetFloat16ExponentMask) {
         return fraction ? NaN : sign * Infinity;
       }
       if (exponent === 0) {
-        return sign * fraction * 2 ** -14;
+        return sign * fraction * 2 ** parquetFloat16SmallestNormalExponent;
       }
-      return sign * (1 + fraction) * 2 ** (exponent - 15);
+      return sign * (1 + fraction) *
+        2 ** (exponent - parquetFloat16ExponentBias);
     };
   }
-}
-
-function rawPayload(field: SchemaElement): SchemaElement {
-  const logical = field.logical_type?.type;
-  if (
-    logical !== 'VARIANT' &&
-    logical !== 'GEOMETRY' &&
-    logical !== 'GEOGRAPHY'
-  ) {
-    return field;
-  }
-  const { logical_type: _logical, ...physical } = field;
-  return physical;
-}
-
-export function parquetDecoderElement(field: SchemaElement): SchemaElement {
-  const logical = field.logical_type?.type;
-  if (logical === 'LIST' && !field.converted_type) {
-    return { ...field, converted_type: 'LIST' };
-  }
-  // Decimal conversion belongs to the requested schema.
-  if (logical === 'DECIMAL' || field.converted_type === 'DECIMAL') {
-    const {
-      converted_type: _converted,
-      logical_type: _logical,
-      ...raw
-    } = field;
-    return raw;
-  }
-  return rawPayload(field);
 }
 
 export function parquetPrimitiveReader(
@@ -394,7 +398,10 @@ function parquetTemporalDecoder(
           'Expected a Parquet INT96 timestamp',
         );
       }
-      return asLong(nanos ? value : floorDivide(value, 1_000n), target);
+      return asLong(
+        nanos ? value : floorDivide(value, nanosecondsPerMicrosecond),
+        target,
+      );
     };
   }
   let timestampUnit: import('../types.js').TimeUnit | undefined;
@@ -412,13 +419,18 @@ function parquetTemporalDecoder(
     return (value) => {
       const raw = asLong(value, target);
       if (timestampUnit === 'MILLIS') {
-        return asLong(raw * (nanos ? 1_000_000n : 1000n), target);
+        return asLong(
+          raw * (nanos
+            ? nanosecondsPerMillisecond
+            : microsecondsPerMillisecond),
+          target,
+        );
       }
       if (timestampUnit === 'MICROS' && nanos) {
-        return asLong(raw * 1000n, target);
+        return asLong(raw * nanosecondsPerMicrosecond, target);
       }
       if (timestampUnit === 'NANOS' && !nanos) {
-        return floorDivide(raw, 1000n);
+        return floorDivide(raw, nanosecondsPerMicrosecond);
       }
       return raw;
     };
@@ -430,7 +442,10 @@ function parquetTemporalDecoder(
       : converted === 'TIME_MILLIS')
   ) {
     return (value) =>
-      primitiveValue('time', asLong(value, 'Parquet TIME_MILLIS') * 1000n);
+      primitiveValue(
+        'time',
+        asLong(value, 'Parquet TIME_MILLIS') * microsecondsPerMillisecond,
+      );
   }
 }
 

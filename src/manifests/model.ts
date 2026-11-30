@@ -264,6 +264,7 @@ export interface LoadedManifest<
 export interface PartitionSummary {
   containsNull: boolean;
   containsNaN: boolean | null;
+  boundsOmitted?: true;
   lowerBound: Uint8Array | null;
   upperBound: Uint8Array | null;
 }

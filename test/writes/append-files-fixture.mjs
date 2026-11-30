@@ -37,7 +37,7 @@ async function paths(t) {
 }
 
 async function replaceImportedV2FileCount(table, schema, recordCount) {
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   const snapshot = selectSnapshot(metadata);
   const [manifest] = await loadSnapshotManifests(
     localFileIO, snapshot, metadata,

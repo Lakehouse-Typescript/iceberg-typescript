@@ -1,5 +1,6 @@
 import type { Field, Schema } from '../../../metadata/index.js';
 import type { RowBatch } from '../../../rows/batches.js';
+import type { Row } from '../../../rows/index.js';
 import { wideRowFactory } from '../../../rows/wide-row-factory.js';
 import { parquetSchema } from '../../schema.js';
 import type {
@@ -10,14 +11,15 @@ import { parquetBinaryPagesAppender } from '../binary-page.js';
 import { decodeFlatParquetRun } from '../pages.js';
 import { parquetRecordReader } from '../row-projection.js';
 import { parquetCompressors } from '../values.js';
+import { bytesPerKibibyte, bytesPerMebibyte } from '../../../units/bytes.js';
 
 function isFlatMemoryCandidate(
   byteLength: number, count: number, fields: readonly Field[],
 ): boolean {
   return count > 0 && (
-    (byteLength <= 64 * 1024 && count <= 512) ||
+    (byteLength <= 64 * bytesPerKibibyte && count <= 512) ||
     (fields.length === 1 && fields[0]?.type === 'binary' &&
-      byteLength <= 16 * 1024 * 1024 && count <= 65_536)
+      byteLength <= 16 * bytesPerMebibyte && count <= 65_536)
   );
 }
 
@@ -55,7 +57,7 @@ export function readSmallFlatParquet(
     fields[0]?.type === 'binary') {
     const append = parquetBinaryPagesAppender(name, pages, 0, 0, count);
     if (append) {
-      const rows: Record<string, unknown>[] = [];
+      const rows: Row[] = [];
       append(rows, Infinity);
       return rows;
     }
@@ -65,7 +67,7 @@ export function readSmallFlatParquet(
     page.columnName === names[index] && page.rowStart === 0 &&
     page.rowEnd === count)) {
     const values = pages.map((page) => page.columnData);
-    const rows = new Array<Record<string, unknown>>(count);
+    const rows = new Array<Row>(count);
     for (let row = 0; row < count; row++) {
       rows[row] = make(values, row);
     }

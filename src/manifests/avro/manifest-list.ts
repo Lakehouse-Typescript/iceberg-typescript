@@ -105,12 +105,30 @@ function readPartitionSummary(
   ) {
     throw new IcebergError('CORRUPT_DATA', 'Invalid partition summary');
   }
+  const lower = get(510);
+  const upper = get(511);
   return {
     containsNull,
     containsNaN,
-    lowerBound: bytesOrNull(get(510)),
-    upperBound: bytesOrNull(get(511)),
+    ...(lower === undefined || upper === undefined
+      ? { boundsOmitted: true } : {}),
+    lowerBound: bytesOrNull(lower),
+    upperBound: bytesOrNull(upper),
   };
+}
+
+function writePartitionSummaries(partitions: ManifestFile['partitions']) {
+  // The writer schema contains both bounds. Omit incomplete summaries to
+  // avoid turning absent fields into an explicit all-null summary.
+  if (!partitions || partitions.some((part) => part.boundsOmitted)) {
+    return null;
+  }
+  return partitions.map((part) => ({
+    contains_null: part.containsNull,
+    contains_nan: part.containsNaN,
+    lower_bound: bytesForAvro(part.lowerBound),
+    upper_bound: bytesForAvro(part.upperBound),
+  }));
 }
 
 function manifestListIsSequenced(
@@ -279,6 +297,12 @@ export function encodeManifestList(
   manifests: ManifestFile[],
   firstRowId?: bigint,
 ): Buffer {
+  if (version === 1 && sequence !== 0n) {
+    throw new IcebergError(
+      'INVALID_ARGUMENT',
+      `Invalid sequence number for v1 manifest list: ${sequence}`,
+    );
+  }
   if (version === 1 && manifests.some(({ content }) =>
     content !== ManifestContent.Data)) {
     throw new IcebergError(
@@ -354,13 +378,7 @@ export function encodeManifestList(
       added_rows_count: manifest.addedRowsCount,
       existing_rows_count: manifest.existingRowsCount,
       deleted_rows_count: manifest.deletedRowsCount,
-      partitions:
-        manifest.partitions?.map((part) => ({
-          contains_null: part.containsNull,
-          contains_nan: part.containsNaN,
-          lower_bound: bytesForAvro(part.lowerBound),
-          upper_bound: bytesForAvro(part.upperBound),
-        })) ?? null,
+      partitions: writePartitionSummaries(manifest.partitions),
       key_metadata: bytesForAvro(manifest.keyMetadata),
       first_row_id: manifest.firstRowId,
     }),

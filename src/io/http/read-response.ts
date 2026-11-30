@@ -1,6 +1,7 @@
 import { IcebergError } from '../../errors.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
-export const maxHttpReadBytes = 256 * 1024 * 1024;
+export const maxHttpReadBytes = 256 * bytesPerMebibyte;
 
 export function httpReadTooLarge(): IcebergError<'INVALID_RESPONSE'> {
   return new IcebergError(

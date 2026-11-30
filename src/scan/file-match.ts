@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 /**
  * Decides from identity partition values and manifest metrics whether every row
  * in a data file matches
@@ -53,7 +54,7 @@ export function matchesIdentityPartition(
   if (!predicate) {
     return true;
   }
-  const row: Record<string, unknown> = { __proto__: null };
+  const row: Row = { __proto__: null };
   try {
     for (const id of predicate.fieldIds) {
       const value = identity.get(id);

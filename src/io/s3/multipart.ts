@@ -13,8 +13,8 @@ import {
 } from './upload.js';
 import type { PublishedUpload, S3Request, S3Upload } from './upload.js';
 import type { S3MultipartOptions } from './types.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
-const BYTES_PER_MEBIBYTE = 1024 * 1024;
 const maxParts = 10_000;
 
 export function s3PartSize(
@@ -25,11 +25,11 @@ export function s3PartSize(
   }
   const bytes =
     typeof option === 'object'
-      ? (option.partSizeBytes ?? 16 * BYTES_PER_MEBIBYTE)
-      : 16 * BYTES_PER_MEBIBYTE;
+      ? (option.partSizeBytes ?? 16 * bytesPerMebibyte)
+      : 16 * bytesPerMebibyte;
   if (
-    !Number.isSafeInteger(bytes) || bytes < 5 * BYTES_PER_MEBIBYTE ||
-    bytes > 5120 * BYTES_PER_MEBIBYTE
+    !Number.isSafeInteger(bytes) || bytes < 5 * bytesPerMebibyte ||
+    bytes > 5120 * bytesPerMebibyte
   ) {
     throw withIcebergErrorCode(
       new RangeError(

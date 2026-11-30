@@ -103,10 +103,10 @@ function schemaNode(column: number, field: ColumnField): OrcWriteColumn {
   }
   const fixed = fixedSize(type);
   const decimal = decimalParts(type);
-  if (decimal && decimal[1] < 0) {
+  if (decimal && decimal[0] - decimal[1] > 38) {
     throw new IcebergError(
       'UNSUPPORTED_FEATURE',
-      `ORC cannot write negative-scale Iceberg decimal ${type}`,
+      `ORC cannot write ${type}: physical decimal precision exceeds 38`,
     );
   }
   const geo = geospatialType(type);
@@ -198,7 +198,10 @@ export function orcTypeMessage(node: OrcWriteColumn): OrcProtoWriter {
     }
   }
   if (node.decimal) {
-    type.uint(5, node.decimal[0]).uint(6, node.decimal[1]);
+    const scale = node.decimal[1];
+    type
+      .uint(5, node.decimal[0] - Math.min(0, scale))
+      .uint(6, Math.max(0, scale));
   }
   for (const [key, value] of node.attributes) {
     type.message(7, new OrcProtoWriter().text(1, key).text(2, value));

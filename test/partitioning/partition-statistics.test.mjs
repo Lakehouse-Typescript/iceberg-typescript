@@ -21,7 +21,7 @@ async function forgetExpiredSchemas(table, retainedSnapshots = 1) {
     now: cutoff,
     retainLast: 1,
   });
-  const metadata = expired.metadata;
+  const metadata = structuredClone(expired.metadata);
   assert.equal(metadata.snapshots.length, retainedSnapshots);
   const namedSchemas = new Set(
     metadata.snapshots.map((snapshot) => snapshot['schema-id']),
@@ -251,7 +251,7 @@ test(
     ]);
     table = await table.removeFiles([removed]);
 
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const current = metadata.snapshots.find(
       (snapshot) => snapshot['snapshot-id'] === snapshotId(table),
     );

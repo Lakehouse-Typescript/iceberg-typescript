@@ -1,4 +1,5 @@
 import { IcebergError } from '../errors.js';
+import { legacyPartitionFieldIdStart } from '../partition/field-ids.js';
 import { validateSpec } from '../partition/spec.js';
 import { columnPath } from './fields.js';
 import { requiresJavaCompatibleTruncate } from './layout.js';
@@ -60,7 +61,7 @@ export function partitionBy(
       const columnName = path.map((field) => field.name).join('.');
       const suffix = transform.split('[', 1)[0];
       return {
-        'field-id': 1000 + index,
+        'field-id': legacyPartitionFieldIdStart + index,
         'source-id': source.id,
         transform,
         name: name ?? (transform === 'identity'

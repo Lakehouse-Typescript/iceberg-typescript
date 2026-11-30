@@ -4,9 +4,10 @@ import { IcebergError } from '../errors.js';
 import { parquetBloomHash as xxh64 } from '../parquet/bloom-hash.js';
 import { corruptZstd, ZstdInput } from './zstd-bits.js';
 import { ZstdBlocks, ZstdHistory } from './zstd-block.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
 const skippableMagic = 0x184d_2a50;
-const maxWindowSize = 32 * 1024 * 1024;
+const maxWindowSize = 32 * bytesPerMebibyte;
 
 function contentSize(input: ZstdInput, width: number): bigint | undefined {
   if (width === 0) {

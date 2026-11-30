@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import type { ScanSourceTask } from './planning.js';
 import type { Field } from '../metadata/index.js';
 import type { EqualityDelete } from './delete-files/equality.js';
@@ -17,7 +18,7 @@ import { asLong } from '../metadata/index.js';
 import type { TaskRead, ScanContext } from './task-types.js';
 
 function isEqualityDeleted(
-  row: Record<string, unknown>,
+  row: Row,
   deletes: readonly EqualityDelete[],
 ): boolean {
   for (const deletion of deletes) {
@@ -55,10 +56,10 @@ export class TaskRows<T, Task extends ScanSourceTask> {
    * Undefined when rows pass unchanged.
    */
   private readonly selectRow:
-    | ((row: Record<string, unknown>) => Record<string, unknown> | undefined)
+    | ((row: Row) => Row | undefined)
     | undefined;
   private readonly metadataValues:
-    | ((position: bigint, deleted: boolean) => Record<string, unknown>)
+    | ((position: bigint, deleted: boolean) => Row)
     | undefined;
 
   constructor(
@@ -197,7 +198,7 @@ export class TaskRows<T, Task extends ScanSourceTask> {
    * Returns the row as the caller may see it, or undefined when the row is not
    * visible.
    */
-  accept(row: Record<string, unknown>): Record<string, unknown> | undefined {
+  accept(row: Row): Row | undefined {
     const {
       deletes: { positionDeletes, equalityDeletes },
       residual,
@@ -249,7 +250,7 @@ export class TaskRows<T, Task extends ScanSourceTask> {
     return visible;
   }
 
-  needsDataSequence(row: Record<string, unknown>): boolean {
+  needsDataSequence(row: Row): boolean {
     const { readLineage } = this.read;
     return (
       readLineage !== undefined &&
@@ -283,9 +284,9 @@ export class TaskRows<T, Task extends ScanSourceTask> {
    * Returns undefined when the filter callback rejects the row.
    */
   finishRow(
-    row: Record<string, unknown>,
-    visible: Record<string, unknown>,
-  ): Record<string, unknown> | undefined {
+    row: Row,
+    visible: Row,
+  ): Row | undefined {
     const { readLineage, alreadyProjected, predicate } = this.read;
     const { restrictions, options, signal, outputProjection, metadataColumns } =
       this.scan;
@@ -364,16 +365,16 @@ function selectBatchRows<Task>(
     task: Task;
     map:
       | ((
-          row: Record<string, unknown>,
+          row: Row,
           task: Task,
           position: bigint,
-        ) => Record<string, unknown> | undefined)
+        ) => Row | undefined)
       | undefined;
     rewriteColumns: boolean;
     positioned: boolean;
     exclusions: ColumnExclusions | undefined;
     selectRow:
-      | ((row: Record<string, unknown>) => Record<string, unknown> | undefined)
+      | ((row: Row) => Row | undefined)
       | undefined;
     readLineage: [Field, Field] | undefined;
     outputLineage: [Field, Field] | undefined;
@@ -453,7 +454,7 @@ function selectBatchRows<Task>(
  * data sequence number.
  */
 function inheritRowLineage(
-  row: Record<string, unknown>,
+  row: Row,
   [id, sequence]: [Field, Field],
   firstRowId: bigint | null | undefined,
   position: bigint,
@@ -467,8 +468,8 @@ function inheritRowLineage(
 }
 
 function copyLineage(
-  target: Record<string, unknown>,
-  row: Record<string, unknown>,
+  target: Row,
+  row: Row,
   readLineage: [Field, Field],
   outputLineage: [Field, Field],
 ): void {

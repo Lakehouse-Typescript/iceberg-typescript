@@ -21,6 +21,7 @@ import { readRowBatches } from '../../io/read-data-file.js';
 import { sameFileKeyMetadata } from '../../encryption/index.js';
 import { checkReadLimit, hasParquetPageLimits } from '../../io/read-limits.js';
 import { verifiedPositionCounts } from './masks.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
 export const positionSchema: Schema = {
   'schema-id': 0,
@@ -57,7 +58,7 @@ interface PositionReadOptions {
 }
 
 const cachedPositionDeletes = new LocalReadCache<PositionDeleteRows>(
-  4 * 1024 * 1024,
+  4 * bytesPerMebibyte,
   (rows) => {
     let bytes = 256;
     for (const [path, positions] of rows) {

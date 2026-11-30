@@ -12,8 +12,9 @@ import {
   object,
   string,
 } from './values.js';
-import type { Field, IcebergType, Primitive, Schema, TableMetadata }
-  from './types.js';
+import type {
+  DeepReadonly, Field, IcebergType, Primitive, Schema, TableMetadata,
+} from './types.js';
 
 const maxDecimalPrecision = 38;
 
@@ -388,10 +389,17 @@ function walkType(
   }
 }
 
+export function schemaFor(metadata: TableMetadata, id?: number): Schema;
 export function schemaFor(
-  metadata: TableMetadata,
+  metadata: DeepReadonly<TableMetadata>, id?: number,
+): DeepReadonly<Schema>;
+export function schemaFor(
+  metadata: TableMetadata | DeepReadonly<TableMetadata>, id?: number,
+): Schema | DeepReadonly<Schema>;
+export function schemaFor(
+  metadata: TableMetadata | DeepReadonly<TableMetadata>,
   id = metadata['current-schema-id'],
-): Schema {
+): Schema | DeepReadonly<Schema> {
   const schema =
     metadata.schemas?.find((candidate) => candidate['schema-id'] === id) ??
     (metadata['format-version'] === 1 &&

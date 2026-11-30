@@ -7,6 +7,7 @@ import type { ParquetPageLimits } from '../read/limits.js';
 import { parseFileKey } from '../../encryption/keys.js';
 import { IcebergError } from '../../errors.js';
 import type { BufferRangeFile } from '../../io/file-io.js';
+import { parquetFooterLimit } from '../../io/read-limits.js';
 import { parseParquetFooter } from '../read/footer.js';
 import { readCompactStruct, wireStruct } from '../thrift.js';
 import {
@@ -35,6 +36,7 @@ export async function openModularParquetFooter(
   keyMetadata: Uint8Array,
   location: string,
   allowCtr = false,
+  maxFooterBytes?: number,
 ): Promise<
   (
     range: BufferRangeFile,
@@ -42,6 +44,7 @@ export async function openModularParquetFooter(
     pageLimits?: ParquetPageLimits,
   ) => ModularParquet
 > {
+  const footerLimit = parquetFooterLimit(maxFooterBytes);
   if (file.size < 12) {
     throw new IcebergError('CORRUPT_DATA', 'Truncated encrypted Parquet file');
   }
@@ -49,6 +52,7 @@ export async function openModularParquetFooter(
     await file.read(file.size - 8, 8),
     file.size,
     encryptedMagic,
+    footerLimit,
   );
   const contents = await file.read(start, file.size - start - 8);
   const crypto = reader(contents);
@@ -116,7 +120,9 @@ export async function openModularParquetFooter(
     context,
     moduleAAD(context, Module.Footer),
   );
-  const { metadata, statistics } = parseParquetFooter(footer, true);
+  const { metadata, statistics } = parseParquetFooter(
+    footer, true, footerLimit,
+  );
   return (range, inspectStatistics, pageLimits) =>
     modularParquetReader(
       { file: range, start, context, ctr: Boolean(ctr), pageLimits },

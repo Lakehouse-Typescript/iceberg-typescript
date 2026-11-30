@@ -34,7 +34,7 @@ async function prune(table, encryption, retainLast = 1) {
     retainLast,
     encryption,
   });
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   assert.equal(metadata.snapshots.length, retainLast);
   metadata.schemas = metadata.schemas.filter(
     (schema) => schema['schema-id'] === metadata['current-schema-id'],
@@ -330,7 +330,7 @@ test(
       olderThan: Number.MAX_SAFE_INTEGER,
       retainLast: 1,
     });
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     metadata.schemas = metadata.schemas.filter(
       (schema) => schema['schema-id'] !== 1,
     );

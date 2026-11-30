@@ -106,7 +106,7 @@ for (const formatVersion of [2, 3]) {
         files.push(await table.describeDataFile(path));
       }
       const [older, ordinary] = files;
-      const metadata = table.metadata;
+      const metadata = structuredClone(table.metadata);
       const unpartitioned = { 'spec-id': 0, fields: [] };
       const parent = selectSnapshot(metadata);
       const { snapshot } = await stageSnapshot(localFileIO, metadata, parent, {
@@ -296,7 +296,7 @@ test(
       olderThan: Number.MAX_SAFE_INTEGER,
       retainLast: 1,
     });
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     metadata.schemas = metadata.schemas.filter(
       (item) => item['schema-id'] === metadata['current-schema-id'],
     );

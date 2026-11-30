@@ -17,6 +17,7 @@ import { isStatisticsPath, tableStatisticsEntries }
   from '../metadata/statistics.js';
 import type { TableMetadata } from '../metadata/index.js';
 import { defaultPartitionSpec } from '../partition/spec.js';
+import { initialLastAssignedPartitionFieldId } from '../partition/field-ids.js';
 
 export function upgradeTableMetadata(
   base: TableMetadata,
@@ -53,7 +54,7 @@ export function upgradeTableMetadata(
     metadata['partition-specs'] ??= [spec];
     metadata['default-spec-id'] ??= spec['spec-id'];
     metadata['last-partition-id'] ??= Math.max(
-      999,
+      initialLastAssignedPartitionFieldId,
       ...specsFor(base).flatMap((item) =>
         item.fields.map((field) => field['field-id']),
       ),

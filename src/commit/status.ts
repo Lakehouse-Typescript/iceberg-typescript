@@ -3,18 +3,25 @@ import { IcebergError } from '../errors.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { propertyInt } from '../metadata/index.js';
 import { awaitWithSignal } from '../runtime/abort.js';
+import {
+  millisecondsPerMinute, millisecondsPerSecond,
+} from '../units/time.js';
 
 export function commitStatusPolicy(metadata: {
   properties?: Readonly<Record<string, string>> | undefined;
 }) {
   return {
     retries: propertyInt(metadata, 'commit.status-check.num-retries', 3),
-    minWaitMs: propertyInt(metadata, 'commit.status-check.min-wait-ms', 1000),
-    maxWaitMs: propertyInt(metadata, 'commit.status-check.max-wait-ms', 60_000),
+    minWaitMs: propertyInt(
+      metadata, 'commit.status-check.min-wait-ms', millisecondsPerSecond,
+    ),
+    maxWaitMs: propertyInt(
+      metadata, 'commit.status-check.max-wait-ms', millisecondsPerMinute,
+    ),
     timeoutMs: propertyInt(
       metadata,
       'commit.status-check.total-timeout-ms',
-      1_800_000,
+      30 * millisecondsPerMinute,
     ),
   };
 }

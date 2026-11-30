@@ -1,8 +1,9 @@
 import type { ContentFileDescriptor } from '../manifests/index.js';
 import type { WritableFileIO } from '../io/file-io.js';
 import type { PreparedAppend } from './types.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
-export const maxPendingLocalWriteBytes = 16 * 1024 * 1024;
+export const maxPendingLocalWriteBytes = 16 * bytesPerMebibyte;
 
 /**
  * Writes a sequence of encoded data files and records the ones that succeed, in

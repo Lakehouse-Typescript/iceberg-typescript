@@ -12,8 +12,9 @@ import { checkReadLimit } from '../io/read-limits.js';
 import { decompressSnappyBounded } from '../compression/snappy.js';
 import { decompressBzip2, decompressXz }
   from '../compression/avro-optional-codecs.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
-export const MAX_BLOCK_BYTES = 256 * 1024 * 1024;
+export const MAX_BLOCK_BYTES = 256 * bytesPerMebibyte;
 export type AvroCodec = 'null' | 'deflate' | 'snappy' | 'zstandard';
 export type AvroCompression = [codec: AvroCodec, level?: number | undefined];
 

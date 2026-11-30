@@ -2,6 +2,7 @@ import { withIcebergErrorCode, IcebergError } from '../errors.js';
 import { string } from '../metadata/values.js';
 import { utf8Length } from '../values/utf8-length.js';
 import { copyNullBits, countByteBits, validBitmap } from './validity-bitmap.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
 export interface PackedUtf8 {
   length: number;
@@ -85,7 +86,9 @@ export function packUtf8(
   }
   // Bound the temporary string for batches with large values.
   const joined =
-    units <= 4 * 1024 * 1024 ? utf8Encoder.encode(strings.join('')) : undefined;
+    units <= 4 * bytesPerMebibyte
+      ? utf8Encoder.encode(strings.join(''))
+      : undefined;
   if (joined?.length === units) {
     return { ...shape, valueOffsets, data: joined };
   }

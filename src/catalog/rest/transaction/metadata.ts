@@ -35,6 +35,9 @@ import { snapshotRef } from '../../../table/snapshot-refs.js';
 import type { SnapshotWriteOptions } from '../../../write/control.js';
 import { rowOrdering } from '../../../write/sort.js';
 import { defaultPartitionSpec } from '../../../write/index.js';
+import {
+  initialLastAssignedPartitionFieldId,
+} from '../../../partition/field-ids.js';
 
 export interface RestDraftOptions {
   mode?: { kind: 'create' } | { kind: 'replace'; state: TableMetadata };
@@ -88,7 +91,7 @@ export class RestDraftMetadata {
     private readonly uuid: string,
     mode: RestDraftOptions['mode'],
   ) {
-    this.state = base;
+    this.state = structuredClone(base);
     this.requiresSpecRepair = needsCatalogSpecRepair(base);
     if (mode?.kind === 'create') {
       this.initializeTable();
@@ -185,7 +188,7 @@ export class RestDraftMetadata {
       this.lastAssignedPartitionId =
         base['last-partition-id'] ??
         Math.max(
-          999,
+          initialLastAssignedPartitionFieldId,
           ...specs.flatMap((item) =>
             item.fields.map((field) => field['field-id']),
           ),

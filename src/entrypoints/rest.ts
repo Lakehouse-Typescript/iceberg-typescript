@@ -6,6 +6,7 @@ export {
   RestCommitUnknownError,
 } from '../catalog/rest/catalog.js';
 export { RestOAuth2Error } from '../catalog/rest/oauth2-session.js';
+export { TableScan } from '../scan/builder.js';
 export type { RestOAuth2Options } from '../catalog/rest/oauth2-session.js';
 export type { ListTablesOptions, Namespace, TableIdentifier }
   from '../catalog/types.js';
@@ -14,6 +15,8 @@ export type {
   RestTransaction,
 } from '../catalog/rest/transaction/index.js';
 export type {
+  RestBatchScanOptions,
+  RestCountRowsOptions,
   RestFileScanTask,
   RestIncrementalAppendOptions,
   RestScanFile,

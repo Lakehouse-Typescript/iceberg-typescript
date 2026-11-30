@@ -1,3 +1,4 @@
+import type { Row } from '../../rows/index.js';
 import type { FileIO } from '../../io/file-io.js';
 import type {
   Field, IcebergType, PartitionSpec, Schema, SortOrder, TableMetadata,
@@ -348,7 +349,7 @@ function sortOrderCheck(
     return;
   }
   let previous: readonly unknown[] | undefined;
-  return (row: Record<string, unknown>): void => {
+  return (row: Row): void => {
     const key = ordering.key(row);
     if (previous && ordering.compare(previous, key) > 0) {
       throw new IcebergError(

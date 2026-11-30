@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import { WRITE_TARGET_FILE_SIZE } from '../table/properties.js';
 import { randomUUID } from 'node:crypto';
 import { dataLocation, partitionDirectory } from '../io/data-location.js';
@@ -207,7 +208,7 @@ export class BufferedFileWriter {
 
   private async writeEncryptedOrc(
     partition: Partition,
-    rows: Record<string, unknown>[],
+    rows: Row[],
   ): Promise<void> {
     const ends = [rows.length];
     let start = 0;

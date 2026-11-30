@@ -13,6 +13,7 @@ import { parquetListElement } from '../schema.js';
 import type { ColumnData } from '../types.js';
 import type { PackedUtf8List } from '../../rows/batches.js';
 import { validBitmap } from '../../rows/validity-bitmap.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
 export function packedUtf8ListElement(
   field: ParquetNestedField,
@@ -138,7 +139,7 @@ export function packParquetUtf8List(
   { rowStart, rowEnd, pages }: ParquetLevelSegment,
 ): ColumnData | undefined {
   const length = rowEnd - rowStart;
-  const budget = 16 * 1024 * 1024;
+  const budget = 16 * bytesPerMebibyte;
   if (length > budget / 4) {
     return;
   }

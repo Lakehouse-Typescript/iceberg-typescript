@@ -16,6 +16,11 @@ import { array, integer, INT_MAX, object, string }
   from '../metadata/values.js';
 import { avroManifestSpecId } from './avro/partition-layout.js';
 import { readSnapshotManifestList } from './snapshot-manifests.js';
+import {
+  initialLastAssignedPartitionFieldId,
+  legacyPartitionFieldIdStart,
+} from '../partition/field-ids.js';
+import { bytesPerKibibyte } from '../units/bytes.js';
 
 const recoveredCatalogRepairs = new WeakSet<TableMetadata>();
 
@@ -41,7 +46,7 @@ async function readSpec(io: FileIO, path: string, listed?: {
   id: number;
   length: bigint;
 }): Promise<{ id: number | undefined; fields: PartitionField[] }> {
-  const prefixBytes = 16 * 1024;
+  const prefixBytes = 16 * bytesPerKibibyte;
   const file = listed && listed.length > BigInt(prefixBytes)
     ? await openRangeFile(io, path, listed.length)
     : undefined;
@@ -78,7 +83,10 @@ async function readSpec(io: FileIO, path: string, listed?: {
     const field = object(value, 'manifest partition field');
     return {
       name: string(field.name, 'partition field name'),
-      'field-id': integer(field['field-id'] ?? 1000 + index, 'field-id'),
+      'field-id': integer(
+        field['field-id'] ?? legacyPartitionFieldIdStart + index,
+        'field-id',
+      ),
       'source-id': integer(field['source-id'], 'source-id'),
       transform: string(field.transform, 'partition transform'),
     };
@@ -179,7 +187,10 @@ function recoverSpecs(
   }
   const selected = defaultId ?? resolve(defaultFields);
   const specs = [...byId.values()].sort((a, b) => a['spec-id'] - b['spec-id']);
-  let last = Math.max(999, table['last-partition-id'] ?? 999);
+  let last = Math.max(
+    initialLastAssignedPartitionFieldId,
+    table['last-partition-id'] ?? initialLastAssignedPartitionFieldId,
+  );
   for (const { fields } of specs) {
     for (const field of fields) {
       last = Math.max(last, field['field-id']);

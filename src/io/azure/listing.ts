@@ -8,6 +8,8 @@ import { AzureFileIOError } from './request-error.js';
 import { IcebergError } from '../../errors.js';
 import type { azureSender } from './request.js';
 
+const azureListPageSize = 1000;
+
 export function azureListingOperations(
   send: ReturnType<typeof azureSender>,
 ): ObjectStoreListingOperations {
@@ -21,7 +23,7 @@ export function azureListingOperations(
           restype: 'container',
           comp: 'list',
           prefix,
-          maxresults: '1000',
+          maxresults: String(azureListPageSize),
         });
         if (marker) {
           query.set('marker', marker);

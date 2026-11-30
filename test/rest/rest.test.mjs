@@ -2149,6 +2149,37 @@ test('REST treats commit HTTP 408 as an unknown outcome', async () => {
   });
 });
 
+test('REST preserves the HTTP status when a non-OK commit body is aborted', async () => {
+  const reading = Promise.withResolvers();
+  const controller = new AbortController();
+  const transport = new RestTransport(
+    new URL('http://catalog.invalid'),
+    {
+      fetch: async () => new Response(
+        new ReadableStream({
+          pull() {
+            reading.resolve();
+          },
+        }),
+        { status: 503 },
+      ),
+    },
+  );
+  const pending = transport.request(
+    'POST', '/table', {}, undefined,
+    { commit: true, signal: controller.signal },
+  );
+  await reading.promise;
+  controller.abort(new Error('stop reading error body'));
+  await assert.rejects(
+    pending,
+    (error) =>
+      error instanceof RestCommitUnknownError &&
+      error.cause instanceof RestCatalogError &&
+      error.cause.status === 503,
+  );
+});
+
 test(
   'REST retries keyed mutations with the same key and body on transient errors',
   { timeout: 12000 },
@@ -2194,7 +2225,7 @@ test(
 );
 
 test(
-  'REST preserves the original error when a retry falls outside the key lifetime or request timeout',
+  'REST reports an unknown outcome when a commit retry falls outside its key lifetime or timeout',
   async () => {
     for (const [lifetime, timeoutMs, retries] of [
       ['PT1S', 10000, '5'],
@@ -2218,10 +2249,14 @@ test(
           );
         },
       });
-      await assert.rejects(catalog.createNamespace(['sales']), {
-        status: 503,
-        message: 'Unavailable',
-      });
+      await assert.rejects(
+        catalog.createNamespace(['sales']),
+        (error) =>
+          error instanceof RestCommitUnknownError &&
+          error.cause instanceof RestCatalogError &&
+          error.cause.status === 503 &&
+          error.cause.message === 'Unavailable',
+      );
       assert.equal(attempts, 1);
     }
   },

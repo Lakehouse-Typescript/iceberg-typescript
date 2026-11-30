@@ -9,8 +9,10 @@ import type {
   readAheadBufferBudget, ReadAheadBufferBudget,
   readAheadDemand, ReadAheadDemand,
 } from './read-ahead-budget.js';
+import type { Row } from '../rows/index.js';
+import { bytesPerKibibyte } from '../units/bytes.js';
 
-export const smallParquetRangeBytes = 16 * 1024;
+export const smallParquetRangeBytes = 16 * bytesPerKibibyte;
 
 export type StoredFieldType = (
   path: readonly number[],
@@ -83,7 +85,7 @@ interface ParquetPruningOptions {
   };
   parquetFilter?: {
     field: Field;
-    matches(row: Record<string, unknown>): boolean;
+    matches(row: Row): boolean;
   };
   /** An Arrow range filter evaluates every row the reader returns. */
   parquetFilterDecodedIntegers?: true;

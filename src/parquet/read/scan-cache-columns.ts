@@ -4,9 +4,10 @@ import { packBinaryValues } from '../../io/binary-read-cache.js';
 import type { PackedBinaryValues } from '../../io/binary-read-cache.js';
 import { isArray } from '../../metadata/index.js';
 import type { ColumnData } from '../types.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
-export const parquetCacheBudget = 32 * 1024 * 1024;
-const parquetBinaryCacheBudget = 2 * 1024 * 1024;
+export const parquetCacheBudget = 32 * bytesPerMebibyte;
+const parquetBinaryCacheBudget = 2 * bytesPerMebibyte;
 
 export interface CachedBinaryPage extends PackedBinaryValues {
   readonly columnName: string;

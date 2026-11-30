@@ -2,9 +2,6 @@ import { assertNoReadRestrictions } from '../catalog/restriction-shape.js';
 import {
   collectDataFiles, prepareFileAppend,
 } from '../../../write/append/file-import.js';
-import {
-  collectManifestPaths, prepareManifestAppend,
-} from '../../../write/append/manifest-import.js';
 import type {
   AppendFilesOptions, DataFiles, ManifestPaths,
 } from '../../../write/append/index.js';
@@ -31,17 +28,19 @@ import type { FileIO, WritableFileIO } from '../../../io/file-io.js';
 import { IcebergTable } from '../../../table/iceberg-table.js';
 import { stringifyIcebergJson } from '../../../metadata/index.js';
 import type {
-  PartitionFieldInput, Schema, SortField,
-  UpgradeFormatVersion,
+  PartitionFieldInput, Schema, SortField, UpgradeFormatVersion,
 } from '../../../metadata/index.js';
 import { prepareMerge, type MergeOptions } from '../../../write/merge/index.js';
 import { prepareFileOverwrite, type OverwriteFilesOptions }
   from '../../../write/overwrite-files.js';
 import type { Predicate } from '../../../predicate/index.js';
 import type { RestTableResponse } from '../types.js';
-import {
-  planManifestRewrite, type RewriteManifestsOptions,
+import type {
+  RewriteManifestsOptions,
 } from '../../../maintenance/rewrite-manifests.js';
+import {
+  appendDraftManifests, finalizeRestV4Upgrade, rewriteDraftManifests,
+} from './operations.js';
 import {
   preparePositionDeleteRewrite, type RewritePositionDeleteFilesOptions,
 } from '../../../maintenance/rewrite-position-deletes.js';
@@ -247,25 +246,7 @@ export class RestTransactionDraft<
     options: AppendFilesOptions = {},
   ): Promise<void> {
     const settings = { ...options };
-    await this.writeOperation(settings, async (io, table, parent) => {
-      const paths = await collectManifestPaths(data, settings.signal);
-      if (!paths.length) {
-        return;
-      }
-      const planned = await prepareManifestAppend(
-        io,
-        table,
-        parent,
-        paths,
-        settings,
-      );
-      return {
-        ...planned,
-        removed: [],
-        created: [],
-        stageOnly: settings.stageOnly === true,
-      };
-    });
+    await appendDraftManifests(this.maintenanceDraft(), data, settings);
   }
 
   async replacePartitions(
@@ -423,18 +404,34 @@ export class RestTransactionDraft<
 
   async rewriteManifests(options: RewriteManifestsOptions = {}): Promise<void> {
     const settings = { ...options };
-    await this.writeOperation(settings, async (io, table, parent) => {
-      const rewrite = await planManifestRewrite(io, table, parent, settings);
-      return (
-        rewrite && {
-          groups: [],
-          removed: [],
-          created: [],
-          summary: rewrite.summary,
-          rewrite,
-        }
-      );
-    });
+    await rewriteDraftManifests(this.maintenanceDraft(), settings);
+  }
+
+  async finalizeV4Upgrade(options: DeleteOptions = {}): Promise<void> {
+    const operationStart = this.operations.length;
+    const settings = { ...options };
+    this.assertReady();
+    await finalizeRestV4Upgrade(this.maintenanceDraft(), settings);
+    if (!this.recordOperations) {
+      return;
+    }
+    this.operations.splice(operationStart);
+    this.operations.push((draft) => draft.finalizeV4Upgrade(settings));
+  }
+
+  private maintenanceDraft() {
+    return {
+      table: () => this.table,
+      io: this.io,
+      writable: this.files !== undefined,
+      guarded: this.options.metadataLocationGuard === true,
+      convertEqualityDeletes: (options: DeleteOptions) =>
+        this.convertEqualityDeletes(options),
+      rewritePositionDeleteFiles: (options: DeleteOptions) =>
+        this.rewritePositionDeleteFiles(options),
+      writeOperation: (options: DeleteOptions, prepare: PrepareDraftWrite) =>
+        this.writeOperation(options, prepare),
+    };
   }
 
   private async writeOperation(

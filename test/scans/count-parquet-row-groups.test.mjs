@@ -323,6 +323,7 @@ test(
         { id: 2, name: 'key', type: 'int', required: true },
         { id: 3, name: 'optional', type: 'int', required: false },
         { id: 4, name: 'large', type: 'long', required: true },
+        { id: 5, name: 'optionalLarge', type: 'long', required: false },
       ],
     };
     const offset = 9_007_199_254_740_993n;
@@ -331,6 +332,7 @@ test(
       key: id < 8 ? -0x80000000 : id - 14,
       optional: id % 3 ? id - 14 : null,
       large: offset + BigInt(id - 14),
+      optionalLarge: id % 3 ? offset + BigInt(id - 14) : null,
     }));
     let table = await (
       await LocalTable.create(dir, definition, {
@@ -370,6 +372,7 @@ test(
       ['key', values],
       ['optional', values],
       ['large', longValues],
+      ['optionalLarge', longValues],
       ['key', denseValues],
     ]) {
       const members = new Set(literals);

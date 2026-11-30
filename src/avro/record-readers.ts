@@ -6,6 +6,7 @@ import { runtimeCodeGeneration } from '../runtime/codegen.js';
 
 export type AvroRowReader<Cursor extends WireCursor = WireCursor> =
   (source: Cursor) => Record<string, unknown>;
+export type AvroRecordReuseSlot = 'outerRecord' | 'innerRecord';
 type AvroRowBuilder = <Cursor extends WireCursor>(
   readers: readonly ((source: Cursor) => unknown)[],
 ) => AvroRowReader<Cursor>;
@@ -16,6 +17,7 @@ export function bindRowReader<Cursor extends WireCursor>(
   plan: readonly {
     index: number | undefined; read: (source: Cursor) => unknown;
   }[],
+  reuse?: AvroRecordReuseSlot,
 ): AvroRowReader<Cursor> | undefined {
   if (!runtimeCodeGeneration) {
     return;
@@ -24,6 +26,7 @@ export function bindRowReader<Cursor extends WireCursor>(
     return;
   }
   const key = JSON.stringify([
+    reuse,
     names,
     plan.map(({ index, read }) => [index, read === readInt]),
   ]);
@@ -44,19 +47,21 @@ export function bindRowReader<Cursor extends WireCursor>(
       );
     }
     // Read in wire order and then create the record in projection order.
-    const fields = names.map(
-      (name, index) => '[' + JSON.stringify(name) + ']:value' + index,
-    );
+    const properties = names.map((name) => '[' + JSON.stringify(name) + ']');
+    const row = reuse === undefined
+      ? 'return {' + properties.map(
+        (property, index) => property + ':value' + index,
+      ).join(',') + '};'
+      : 'const row = source.' + reuse + ' ??= {' +
+        properties.map((property) => property + ':undefined').join(',') + '};' +
+        properties.map((property, index) =>
+          'row' + property + '=value' + index + ';',
+        ).join('') + 'return row;';
     let builder: AvroRowBuilder | undefined;
     try {
       const generate = new Function(
         'readers',
-        bindings.join('') +
-          'return source => {' +
-          reads.join('') +
-          'return {' +
-          fields.join(',') +
-          '};};',
+        bindings.join('') + 'return source => {' + reads.join('') + row + '};',
       );
       builder = (readers) => {
         const read: unknown = generate(readers);

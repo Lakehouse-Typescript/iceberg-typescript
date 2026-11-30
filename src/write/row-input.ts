@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import { types } from 'node:util';
 import { isArray, isRecord } from '../metadata/index.js';
 import type { Rows } from './types.js';
@@ -17,7 +18,7 @@ export function isStandardRowArray(
   );
 }
 
-export function isImmediateRow(row: unknown): row is Record<string, unknown> {
+export function isImmediateRow(row: unknown): row is Row {
   if (
     row === null ||
     typeof row !== 'object' ||

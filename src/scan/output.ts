@@ -1,4 +1,5 @@
 import { scanRowBatch } from '../rows/batches.js';
+import type { Row } from '../rows/index.js';
 import type {
   ColumnExclusions,
   RowBatch,
@@ -26,7 +27,7 @@ export { projectedFields, projectRow } from './projection.js';
 
 export interface ScanOutput<T, Task extends ScanSourceTask = ScanSourceTask> {
   row(
-    row: Record<string, unknown>,
+    row: Row,
     task: Task,
     position: bigint,
   ): T | undefined;
@@ -35,10 +36,10 @@ export interface ScanOutput<T, Task extends ScanSourceTask = ScanSourceTask> {
     cancellable?: true;
     rewriteColumns?: true;
     map?(
-      row: Record<string, unknown>,
+      row: Row,
       task: Task,
       position: bigint,
-    ): Record<string, unknown> | undefined;
+    ): Row | undefined;
     wrap(batch: RowBatch): T;
   };
   countFile?(rowCount: bigint): void;
@@ -62,7 +63,7 @@ export type ScanOutputInput<T, Task extends ScanSourceTask> =
     ScanOutput<T, Task>, 'countFile' | 'finishTask' | 'positioned'
   >>);
 
-export const rowScanOutput: ScanOutput<Record<string, unknown>> = {
+export const rowScanOutput: ScanOutput<Row> = {
   row: (row) => row,
 };
 
@@ -83,7 +84,7 @@ export function columnScanOutput(
   useNativeColumns: true,
 ): ColumnScanOutput<NativeColumnBatch>;
 export function columnScanOutput(
-  batchSize = 4096,
+  batchSize = 16_384,
   signal?: AbortSignal,
   limit?: LongLike,
   useNativeColumns?: boolean,

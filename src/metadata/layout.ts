@@ -1,4 +1,5 @@
 import { IcebergError, invalidMetadata } from '../errors.js';
+import { legacyPartitionFieldIdStart } from '../partition/field-ids.js';
 import { fieldPath, schemaMembers } from './fields.js';
 import {
   isKnownTransform, maxIntTruncateWidthWithoutOverflow,
@@ -151,7 +152,7 @@ export function specsFor(metadata: TableMetadata): PartitionSpec[] {
         'spec-id': metadata['default-spec-id'] ?? 0,
         fields: (metadata['partition-spec'] ?? []).map((field, i) => ({
           ...field,
-          'field-id': field['field-id'] ?? 1000 + i,
+          'field-id': field['field-id'] ?? legacyPartitionFieldIdStart + i,
         })),
       },
     ]
@@ -170,7 +171,7 @@ export function legacyPartitionFieldsKey(fields: readonly unknown[]): string {
     return [
       field.name,
       field['source-id'],
-      field['field-id'] ?? 1000 + index,
+      field['field-id'] ?? legacyPartitionFieldIdStart + index,
       partitionTransformKey(string(field.transform, 'partition transform')),
     ];
   }));
@@ -234,12 +235,12 @@ function checkPartitionFields(
     if (version === 1 && id == null) {
       recovered++;
       if (!legacy) {
-        id = field['field-id'] = 1000 + index;
+        id = field['field-id'] = legacyPartitionFieldIdStart + index;
       }
     }
     const assigned =
       legacy && id === undefined
-        ? 1000 + index
+        ? legacyPartitionFieldIdStart + index
         : parseId(id, 'partition field ID');
     if (ids.has(assigned)) {
       invalidMetadata(

@@ -6,7 +6,7 @@ import type { AvroRecordSkip, AvroRowReader }
 import { avroNativeBatchReader } from './native-batches.js';
 import type { AvroNativeBatchReader } from './native-batches.js';
 import { branchType } from './schema.js';
-import { readInt, RootTextCapture, WireCursor }
+import { decodeAvroBoolean, readInt, RootTextCapture, WireCursor }
   from './wire-cursor.js';
 import type { AvroCachedText, Decoder } from './wire-cursor.js';
 import type { NativeColumnPart } from '../rows/batches.js';
@@ -49,7 +49,7 @@ export interface AvroValueCursor {
 
 const readLong: Decoder = (input) => input.long();
 const skipLong: Decoder = (input) => input.skipLong();
-const readBoolean: Decoder = (input) => input.byte() !== 0;
+const readBoolean: Decoder = (input) => decodeAvroBoolean(input.byte());
 const readFloat: Decoder = (input) => input.float();
 const skipFloat: Decoder = (input) => input.skip(4);
 const readDouble: Decoder = (input) => input.double();

@@ -24,7 +24,7 @@ import {
   specsFor,
   storedSnapshotRef,
 } from '../metadata/index.js';
-import type { LongLike, PartitionSpec, TableMetadata }
+import type { DeepReadonly, LongLike, PartitionSpec, TableMetadata }
   from '../metadata/index.js';
 import type { OrcKeyOptions } from '../orc/read/encryption.js';
 import type { Predicate } from '../predicate/index.js';
@@ -35,6 +35,7 @@ import type {
 } from './rewrite-file-groups.js';
 import { targetFileSize } from '../write/rolling-writer.js';
 import { iterateScanRows, writeRowsFromScan } from '../rows/batches.js';
+import type { Row } from '../rows/index.js';
 import type { FileIO, WritableFileIO } from '../io/file-io.js';
 import type { ScanOptions } from '../scan/options.js';
 import { dataPruning } from '../scan/planning/manifest-pruning.js';
@@ -83,7 +84,7 @@ export interface PartialCompactionOptions {
 
 export interface CompactOptions
   extends Omit<AppendOptions, 'stageOnly' | 'wapId'>, CompactionLayoutOptions {
-  /** Retry by planning against the refreshed table. Defaults to zero. */
+  /** Rebase retries reuse prepared outputs. Defaults to zero. */
   retries?: number;
   paths?: readonly string[];
   selection?: CompactionSelection;
@@ -107,7 +108,7 @@ export interface CompactionPlan {
 }
 
 function compactionSnapshot(
-  table: TableMetadata,
+  table: DeepReadonly<TableMetadata>,
   branch: string,
 ): bigint | null {
   if (
@@ -440,7 +441,7 @@ async function clusteredRows(
   signal?: AbortSignal,
 ) {
   const records: {
-    row: Record<string, unknown>;
+    row: Row;
     key: Buffer;
     partition: string;
   }[] = [];

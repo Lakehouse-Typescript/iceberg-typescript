@@ -1,5 +1,5 @@
+import type { ReadRowField, Row } from '../../rows/index.js';
 import { mainBranch } from '../../metadata/values.js';
-import type { ReadRowField } from '../../rows/index.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import { IcebergError } from '../../errors.js';
 import { randomUUID } from 'node:crypto';
@@ -64,10 +64,10 @@ export interface EqualityDeleteOptions extends RowDeleteOptions {
 
 function deleteRow(
   fields: Field[],
-  row: Record<string, unknown>,
+  row: Row,
   allowExtraFields: boolean,
   read: ReadRowField,
-): Record<string, unknown> {
+): Row {
   if (!allowExtraFields) {
     for (const name of Object.keys(row)) {
       if (!fields.some((field) => field.name === name)) {
@@ -139,7 +139,7 @@ function selectEqualitySpec(
 
 function equalityFieldReader() {
   // Route the delete and write its key using the same field values.
-  const readFields = new Map<Record<string, unknown>, Map<string, unknown>>();
+  const readFields = new Map<Row, Map<string, unknown>>();
   const read: ReadRowField = (record, name) => {
     let fields = readFields.get(record);
     if (!fields) {
@@ -240,7 +240,7 @@ async function writeEqualityGroups(
   const target = targetFileSize(table.properties, true);
   const groups = new Map<
     string,
-    { partition: Partition; keys: Record<string, unknown>[] }
+    { partition: Partition; keys: Row[] }
   >();
   const files: ContentFileDescriptor[] = [];
   const order = table['sort-orders']?.find(

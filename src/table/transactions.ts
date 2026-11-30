@@ -13,6 +13,7 @@ import { WriteControl } from '../write/control.js';
 import { metastoreDirectory } from '../catalog/sql/location.js';
 import type { WriteOptions } from '../write/control.js';
 import type { LocalTable } from './local-table.js';
+import { metadataState } from './iceberg-table.js';
 import { LocalTableStorage } from './storage.js';
 import {
   metadataHistory,
@@ -37,7 +38,7 @@ export abstract class LocalTableTransactions extends LocalTableStorage {
         'Nested local transactions are unsupported',
       );
     }
-    const base = self.metadata;
+    const base = structuredClone(self[metadataState]);
     const transaction = new LocalTransactionState(self, files);
     const start = this.createLocalTable(
       state
@@ -61,7 +62,7 @@ export abstract class LocalTableTransactions extends LocalTableStorage {
         if (!state && !creating && transaction.current === start) {
           return;
         }
-        const result = transaction.current.metadata;
+        const result = structuredClone(transaction.current[metadataState]);
         const now = Date.now();
         const updated = result['last-updated-ms'];
         const time = updated > now ? updated : now;

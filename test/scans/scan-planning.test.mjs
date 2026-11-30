@@ -56,6 +56,84 @@ const schema = {
   fields: [{ id: 1, name: 'id', type: 'long', required: true }],
 };
 
+test('closing a v3 Arrow scan cancels its first HTTP manifest read', async (t) => {
+  const { scanArrow } = await import('iceberg-typescript/arrow');
+  const directory = await mkdtemp(join(tmpdir(), 'iceberg-arrow-manifest-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const empty = await LocalTable.create(directory, schema, {
+    formatVersion: 3,
+  });
+  const table = await empty.append([{ id: 1n }]);
+  const list = selectSnapshot(table.metadata)['manifest-list'];
+  const manifest = Promise.withResolvers();
+  const requests = [];
+  const io = createHttpFileIO({
+    retries: 0,
+    resolve(location) {
+      return new URL(encodeURIComponent(location), 'https://fixture.invalid');
+    },
+    async fetch(url, { signal }) {
+      const location = decodeURIComponent(url.pathname.slice(1));
+      requests.push(location);
+      if (location === list) {
+        return new Response(await readFile(new URL(location)));
+      }
+      manifest.resolve(signal);
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), {
+          once: true,
+        });
+      });
+    },
+  });
+  const remote = IcebergTable.fromMetadataJson(
+    stringifyIcebergJson(table.metadata), table.metadataLocation, io,
+  );
+  const scan = scanArrow(remote, { columns: ['id'], limit: 1 });
+  const result = assert.rejects(scan.next(), { name: 'AbortError' });
+  const signal = await manifest.promise;
+  await scan.return();
+  await result;
+  assert.equal(signal.aborted, true);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0], list);
+});
+
+test('invalid HTTP predicates cancel early manifest-list reads', async (t) => {
+  const { scanArrow } = await import('iceberg-typescript/arrow');
+  const directory = await mkdtemp(join(tmpdir(), 'iceberg-invalid-plan-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const empty = await LocalTable.create(directory, schema, {
+    formatVersion: 3,
+  });
+  const table = await empty.append([{ id: 1n }]);
+  let signal;
+  const io = createHttpFileIO({
+    retries: 0,
+    resolve() {
+      return new URL('https://fixture.invalid/manifest-list.avro');
+    },
+    async fetch(_, request) {
+      signal = request.signal;
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), {
+          once: true,
+        });
+      });
+    },
+  });
+  const remote = IcebergTable.fromMetadataJson(
+    stringifyIcebergJson(table.metadata), table.metadataLocation, io,
+  );
+  const where = { op: 'eq', column: 'missing', value: 1 };
+  await assert.rejects(remote.planFiles({ where }), /Unknown filter column/u);
+  assert.equal(signal?.aborted, true);
+  signal = undefined;
+  const scan = scanArrow(remote, { where, columns: ['id'] });
+  await assert.rejects(scan.next(), /Unknown filter column/u);
+  assert.equal(signal?.aborted, true);
+});
+
 test('an HTTP v2 table handle reuses a successfully read manifest list',
   async (t) => {
     const directory = await mkdtemp(join(tmpdir(), 'iceberg-manifest-list-'));
@@ -140,6 +218,8 @@ for (const formatVersion of [2, 3]) {
       assert.deepEqual(files.map(({ file }) => file.partition.part), [-1]);
       assert.equal(files[0].residual, undefined);
       assert.deepEqual([...files[0].file.valueCounts], [[1, 1n]]);
+      const scan = { where, caseSensitive: false, columns: ['id'] };
+      assert.deepEqual(await Array.fromAsync(table.scan(scan)), [{ id: 1n }]);
       const atMax = await table.planFiles({
         where: { op: 'eq', column: 'region', value: 0x7fff_ffff },
       });
@@ -155,11 +235,85 @@ for (const formatVersion of [2, 3]) {
       assert.equal(evolved.length, 2);
       const unpartitioned = evolved.find(({ specId }) => specId !== 0);
       assert.deepEqual(unpartitioned.residual, where);
+      const matched = await Array.fromAsync(table.scan(scan), ({ id }) => id);
+      assert.deepEqual(matched.sort(), [1n, 5n]);
     });
 }
 
+test('keeps v2 manifests with omitted partition bounds', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-omitted-bounds-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const field = { id: 1, name: 'p', type: 'int', required: false };
+  const partitionSpec = {
+    'spec-id': 0,
+    fields: [{
+      'source-id': 1, 'field-id': 1000, name: 'part', transform: 'identity',
+    }],
+  };
+  const where = [
+    { op: 'eq', column: 'p', value: 7 },
+    { op: 'in', column: 'p', values: [7, 8] },
+    { op: 'not-null', column: 'p' },
+    { op: 'and', predicates: [
+      { op: 'gte', column: 'p', value: 7 },
+      { op: 'lt', column: 'p', value: 8 },
+    ] },
+  ];
+  const listPath = (table) =>
+    new URL(selectSnapshot(table.metadata)['manifest-list']);
+
+  for (const omitted of [[], ['lower_bound'], ['lower_bound', 'upper_bound']]) {
+    const dir = join(root, String(omitted.length));
+    let table = await LocalTable.create(dir, { ...schema, fields: [field] }, {
+      formatVersion: 2, partitionSpec,
+    });
+    table = await table.append(omitted.length ? [{ p: 7 }, { p: null }] :
+      [{ p: null }]);
+    const path = listPath(table);
+    const original = await readFile(path);
+    const [manifest] = readManifestList(original);
+    const expected = omitted.length ? [{ p: 7 }] : [];
+    if (omitted.length) {
+      const decoded = decodeInternalAvro(original);
+      const writerSchema = structuredClone(decoded.schema);
+      const partitionField = writerSchema.fields.find(
+        ({ name }) => name === 'partitions',
+      );
+      const summary = partitionField.type.find(({ type }) =>
+        type === 'array',
+      ).items;
+      summary.fields = summary.fields.filter(({ name }) =>
+        !omitted.includes(name),
+      );
+      const header = Object.fromEntries(Object.entries(decoded.metadata)
+        .filter(([key]) => !key.startsWith('avro.'))
+        .map(([key, value]) => [key, value.toString('utf8')]));
+      await writeFile(path, encodeAvro(
+        writerSchema, [...decoded.records], header,
+      ));
+      table = await LocalTable.open(dir);
+    }
+    for (const predicate of where) {
+      const options = { where: predicate };
+      const files = await table.planFiles(options);
+      assert.deepEqual(files.map(({ file }) => file.partition.part),
+        expected.map(({ p }) => p));
+      assert.deepEqual(await Array.fromAsync(table.scan(options)), expected);
+    }
+
+    table = await table.append([{ p: 9 }]);
+    const rewritten = readManifestList(await readFile(listPath(table)))
+      .find((entry) => entry.path === manifest.path);
+    assert.ok(rewritten);
+    assert.deepEqual(rewritten.partitions, omitted.length
+      ? null : manifest.partitions);
+    assert.deepEqual(await Array.fromAsync(table.scan({ where: where[0] })),
+      expected);
+  }
+});
+
 async function replaceManifest(table, rewrite) {
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   const snapshot = selectSnapshot(metadata);
   const list = new URL(snapshot['manifest-list']);
   const [manifest] = readManifestList(await readFile(list));
@@ -364,6 +518,15 @@ test('keeps repeated projected metrics independent across files', async (t) => {
   assert.deepEqual(third.lowerBounds.get(1), first.lowerBounds.get(1));
   assert.equal(third.valueCounts.get(1), 1n);
   assert.throws(() => { third.valueCounts = new Map(); }, TypeError);
+  const narrow = await written.planFiles({
+    statsFields: [fields[0].name, fields[1].name],
+  });
+  const [left, right, last] = narrow.map(({ file }) => file);
+  assert.deepEqual([...last.lowerBounds.keys()], [1, 2]);
+  right.lowerBounds.get(1).fill(0);
+  right.valueCounts.set(1, 99n);
+  assert.deepEqual(last.lowerBounds, left.lowerBounds);
+  assert.equal(last.valueCounts.get(1), 1n);
   await assert.rejects(written.planFiles({
     ...options, readLimits: { avroCollectionItems: 4 },
   }), { icebergCode: 'DATA_SIZE_LIMIT' });
@@ -1472,6 +1635,20 @@ test(
         .scan({}, [withVector({ referencedDataFile: tasks[1].file.path })])
         .next(),
       /does not reference data file/,
+    );
+
+    const columns = { columns: ['id'] };
+    for (let round = 0; round < 4; round++) {
+      const batches = await Array.fromAsync(deleted.scanColumns(columns));
+      assert.deepEqual(batches.flatMap((batch) => batch.columns.id), expected);
+    }
+    const puffinPath = new URL(first.path);
+    const damaged = await readFile(puffinPath);
+    damaged[Number(first.contentOffset + first.contentSize - 1n)] ^= 1;
+    await writeFile(puffinPath, damaged);
+    await assert.rejects(
+      Array.fromAsync(deleted.scanColumns(columns)),
+      /Invalid deletion vector checksum/,
     );
   },
 );
@@ -3039,7 +3216,7 @@ test(
         olderThan: Date.now() + 1000,
         encryption,
       });
-      const metadata = table.metadata;
+      const metadata = structuredClone(table.metadata);
       assert.equal(metadata.snapshots.length, 1);
       metadata.schemas = metadata.schemas.filter(
         (item) => item['schema-id'] === metadata['current-schema-id'],
@@ -3805,7 +3982,7 @@ test(
       ]);
       assert.equal(await table.countRows(), 1n);
 
-      const metadata = table.metadata;
+      const metadata = structuredClone(table.metadata);
       const [originalSpec, newSpec] = metadata['partition-specs'];
       const snapshot = selectSnapshot(metadata);
       const listPath = new URL(snapshot['manifest-list']);
@@ -3988,7 +4165,7 @@ test(
     table = await table.deletePositions([
       { path: latest.file.path, position: 0n },
     ]);
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const manifests = await loadSnapshotManifests(
       localFileIO,
       selectSnapshot(metadata),
@@ -4069,7 +4246,7 @@ test(
     table = await table.deletePositions([
       { path: first.file.path, position: 0n },
     ]);
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const manifests = await loadSnapshotManifests(
       localFileIO,
       selectSnapshot(metadata),
@@ -4126,7 +4303,7 @@ test(
   { timeout: 10000 },
   async (t) => {
     const table = await createTable(t, 2);
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const manifests = await loadSnapshotManifests(
       localFileIO,
       selectSnapshot(metadata),
@@ -4172,7 +4349,7 @@ test(
   { timeout: 10000 },
   async (t) => {
     const table = await createTable(t, 2);
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const list = selectSnapshot(metadata)['manifest-list'];
     const entered = Promise.withResolvers();
     const requested = [];
@@ -4203,7 +4380,7 @@ test(
 test('loads each inline v1 manifest once when planning a Parquet scan', async (
   t) => {
   const table = await createTable(t, 1);
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   const snapshot = selectSnapshot(metadata);
   const manifests = await loadSnapshotManifests(
     localFileIO, snapshot, metadata,

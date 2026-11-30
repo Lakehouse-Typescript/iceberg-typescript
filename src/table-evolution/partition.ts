@@ -1,6 +1,10 @@
 import { requiresJavaCompatibleTruncate } from '../metadata/layout.js';
 import { INT_MAX } from '../metadata/values.js';
 import { nextV4PartitionFieldId } from '../metadata/v4-field-ids.js';
+import {
+  initialLastAssignedPartitionFieldId,
+  legacyPartitionFieldIdStart,
+} from '../partition/field-ids.js';
 import { IcebergError } from '../errors.js';
 import {
   partitionSpecKey, partitionTransformKey, schemaFor, specsFor,
@@ -59,6 +63,42 @@ function inferRenamedPartitionIds(
   }
 }
 
+function lastAssignedPartitionFieldId(
+  table: TableMetadata,
+  historical: readonly PartitionSpec['fields'][number][],
+): number {
+  return table['last-partition-id'] ?? Math.max(
+    initialLastAssignedPartitionFieldId,
+    ...historical.map((field) => field['field-id']),
+  );
+}
+
+function validateVersionOnePartitionChange(
+  version: TableMetadata['format-version'],
+  current: PartitionSpec,
+  input: readonly PartitionFieldInput[],
+): void {
+  if (
+    version !== 1 ||
+    !current.fields.some((field, i) => {
+      const requestedField = input[i];
+      return (
+        !requestedField ||
+        field['source-id'] !== requestedField['source-id'] ||
+        (requestedField.transform !== 'void' &&
+          !usesSource(field, requestedField))
+      );
+    })
+  ) {
+    return;
+  }
+  throw new IcebergError(
+    'UNSUPPORTED_FEATURE',
+    'Iceberg v1 can only append partition fields or replace a ' +
+      'transform with void',
+  );
+}
+
 export function planPartitionSpecChange(
   table: TableMetadata,
   input: readonly PartitionFieldInput[],
@@ -69,28 +109,8 @@ export function planPartitionSpecChange(
   const version = table['format-version'];
   const schema = schemaFor(table);
   const historical = specs.flatMap((spec) => spec.fields);
-  const last =
-    table['last-partition-id'] ??
-    Math.max(999, ...historical.map((field) => field['field-id']));
-
-  if (
-    version === 1 &&
-    current.fields.some((field, i) => {
-      const requestedField = input[i];
-      return (
-        !requestedField ||
-        field['source-id'] !== requestedField['source-id'] ||
-        (requestedField.transform !== 'void' &&
-          !usesSource(field, requestedField))
-      );
-    })
-  ) {
-    throw new IcebergError(
-      'UNSUPPORTED_FEATURE',
-      'Iceberg v1 can only append partition fields or replace a ' +
-        'transform with void',
-    );
-  }
+  const last = lastAssignedPartitionFieldId(table, historical);
+  validateVersionOnePartitionChange(version, current, input);
 
   const key = partitionSpecKey(input);
   const existing = specs.find((spec) => partitionSpecKey(spec.fields) === key);
@@ -100,9 +120,10 @@ export function planPartitionSpecChange(
     if (requestedFieldId !== undefined) {
       if (
         !Number.isInteger(requestedFieldId) ||
-        requestedFieldId < 1000 ||
+        requestedFieldId < legacyPartitionFieldIdStart ||
         requestedFieldId > INT_MAX ||
-        (version === 1 && requestedFieldId !== 1000 + i)
+        (version === 1 &&
+          requestedFieldId !== legacyPartitionFieldIdStart + i)
       ) {
         throw new IcebergError(
           'INVALID_ARGUMENT',
@@ -127,7 +148,7 @@ export function planPartitionSpecChange(
       }
     }
     if (version === 1) {
-      return 1000 + i;
+      return legacyPartitionFieldIdStart + i;
     }
     const equivalent = existing
       ? existing.fields[i]
@@ -159,7 +180,9 @@ export function planPartitionSpecChange(
     inferRenamedPartitionIds(input, current, requestedFieldIds);
   }
   let highest = Math.max(
-    999, last, ...requestedFieldIds.map((id) => id ?? last),
+    initialLastAssignedPartitionFieldId,
+    last,
+    ...requestedFieldIds.map((id) => id ?? last),
   );
   function nextId(): number {
     const candidateFieldId = highest + 1;

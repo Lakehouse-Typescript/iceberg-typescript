@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import { type AvroSchema, type AvroNode, avroNodeResolver } from './schema.js';
 import type { Schema, Field, IcebergType, Primitive }
   from '../metadata/index.js';
@@ -33,6 +34,11 @@ import {
   incomingField,
   resolveStoredFields,
 } from './stored-fields.js';
+import {
+  microsecondsPerMillisecond,
+  nanosecondsPerMicrosecond,
+  nanosecondsPerMillisecond,
+} from '../units/time.js';
 
 interface ProjectionContext {
   node: ReturnType<typeof avroNodeResolver>;
@@ -43,7 +49,7 @@ export function avroRowProjector(
   writerSchema: AvroSchema,
   schema: Schema,
   options: AvroReadProjection,
-): ((row: unknown) => Record<string, unknown>) | undefined {
+): ((row: unknown) => Row) | undefined {
   const ids = validateAvroTableSchema(writerSchema);
   options.validateStoredFieldIds?.(ids);
   const node = avroNodeResolver(writerSchema);
@@ -94,7 +100,7 @@ export function avroRowProjector(
       storedAvroLayout(writer, projection.fields, rootMapping, context),
     );
   }
-  let project: ((row: unknown) => Record<string, unknown>) | undefined;
+  let project: ((row: unknown) => Row) | undefined;
   return (row) =>
     (project ??= recordProjector(
       context, writer, projection.fields, rootMapping,
@@ -106,12 +112,12 @@ function recordProjector(
   writer: AvroNode,
   fields: Field[],
   mapping?: NameMappingField[],
-): (row: unknown) => Record<string, unknown> {
+): (row: unknown) => Row {
   const { node, options } = context;
   const byId = fieldsById(writer);
   function readField(
     field: Field,
-  ): (row: Record<string, unknown>) => unknown {
+  ): (row: Row) => unknown {
     const alias = findMapping(mapping, field.id);
     const incoming = incomingField(
       writer, byId, field.id, alias, options,
@@ -124,7 +130,7 @@ function recordProjector(
     }
     const { name } = incoming;
     let convert: ((value: unknown) => unknown) | undefined;
-    return (row: Record<string, unknown>) => {
+    return (row: Row) => {
       const value = row[name];
       if (value == null) {
         return null;
@@ -150,7 +156,7 @@ function recordProjector(
       );
     }
     const record = object(row, 'Avro record');
-    const projected: Record<string, unknown> = { ...template };
+    const projected: Row = { ...template };
     for (const { field, read } of reads) {
       const value = read(record);
       if (value == null && field.required) {
@@ -344,7 +350,9 @@ function primitiveProjector(
     (from.logicalType === 'timestamp-millis' ||
       from.logicalType === 'local-timestamp-millis')
   ) {
-    const scale = target.endsWith('_ns') ? 1_000_000n : 1_000n;
+    const scale = target.endsWith('_ns')
+      ? nanosecondsPerMillisecond
+      : microsecondsPerMillisecond;
     if (from.type !== 'long') {
       throw new IcebergError(
         'CORRUPT_DATA',
@@ -354,7 +362,10 @@ function primitiveProjector(
     return (value) => asLong(asLong(value, target) * scale, target);
   }
   if (target.endsWith('_ns') && from.logicalType === 'timestamp-micros') {
-    return (value) => asLong(asLong(value, target) * 1000n, target);
+    return (value) => asLong(
+      asLong(value, target) * nanosecondsPerMicrosecond,
+      target,
+    );
   }
   if (target === 'string' && from.type === 'bytes') {
     return (value) => decodeUtf8(binary(value));
@@ -401,7 +412,7 @@ export function decodeRows(
   container: AvroContainer,
   schema: Schema,
   options: Omit<AvroReadProjection, 'readLimits'> = {},
-): Iterable<Record<string, unknown>, unknown, unknown> {
+): Iterable<Row, unknown, unknown> {
   const project = avroRowProjector(container.schema, schema, options);
   if (!project) {
     return [];

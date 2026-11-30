@@ -1,13 +1,18 @@
 import type { RestBatchScanOptions, RestCountRowsOptions }
   from './scan/types.js';
 import { tableScanOutput } from '../../scan/table-output.js';
-import type { ColumnOutput } from '../../scan/table-output.js';
+import type { ColumnOutput, LazyColumnOutput }
+  from '../../scan/table-output.js';
 import { deferredRead } from '../../io/file-io.js';
 import { schemaFor } from '../../metadata/index.js';
-import type { Schema, TableMetadata } from '../../metadata/index.js';
+import { frozenSnapshot } from '../../metadata/frozen-snapshot.js';
+import type { DeepReadonly, Schema, TableMetadata }
+  from '../../metadata/index.js';
 import type { RestScanOptions } from './scan/index.js';
 import { scanNeedsCancellation } from '../../scan/options.js';
+import { TableScan } from '../../scan/builder.js';
 import type { ColumnBatch, ScanOutput } from '../../scan/output.js';
+import type { Row, RowBatchStream, RowStream } from '../../rows/index.js';
 
 type SnapshotReader = <T>(
   options: RestScanOptions,
@@ -21,11 +26,21 @@ export class RestTableReader {
     this.#read = read;
   }
 
-  scan(
-    options: RestScanOptions = {},
-  ): AsyncGenerator<Record<string, unknown>, unknown, unknown> {
+  scan<TRow extends object = Row>(
+    options: RestBatchScanOptions<TRow> = {},
+  ): TableScan<TRow, RestBatchScanOptions<TRow>> {
+    return new TableScan({
+      rows: (settings) => this.scanRows(settings),
+      rowBatches: (settings) => this.scanRowBatches(settings),
+      columns: (settings) => this.scanColumns(settings),
+    }, options);
+  }
+
+  private scanRows<TRow extends object = Row>(
+    options: RestScanOptions<TRow> = {},
+  ): RowStream<TRow> {
     return deferredRead(
-      options,
+      options as unknown as RestScanOptions,
       async (settings) => {
         const { streamScanRows } = await import('../../scan/index.js');
         const read = this.#read;
@@ -34,14 +49,14 @@ export class RestTableReader {
         });
       },
       scanNeedsCancellation(options),
-    );
+    ) as unknown as RowStream<TRow>;
   }
 
-  scanRowBatches(
-    options: RestBatchScanOptions = {},
-  ): AsyncGenerator<Record<string, unknown>[], void, unknown> {
+  scanRowBatches<TRow extends object = Row>(
+    options: RestBatchScanOptions<TRow> = {},
+  ): RowBatchStream<TRow> {
     return deferredRead(
-      options,
+      options as unknown as RestBatchScanOptions,
       async (settings) => {
         const { streamScanRowBatches } = await import('../../scan/index.js');
         const read = this.#read;
@@ -50,14 +65,14 @@ export class RestTableReader {
         });
       },
       scanNeedsCancellation(options),
-    );
+    ) as unknown as RowBatchStream<TRow>;
   }
 
-  scanColumns(
-    options: RestBatchScanOptions = {},
+  scanColumns<TRow extends object = Row>(
+    options: RestBatchScanOptions<TRow> = {},
   ): AsyncGenerator<ColumnBatch, void, unknown> {
     return deferredRead(
-      options,
+      options as unknown as RestBatchScanOptions,
       async ({ batchSize, ...settings }) => {
         const { columnScanOutput } = await import('../../scan/output.js');
         const output = columnScanOutput(
@@ -74,11 +89,13 @@ export class RestTableReader {
   /** @internal */
   [tableScanOutput]<T>(
     options: RestBatchScanOptions,
-    output: ColumnOutput<T>,
+    output: ColumnOutput<T> | LazyColumnOutput<T>,
   ): AsyncGenerator<T, void, unknown> {
-    return deferredRead(options, (settings) =>
-      this.#read(settings, (schema) => output(schema, settings)),
-    );
+    return deferredRead(options, async (settings) => {
+      const makeOutput = typeof output === 'function'
+        ? output : await output.load();
+      return this.#read(settings, (schema) => makeOutput(schema, settings));
+    });
   }
 
   async countRows(
@@ -94,7 +111,8 @@ export class RestTableReader {
 }
 
 export class RestTable extends RestTableReader {
-  readonly #state: TableMetadata;
+  readonly #metadataSnapshot: DeepReadonly<TableMetadata>;
+  readonly #schemaSnapshot: DeepReadonly<Schema>;
   readonly #reload: (signal?: AbortSignal) => Promise<RestTable>;
 
   constructor(
@@ -104,16 +122,22 @@ export class RestTable extends RestTableReader {
     reload: (signal?: AbortSignal) => Promise<RestTable>,
   ) {
     super(read);
-    this.#state = state;
+    this.#metadataSnapshot = frozenSnapshot(state);
+    const schema = schemaFor(this.#metadataSnapshot);
+    this.#schemaSnapshot = Object.isFrozen(schema)
+      ? schema
+      : frozenSnapshot(schema);
     this.#reload = reload;
   }
 
-  get metadata(): TableMetadata {
-    return structuredClone(this.#state);
+  /** Cached metadata snapshot. Clone it before making edits. */
+  get metadata(): DeepReadonly<TableMetadata> {
+    return this.#metadataSnapshot;
   }
 
-  get schema(): Schema {
-    return structuredClone(schemaFor(this.#state));
+  /** Cached schema snapshot. Clone it before making edits. */
+  get schema(): DeepReadonly<Schema> {
+    return this.#schemaSnapshot;
   }
 
   refresh(signal?: AbortSignal): Promise<RestTable> {

@@ -81,6 +81,23 @@ function readPathChunks(dist, chunkDirectory, getModuleInfo) {
     }
     chunks.set(path, chunk);
   }
+  const arrow = staticModules([
+    join(dist, 'entrypoints/arrow.js'),
+    join(dist, 'arrow/output.js'),
+  ], getModuleInfo);
+  // Keep the optional Arrow peer out of bundles for unrelated entry points.
+  chunks.set(join(dist, 'entrypoints/arrow.js'), 'arrow-entry');
+  const columnScan = staticModules([
+    join(dist, 'scan/column-output.js'),
+    join(dist, 'scan/task-read-planner.js'),
+    join(dist, 'predicate/planning-binder.js'),
+  ], getModuleInfo);
+  for (const path of columnScan) {
+    if (path.startsWith(chunkPrefix) && !table.has(path) &&
+        !standalone.has(path) && !arrow.has(path) && !chunks.has(path)) {
+      chunks.set(path, 'column-scan');
+    }
+  }
   return chunks;
 }
 
@@ -124,7 +141,7 @@ export async function mergeNodeChunks(
       hashCharacters: 'hex',
       hoistTransitiveImports: false,
       // Larger merges pull unrelated initialization into small entry points.
-      experimentalMinChunkSize: 4_000,
+      experimentalMinChunkSize: 16_000,
       manualChunks(id, { getModuleInfo }) {
         readChunks ??= readPathChunks(dist, chunkDirectory, getModuleInfo);
         const chunk = readChunks.get(id);

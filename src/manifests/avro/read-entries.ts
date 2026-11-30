@@ -39,7 +39,9 @@ import {
   partitionValue,
 } from './partition-layout.js';
 import { hasPartitionSources } from '../partition-layout.js';
-import { entryFieldIds, fileFieldIds, partitionFieldIds } from './field-ids.js';
+import {
+  entryFieldIds, fileFieldIds, manifestFileFieldRemap, partitionFieldIds,
+} from './field-ids.js';
 import { filterManifestBounds } from './manifest-bounds.js';
 import {
   absentFileMetrics,
@@ -309,7 +311,7 @@ function manifestFieldReader(fields: AvroFieldIndex) {
   let row: Record<string, unknown>;
   return {
     bind(value: unknown) {
-      row = object(value, 'Avro row');
+      return (row = object(value, 'Avro row'));
     },
     get(id: number): unknown {
       const name = names[id];
@@ -327,7 +329,8 @@ function dataFileFields(
   }
   const fileNode = node(file.type, entryNode);
   const fields = avroRecordFieldIndex(fileNode, fileFieldIds);
-  return { fileNode, fields, reader: manifestFieldReader(fields) };
+  const remap = manifestFileFieldRemap(fields);
+  return { fileNode, fields, reader: manifestFieldReader(fields), remap };
 }
 
 const readEqualityId = (item: unknown) => integer(item, 'equality field ID');
@@ -352,18 +355,19 @@ function manifestDataFileReader(
   const prefix = legacy === true ? undefined : legacy;
   let shape: ReturnType<typeof dataFileFields> | undefined;
   return (entry, getEntry, status) => {
-    const { fileNode, fields, reader } =
+    const { fileNode, fields, reader, remap } =
       (shape ??= dataFileFields(entry, entryNode, node));
-    reader.bind(getEntry(manifestField.dataFile));
+    const row = reader.bind(getEntry(manifestField.dataFile));
+    const raw = remap ? remap(row) : row;
     const get = reader.get;
     const recordCount = nonnegative(
-      get(manifestField.recordCount), 'record count',
+      raw.record_count, 'record count',
     );
     const content = manifestFileContent(
-      get(manifestField.content) ?? FileContent.Data, descriptor.content,
+      raw.content ?? FileContent.Data, descriptor.content,
     );
     let firstRowId = optionalNonnegativeLong(
-      get(manifestField.firstRowId), 'file first row ID',
+      raw.first_row_id, 'file first row ID',
     );
     if (content !== FileContent.Data && firstRowId !== null) {
       throw new IcebergError(
@@ -380,10 +384,10 @@ function manifestDataFileReader(
     }
     const partition = readPartition(fileNode, fields, get);
     const format = manifestFileFormat(
-      string(get(manifestField.fileFormat), 'file format'),
+      string(raw.file_format, 'file format'),
     );
-    const path = string(get(manifestField.filePath), 'file path');
-    const referencedFile = get(manifestField.referencedDataFile);
+    const path = string(raw.file_path, 'file path');
+    const referencedFile = raw.referenced_data_file;
     const reference =
       referencedFile == null ? null : string(referencedFile, 'referenced file');
     const fileContent: ContentFileDescriptor = {
@@ -394,13 +398,13 @@ function manifestDataFileReader(
       format,
       partition,
       recordCount,
-      fileSize: nonnegative(get(manifestField.fileSize), 'file size'),
+      fileSize: nonnegative(raw.file_size_in_bytes, 'file size'),
       sortOrderId: content === FileContent.PositionDeletes
         ? null
-        : optionalInt(get(manifestField.sortOrderId), 'sort order ID'),
+        : optionalInt(raw.sort_order_id, 'sort order ID'),
       firstRowId,
       equalityIds: nullableArray(
-        get(manifestField.equalityIds),
+        raw.equality_ids,
         readEqualityId,
         'equality IDs',
       ),
@@ -409,12 +413,12 @@ function manifestDataFileReader(
           ? legacyAbsoluteMetadataPath(reference, prefix)
           : reference,
       contentOffset: optionalLong(
-        get(manifestField.contentOffset), 'content offset',
+        raw.content_offset, 'content offset',
       ),
-      contentSize: optionalLong(get(manifestField.contentSize), 'content size'),
-      keyMetadata: bytesOrNull(get(manifestField.keyMetadata)),
+      contentSize: optionalLong(raw.content_size_in_bytes, 'content size'),
+      keyMetadata: bytesOrNull(raw.key_metadata),
       splitOffsets: nullableArray(
-        get(manifestField.splitOffsets),
+        raw.split_offsets,
         readSplitOffset,
         'split offsets',
       ),

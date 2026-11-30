@@ -27,6 +27,8 @@ import { prepareParquetGzip } from './gzip-run.js';
 import type {
   ColumnRead, FlatIndexedRead, IndexedRead, NestedReadPlan, PageRead, ReadRun,
 } from './chunk-plan.js';
+import { bytesPerKibibyte, bytesPerKibibyteBigInt } from '../../units/bytes.js';
+
 export {
   planFlatParquetRead, planFlatIndexedParquetRead, planNestedParquetRead,
 } from './chunk-plan.js';
@@ -92,9 +94,9 @@ async function readFlatRun(
     : new Uint8Array(await file.slice(start, end));
 }
 
-const speculativeColumnBytes = 64 * 1024;
+const speculativeColumnBytes = 64 * bytesPerKibibyte;
 // Keep the skipped bytes bounded across one projected chunk read.
-const speculativeColumnOverfetch = 1024;
+const speculativeColumnOverfetch = bytesPerKibibyte;
 
 function speculativeColumnRuns(
   runs: readonly ReadRun<ColumnRead>[], maxReadBytes: number,
@@ -184,7 +186,7 @@ export async function readFlatParquetChunks(
           !element.logical_type &&
           !element.converted_type &&
           (column.codec === 'SNAPPY' || column.codec === 'UNCOMPRESSED') &&
-          column.total_uncompressed_size <= 128n * 1024n,
+          column.total_uncompressed_size <= 128n * bytesPerKibibyteBigInt,
       );
     const pending =
       !local &&

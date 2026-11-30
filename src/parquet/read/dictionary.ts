@@ -8,10 +8,11 @@ import { ParquetReadCursor } from './cursor.js';
 import { gatherParquetTenBitDictionary } from './small-bits.js';
 import { parquetUtf8Value } from './values.js';
 import type { DecodedArray } from '../types.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
 type DictionaryIndexes = PackedDictionaryIndexes;
 
-export const utf8PageBudget = 8 * 1024 * 1024;
+export const utf8PageBudget = 8 * bytesPerMebibyte;
 
 function gatherDictionary<T, Output extends { [index: number]: T }>(
   dictionary: ArrayLike<T>,

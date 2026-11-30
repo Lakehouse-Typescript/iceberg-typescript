@@ -2,12 +2,13 @@ import { maxZstdBlockSize, zstdMagic, ZstdBlockType }
   from '../compression/zstd-format.js';
 import { withIcebergErrorCode } from '../errors.js';
 import { writeZstdSequences } from './zstd-sequences.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
 const minimumMatch = 4;
 const frameHeaderSize = 10;
 const blockHeaderSize = 3;
 const maxLiteralHeaderSize = 3;
-const maxGrowableFrame = 16 * 1024 * 1024;
+const maxGrowableFrame = 16 * bytesPerMebibyte;
 
 function frameBytes(capacity: number): Uint8Array<ArrayBuffer> {
   const start = Math.min(4096, capacity);

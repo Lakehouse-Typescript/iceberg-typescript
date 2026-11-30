@@ -5,6 +5,10 @@ import { IcebergError } from '../errors.js';
 import type { SchemaElement } from '../parquet/types.js';
 import { signedBytes } from '../values/index.js';
 import {
+  maxVariantObservationDepth,
+  maxVariantShreddedFieldCount,
+} from './limits.js';
+import {
   encodeVariantObject,
   variantArrayItems,
   variantDictionary,
@@ -118,7 +122,7 @@ function observe(
       variantDecimalDigits(unscaled) - scale,
     );
   }
-  if (depth >= 50) {
+  if (depth >= maxVariantObservationDepth) {
     return;
   }
   if (type === ValueType.Object) {
@@ -126,7 +130,7 @@ function observe(
     for (const [name, member] of variantObjectMembers(bytes, dictionary())) {
       let field = fields.get(name);
       if (!field) {
-        if (fields.size >= 1000) {
+        if (fields.size >= maxVariantShreddedFieldCount) {
           continue;
         }
         fields.set(name, (field = newObservations()));

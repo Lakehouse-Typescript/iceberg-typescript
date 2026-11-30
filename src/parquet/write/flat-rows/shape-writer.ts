@@ -1,6 +1,7 @@
 import { IcebergError } from '../../../errors.js';
 import { jsonDefault } from '../../../metadata/field-values.js';
 import { runtimeCodeGeneration } from '../../../runtime/codegen.js';
+import type { Row } from '../../../rows/index.js';
 import { primitiveValue } from '../../../values/index.js';
 import { copyWriteValue } from '../../../write/copy-row.js';
 import {
@@ -31,7 +32,6 @@ export function normalizedValue(
   }
   return value == null ? null : primitiveValue(field.type, value);
 }
-
 function finishPackedRow(
   columns: readonly FlatColumn[],
   run: FlatArrayRun,
@@ -102,7 +102,7 @@ export function reorderedInt32FieldSlots(fieldNames: readonly string[]) {
 function reorderedPackedReader(fieldNames: readonly string[]) {
   const fieldSlots = reorderedInt32FieldSlots(fieldNames);
   return (
-    row: Record<string, unknown>,
+    row: Row,
     keys: readonly string[],
     packed: PackedColumns,
     index: number,

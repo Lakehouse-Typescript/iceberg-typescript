@@ -8,6 +8,7 @@ import type { Schema } from '../metadata/index.js';
 import { packUtf8 } from '../rows/packed-utf8.js';
 import type { PackedUtf8 } from '../rows/packed-utf8.js';
 import type { NativeColumnPart } from '../rows/batches.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
 interface AvroColumnWriter {
   read(row: number): void;
@@ -140,7 +141,7 @@ function avroColumnWriter(
   };
 }
 
-const avroNativeOffsetBudget = 8 * 1024 * 1024;
+const avroNativeOffsetBudget = 8 * bytesPerMebibyte;
 
 export function avroNativeBatchReader(
   writer: AvroNode,

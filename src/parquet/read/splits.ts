@@ -16,13 +16,16 @@ async function openSplitReader(
   io: FileIO,
   file: ContentFileDescriptor,
   allowCtr?: boolean,
+  maxFooterBytes?: number,
 ): Promise<ParquetFileReader | undefined> {
   const stored = await openRangeFile(io, file.path, file.fileSize);
   if (!stored) {
     return;
   }
   if (file.keyMetadata == null) {
-    return openParquetFileReader(stored);
+    return openParquetFileReader(
+      stored, undefined, undefined, false, maxFooterBytes,
+    );
   }
   const magic = (await stored.read(0, 4)).toString('ascii');
   if (magic === encryptedParquetMagic) {
@@ -31,6 +34,7 @@ async function openSplitReader(
       file.keyMetadata,
       file.path,
       allowCtr,
+      maxFooterBytes,
     );
   }
   if (magic !== 'AGS1') {
@@ -45,7 +49,9 @@ async function openSplitReader(
     file.keyMetadata,
     file.fileSize,
   );
-  return plaintext && openParquetFileReader(plaintext);
+  return plaintext && openParquetFileReader(
+    plaintext, undefined, undefined, false, maxFooterBytes,
+  );
 }
 
 function sameParquetFile(
@@ -63,6 +69,7 @@ export function splitParquetReaders(
   io: FileIO,
   tasks: readonly { file: ContentFileDescriptor; range?: FileScanRange }[],
   allowCtr?: boolean,
+  maxFooterBytes?: number,
 ):
   | ((
       file: ContentFileDescriptor,
@@ -111,7 +118,9 @@ export function splitParquetReaders(
       remaining.delete(file.path);
       return cached;
     }
-    const reader = cached ?? openSplitReader(io, file, allowCtr);
+    const reader = cached ?? openSplitReader(
+      io, file, allowCtr, maxFooterBytes,
+    );
     const oldest = opened.keys().next();
     if (opened.size === cacheLimit && !oldest.done) {
       opened.delete(oldest.value);

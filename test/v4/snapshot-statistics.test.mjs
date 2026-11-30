@@ -439,7 +439,7 @@ test(
         contentStatsFields: optional.fields,
       }),
     );
-    const state = table.metadata;
+    const state = structuredClone(table.metadata);
     state.snapshots[0]['root-manifest'] = 'loose.parquet';
     const reader = IcebergTable.fromMetadataJson(
       stringifyIcebergJson(state),

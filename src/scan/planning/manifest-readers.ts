@@ -36,6 +36,7 @@ import { inlineManifestFile } from '../../manifests/snapshot-manifests.js';
 import {
   assignEmptyMetricMaps, compactMetricMask,
 } from '../../manifests/avro/file-metrics.js';
+import { bytesPerKibibyteBigInt } from '../../units/bytes.js';
 
 export interface LoadedPlanningManifest {
   manifest: ManifestReadDescriptor;
@@ -327,7 +328,7 @@ function listedManifestRead(
       if (
         projected && content === ManifestContent.Data &&
         manifest.keyMetadata == null &&
-        length > 0n && length <= 128n * 1024n
+        length > 0n && length <= 128n * bytesPerKibibyteBigInt
       ) {
         return readEmptyStatsManifest(
           scoped, manifest, spec, decode, projected,

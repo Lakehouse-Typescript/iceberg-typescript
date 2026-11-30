@@ -1,3 +1,4 @@
+import type { Row } from '../../rows/index.js';
 import { IcebergError } from '../../errors.js';
 import { runtimeCodeGeneration } from '../../runtime/codegen.js';
 import type { RowBatch, RowBatchColumns } from '../../rows/batches.js';
@@ -35,7 +36,7 @@ function ownChunks(privateChunks: boolean | undefined) {
 
 export function parquetChunkRows(
   names: readonly string[],
-  template: Record<string, unknown>,
+  template: Row,
   start: number,
   end: number,
   loadColumns: () => ParquetReadColumn[],
@@ -120,7 +121,7 @@ export function parquetChunkRows(
       let materialize = nextSpan ? undefined : materializer(columns);
       let row = start;
       return {
-        next(): IteratorResult<Record<string, unknown>, unknown> {
+        next(): IteratorResult<Row, unknown> {
           if (row >= end) {
             return { done: true, value: undefined };
           }

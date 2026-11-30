@@ -11,6 +11,7 @@ import {
   variantObjectMembers,
 } from './index.js';
 import type { VariantDictionary } from './index.js';
+import { maxVariantBoundPaths } from './limits.js';
 import {
   castVariant,
   normalizedVariantPath,
@@ -172,7 +173,7 @@ function observePrimitive(
 export function variantBoundsSummary(truncate: Truncate) {
   let root: Node = {};
   let nulls = 0n;
-  let remaining = 1024;
+  let remaining = maxVariantBoundPaths;
 
   const visitObject = (
     node: Node,

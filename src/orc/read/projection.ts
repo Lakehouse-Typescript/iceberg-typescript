@@ -305,6 +305,21 @@ function orcReadType(node: OrcType, target: ReadField['type']): string {
       !node.attrs.has(orcAttribute.binaryType)) {
     return 'uuid';
   }
+  const storedDecimal = stored ? decimalParts(stored) : undefined;
+  const targetDecimal = typeof target === 'string'
+    ? decimalParts(target)
+    : undefined;
+  if (
+    node.kind === OrcKind.Decimal &&
+    storedDecimal?.[1] === 0 &&
+    targetDecimal !== undefined &&
+    targetDecimal[1] < 0 &&
+    targetDecimal[0] - targetDecimal[1] <= 38 &&
+    storedDecimal[0] <= targetDecimal[0] - targetDecimal[1]
+  ) {
+    // Iceberg negative scales use ORC's scale-zero decimal representation.
+    return `decimal(${targetDecimal[0]},${targetDecimal[1]})`;
+  }
   return stored ?? String(OrcKind[node.kind] ?? node.kind);
 }
 

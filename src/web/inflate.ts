@@ -1,7 +1,8 @@
 import { IcebergError } from '../errors.js';
 import { Inflate } from 'pako';
+import { bytesPerKibibyte, bytesPerMebibyte } from '../units/bytes.js';
 
-export const maxDefaultBytes = 256 * 1024 * 1024;
+export const maxDefaultBytes = 256 * bytesPerMebibyte;
 
 function inflate(
   bytes: Uint8Array,
@@ -10,8 +11,8 @@ function inflate(
 ): Buffer {
   const limit = options?.maxOutputLength ?? maxDefaultBytes;
   const chunkSize = options?.maxOutputLength === undefined
-    ? 64 * 1024
-    : Math.min(256 * 1024, Math.max(1, limit + 1));
+    ? 64 * bytesPerKibibyte
+    : Math.min(256 * bytesPerKibibyte, Math.max(1, limit + 1));
   const decoder = new Inflate({ windowBits, chunkSize });
   const chunks: Uint8Array[] = [];
   let output = 0;

@@ -6,6 +6,7 @@ import type { LongLike } from '../metadata/index.js';
 import { asLong } from '../metadata/values.js';
 import type { OrcReadOptions } from '../orc/read/encryption.js';
 import type { PlanOptions } from './planning.js';
+import type { Row } from '../rows/index.js';
 
 export interface ScanScheduling {
   signal?: AbortSignal;
@@ -21,13 +22,13 @@ export interface ScanScheduling {
   rowGroupConcurrency?: number;
 }
 
-export interface ScanOptions extends
+export interface ScanOptions<TRow extends object = Row> extends
   Omit<PlanOptions, 'ignoreResiduals' | 'statsFields'>, ScanScheduling {
   columns?: readonly ColumnReference[];
   lineage?: boolean;
   /** Maximum number of visible rows after filtering and deletes. */
   limit?: LongLike | undefined;
-  filter?: (row: Record<string, unknown>) => boolean;
+  filter?: (row: TRow) => boolean;
   orc?: OrcReadOptions;
   /** Observe bytes returned by storage reads during this scan. */
   readObserver?: (path: string, bytes: number) => void;
@@ -39,7 +40,8 @@ export interface ScanBatchOptions {
   batchSize?: number;
 }
 
-export interface ColumnScanOptions extends ScanOptions, ScanBatchOptions {
+export interface ColumnScanOptions<TRow extends object = Row>
+  extends ScanOptions<TRow>, ScanBatchOptions {
   /** Use unscaled bigints for eligible Parquet decimal columns. */
   decimalRepresentation?: 'coefficient';
 }
@@ -51,7 +53,8 @@ export interface ColumnPartitionObservers extends Pick<
   partitionRows?: (rows: bigint) => void;
 }
 
-export interface RowBatchScanOptions extends ScanOptions, ScanBatchOptions {}
+export interface RowBatchScanOptions<TRow extends object = Row>
+  extends ScanOptions<TRow>, ScanBatchOptions {}
 
 export type CountRowsOptions = Omit<ScanOptions, 'columns' | 'limit'>;
 

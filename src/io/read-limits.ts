@@ -1,4 +1,7 @@
 import { IcebergError } from '../errors.js';
+import {
+  defaultParquetFooterBytes, maxParquetFooterBytes,
+} from '../parquet/format.js';
 
 export interface RangeReadLimitOptions {
   /** Maximum bytes requested by outstanding storage reads. */
@@ -22,12 +25,27 @@ export interface AvroReadLimitOptions {
 }
 
 export interface ParquetReadLimitOptions {
+  /** Maximum serialized footer bytes per file (default 256 MiB). */
+  parquetFooterBytes?: number;
   /** Maximum stored bytes in one Parquet page body. */
   parquetStoredPageBytes?: number;
   /** Maximum uncompressed bytes in one Parquet page body. */
   parquetDecodedPageBytes?: number;
   /** Maximum encoded values in one Parquet data or dictionary page. */
   parquetPageValues?: number;
+}
+
+export function parquetFooterLimit(value: number | undefined): number {
+  const limit = readLimit(
+    value, defaultParquetFooterBytes, 'parquetFooterBytes',
+  );
+  if (limit > maxParquetFooterBytes) {
+    throw new IcebergError(
+      'INVALID_ARGUMENT',
+      `parquetFooterBytes must be at most ${maxParquetFooterBytes}`,
+    );
+  }
+  return limit;
 }
 
 export interface OrcReadLimitOptions {

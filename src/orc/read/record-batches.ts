@@ -1,3 +1,4 @@
+import type { Row } from '../../rows/index.js';
 import type {
   RowBatch,
   NativeColumnPart,
@@ -266,7 +267,7 @@ export function recordBatches(
   let columns: (readonly unknown[] | Int32Array)[] | undefined;
   const getColumns = () =>
     (columns ??= bindings.map((binding) => binding.values));
-  function materializer(): (index: number) => Record<string, unknown> {
+  function materializer(): (index: number) => Row {
     const columns = getColumns();
     const make = wideRowFactory(names, 'columns');
     if (make) {
@@ -284,7 +285,7 @@ export function recordBatches(
     }
     const template = rowTemplate(names);
     return (index) => {
-      const row: Record<string, unknown> = { ...template };
+      const row: Row = { ...template };
       for (const { name, values } of bindings) {
         row[name] = values[index];
       }
@@ -298,7 +299,7 @@ export function recordBatches(
       const rowAt = (writeRow ??= materializer());
       let index = start;
       return {
-        next(): IteratorResult<Record<string, unknown>, unknown> {
+        next(): IteratorResult<Row, unknown> {
           return index < end
             ? { done: false, value: rowAt(index++) }
             : { done: true, value: undefined };

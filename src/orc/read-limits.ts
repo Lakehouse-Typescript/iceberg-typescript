@@ -3,8 +3,9 @@ import {
 } from '../io/read-limits.js';
 import type { OrcReadLimitOptions } from '../io/read-limits.js';
 import { IcebergError } from '../errors.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
-export const defaultOrcDecodedStreamBytes = 256 * 1024 * 1024;
+export const defaultOrcDecodedStreamBytes = 256 * bytesPerMebibyte;
 export const defaultOrcValueLimit = 10_000_000;
 const maxArrayLength = 0xffffffff;
 

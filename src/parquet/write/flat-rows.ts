@@ -2,6 +2,7 @@ import { IcebergError } from '../../errors.js';
 import { types } from 'node:util';
 import type { Field, Schema } from '../../metadata/index.js';
 import type { RewriteColumns } from '../../rows/batches.js';
+import type { Row } from '../../rows/index.js';
 import { copyWriteRow, copyWriteValue } from '../../write/copy-row.js';
 import {
   normalizedValue, shapeWriter, wellFormed,
@@ -31,7 +32,7 @@ function isFlatField(field: Field): field is FlatColumn['field'] {
   }
 }
 
-function isPlainRecord(row: unknown): row is Record<string, unknown> {
+function isPlainRecord(row: unknown): row is Row {
   if (row === null || typeof row !== 'object' || types.isProxy(row)) {
     return false;
   }
@@ -156,7 +157,7 @@ export class FlatParquetRows {
       : new Int32Array(length);
   }
 
-  push(row: Record<string, unknown>, reuse: boolean, knownPlain = false): void {
+  push(row: Row, reuse: boolean, knownPlain = false): void {
     this.restoreArrays(this.length);
     const index = this.length++;
     const plain = !reuse && (knownPlain || isPlainRecord(row));
@@ -183,7 +184,7 @@ export class FlatParquetRows {
   }
 
   private assignRow(
-    snapshot: Record<string, unknown>,
+    snapshot: Row,
     index: number,
     keys: readonly string[],
     plain: boolean,
@@ -262,7 +263,7 @@ export class FlatParquetRows {
     }
   }
 
-  pushScanned(row: Record<string, unknown>): void {
+  pushScanned(row: Row): void {
     this.restoreArrays(this.length);
     this.fullyChecked = false;
     const index = this.length++;

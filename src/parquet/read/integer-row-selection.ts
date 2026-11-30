@@ -1,3 +1,4 @@
+import type { Row } from '../../rows/index.js';
 import { rowTemplate } from '../../rows/wide-row-factory.js';
 import type { ColumnData as ParquetChunk } from '../types.js';
 import { runtimeCodeGeneration } from '../../runtime/codegen.js';
@@ -17,6 +18,7 @@ import {
   parquetPageSpans,
   parquetRowMaterializer,
 } from './row-materialization.js';
+import { maxGeneratedParquetKeyLength } from './codegen-limits.js';
 
 type ParquetFilterMatch = (value: unknown) => boolean;
 type ParquetFilteredPair = (
@@ -28,7 +30,7 @@ type ParquetFilteredPair = (
   end: number,
   excluded: Uint8Array | undefined,
   blockStart: number,
-) => () => Record<string, unknown> | undefined;
+) => () => Row | undefined;
 const parquetFilteredPairs = new Map<string, ParquetFilteredPair | undefined>();
 
 function parquetFilteredPair(
@@ -39,7 +41,7 @@ function parquetFilteredPair(
     return;
   }
   const key = JSON.stringify([names, filterOutput]);
-  if (key.length > 1024) {
+  if (key.length > maxGeneratedParquetKeyLength) {
     return;
   }
   if (parquetFilteredPairs.has(key)) {
@@ -140,7 +142,7 @@ function openFilteredPair(
   let blockEnd = start;
   let excluded: Uint8Array | undefined;
   let pages: ParquetChunk[] = [];
-  let next: (() => Record<string, unknown> | undefined) | undefined;
+  let next: (() => Row | undefined) | undefined;
   return () => {
     const value = next?.();
     if (value !== undefined) {

@@ -12,9 +12,12 @@ import { httpReadRequest } from './read-request.js';
 import {
   httpReadTooLarge, maxHttpReadBytes, type HttpFileResponse,
 } from './read-response.js';
+import { millisecondsPerSecond } from '../../units/time.js';
 
 type HttpMethod = 'GET' | 'HEAD' | 'PUT' | 'DELETE';
 const cacheableHttpReaders = new WeakMap<FileIO, FileIO['read']>();
+const initialHttpRetryDelayMs = millisecondsPerSecond / 10;
+const maximumHttpRetryDelayMs = millisecondsPerSecond;
 
 export function allowsHttpManifestListCache(io: FileIO): boolean {
   return cacheableHttpReaders.get(io) === io.read;
@@ -198,7 +201,10 @@ function httpRequester(options: HttpFileIOOptions, retries: number) {
           throw error;
         }
       }
-      const backoff = Math.min(1000, 100 * 2 ** attempt);
+      const backoff = Math.min(
+        maximumHttpRetryDelayMs,
+        initialHttpRetryDelayMs * 2 ** attempt,
+      );
       try {
         await delay(backoff * (0.5 + Math.random() / 2), undefined, {
           signal: active,

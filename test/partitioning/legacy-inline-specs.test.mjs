@@ -28,7 +28,7 @@ const second = {
 const id = { namespace: ['test'], name: 'legacy' };
 
 async function legacyMetadata(table, withoutSpecIds) {
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   const specs = new Map(metadata['partition-specs'].map((spec) => [
     spec['spec-id'], spec,
   ]));
@@ -252,7 +252,7 @@ async function legacyListedTable(t, mixed = false) {
   table = await table.append([{ id: 1, value: 100 }], { format: 'avro' });
   table = await table.updatePartitionSpec([first, second]);
   table = await table.append([{ id: 2, value: 200 }], { format: 'avro' });
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   delete metadata['partition-specs'];
   delete metadata['default-spec-id'];
   delete metadata['last-partition-id'];

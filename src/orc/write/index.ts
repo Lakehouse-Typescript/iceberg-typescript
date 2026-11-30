@@ -27,6 +27,7 @@ import {
   checkOrcWriteBytes, OrcFileTailLimitError, OrcWriteLimitError,
   orcWriteStreamLimit,
 } from './limits.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
 interface StripeLayout {
   offset: bigint;
@@ -40,7 +41,7 @@ interface StripeLayout {
 function stripeSize(properties: Readonly<Record<string, string>>): number {
   const text = properties['write.orc.stripe-size-bytes'];
   if (text === undefined) {
-    return 64 * 1024 * 1024;
+    return 64 * bytesPerMebibyte;
   }
   const bytes = /^\+?\d+$/.test(text) ? Number(text) : 0;
   if (!Number.isSafeInteger(bytes) || bytes < 1) {

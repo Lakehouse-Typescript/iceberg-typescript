@@ -32,6 +32,7 @@ import type { ContentFileDescriptor, ManifestEntry } from '../model.js';
 import { validateEntrySequenceOrder } from '../field-validation.js';
 import { partitionTypes } from '../partition-layout.js';
 import { legacyFileSequence, validateManifestContentFile } from '../model.js';
+import { bytesPerMebibyteBigInt } from '../../units/bytes.js';
 
 interface ManifestPartitionField {
   name: string;
@@ -364,7 +365,7 @@ export function encodeManifestEntries(
         ),
         record_count: file.recordCount,
         file_size_in_bytes: file.fileSize,
-        block_size_in_bytes: 64n * 1024n * 1024n,
+        block_size_in_bytes: 64n * bytesPerMebibyteBigInt,
         sort_order_id: file.content === FileContent.PositionDeletes
           ? null
           : (file.sortOrderId ?? null),

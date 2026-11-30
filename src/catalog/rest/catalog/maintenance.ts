@@ -44,6 +44,7 @@ import type { RestTableResponse } from '../types.js';
 import type {
   RewriteManifestsOptions,
 } from '../../../maintenance/rewrite-manifests.js';
+import type { DeleteOptions } from '../../../write/delete/index.js';
 import { WriteControl } from '../../../write/control.js';
 import { CatalogRowUpdates } from './row-updates.js';
 import { snapshotWriteAttempt, writableRestStorage } from './publication.js';
@@ -269,6 +270,8 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
         (io, base, root) =>
           prepareCompaction(io, base, root, settings, false, batch),
         settings.retries,
+        settings.expectedSnapshotId === undefined &&
+          settings.partialProgress === undefined,
       );
     if (settings.partialProgress === undefined) {
       return apply(settings);
@@ -415,6 +418,24 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
       control,
       undefined,
       { resolveSpecs: true },
+    );
+  }
+
+  async finalizeV4Upgrade(
+    id: TableIdentifier,
+    options: DeleteOptions = {},
+  ): Promise<RestTableResponse> {
+    const settings = { ...options };
+    if (!this.metadataLocationGuard) {
+      throw new IcebergError(
+        'UNSUPPORTED_FEATURE',
+        'REST v4 finalization requires a metadata location guard',
+      );
+    }
+    return this.transaction(
+      id,
+      (transaction) => transaction.finalizeV4Upgrade(settings),
+      settings,
     );
   }
 }

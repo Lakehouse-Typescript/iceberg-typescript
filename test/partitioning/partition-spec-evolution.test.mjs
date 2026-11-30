@@ -27,7 +27,7 @@ async function create(t, formatVersion, fields) {
 }
 
 function currentSpec(table) {
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   return metadata['partition-specs'].find(
     (spec) => spec['spec-id'] === metadata['default-spec-id'],
   );

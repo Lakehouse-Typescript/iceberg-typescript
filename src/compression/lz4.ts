@@ -1,29 +1,32 @@
 import { IcebergError } from '../errors.js';
 import { checkReadLimit } from '../io/read-limits.js';
-const MAGIC = 0x184d2204;
+const lz4FrameMagic = 0x184d2204;
 const blockSize = 1 << 16;
-const p1 = 0x9e3779b1;
-const p2 = 0x85ebca77;
-const p3 = 0xc2b2ae3d;
-const p4 = 0x27d4eb2f;
-const p5 = 0x165667b1;
+const xxhashPrime1 = 0x9e3779b1;
+const xxhashPrime2 = 0x85ebca77;
+const xxhashPrime3 = 0xc2b2ae3d;
+const xxhashPrime4 = 0x27d4eb2f;
+const xxhashPrime5 = 0x165667b1;
 
 function rotate(value: number, bits: number): number {
   return (value << bits) | (value >>> (32 - bits));
 }
 
 function hashLane(lane: number, word: number): number {
-  return Math.imul(rotate(lane + Math.imul(word, p2), 13), p1);
+  return Math.imul(
+    rotate(lane + Math.imul(word, xxhashPrime2), 13),
+    xxhashPrime1,
+  );
 }
 
 function xxhash32(input: Buffer): number {
   let offset = 0;
-  let hash: number = p5;
+  let hash: number = xxhashPrime5;
   if (input.length >= 16) {
-    let lane1 = p1 + p2;
-    let lane2 = p2;
+    let lane1 = xxhashPrime1 + xxhashPrime2;
+    let lane2 = xxhashPrime2;
     let lane3 = 0;
-    let lane4 = -p1;
+    let lane4 = -xxhashPrime1;
     do {
       lane1 = hashLane(lane1, input.readUInt32LE(offset));
       lane2 = hashLane(lane2, input.readUInt32LE(offset + 4));
@@ -40,19 +43,19 @@ function xxhash32(input: Buffer): number {
   hash += input.length;
   while (input.length - offset >= 4) {
     hash = Math.imul(
-      rotate(hash + Math.imul(input.readUInt32LE(offset), p3), 17),
-      p4,
+      rotate(hash + Math.imul(input.readUInt32LE(offset), xxhashPrime3), 17),
+      xxhashPrime4,
     );
     offset += 4;
   }
   while (offset < input.length) {
     hash = Math.imul(
-      rotate(hash + Math.imul(input.readUInt8(offset++), p5), 11),
-      p1,
+      rotate(hash + Math.imul(input.readUInt8(offset++), xxhashPrime5), 11),
+      xxhashPrime1,
     );
   }
-  hash = Math.imul(hash ^ (hash >>> 15), p2);
-  hash = Math.imul(hash ^ (hash >>> 13), p3);
+  hash = Math.imul(hash ^ (hash >>> 15), xxhashPrime2);
+  hash = Math.imul(hash ^ (hash >>> 13), xxhashPrime3);
   return (hash ^ (hash >>> 16)) >>> 0;
 }
 
@@ -148,7 +151,7 @@ export function decodeLz4Frame(
     cursor += length;
     return bytes;
   };
-  if (take(4).readUInt32LE() !== MAGIC) {
+  if (take(4).readUInt32LE() !== lz4FrameMagic) {
     throw new IcebergError('CORRUPT_DATA', 'Invalid LZ4 frame magic');
   }
   const frameDescriptor = take(2);
@@ -255,7 +258,7 @@ function compressBlock(input: Buffer, latest: Int32Array): Buffer {
   };
   while (position <= input.length - 12) {
     const word = input.readUInt32LE(position);
-    const slot = Math.imul(word, p1) >>> 16;
+    const slot = Math.imul(word, xxhashPrime1) >>> 16;
     const previous = latest[slot] ?? -1;
     latest[slot] = position;
     if (
@@ -359,7 +362,7 @@ export function decodeHadoopLz4(input: Uint8Array, length: number): Buffer {
 
 export function encodeLz4Frame(input: Buffer): Buffer {
   const header = Buffer.allocUnsafe(15);
-  header.writeUInt32LE(MAGIC);
+  header.writeUInt32LE(lz4FrameMagic);
   header[4] = 0x68; // Version 1, independent blocks, and content size.
   header[5] = 0x40; // 64 KiB maximum block size.
   header.writeBigUInt64LE(BigInt(input.length), 6);

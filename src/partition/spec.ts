@@ -3,6 +3,7 @@ import { IcebergError } from '../errors.js';
 import { valueForWrite } from '../metadata/field-values.js';
 import { fieldPath } from '../metadata/fields.js';
 import type { Partition } from '../manifests/index.js';
+import type { Row } from '../rows/index.js';
 import {
   singleTransformSource,
   specsFor,
@@ -17,6 +18,7 @@ import type {
 } from '../metadata/index.js';
 import { bindRuntimeTransform } from './runtime-transform.js';
 import type { TransformResolver } from './runtime-transform.js';
+import { legacyPartitionFieldIdStart } from './field-ids.js';
 import {
   validatePartitionNames, validatePartitionWrite,
 } from '../metadata/layout.js';
@@ -39,7 +41,7 @@ export function partitionReaders(
       const binding = bindRuntimeTransform(schema, partition, resolve);
       return {
         name,
-        read: (row: Record<string, unknown>) => binding.read(row, readSource),
+        read: (row: Row) => binding.read(row, readSource),
       };
     }
     const sourceId = singleTransformSource(partition);
@@ -59,11 +61,11 @@ export function partitionReaders(
     transformType(transform, type);
     const read =
       transform === 'identity' && typeof type === 'string'
-        ? (row: Record<string, unknown>) => {
+        ? (row: Row) => {
             const value = readSource(row, path);
             return value == null ? null : primitiveValue(type, value);
           }
-        : (row: Record<string, unknown>) =>
+        : (row: Row) =>
             applyTransform(transform, type, readSource(row, path));
     return { name, read };
   });
@@ -74,7 +76,7 @@ export function rowPartitioner(
   spec: PartitionSpec,
   readSource: typeof valueForWrite = valueForWrite,
   resolve?: TransformResolver,
-): (row: Record<string, unknown>) => Partition {
+): (row: Row) => Partition {
   const fields = partitionReaders(schema, spec, readSource, resolve);
   return (row) =>
     Object.fromEntries(fields.map(({ name, read }) => [name, read(row)]));
@@ -109,10 +111,10 @@ export function validateSpec(
       !field.name ||
       names.has(field.name) ||
       !Number.isInteger(id) ||
-      id < 1000 ||
+      id < legacyPartitionFieldIdStart ||
       id > INT_MAX ||
       ids.has(id) ||
-      (version === 1 && id !== 1000 + i)
+      (version === 1 && id !== legacyPartitionFieldIdStart + i)
     ) {
       throw new IcebergError(
         'INVALID_ARGUMENT',

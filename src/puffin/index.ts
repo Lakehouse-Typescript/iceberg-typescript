@@ -46,6 +46,7 @@ export interface PuffinWriteOptions {
   maxFooterBytes?: number;
 }
 export interface PuffinReadOptions {
+  signal?: AbortSignal | undefined;
   maxDecodedBytes?: number;
   readLimits?: PuffinReadLimitOptions & RangeReadLimitOptions;
   footerSize?: bigint;
@@ -285,7 +286,7 @@ export async function openPuffin(
   source: RangeFile | Uint8Array,
   options: PuffinReadOptions = {},
 ): Promise<PuffinFile> {
-  const file =
+  const sourceFile =
     source instanceof Uint8Array
       ? {
           size: source.byteLength,
@@ -295,6 +296,15 @@ export async function openPuffin(
       : bufferRangeFile(
           withRangeReadBudget(source, options.readLimits?.inFlightReadBytes),
         );
+  const file = {
+    size: sourceFile.size,
+    async read(offset: number, length: number): Promise<Buffer> {
+      options.signal?.throwIfAborted();
+      const bytes = await sourceFile.read(offset, length, options.signal);
+      options.signal?.throwIfAborted();
+      return bytes;
+    },
+  };
   const fallback = readLimit(
     options.maxDecodedBytes, defaultPuffinBytes, 'maxDecodedBytes',
   );

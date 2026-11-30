@@ -3,6 +3,7 @@ import type { EncryptionWriter } from '../../encryption/index.js';
 import type { Schema } from '../../metadata/index.js';
 import type { ColumnMetrics } from '../../metrics/index.js';
 import { awaitWithSignal } from '../../runtime/abort.js';
+import { bytesPerKibibyte, bytesPerMebibyte } from '../../units/bytes.js';
 import { parquetWriteCompression } from '../compression.js';
 import { ParquetEncryptionSizeError } from '../encryption/modules.js';
 import { EncryptedParquetAppender } from '../encryption/write.js';
@@ -94,7 +95,8 @@ export function encodeParquetForRoll(
     columnData,
   } = prepareParquetBatch(schema, input, properties, deleteFile);
   const initialBytes = Math.min(
-    4096, Math.max(1024, rowCount * fileschema.length * 4),
+    4 * bytesPerKibibyte,
+    Math.max(bytesPerKibibyte, rowCount * fileschema.length * 4),
   );
   const rawBinary = rowCount >= 4_096 &&
     compression.file.codec === 'UNCOMPRESSED' &&
@@ -102,7 +104,7 @@ export function encodeParquetForRoll(
       type === 'BYTE_ARRAY' && logicalType === undefined,
     );
   const bytes = new ByteWriter(
-    initialBytes, rawBinary ? 16 * 1024 * 1024 : undefined,
+    initialBytes, rawBinary ? 16 * bytesPerMebibyte : undefined,
   );
   const kvMetadata: KeyValue[] = Array.from(crsDefinitions, ([key, value]) => ({
     key,

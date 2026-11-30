@@ -11,6 +11,7 @@ import type {
   FileScanTask,
   PlanOptions,
 } from '../planning.js';
+import { bytesPerMebibyteBigInt } from '../../units/bytes.js';
 
 export interface PlanTasksOptions extends PlanOptions {
   targetSize?: LongLike;
@@ -116,7 +117,7 @@ function taskGroupSettings(
     metadata,
     'read.split.target-size',
     options.targetSize,
-    128n * 1024n * 1024n,
+    128n * bytesPerMebibyteBigInt,
   );
   const lookback = Number(
     readSplitSetting(
@@ -130,7 +131,7 @@ function taskGroupSettings(
     metadata,
     'read.split.open-file-cost',
     options.openFileCost,
-    4n * 1024n * 1024n,
+    4n * bytesPerMebibyteBigInt,
   );
   if (targetSplitSize <= 0n) {
     throw new IcebergError(

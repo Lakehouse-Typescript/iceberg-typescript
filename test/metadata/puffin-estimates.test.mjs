@@ -178,7 +178,7 @@ test(
         blob.fields = [1, 2];
       },
     ]) {
-      const metadata = written.metadata;
+      const metadata = structuredClone(written.metadata);
       update(metadata.statistics[0]['blob-metadata'][1]);
       const stale = tracked(written, metadata);
       const requested = reportRequest({ estimateRows: true });

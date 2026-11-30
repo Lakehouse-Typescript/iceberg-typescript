@@ -1,3 +1,4 @@
+import type { ReadRowField, Row } from '../../rows/index.js';
 import { IcebergError } from '../../errors.js';
 import { isDeepStrictEqual } from 'node:util';
 import { columnPath, includePath } from '../../metadata/fields.js';
@@ -19,30 +20,29 @@ import {
 } from '../../scan/deletes.js';
 import { readRows } from '../../io/read-data-file.js';
 
-import type { ReadRowField } from '../../rows/index.js';
 
 export interface PositionDeletePayload {
   fields: Field[];
-  rows: ReadonlyMap<string, ReadonlyMap<bigint, Record<string, unknown>>>;
+  rows: ReadonlyMap<string, ReadonlyMap<bigint, Row>>;
 }
 interface PositionDeleteRecord {
   path: string;
   position: bigint;
-  payload: Record<string, unknown> | undefined;
+  payload: Row | undefined;
 }
 
 export type PositionPayloadRows = Map<
   string,
-  Map<bigint, Record<string, unknown>>
+  Map<bigint, Row>
 >;
 
 export function addPositionPayload(
   rows: PositionPayloadRows,
   path: string,
   position: bigint,
-  payload: Record<string, unknown>,
+  payload: Row,
 ): void {
-  const values = rows.get(path) ?? new Map<bigint, Record<string, unknown>>();
+  const values = rows.get(path) ?? new Map<bigint, Row>();
   const previous = values.get(position);
   if (previous && !isDeepStrictEqual(previous, payload)) {
     throw new IcebergError(
@@ -112,7 +112,7 @@ export function projectDeletePayload(
   input: unknown,
   read: ReadRowField = (row, name) =>
     Object.hasOwn(row, name) ? row[name] : undefined,
-): Record<string, unknown> {
+): Row {
   const row = object(input, 'delete payload');
   return Object.fromEntries(
     fields.map((field) => {

@@ -7,6 +7,7 @@ import type { EncodedParquetPartition } from './column-fragments.js';
 import type { FlatParquetRows } from './flat-rows.js';
 import { prepareParquetBatch } from './prepare-batch.js';
 import { canEncodeWholeFlatGroup, parquetWriteSizes } from './size.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
 export function parallelParquetColumnCount(
   schema: Schema,
@@ -14,7 +15,7 @@ export function parallelParquetColumnCount(
 ): number {
   if (
     batch.length < 30_000 ||
-    batch.bufferedBytes > 24 * 1024 * 1024 ||
+    batch.bufferedBytes > 24 * bytesPerMebibyte ||
     schema.fields.length < 3 ||
     schema.fields.length > 8
   ) {
@@ -54,7 +55,7 @@ export function encodeFlatPartitionInWorker(
 ): Promise<EncodedParquetPartition | undefined> | undefined {
   if (
     input.length < 4096 ||
-    input.bufferedBytes > 4 * 1024 * 1024 ||
+    input.bufferedBytes > 4 * bytesPerMebibyte ||
     !schema.fields.every((field) => field.required && field.type === 'int') ||
     !canUseBufferedParquetWorkers(properties)
   ) {

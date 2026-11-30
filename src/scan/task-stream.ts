@@ -20,9 +20,10 @@ import { openScan } from './open-scan.js';
 import { preparedTasks } from './prepared-tasks.js';
 import { TaskRows } from './task-rows.js';
 import type { PositionDeleteStream } from './delete-files/position-stream.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
 const remoteFilesInFlight = 8;
-const remoteReadAheadBytes = 8 * 1024 * 1024;
+const remoteReadAheadBytes = 8 * bytesPerMebibyte;
 let positionStreams:
   typeof import('./delete-files/position-stream.js') | undefined;
 

@@ -55,7 +55,7 @@ test('recovers listed v1 partition specs before writes', async (t) => {
   const bucket = { 'source-id': 1, name: 'id_bucket', transform: 'bucket[8]' };
   table = await table.updatePartitionSpec([bucket]);
   table = await table.append([{ id: 2n }]);
-  const legacy = table.metadata;
+  const legacy = structuredClone(table.metadata);
   delete legacy['partition-specs'];
   delete legacy['default-spec-id'];
   delete legacy['last-partition-id'];
@@ -87,7 +87,7 @@ test('assigns a v1 spec ID before writing to a layout with no retained files',
     table = await table.updatePartitionSpec([
       { 'source-id': 1, name: 'id_bucket', transform: 'bucket[8]' },
     ]);
-    const legacy = table.metadata;
+    const legacy = structuredClone(table.metadata);
     delete legacy['partition-specs'];
     delete legacy['default-spec-id'];
     delete legacy['last-partition-id'];
@@ -296,7 +296,7 @@ test(
     ).append([{ id: 1n }]);
     const original = await catalog.loadTable(id);
     const warm = await catalog.loadTable(id);
-    warm.schema.fields[0].name = 'mutated';
+    structuredClone(warm.schema).fields[0].name = 'mutated';
     assert.deepEqual(await Array.fromAsync(warm.scan()), [{ id: 1n }]);
 
     const path = fileURLToPath(written.metadataLocation);
@@ -313,7 +313,7 @@ test(
     assert.deepEqual(await Array.fromAsync(replacement.scan()), [{ ix: 1n }]);
     assert.deepEqual(await Array.fromAsync(original.scan()), [{ id: 1n }]);
 
-    const large = replacement.metadata;
+    const large = structuredClone(replacement.metadata);
     large.properties = { ...large.properties, payload: 'x'.repeat(140 * 1024) };
     await writeFile(path, stringifyIcebergJson(large));
     assert.equal(

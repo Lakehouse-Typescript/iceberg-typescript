@@ -10,6 +10,7 @@ import { readLevelsV1, readLevelsV2, type LevelValues } from './levels.js';
 import type { ParquetLevels } from './page-data.js';
 import { decompressParquetValues } from './values.js';
 import { ownParquetRange } from './ranges.js';
+import { bytesPerKibibyte } from '../../units/bytes.js';
 
 export function nonNegative(value: unknown, label: string): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
@@ -66,7 +67,7 @@ export function isolateParquetPayload(
   if (!exposesPayload) {
     return payload;
   }
-  if (type === 'BYTE_ARRAY' && payload.length >= 64 * 1024) {
+  if (type === 'BYTE_ARRAY' && payload.length >= 64 * bytesPerKibibyte) {
     const copy = ownParquetRange(payload);
     return new Uint8Array(copy.buffer, copy.byteOffset, copy.byteLength);
   }

@@ -247,7 +247,7 @@ test(
       if (version === 3) {
         table = await table.upgrade(3);
       }
-      const metadata = table.metadata;
+      const metadata = structuredClone(table.metadata);
       metadata['partition-specs'][0].fields[0].transform = 'custom_region[2]';
       await writeFile(
         new URL(table.metadataLocation),

@@ -23,6 +23,10 @@ import { s3ListingOperations } from './listing.js';
 import { s3Endpoint, s3Location } from './location.js';
 import { s3ReadOperations } from './read.js';
 import type { S3FileIO, S3FileIOOptions } from './types.js';
+import {
+  defaultS3DeleteBatchSize,
+  maxS3DeleteBatchSize,
+} from './constants.js';
 
 export { isS3Location, s3Directory, s3Endpoint, s3Location }
   from './location.js';
@@ -198,15 +202,15 @@ export function s3FileIOBinding(
   agents?: S3HttpAgents,
 ) {
   const partSize = s3PartSize(options.multipart);
-  const deleteBatchSize = options.deleteBatchSize ?? 250;
+  const deleteBatchSize = options.deleteBatchSize ?? defaultS3DeleteBatchSize;
   if (
     !Number.isInteger(deleteBatchSize) ||
     deleteBatchSize < 1 ||
-    deleteBatchSize > 1000
+    deleteBatchSize > maxS3DeleteBatchSize
   ) {
     throw new IcebergError(
       'INVALID_ARGUMENT',
-      'S3 delete batch size must be between 1 and 1000',
+      `S3 delete batch size must be between 1 and ${maxS3DeleteBatchSize}`,
     );
   }
   const config = s3ClientConfig(options, agents);

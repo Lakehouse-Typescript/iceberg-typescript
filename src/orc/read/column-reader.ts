@@ -16,10 +16,12 @@ import { asLong } from '../../metadata/values.js';
 import { orcTypeAt } from './file-tail.js';
 import { orcCollectionSize } from '../read-limits.js';
 import { OrcColumnStreams } from './column-streams.js';
+import type { Row } from '../../rows/index.js';
 import { recordBatches } from './record-batches.js';
 import type { OrcRecordBatch } from './record-batches.js';
 import type { OrcTail } from './file-tail.js';
 import type { OrcStripeColumns } from './row-groups.js';
+import { nanosecondsPerMicrosecond } from '../../units/time.js';
 
 export const maximumEagerStripeRows = 10_000_000;
 const sequentialBatchSize = 65_536;
@@ -80,8 +82,8 @@ export class ColumnReader {
     fields: Field[],
     count: number,
     projection: OrcReadProjection,
-  ): Record<string, unknown>[] {
-    const records: Record<string, unknown>[] = [];
+  ): Row[] {
+    const records: Row[] = [];
     this.recordBatches(id, fields, count, projection)().readRows()(
       records,
       count,
@@ -288,10 +290,10 @@ export class ColumnReader {
         'Cannot read a non-decimal ORC column as a decimal',
       );
     }
-    if (decimal && decimal[1] < 0) {
+    if (decimal && decimal[0] - decimal[1] > 38) {
       throw new IcebergError(
         'UNSUPPORTED_FEATURE',
-        'Incompatible ORC decimal scale',
+        'ORC decimal physical precision cannot exceed 38',
       );
     }
     if (kind === OrcKind.Timestamp || kind === OrcKind.TimestampInstant) {
@@ -303,7 +305,9 @@ export class ColumnReader {
       }
       return this.input.primitive(id, kind, count).map((value) =>
         asLong(
-          target.endsWith('_ns') ? value : floorDivide(value, 1000n),
+          target.endsWith('_ns')
+            ? value
+            : floorDivide(value, nanosecondsPerMicrosecond),
           target,
         ),
       );

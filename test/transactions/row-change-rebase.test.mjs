@@ -106,7 +106,7 @@ test('predicate delete re-evaluates overlapping appends when selected', async (
 
 test('REST overwrite republishes against a disjoint append', async (t) => {
   let base = await start(t);
-  let metadata = base.metadata;
+  let metadata = structuredClone(base.metadata);
   let attempts = 0;
   const catalog = await RestCatalog.connect('http://catalog.invalid', {
     allowLocalFileIO: true,
@@ -122,7 +122,7 @@ test('REST overwrite republishes against a disjoint append', async (t) => {
       }
       if (++attempts === 1) {
         base = await base.append([{ id: 2n }]);
-        metadata = base.metadata;
+        metadata = structuredClone(base.metadata);
         return new Response(JSON.stringify({
           error: { type: 'CommitFailedException', message: 'conflict' },
         }), { status: 409 });

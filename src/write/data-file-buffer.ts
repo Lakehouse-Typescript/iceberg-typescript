@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import {
   WRITE_TARGET_FILE_SIZE, PARQUET_COMPRESSION_CODEC,
 } from '../table/properties.js';
@@ -23,6 +24,7 @@ import { estimatedInputBytes, isImmediateRow } from './row-input.js';
 import { BufferedFileWriter } from './buffered-files.js';
 import type { BufferedFileSettings } from './buffered-files.js';
 import { encodePartitionGroups } from './partition-workers.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
 interface DataFileBufferSettings extends BufferedFileSettings {
   reuse: boolean;
@@ -30,14 +32,14 @@ interface DataFileBufferSettings extends BufferedFileSettings {
   partitionWriter: PartitionWriterOptions | undefined;
   inputArrayLength: number;
   fillDefaults:
-    ((row: Record<string, unknown>) => Record<string, unknown>) | undefined;
+    ((row: Row) => Row) | undefined;
   parquetWorkerCapacity: number;
 }
 
 const minColumnReservationRows = 16_384;
 const minPackedIntReservationRows = 1_024;
 const maxBufferedInputRows = 100_000;
-const maxBufferedInputBytes = 32 * 1024 * 1024;
+const maxBufferedInputBytes = 32 * bytesPerMebibyte;
 
 export type WriteGroup = { partition: Partition; rows: DataFileBatch };
 
@@ -131,10 +133,10 @@ export class DataFileBuffer {
    * batch may be reused without copying.
    */
   add(
-    row: Record<string, unknown>,
+    row: Row,
     fromScanBatch = false,
     knownPlain = false,
-    snapshotRow?: Record<string, unknown>,
+    snapshotRow?: Row,
   ): boolean {
     const { reuse } = this.settings;
     if (this.settings.fillDefaults) {

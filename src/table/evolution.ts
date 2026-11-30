@@ -368,7 +368,7 @@ export abstract class LocalTableEvolution extends LocalTableStatistics {
 
   async upgrade(formatVersion: UpgradeFormatVersion): Promise<LocalTable> {
     const self = this.localTableHandle();
-    const base = self.metadata;
+    const base = self[metadataState];
     if (formatVersion === base['format-version']) {
       return self;
     }

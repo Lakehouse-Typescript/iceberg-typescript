@@ -103,12 +103,16 @@ test(
     assert.equal(batch.schema.fields[0].type.scale, -2);
     assert.equal(batch.schema.fields[0].type.precision, 38);
     const previous = reopen.metadataLocation;
-    for (const format of ['avro', 'parquet', 'orc']) {
+    for (const format of ['avro', 'parquet']) {
       await assert.rejects(
         reopen.append([{ id: 3 }], { format }),
         /cannot write negative-scale Iceberg decimal/,
       );
     }
+    await assert.rejects(
+      reopen.append([{ id: 3 }], { format: 'orc' }),
+      /physical decimal precision exceeds 38/,
+    );
     assert.equal((await LocalTable.open(dir)).metadataLocation, previous);
   },
 );

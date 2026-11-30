@@ -11,6 +11,7 @@ import {
 import { nonNegative } from '../parquet/read/page-body.js';
 import { flatDataPageRows } from '../parquet/read/page-framing.js';
 import { parquetCompressors } from '../parquet/read/values.js';
+import { bytesPerKibibyte, bytesPerMebibyte } from '../units/bytes.js';
 
 interface GzipPage {
   from: number;
@@ -18,8 +19,8 @@ interface GzipPage {
   size: number;
 }
 
-const maxPreparedBytes = 2 * 1024 * 1024;
-const minPreparedPageBytes = 16 * 1024;
+const maxPreparedBytes = 2 * bytesPerMebibyte;
+const minPreparedPageBytes = 16 * bytesPerKibibyte;
 // Limit what the native stream can enqueue before the size check runs.
 const inflateInputBytes = 4096;
 

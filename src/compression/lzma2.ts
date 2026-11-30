@@ -1,5 +1,8 @@
 import { IcebergError } from '../errors.js';
 
+const initialLzmaProbability = 1_024;
+const lzma2LargeChunkSizeUnit = 1 << 16;
+
 function invalidLzma2(reason: string): never {
   throw new IcebergError('CORRUPT_DATA', 'Invalid LZMA2 chunk: ' + reason);
 }
@@ -85,7 +88,7 @@ class RangeDecoder {
 }
 
 function probabilities(length: number): Uint16Array {
-  return new Uint16Array(length).fill(1024);
+  return new Uint16Array(length).fill(initialLzmaProbability);
 }
 
 class LengthDecoder {
@@ -294,7 +297,9 @@ export function decodeLzma2(
     if (!compressed && control > 2) {
       invalidLzma2('invalid control byte');
     }
-    const largeSize = compressed ? (control & 31) * 65536 : 0;
+    const largeSize = compressed
+      ? (control & 31) * lzma2LargeChunkSizeUnit
+      : 0;
     const outputSize = largeSize + bytes.readUInt16BE(offset) + 1;
     offset += 2;
     if (outputSize > output.length - position) {

@@ -45,6 +45,7 @@ const second = first + 2n;
 const survivor = { id: 1, region: second, zone: null };
 
 function markUnfamiliar(metadata) {
+  metadata = structuredClone(metadata);
   metadata['partition-specs'][0].fields[0] = {
     'source-ids': [2, 1],
     'field-id': 1000,

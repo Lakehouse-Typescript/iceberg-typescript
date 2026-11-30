@@ -312,7 +312,7 @@ export abstract class CatalogConnection {
       this.namespaces(),
       {},
       { namespace, properties },
-      { errorOperation: 'create', signal, commit: signal !== undefined },
+      { errorOperation: 'create', signal, commit: true },
     );
     return restStringMap(
       object(body, 'create namespace response').properties,
@@ -385,7 +385,7 @@ export abstract class CatalogConnection {
       this.namespace(namespace) + '/properties',
       {},
       { updates: change.updates, removals },
-      { errorOperation: 'catalog', signal, commit: signal !== undefined },
+      { errorOperation: 'catalog', signal, commit: true },
     );
     const result = object(body, 'namespace property update response');
     const keys = (value: unknown, label: string) =>
@@ -409,7 +409,7 @@ export abstract class CatalogConnection {
       {},
       undefined,
       {
-        errorOperation: 'drop-namespace', signal, commit: signal !== undefined,
+        errorOperation: 'drop-namespace', signal, commit: true,
       },
     );
   }

@@ -1,4 +1,11 @@
 import { IcebergError } from '../../../errors.js';
+import {
+  catalogIcebergTypeVarcharLength,
+  catalogIdentifierVarcharLength,
+  catalogMetadataLocationVarcharLength,
+  catalogPropertyKeyVarcharLength,
+  catalogPropertyValueVarcharLength,
+} from '../constants.js';
 import { fileURLToPath } from 'node:url';
 import {
   replaceFunctionDefinition,
@@ -92,15 +99,24 @@ export class SQLiteCatalog extends SQLiteCatalogTables {
       catalog.withTransaction(() =>
         db.exec(
           'CREATE TABLE IF NOT EXISTS iceberg_tables (' +
-            ('catalog_name VARCHAR(255) NOT NULL, table_namespace ' +
-              'VARCHAR(255) NOT NULL, table_name VARCHAR(255) NOT NULL, ') +
-            ('metadata_location VARCHAR(1000), previous_metadata_location ' +
-              'VARCHAR(1000), iceberg_type VARCHAR(5), ') +
+            (`catalog_name VARCHAR(${catalogIdentifierVarcharLength}) ` +
+              'NOT NULL, table_namespace ' +
+              `VARCHAR(${catalogIdentifierVarcharLength}) NOT NULL, ` +
+              `table_name VARCHAR(${catalogIdentifierVarcharLength}) ` +
+              'NOT NULL, ') +
+            (`metadata_location ` +
+              `VARCHAR(${catalogMetadataLocationVarcharLength}), ` +
+              'previous_metadata_location ' +
+              `VARCHAR(${catalogMetadataLocationVarcharLength}), ` +
+              `iceberg_type VARCHAR(${catalogIcebergTypeVarcharLength}), `) +
             'PRIMARY KEY (catalog_name, table_namespace, table_name));' +
             'CREATE TABLE IF NOT EXISTS iceberg_namespace_properties (' +
-            ('catalog_name VARCHAR(255) NOT NULL, namespace VARCHAR(255) ' +
+            (`catalog_name VARCHAR(${catalogIdentifierVarcharLength}) ` +
+              `NOT NULL, namespace ` +
+              `VARCHAR(${catalogIdentifierVarcharLength}) ` +
               'NOT NULL, ') +
-            ('property_key VARCHAR(255), property_value VARCHAR(1000), ' +
+            (`property_key VARCHAR(${catalogPropertyKeyVarcharLength}), ` +
+              `property_value VARCHAR(${catalogPropertyValueVarcharLength}), ` +
               'PRIMARY KEY (catalog_name, namespace, property_key));'),
         ),
       );

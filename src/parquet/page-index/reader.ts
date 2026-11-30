@@ -13,6 +13,7 @@ import type {
   EncodedPageBounds, PageIndexKind, PageLocation, ParquetIndexSource,
   ParquetPageField,
 } from '../page-index.js';
+import { bytesPerKibibyte } from '../../units/bytes.js';
 
 export interface Page {
   start: number;
@@ -23,7 +24,7 @@ export interface Page {
 }
 
 // Optional advisory metadata should stay small relative to a data read.
-const maxIndexBytes = 256 * 1024;
+const maxIndexBytes = 256 * bytesPerKibibyte;
 const indexReaders = 4;
 
 export interface IndexRead<T> {
@@ -319,4 +320,3 @@ export function columnPages(
   }
   return pages;
 }
-

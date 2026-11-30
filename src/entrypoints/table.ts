@@ -3,10 +3,18 @@
 export { parseNameMapping } from '../metadata/name-mapping.js';
 export type { NameMappingField } from '../metadata/name-mapping.js';
 export { IcebergTable } from '../table/iceberg-table.js';
+export { IcebergTableScan, TableScan } from '../scan/builder.js';
 export { LocalTable } from '../table/local-table-entry.js';
 export type { LocalTable as LocalTableInstance, LocalTableOptions }
   from '../table/local-table.js';
 export type { FileIO, WritableFileIO } from '../io/file-io.js';
+export type { SchemaRow } from '../metadata/define-schema.js';
+export type {
+  ReadonlyRow,
+  Row,
+  RowBatchStream,
+  RowStream,
+} from '../rows/index.js';
 export type { ReadLimits } from '../io/read-limits.js';
 export type {
   PlanOptions,

@@ -8,8 +8,8 @@ import {
   waitForUploadRetry,
 } from '../upload-retry.js';
 import { UploadBuffer } from '../upload-buffer.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
-const BYTES_PER_MEBIBYTE = 1024 ** 2;
 const maxBlocks = 50_000;
 
 export interface AzureBlockUploadOptions {
@@ -58,13 +58,13 @@ export function blockUploadSettings(
   }
   const blockSize =
     typeof option === 'object'
-      ? (option.blockSizeBytes ?? 8 * BYTES_PER_MEBIBYTE)
-      : 8 * BYTES_PER_MEBIBYTE;
+      ? (option.blockSizeBytes ?? 8 * bytesPerMebibyte)
+      : 8 * bytesPerMebibyte;
   const retries = typeof option === 'object' ? (option.retries ?? 3) : 3;
   if (
     !Number.isSafeInteger(blockSize) ||
     blockSize < 1 ||
-    blockSize > 4000 * BYTES_PER_MEBIBYTE
+    blockSize > 4000 * bytesPerMebibyte
   ) {
     throw withIcebergErrorCode(
       new RangeError(

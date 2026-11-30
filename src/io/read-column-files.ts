@@ -3,11 +3,14 @@ import type { ContentFileDescriptor } from '../manifests/model.js';
 import type { Schema } from '../metadata/index.js';
 import { overlayColumnRows } from '../rows/column-file-overlay.js';
 import type { RowBatch } from '../rows/batches.js';
+import type { Row } from '../rows/index.js';
 import type { FileIO } from './file-io.js';
 import { columnFileDescriptor, columnFileProjection } from './column-file.js';
 import { readRows } from './read-data-file.js';
 import { validateImportDefaults, type ReadProjection }
   from './read-projection.js';
+
+const rowsPerColumnFileBatch = 1_024;
 
 export async function* readColumnFiles(
   io: FileIO,
@@ -36,7 +39,7 @@ export async function* readColumnFiles(
       parquetReadSignal: projection.parquetReadSignal,
     }),
   };
-  let batch: Record<string, unknown>[] = [];
+  let batch: Row[] = [];
   for await (const row of overlayColumnRows(
     schema,
     columnFiles,
@@ -55,7 +58,7 @@ export async function* readColumnFiles(
       ),
   )) {
     batch.push(row);
-    if (batch.length === 1024) {
+    if (batch.length === rowsPerColumnFileBatch) {
       yield Object.assign(batch, { rowCount: batch.length });
       batch = [];
     }

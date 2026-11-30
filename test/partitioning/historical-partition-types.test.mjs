@@ -97,7 +97,7 @@ test(
     };
     table = await table.append([second]);
 
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     for (const field of metadata['partition-specs'][0].fields) {
       field.transform = 'copied_' + field.name;
     }
@@ -111,7 +111,7 @@ test(
         .map(fileTask)
         .sort((a, b) => a.file.path.localeCompare(b.file.path));
     const storedTypes = async (current) => {
-      const metadata = current.metadata;
+      const metadata = structuredClone(current.metadata);
       const manifests = await loadSnapshotManifests(
         localFileIO,
         selectSnapshot(metadata),
@@ -196,7 +196,7 @@ test(
       ),
     });
     table = await table.append([{ ...survivor, id: first }]);
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     metadata['partition-specs'][0].fields[0].transform = 'custom_id';
     await writeFile(
       new URL(table.metadataLocation),
@@ -300,7 +300,7 @@ test(
     table = await table.writePartitionStatistics({ format: 'parquet' });
     assert.deepEqual(await table.readPartitionStatistics(), afterExpiration);
 
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     metadata['partition-statistics'] = [];
     await writeFile(
       new URL(table.metadataLocation),

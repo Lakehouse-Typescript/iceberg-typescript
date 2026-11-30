@@ -1,11 +1,15 @@
 import { withIcebergErrorCode } from '../../errors.js';
+import { bytesPerKibibyte } from '../../units/bytes.js';
+
+const defaultByteWriterCapacity = bytesPerKibibyte;
+
 export class ByteWriter {
   private bytes: Uint8Array<ArrayBuffer>;
   view: DataView<ArrayBuffer>;
   offset = 0;
   private written = 0;
 
-  constructor(capacity = 1024, maxCapacity?: number) {
+  constructor(capacity = defaultByteWriterCapacity, maxCapacity?: number) {
     const canResize = maxCapacity &&
       typeof ArrayBuffer.prototype.resize === 'function';
     this.bytes = canResize
@@ -31,7 +35,7 @@ export class ByteWriter {
     const bytes = this.getBytes();
     this.written += this.offset;
     this.offset = 0;
-    this.bytes = new Uint8Array(1024);
+    this.bytes = new Uint8Array(defaultByteWriterCapacity);
     this.view = new DataView(this.bytes.buffer);
     return bytes;
   }

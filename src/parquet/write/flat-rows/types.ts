@@ -1,3 +1,4 @@
+import type { Row } from '../../../rows/index.js';
 import type { Field } from '../../../metadata/index.js';
 
 type FlatType = 'boolean' | 'int' | 'long' | 'float' | 'double' | 'string';
@@ -5,7 +6,7 @@ export type FlatColumn = { field: Field & { type: FlatType }; data: unknown[] };
 export type PackedColumns = Int32Array[];
 export interface ShapeWriter {
   append(
-    row: Record<string, unknown>,
+    row: Row,
     keys: readonly string[],
     columns: readonly FlatColumn[],
     index: number,
@@ -23,7 +24,6 @@ export interface ShapeWriter {
     restore: (length: number) => void,
   ): void;
 }
-
 export interface FlatArrayRun {
   next: number;
   length: number;
@@ -34,7 +34,7 @@ export interface FlatArrayRun {
   immediate: boolean;
   source: object | undefined;
   failed?: {
-    row: Record<string, unknown>;
+    row: Row;
     position: number;
     order?: readonly number[];
     own: boolean;

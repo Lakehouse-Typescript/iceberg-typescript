@@ -1,3 +1,4 @@
+import type { Row } from '../../rows/index.js';
 import { rowTemplate } from '../../rows/wide-row-factory.js';
 import { types } from 'node:util';
 import { IcebergError } from '../../errors.js';
@@ -110,7 +111,7 @@ function knownRecord(
   value: unknown,
   names: ReadonlySet<string>,
   order: readonly string[],
-): Record<string, unknown> {
+): Row {
   const row = object(value, 'row');
   const keys = Object.keys(row);
   if (keys.length === order.length) {
@@ -130,7 +131,7 @@ function knownRecord(
   return row;
 }
 
-function readField(row: Record<string, unknown>, field: Field): unknown {
+function readField(row: Row, field: Field): unknown {
   const { name, type } = field;
   return Object.hasOwn(row, name)
     ? row[name]
@@ -138,7 +139,7 @@ function readField(row: Record<string, unknown>, field: Field): unknown {
 }
 
 function encodeField(
-  row: Record<string, unknown>,
+  row: Row,
   field: Field,
   shapes: RecordShapes,
 ): unknown {
@@ -198,7 +199,7 @@ function encodeRecord(
   fields: Field[],
   value: unknown,
   shapes: RecordShapes,
-): Record<string, unknown> {
+): Row {
   let shape = shapes.get(fields);
   if (!shape) {
     const names = fields.map((field) => field.name);
@@ -210,7 +211,7 @@ function encodeRecord(
     shapes.set(fields, shape);
   }
   const row = knownRecord(value, shape.names, shape.order);
-  const record: Record<string, unknown> = { ...shape.template };
+  const record: Row = { ...shape.template };
   for (const field of fields) {
     record[field.name] = encodeField(row, field, shapes);
   }

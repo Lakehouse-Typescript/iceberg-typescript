@@ -19,13 +19,14 @@ import { checkReadLimit, readLimit } from '../../io/read-limits.js';
 import { readBudgetLimit } from '../../io/read-budget.js';
 import { sameFileKeyMetadata } from '../../encryption/key-metadata.js';
 import { prefersRangeReadAhead } from '../options.js';
+import { bytesPerKibibyteBigInt, bytesPerMebibyte } from '../../units/bytes.js';
 
-const puffinPrefetchBytes = 64n * 1024n;
+const puffinPrefetchBytes = 64n * bytesPerKibibyteBigInt;
 // Account for decoded Roaring containers as well as their encoded payloads.
 const cachedVectors = new LocalReadCache<{
   vector: DeletionVector;
   encodedSize: number;
-}>(2 * 1024 * 1024, ({ encodedSize }) => 256 + encodedSize * 24);
+}>(2 * bytesPerMebibyte, ({ encodedSize }) => 256 + encodedSize * 24);
 
 interface SharedPuffin {
   readonly bytes: Buffer;

@@ -47,7 +47,7 @@ test('incremental appends report a v1 snapshot with no recorded operation',
     table = await table.append([row(1)]);
     const first = head(table);
     table = await table.append([row(2)]);
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     delete metadata.snapshots[0].summary;
     await writeFile(
       new URL(table.metadataLocation), stringifyIcebergJson(metadata),
@@ -217,7 +217,7 @@ test(
     const first = head(table);
     table = await table.append([row(2)], { format: 'avro' });
     table = await table.append([row(3)]);
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     for (const snapshot of metadata.snapshots) {
       const manifests = await loadSnapshotManifests(localFileIO, snapshot);
       snapshot.manifests = manifests.map(
@@ -358,7 +358,7 @@ test(
   async (t) => {
     let table = await local(t, 1);
     table = await table.append([row(1)]);
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const [first] = metadata.snapshots;
     first.manifests = (await loadSnapshotManifests(localFileIO, first)).map(
       (manifest) => manifest.path,

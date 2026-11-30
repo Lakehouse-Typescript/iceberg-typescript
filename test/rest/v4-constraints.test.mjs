@@ -12,6 +12,7 @@ import {
   stringifyIcebergJson,
 } from '../../dist/index.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
+import { decodeV4Manifest } from '../../dist/manifests/v4/codec.js';
 
 const schema = {
   type: 'struct',
@@ -76,7 +77,10 @@ function server(tables) {
   const state = new Map(
     Object.entries(tables).map(([name, table]) => [
       name,
-      { metadata: table.metadata, 'metadata-location': table.metadataLocation },
+      {
+        metadata: structuredClone(table.metadata),
+        'metadata-location': table.metadataLocation,
+      },
     ]),
   );
   const commits = [];
@@ -122,7 +126,7 @@ function server(tables) {
           continue;
         }
         const table = state.get(id.name);
-        const metadata = table.metadata;
+        const metadata = structuredClone(table.metadata);
         for (const update of updates) {
           if (update.action === 'add-snapshot') {
             const snapshot = structuredClone(update.snapshot);
@@ -148,6 +152,7 @@ function server(tables) {
             assert.fail('Unexpected update ' + update.action);
           }
         }
+        table.metadata = metadata;
         table['metadata-location'] =
           metadata.location + '/metadata/remote-' + ++version + '.json';
       }
@@ -319,6 +324,91 @@ test(
     assert.deepEqual(await contents(table), before);
   },
 );
+
+test(
+  'finalizes inherited v4 deletes in one guarded REST metadata commit',
+  async (t) => {
+    const location = await mkdtemp(join(tmpdir(), 'iceberg-rest-v4-finalize-'));
+    t.after(() => rm(location, { force: true, recursive: true }));
+    let table = await LocalTable.create(location, schema, {
+      formatVersion: 3,
+      properties: {
+        'commit.manifest-merge.enabled': 'false',
+        'commit.retry.min-wait-ms': '0',
+      },
+    });
+    table = await table.append([{ id: 1 }, { id: 2 }, { id: 3 }]);
+    const [{ file }] = await table.planFiles();
+    table = await table.deletePositions([{ path: file.path, position: 0n }]);
+    table = await table.deleteEqual(['id'], [{ id: 2 }]);
+    const historical = table.metadata['current-snapshot-id'];
+    table = await table.upgrade(4);
+    const [{ file: originalFile }] = await table.planFiles();
+
+    const mock = server({ a: table });
+    const id = identifier('a');
+    const catalog = await connect(mock);
+    const concurrentLocation = table.metadata.location +
+      '/metadata/concurrent.json';
+    mock.beforeCommit = () => {
+      const current = mock.state.get('a');
+      current.metadata.properties['test.concurrent'] = 'true';
+      current['metadata-location'] = concurrentLocation;
+      mock.beforeCommit = undefined;
+    };
+    const finalized = await catalog.finalizeV4Upgrade(id, { retries: 1 });
+
+    assert.equal(mock.commits.length, 2);
+    assert.deepEqual(
+      mock.commits[1][0].requirements.at(-1),
+      requirement(concurrentLocation, id),
+    );
+    assert.ok(
+      mock.commits[1][0].updates.filter(
+        (update) => update.action === 'add-snapshot',
+      ).length > 1,
+    );
+    assert.deepEqual(await ids(catalog, id), [3]);
+    assert.deepEqual(
+      await Array.fromAsync(catalog.scan(id, { snapshotId: historical })),
+      [{ id: 3 }],
+    );
+    const current = finalized.metadata.snapshots.find(
+      (snapshot) =>
+        snapshot['snapshot-id'] === finalized.metadata['current-snapshot-id'],
+    );
+    const root = await decodeV4Manifest(
+      await localFileIO.read(current['root-manifest']),
+    );
+    assert.ok(root.files.every((entry) =>
+      entry.manifestInfo?.formatVersion !== 0
+    ));
+    const tasks = await (await catalog.openTable(id)).planFiles();
+    assert.ok(tasks.some((task) => task.file.path === originalFile.path));
+
+    await catalog.finalizeV4Upgrade(id);
+    assert.equal(mock.commits.length, 2);
+  },
+);
+
+test('REST v4 finalization requires a metadata location guard', async (t) => {
+  const table = await create(t);
+  const mock = server({ a: table });
+  const id = identifier('a');
+  const unguarded = await connect(mock, false);
+
+  await assert.rejects(
+    unguarded.finalizeV4Upgrade(id),
+    /requires a metadata location guard/,
+  );
+  await assert.rejects(
+    unguarded.transaction(id, (transaction) =>
+      transaction.finalizeV4Upgrade(),
+    ),
+    /requires a metadata location guard/,
+  );
+  assert.equal(mock.commits.length, 0);
+});
 
 test(
   'same-head REST v4 metadata changes reject stale staging even before constraints existed',

@@ -191,6 +191,71 @@ test(
   },
 );
 
+test('v3 and v4 schema evolution reads omitted optional defaults as null',
+  async (t) => {
+    for (const version of [3, 4]) {
+      await t.test(`format v${version}`, async (t) => {
+        let table = await create(t, version);
+        table = await table.append([
+          { id: 1n, detail: { name: 'before' } },
+        ]);
+        table = await table.updateSchema((edit) => edit
+          .addColumn('root_flag', 'boolean')
+          .addColumn('nested_flag', 'boolean', {
+            parent: 'detail',
+            defaultValue: null,
+          }));
+
+        const checkOmittedDefaults = (field) => {
+          assert.equal(Object.hasOwn(field, 'initial-default'), false);
+          assert.equal(Object.hasOwn(field, 'write-default'), false);
+        };
+        checkOmittedDefaults(table.schema.fields.at(-1));
+        checkOmittedDefaults(table.schema.fields[1].type.fields.at(-1));
+
+        table = await table.refresh();
+        checkOmittedDefaults(table.schema.fields.at(-1));
+        checkOmittedDefaults(table.schema.fields[1].type.fields.at(-1));
+        table = await table.append([
+          { id: 2n, detail: { name: 'after' } },
+        ]);
+        const rows = await Array.fromAsync(
+          table.scan({ columns: ['id', 'root_flag', 'detail'] }),
+        );
+        assert.deepEqual(rows.sort((a, b) => Number(a.id - b.id)), [
+          {
+            id: 1n,
+            root_flag: null,
+            detail: { name: 'before', nested_flag: null },
+          },
+          {
+            id: 2n,
+            root_flag: null,
+            detail: { name: 'after', nested_flag: null },
+          },
+        ]);
+      });
+    }
+  },
+);
+
+test('v1 and v2 schema evolution keeps optional defaults out of metadata',
+  async (t) => {
+    for (const version of [1, 2]) {
+      await t.test(`format v${version}`, async (t) => {
+        let table = await create(t, version);
+        table = await table.updateSchema((edit) =>
+          edit.addColumn('root_flag', 'boolean', { defaultValue: null }),
+        );
+        table = await table.refresh();
+        const field = table.schema.fields.at(-1);
+        assert.equal(field['initial-default'], undefined);
+        assert.equal(field['write-default'], undefined);
+      });
+    }
+  },
+);
+
 test('rejects invalid edits atomically and preserves the no-op editor', async (
   t) => {
   const table = await create(t, 2);

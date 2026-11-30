@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import { IcebergError } from '../errors.js';
 import { projectionPath } from '../metadata/fields.js';
 import type { ColumnReference } from '../metadata/fields.js';
@@ -117,9 +118,9 @@ export function projectedFields(
 }
 
 export function projectRow(
-  row: Record<string, unknown>,
+  row: Row,
   fields: readonly Field[],
-): Record<string, unknown> {
+): Row {
   return Object.fromEntries(
     fields.map((field) => [
       field.name,

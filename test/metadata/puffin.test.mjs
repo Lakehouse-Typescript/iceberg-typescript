@@ -234,7 +234,7 @@ test(
       data,
     );
 
-    let metadata = table.metadata;
+    let metadata = structuredClone(table.metadata);
     const catalog = await RestCatalog.connect('http://catalog.invalid', {
       fileIO: () => localFileIO,
       async fetch(url, request) {
@@ -528,7 +528,7 @@ test('preserves multiple and unusable Puffin registrations during ordinary I/O',
     table = await table.writeTableStatistics([input('first')]);
     const [first] = table.metadata.statistics;
     table = await table.writeTableStatistics([input('second')]);
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const [second] = metadata.statistics;
     const bad = {
       ...first,
@@ -574,7 +574,7 @@ test(
     const payload = Buffer.alloc(2 * 1024 * 1024, 41);
     const encoded = encodePuffin([blob(payload)]);
     const { bytes, keyMetadata } = sealFile(encoded.bytes, { keyLength: 16 });
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const path = 'file:///encrypted-statistics.puffin';
     metadata.statistics = [
       {

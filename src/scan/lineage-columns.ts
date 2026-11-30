@@ -1,19 +1,47 @@
 import { IcebergError } from '../errors.js';
 import { asLong } from '../metadata/values.js';
 import type { Field } from '../metadata/index.js';
-import type { NativeColumnPart, RowBatchColumns } from '../rows/batches.js';
+import type { ExcludedRows, NativeColumnPart, RowBatchColumns }
+  from '../rows/batches.js';
 
 const lowWord = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1 ? 0 : 1;
 const highWord = 1 - lowWord;
 
-function inheritedRowIds(first: bigint, count: number): BigInt64Array {
+function inheritedRowIds(
+  first: bigint, count: number, excluded?: ExcludedRows,
+): BigInt64Array {
   asLong(first, 'inherited row ID');
   asLong(first + BigInt(count - 1), 'inherited row ID');
   // Fill the two words directly to avoid allocating a bigint for every row.
-  const values = new BigInt64Array(count);
+  const values = new BigInt64Array(count - (excluded?.count ?? 0));
   const words = new Uint32Array(values.buffer);
   const low = Number(first & 0xffff_ffffn);
   const high = Number(first >> 32n);
+  if (excluded) {
+    if (high === 0 && low + count <= 0x1_0000_0000) {
+      let destination = 0;
+      for (let row = 0; row < count; row++) {
+        if (excluded.mask[row]) {
+          continue;
+        }
+        words[2 * destination + lowWord] = low + row;
+        destination++;
+      }
+      return values;
+    }
+    let destination = 0;
+    for (let row = 0; row < count; row++) {
+      if (excluded.mask[row]) {
+        continue;
+      }
+      const next = low + row;
+      words[2 * destination + lowWord] = next;
+      words[2 * destination + highWord] =
+        high + (next >= 0x1_0000_0000 ? 1 : 0);
+      destination++;
+    }
+    return values;
+  }
   // The untouched high words already contain zero for IDs in this range.
   if (high === 0 && low + count <= 0x1_0000_0000) {
     for (let row = 0; row < count; row++) {
@@ -87,19 +115,17 @@ export function lineageColumns(
   return {
     names: projection.map(({ name }) => name),
     rowCount: source.rowCount,
+    nativeFragments: true,
     takeNativeColumns(count, buffered, excluded) {
-      // Complete output batches can hand their own typed buffers to Arrow.
-      if (buffered || excluded) {
-        return;
-      }
-      const parts = source.takeNativeColumns?.(count, false, undefined,
+      const visible = count - (excluded?.count ?? 0);
+      const parts = source.takeNativeColumns?.(count, buffered, excluded,
         (index) => {
           if (index === idIndex) {
-            return inheritedRowIds(nextId, count);
+            return inheritedRowIds(nextId, count, excluded);
           }
           if (index === sequenceIndex) {
             const value = asLong(dataSequence, sequence.name);
-            return new BigInt64Array(count).fill(value);
+            return new BigInt64Array(visible).fill(value);
           }
         },
       );
@@ -107,10 +133,10 @@ export function lineageColumns(
         return;
       }
       const ids = lineageValues(
-        parts[idIndex], nextId, count, 'inherited row ID', true,
+        parts[idIndex], nextId, visible, 'inherited row ID', true,
       );
       const sequences = lineageValues(
-        parts[sequenceIndex], dataSequence, count, sequence.name, false,
+        parts[sequenceIndex], dataSequence, visible, sequence.name, false,
       );
       nextId += BigInt(count);
       parts[idIndex] = ids;

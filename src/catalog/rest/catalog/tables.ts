@@ -4,7 +4,8 @@ import type { RestBatchScanOptions, RestCountRowsOptions }
 import { IcebergError } from '../../../errors.js';
 import { catalogScanOutput, tableScanOutput }
   from '../../../scan/table-output.js';
-import type { ColumnOutput } from '../../../scan/table-output.js';
+import type { ColumnOutput, LazyColumnOutput }
+  from '../../../scan/table-output.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { TableIdentifier } from '../../types.js';
 import type { ChangelogEntry } from '../../../scan/changelog.js';
@@ -56,6 +57,8 @@ import type {
 } from '../types.js';
 import { scanNeedsCancellation } from '../../../scan/options.js';
 import type { ColumnBatch } from '../../../scan/output.js';
+import type { Row, RowBatchStream, RowStream } from '../../../rows/index.js';
+import type { TableScan } from '../../../scan/builder.js';
 import { cancellableReadIterator, deferredRead } from '../../../io/file-io.js';
 import type { IcebergTable } from '../../../table/iceberg-table.js';
 import { CatalogConnection } from './connection.js';
@@ -99,7 +102,7 @@ export abstract class CatalogTables extends CatalogConnection {
           delegateStorage: true,
           errorOperation: 'create',
           signal: options.signal,
-          commit: options.signal !== undefined,
+          commit: true,
         },
       ),
     );
@@ -375,18 +378,18 @@ export abstract class CatalogTables extends CatalogConnection {
     );
   }
 
-  scan(
+  scan<TRow extends object = Row>(
     id: TableIdentifier,
-    options?: RestScanOptions,
-  ): AsyncGenerator<Record<string, unknown>, unknown, unknown> {
-    return this.tableReader(id).scan(options);
+    options?: RestBatchScanOptions<TRow>,
+  ): TableScan<TRow, RestBatchScanOptions<TRow>> {
+    return this.tableReader(id).scan<TRow>(options);
   }
 
-  scanRowBatches(
+  scanRowBatches<TRow extends object = Row>(
     id: TableIdentifier,
-    options?: RestBatchScanOptions,
-  ): AsyncGenerator<Record<string, unknown>[], void, unknown> {
-    return this.tableReader(id).scanRowBatches(options);
+    options?: RestBatchScanOptions<TRow>,
+  ): RowBatchStream<TRow> {
+    return this.tableReader(id).scanRowBatches<TRow>(options);
   }
 
   scanColumns(
@@ -400,7 +403,7 @@ export abstract class CatalogTables extends CatalogConnection {
   [catalogScanOutput]<T>(
     id: TableIdentifier,
     options: RestBatchScanOptions,
-    output: ColumnOutput<T>,
+    output: ColumnOutput<T> | LazyColumnOutput<T>,
   ): AsyncGenerator<T, void, unknown> {
     return this.tableReader(id)[tableScanOutput](options, output);
   }
@@ -412,21 +415,26 @@ export abstract class CatalogTables extends CatalogConnection {
     return this.tableReader(id).countRows(options);
   }
 
-  scanAppends(
+  scanAppends<TRow extends object = Row>(
     id: TableIdentifier,
-    options: RestIncrementalAppendOptions = {},
-  ): AsyncGenerator<Record<string, unknown>, unknown, unknown> {
+    options: RestIncrementalAppendOptions<TRow> = {},
+  ): RowStream<TRow> {
     return deferredRead(
       options,
       async (settings) => {
         const { streamScanRows } = await import('../../../scan/index.js');
         const scans = await this.scans();
-        return streamScanRows(settings, (output) =>
-          scans.appends(id, settings, output),
+        return streamScanRows(
+          settings as unknown as RestIncrementalAppendOptions,
+          (output) => scans.appends(
+            id,
+            settings as unknown as RestIncrementalAppendOptions,
+            output,
+          ),
         );
       },
       scanNeedsCancellation(options),
-    );
+    ) as unknown as RowStream<TRow>;
   }
 
   scanChanges(
@@ -455,7 +463,7 @@ export abstract class CatalogTables extends CatalogConnection {
       `v1${this.prefix}/tables/rename`,
       {},
       { source, destination },
-      { errorOperation: 'create', signal, commit: signal !== undefined },
+      { errorOperation: 'create', signal, commit: true },
     );
   }
 
@@ -474,7 +482,7 @@ export abstract class CatalogTables extends CatalogConnection {
       this.table(id),
       { purgeRequested: String(purge) },
       undefined,
-      { errorOperation: 'catalog', signal, commit: signal !== undefined },
+      { errorOperation: 'catalog', signal, commit: true },
     );
   }
 
@@ -489,7 +497,7 @@ export abstract class CatalogTables extends CatalogConnection {
         this.table(id) + '/unregister',
         {},
         undefined,
-        { errorOperation: 'catalog', signal, commit: signal !== undefined },
+        { errorOperation: 'catalog', signal, commit: true },
       ),
     );
     if (!result.metadataLocation?.trim()) {

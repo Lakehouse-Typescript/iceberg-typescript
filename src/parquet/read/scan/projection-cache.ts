@@ -22,6 +22,7 @@ import {
   type ParquetRowProjection,
 } from '../row-projection.js';
 import { cachedParquetChunks, type ParquetScanCache } from '../scan-cache.js';
+import { bytesPerKibibyte } from '../../../units/bytes.js';
 
 export interface CachedParquetRead {
   cache: ParquetScanCache;
@@ -196,7 +197,7 @@ export function reusableParquetFooter(
   if (
     cachedFile &&
     canReuseParquetProjection(projection) &&
-    metadata.metadata_length <= 64 * 1024 &&
+    metadata.metadata_length <= 64 * bytesPerKibibyte &&
     metadata.schema.length <= 64 &&
     metadata.row_groups.length <= 8 &&
     metadata.schema.length * metadata.row_groups.length <= 256

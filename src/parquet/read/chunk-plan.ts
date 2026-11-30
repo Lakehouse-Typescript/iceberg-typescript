@@ -4,6 +4,7 @@ import { parquetSchema } from '../schema.js';
 import type { ColumnMetaData, FileMetaData } from '../types.js';
 import { planParquetNestedField } from './nested.js';
 import type { FlatParquetRange } from './pages.js';
+import { bytesPerKibibyte, bytesPerMebibyte } from '../../units/bytes.js';
 
 interface ByteRange {
   offset: number;
@@ -46,8 +47,8 @@ export interface NestedReadPlan {
   runs: ReadRun<PageRead>[];
 }
 
-const maxRunBytes = 2 * 1024 * 1024;
-const selectedGap = 8 * 1024;
+const maxRunBytes = 2 * bytesPerMebibyte;
+const selectedGap = 8 * bytesPerKibibyte;
 
 function chunkBytes(column: ColumnMetaData, limit: bigint): ByteRange {
   const offset = column.dictionary_page_offset || column.data_page_offset;
@@ -400,4 +401,3 @@ export function planNestedParquetRead(
   );
   return { fields, runs };
 }
-

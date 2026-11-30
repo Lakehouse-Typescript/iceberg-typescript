@@ -15,6 +15,13 @@ import { scanTaskReader } from './task-reader.js';
 import type {
   RestAppendRange, RestScanOptions, RestScanPlan,
 } from './types.js';
+import {
+  millisecondsPerMinute, millisecondsPerSecond,
+} from '../../../units/time.js';
+
+const defaultPollTimeoutMs = 5 * millisecondsPerMinute;
+const pollRetryMaxExponent = 6;
+const pollRetryMaxDelayMs = millisecondsPerMinute;
 
 interface RemoteScanPlanning {
   transport: RestTransport;
@@ -37,7 +44,7 @@ function pollingOptions(
     Number(
       table.config['rest-scan-planning.poll-timeout-ms'] ??
         properties['rest-scan-planning.poll-timeout-ms'] ??
-        300_000,
+        defaultPollTimeoutMs,
     );
   const retries = Number(
     table.config['rest-scan-planning.poll-num-retries'] ??
@@ -87,7 +94,11 @@ async function pollScanPlan(
     }
     if (polls) {
       await delay(
-        Math.min(1000 * 2 ** Math.min(polls - 1, 6), 60_000),
+        Math.min(
+          millisecondsPerSecond *
+            2 ** Math.min(polls - 1, pollRetryMaxExponent),
+          pollRetryMaxDelayMs,
+        ),
         undefined,
         { signal },
       );
@@ -226,7 +237,7 @@ export async function planRemoteScan({
       await transport
         .request('DELETE', activePlan, {}, undefined, {
           authConfig: scope.authConfig,
-          signal: AbortSignal.timeout(1000),
+          signal: AbortSignal.timeout(millisecondsPerSecond),
         })
         .catch(() => {});
     }

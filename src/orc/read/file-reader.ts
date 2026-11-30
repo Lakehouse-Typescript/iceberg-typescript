@@ -1,3 +1,4 @@
+import type { Row } from '../../rows/index.js';
 import type { StripeKeys } from './encryption.js';
 import type { OrcTail } from './file-tail.js';
 import {
@@ -336,7 +337,7 @@ export function decodeOrcFile(
   file: RangeFile,
   requested: Schema,
   projection: OrcFileReadOptions = {},
-): AsyncGenerator<Record<string, unknown>, void, unknown> {
+): AsyncGenerator<Row, void, unknown> {
   const bounded = withRangeReadBudget(
     file, projection.readLimits?.inFlightReadBytes,
   );

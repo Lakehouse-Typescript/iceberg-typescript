@@ -23,6 +23,9 @@ export interface EncodedAvroDatum {
 }
 
 export class AvroCursor extends WireCursor {
+  outerRecord?: Record<string, unknown>;
+  innerRecord?: Record<string, unknown>;
+
   constructor(
     readonly buf: Buffer,
     pos = 0,

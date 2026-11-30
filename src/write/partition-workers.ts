@@ -5,8 +5,9 @@ import type {
 } from '../parquet/write/column-fragments.js';
 import type { BufferedFileSettings } from './buffered-files.js';
 import type { WriteGroup } from './data-file-buffer.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
-const partitionBytesPerWorker = 2 * 1024 * 1024;
+const partitionBytesPerWorker = 2 * bytesPerMebibyte;
 let sawLocalPartitionedAppend = false;
 
 export function encodePartitionGroups(

@@ -17,6 +17,7 @@ import type { WireStruct } from '../thrift.js';
 import { parquetUtf8Chunk } from './pages.js';
 import type { ColumnData, FileMetaData } from '../types.js';
 import type { ParquetFooterLayout } from './layout.js';
+import { bytesPerKibibyte, bytesPerMebibyte } from '../../units/bytes.js';
 
 type ParquetCacheEntry =
   | {
@@ -41,8 +42,8 @@ type ParquetCacheEntry =
     };
 
 const parquetCacheEntries = 512;
-const parquetNestedGroupBudget = 4 * 1024 * 1024;
-const largeParquetFooter = 32 * 1024;
+const parquetNestedGroupBudget = 4 * bytesPerMebibyte;
+const largeParquetFooter = 32 * bytesPerKibibyte;
 
 export function cachedParquetChunks(
   entry: Extract<ParquetCacheEntry, { kind: 'group' }>,
@@ -229,7 +230,7 @@ export class ParquetScanCache {
   }
 
   rememberFooter(key: string, footer: ParquetFooter): void {
-    const overhead = 1024 + key.length * 2;
+    const overhead = bytesPerKibibyte + key.length * 2;
     if (footer.metadata.metadata_length >= largeParquetFooter) {
       // Large serialized footers can contain fields that the scan has already
       // discarded.
@@ -260,14 +261,14 @@ export class ParquetScanCache {
     values: ReadonlySet<string | number>,
   ): void {
     let bytes = 128 + key.length * 2 + values.size * 48;
-    if (bytes > 128 * 1024) {
+    if (bytes > 128 * bytesPerKibibyte) {
       return;
     }
     for (const value of values) {
       if (typeof value === 'string') {
         bytes += 24 + value.length * 2;
       }
-      if (bytes > 128 * 1024) {
+      if (bytes > 128 * bytesPerKibibyte) {
         return;
       }
     }

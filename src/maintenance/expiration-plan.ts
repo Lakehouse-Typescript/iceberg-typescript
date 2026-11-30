@@ -4,10 +4,12 @@ import { minimumSnapshotCount, positiveRetentionAge }
   from '../metadata/ref-retention.js';
 import { selectSnapshot, snapshotsById } from '../metadata/snapshots.js';
 import type {
+  DeepReadonly,
   LongLike,
   Snapshot,
   TableMetadata,
 } from '../metadata/index.js';
+import { millisecondsPerDayBigInt } from '../units/time.js';
 
 export interface SnapshotExpirationOptions {
   olderThan?: LongLike | Date;
@@ -20,10 +22,10 @@ export interface SnapshotExpirationPlan {
 }
 export type { RefRetentionOptions } from '../metadata/ref-retention.js';
 
-const DEFAULT_SNAPSHOT_AGE = 5n * 24n * 60n * 60n * 1000n;
+const DEFAULT_SNAPSHOT_AGE = 5n * millisecondsPerDayBigInt;
 
 function ageProperty(
-  metadata: TableMetadata,
+  metadata: DeepReadonly<TableMetadata>,
   name: string,
   defaultValue: bigint,
 ): bigint {
@@ -45,7 +47,7 @@ function timestamp(value: LongLike | Date, label: string): bigint {
 }
 
 export function planSnapshotExpiration(
-  metadata: TableMetadata,
+  metadata: DeepReadonly<TableMetadata>,
   options: SnapshotExpirationOptions = {},
 ): SnapshotExpirationPlan {
   const now = timestamp(options.now ?? Date.now(), 'expiration time');
@@ -116,7 +118,7 @@ export function planSnapshotExpiration(
           );
     let depth = 0;
     let retaining = true;
-    let snapshot: Snapshot | undefined = head;
+    let snapshot: DeepReadonly<Snapshot> | undefined = head;
     const visited = new Set<bigint>();
     while (snapshot) {
       const id = snapshot['snapshot-id'];

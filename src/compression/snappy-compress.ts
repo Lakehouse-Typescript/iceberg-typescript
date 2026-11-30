@@ -21,11 +21,12 @@ import { IcebergError, withIcebergErrorCode } from '../errors.js';
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+import { bytesPerKibibyte } from '../units/bytes.js';
 
-const fragmentSize = 64 * 1024;
+const fragmentSize = 64 * bytesPerKibibyte;
 const maxHashBits = 14;
 const hashTables = new Array<Uint16Array | undefined>(maxHashBits + 1);
-const maxPageScratchSize = 64 * 1024;
+const maxPageScratchSize = 64 * bytesPerKibibyte;
 let pageScratch: Uint8Array | undefined;
 
 function writeLiteral(

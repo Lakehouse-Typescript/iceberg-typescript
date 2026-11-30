@@ -151,7 +151,7 @@ test('rejects invalid v2 snapshot manifest locations and sequences', async (t) =
   const first = await (await create(t, 2)).append([{ id: 1 }]);
   const table = await first.append([{ id: 2 }]);
   const parse = (edit) => {
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const snapshot = selectSnapshot(metadata);
     edit(snapshot);
     return parseMetadata(stringifyIcebergJson(metadata));
@@ -185,7 +185,7 @@ test('verifies v2 snapshot operations while preserving ordinary reads',
       { groups: [], removed: [], summary: {} },
     ), { icebergCode: 'INVALID_ARGUMENT', message: /Invalid operation/ });
     for (const summary of [undefined, {}, { operation: 'bogus' }]) {
-      const metadata = table.metadata;
+      const metadata = structuredClone(table.metadata);
       selectSnapshot(metadata).summary = summary;
       const opened = IcebergTable.fromMetadataJson(
         stringifyIcebergJson(metadata), table.metadataLocation,
@@ -211,7 +211,7 @@ test('qualifies local v2 table locations and rejects relative ones', () => {
 test('verifies a snapshot without a sequence against its manifest artifact',
   async (t) => {
     const table = await (await create(t, 2)).append([{ id: 1 }]);
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const snapshot = selectSnapshot(metadata);
     delete snapshot['sequence-number'];
     const opened = IcebergTable.fromMetadataJson(
@@ -351,7 +351,7 @@ for (const version of [1, 2, 3]) {
     table = await table.append([{ id: 1 }], { format: 'avro' });
     table = await table.append([{ id: 2 }], { format: 'avro' });
     const expected = new Map();
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     for (const snapshot of metadata.snapshots) {
       const manifests = readManifestList(
         await readFile(new URL(snapshot['manifest-list'])),
@@ -632,7 +632,7 @@ test(
     ).append([{ id: 1 }], { format: 'avro' });
     table = await table.append([{ id: 2 }], { format: 'avro' });
     table = await table.rewriteManifests();
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const snapshot = selectSnapshot(metadata);
     assert.equal(snapshot.summary.operation, 'replace');
     assert.equal(snapshot['first-row-id'], 2n);
@@ -665,7 +665,7 @@ test('requires both lineage fields when either field is present', async (t) => {
   assert.equal(valid.snapshots[0]['first-row-id'], undefined);
   assert.equal(valid.snapshots[0]['added-rows'], undefined);
   for (const key of ['added-rows', 'first-row-id']) {
-    const metadata = v3.metadata;
+    const metadata = structuredClone(v3.metadata);
     delete selectSnapshot(metadata)[key];
     assert.throws(() => parseMetadata(stringifyIcebergJson(metadata)), {
       icebergCode: 'INVALID_METADATA',
@@ -801,7 +801,7 @@ test(
       { firstRowId: maxLong - 1n },
       maxLong - 1n,
     );
-    const overflow = overflowing.metadata;
+    const overflow = structuredClone(overflowing.metadata);
     selectSnapshot(overflow)['first-row-id'] = maxLong - 1n;
     overflow['next-row-id'] = maxLong;
     overflowing = await replaceTableMetadata(overflowing, overflow);
@@ -817,7 +817,7 @@ test(
     let unavailable = await (
       await create(t, 3)
     ).append([{ id: 1 }], { format: 'avro' });
-    const missing = unavailable.metadata;
+    const missing = structuredClone(unavailable.metadata);
     const snapshot = selectSnapshot(missing);
     snapshot['added-rows'] = 10n;
     const [manifest] = readManifestList(

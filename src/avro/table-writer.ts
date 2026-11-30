@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import type { IcebergType, Field, Schema } from '../metadata/index.js';
 import type { AvroNonUnionSchema } from './schema.js';
 import { fileFields, fileValue } from '../values/file.js';
@@ -169,7 +170,7 @@ function encodeRecord(
   fields: Field[],
   value: unknown,
   budget?: AvroCollectionBudget,
-): Record<string, unknown> {
+): Row {
   const source = object(value, 'row');
   const names = new Set(fields.map((field) => field.name));
   for (const key of Object.keys(source)) {
@@ -197,7 +198,7 @@ function* encodeRecords(
   schema: Schema,
   rows: Iterable<unknown, unknown, unknown>,
   collectionItems: number,
-): Generator<Record<string, unknown>, void, unknown> {
+): Generator<Row, void, unknown> {
   for (const row of rows) {
     yield encodeRecord(
       schema.fields, row, new AvroCollectionBudget(collectionItems),

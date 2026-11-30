@@ -7,10 +7,11 @@ import {
   sealBlock, type EncryptionWriter, type FileKey,
 } from './keys.js';
 import { cipherOverhead } from './framing.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
 const streamMagic = Buffer.from('AGS1');
 const headerSize = 8;
-const javaBlockSize = 1024 * 1024;
+const javaBlockSize = bytesPerMebibyte;
 
 function trustedLength(
   key: FileKey,
@@ -210,10 +211,11 @@ export async function readEncrypted(
   path: string,
   keyBytes: Uint8Array,
   listed?: bigint,
+  signal?: AbortSignal,
 ): Promise<Buffer> {
   const key = parseFileKey(keyBytes);
   const length = trustedLength(key, path, listed);
-  const ciphertext = await readWholeFile(io, path, length);
+  const ciphertext = await readWholeFile(io, path, length, signal);
   if (BigInt(ciphertext.length) !== length) {
     throw new IcebergError(
       'CORRUPT_DATA',
@@ -247,16 +249,21 @@ export async function openEncryptedRange(
   path: string,
   keyBytes: Uint8Array,
   listed: bigint,
+  signal?: AbortSignal,
 ): Promise<BufferRangeFile | undefined> {
   if (!io.readRange) {
     return;
   }
   const key = parseFileKey(keyBytes);
-  const file = await openRangeFile(io, path, trustedLength(key, path, listed));
+  const file = await openRangeFile(
+    io, path, trustedLength(key, path, listed), signal,
+  );
   if (!file) {
     return;
   }
-  const layout = streamLayout(await file.read(0, headerSize), file.size, path);
+  const layout = streamLayout(
+    await file.read(0, headerSize, signal), file.size, path,
+  );
   const blocks = new Map<
     number,
     { bytes?: Buffer; pending: Map<AbortSignal | undefined, Promise<Buffer>> }

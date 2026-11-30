@@ -6,6 +6,18 @@ import type { externalTableLocation } from './location.js';
 
 export type { FormatVersion } from './values.js';
 export type LongLike = bigint | number;
+
+export type DeepReadonly<T> =
+  T extends (...args: never[]) => unknown ? T
+    : T extends ReadonlyMap<infer K, infer V>
+      ? ReadonlyMap<DeepReadonly<K>, DeepReadonly<V>>
+      : T extends ReadonlySet<infer V> ? ReadonlySet<DeepReadonly<V>>
+        : T extends readonly unknown[]
+          ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+          : T extends object
+            ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+            : T;
+
 export type Primitive =
   | keyof typeof icebergPrimitiveNames
   | 'file'

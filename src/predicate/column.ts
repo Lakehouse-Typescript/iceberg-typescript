@@ -2,6 +2,7 @@ import { IcebergError } from '../errors.js';
 import { columnPath, nestedValue } from '../metadata/fields.js';
 import { string } from '../metadata/values.js';
 import type { Field, IcebergType, Schema } from '../metadata/index.js';
+import type { Row } from '../rows/index.js';
 import { applyTransform, primitiveValue, transformType }
   from '../values/index.js';
 import { bindNullPredicate, testSpecial } from './comparison.js';
@@ -68,7 +69,7 @@ export function bindColumn(
         }
       : undefined;
   const name = path.map((part) => part.name).join('.');
-  const readRow: (row: Record<string, unknown>) => unknown =
+  const readRow: (row: Row) => unknown =
     path.length === 1
       ? (row) =>
           row != null && typeof row === 'object' && Object.hasOwn(row, name)

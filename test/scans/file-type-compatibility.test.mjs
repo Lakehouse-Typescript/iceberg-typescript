@@ -246,7 +246,7 @@ test('table scan reports the file path for an incompatible field', async (
   );
   const table = await empty.append([{ half: null }]);
   const [task] = await table.planFiles();
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   metadata.schemas[0].fields[0].type = 'double';
   const incompatibleTable = IcebergTable.fromMetadataJson(
     stringifyIcebergJson(metadata), table.metadataLocation,

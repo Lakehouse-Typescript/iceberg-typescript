@@ -370,6 +370,31 @@ test('checks v4 manifest headers and record relationships', async () => {
   );
 });
 
+test('rejects column files on inherited manifests, including empty lists', () => {
+  const legacyDeleteManifest = {
+    ...file,
+    contentType: 4,
+    fileFormat: 'AVRO',
+    columnFiles: [],
+    manifestInfo: {
+      ...manifestInfo,
+      formatVersion: 0,
+      modifiedFilesCount: 0,
+      deletedFilesCount: 0,
+      replacedFilesCount: 0,
+      addedRowsCount: 3n,
+      existingRowsCount: 0n,
+      modifiedRowsCount: 0n,
+      deletedRowsCount: 0n,
+      replacedRowsCount: 0n,
+    },
+  };
+  assert.throws(
+    () => encodeV4Manifest([legacyDeleteManifest], { schemaId: 0 }),
+    /Column files require a data file or v4 leaf manifest/,
+  );
+});
+
 test('requires a modification snapshot ID when writing a MODIFIED entry', () => {
   assert.throws(() => encodeV4Manifest([{
     ...file,

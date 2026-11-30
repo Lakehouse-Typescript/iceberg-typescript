@@ -15,6 +15,7 @@ import {
   metadataType, parseAvroHeader,
 } from './container-header.js';
 import type { AvroHeader } from './container-header.js';
+import { bytesPerKibibyte } from '../units/bytes.js';
 
 export { AVRO_SYNC_BYTES, readAvroHeader, updateAvroHeaderMetadata }
   from './container-header.js';
@@ -203,7 +204,10 @@ function encodeAvroChunks(
       }
       block.push(bytes);
       size += bytes.length;
-      if (size >= 64 * 1024 || block.length >= 1024) {
+      if (
+        size >= 64 * bytesPerKibibyte ||
+        block.length >= bytesPerKibibyte
+      ) {
         yield* flush();
       }
     }

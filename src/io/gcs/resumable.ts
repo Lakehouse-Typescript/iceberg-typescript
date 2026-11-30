@@ -11,8 +11,9 @@ import {
   waitForUploadRetry,
 } from '../upload-retry.js';
 import { UploadBuffer } from '../upload-buffer.js';
+import { bytesPerKibibyte, bytesPerMebibyte } from '../../units/bytes.js';
 
-const alignment = 256 * 1024;
+const alignment = 256 * bytesPerKibibyte;
 
 export interface GcsResumableOptions {
   /** Chunk size in bytes, in multiples of 256 KiB. Defaults to 8 MiB. */
@@ -48,8 +49,8 @@ export function resumableSettings(
   }
   const chunkSize =
     typeof option === 'object'
-      ? (option.chunkSizeBytes ?? 8 * 1024 ** 2)
-      : 8 * 1024 ** 2;
+      ? (option.chunkSizeBytes ?? 8 * bytesPerMebibyte)
+      : 8 * bytesPerMebibyte;
   const retries = typeof option === 'object' ? (option.retries ?? 3) : 3;
   if (
     !Number.isSafeInteger(chunkSize) ||

@@ -1,9 +1,12 @@
 import { DataPageHeaderV2Field, PageHeaderField } from '../thrift-fields.js';
 import type { ColumnMetaData } from '../types.js';
-import { parquetGcmModuleOverhead, parquetPageTypeId } from '../format.js';
+import {
+  defaultParquetFooterBytes, parquetGcmModuleOverhead, parquetPageTypeId,
+} from '../format.js';
 import { createDecipheriv } from 'node:crypto';
 import { openBlock, sealBlock } from '../../encryption/keys.js';
 import { IcebergError } from '../../errors.js';
+import { checkReadLimit } from '../../io/read-limits.js';
 import { wireStruct, type WireStruct } from '../thrift.js';
 
 export const enum Module {
@@ -126,7 +129,12 @@ export function trailer(length: number, magic: Buffer): Buffer {
   return tail;
 }
 
-export function footerStart(tail: Buffer, size: number, magic: Buffer): number {
+export function footerStart(
+  tail: Buffer,
+  size: number,
+  magic: Buffer,
+  maxFooterBytes = defaultParquetFooterBytes,
+): number {
   if (tail.length !== 8 || !tail.subarray(4).equals(magic)) {
     throw new IcebergError('CORRUPT_DATA', 'Invalid Parquet footer magic');
   }
@@ -134,6 +142,7 @@ export function footerStart(tail: Buffer, size: number, magic: Buffer): number {
   if (length === 0 || length > size - 12) {
     throw new IcebergError('CORRUPT_DATA', 'Invalid Parquet footer length');
   }
+  checkReadLimit(length, maxFooterBytes, 'Parquet footer');
   return size - 8 - length;
 }
 

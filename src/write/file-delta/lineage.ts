@@ -1,3 +1,4 @@
+import type { Row } from '../../rows/index.js';
 import { equalKey } from '../../deletes/equality-key-index.js';
 import { mapEntries, mapValue } from '../../values/map.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
@@ -208,7 +209,7 @@ export async function validateRewriteRows(
       );
     }
   }
-  function key(row: Record<string, unknown>, replacement: boolean): string {
+  function key(row: Row, replacement: boolean): string {
     const values = schema.fields.map(({ name, type }) =>
       rewriteValue(type, row[name]),
     );

@@ -293,7 +293,7 @@ test(
     assert.deepEqual(latest.metadata.snapshots[0]['constraint-statuses'], {
       unvalidated: [1],
     });
-    const raw = latest.metadata;
+    const raw = structuredClone(latest.metadata);
     raw.constraints = [];
     assert.deepEqual(parse(raw).snapshots[0]['constraint-statuses'], {
       unvalidated: [1],

@@ -5,6 +5,7 @@ import type { ContentFile } from '../../../manifests/index.js';
 import type { Predicate } from '../../../predicate/index.js';
 import type { RestLoadOptions, StorageCredential } from '../types.js';
 import type { ScanBatchOptions, ScanOptions } from '../../../scan/options.js';
+import type { Row } from '../../../rows/index.js';
 
 export interface RestPlanningOptions extends RestLoadOptions {
   planning?: 'client' | 'server';
@@ -17,18 +18,20 @@ export interface RestPlanningOptions extends RestLoadOptions {
   statsFields?: readonly string[];
 }
 
-export interface RestScanOptions
+export interface RestScanOptions<TRow extends object = Row>
   extends
-    Omit<ScanOptions, 'estimateRows'>,
+    Omit<ScanOptions<TRow>, 'estimateRows'>,
     RestPlanningOptions {}
 
-export type RestCountRowsOptions = Omit<RestScanOptions, 'columns' | 'limit'>;
+export type RestCountRowsOptions<TRow extends object = Row> = Omit<
+  RestScanOptions<TRow>, 'columns' | 'limit'
+>;
 
-export interface RestBatchScanOptions
-  extends RestScanOptions, ScanBatchOptions {}
+export interface RestBatchScanOptions<TRow extends object = Row>
+  extends RestScanOptions<TRow>, ScanBatchOptions {}
 
-export interface RestIncrementalAppendOptions
-  extends IncrementalAppendScanOptions, RestPlanningOptions {
+export interface RestIncrementalAppendOptions<TRow extends object = Row>
+  extends IncrementalAppendScanOptions<TRow>, RestPlanningOptions {
   serverStart?: 'exclusive' | 'inclusive';
 }
 

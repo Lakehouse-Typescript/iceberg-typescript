@@ -11,6 +11,11 @@ import {
   formatDecimal,
   uuidBytes,
 } from '../../values/index.js';
+import {
+  millisecondsPerDayBigInt,
+  nanosecondsPerMicrosecond,
+  nanosecondsPerMillisecond,
+} from '../../units/time.js';
 
 interface BloomFormat {
   writer: number;
@@ -149,11 +154,13 @@ function timestampBloomHasher(
     }
     const millis = floorDivide(
       value,
-      type.endsWith('_ns') ? 1_000_000n : 1000n,
+      type.endsWith('_ns')
+        ? nanosecondsPerMillisecond
+        : nanosecondsPerMicrosecond,
     );
     if (
       format.calendar !== Calendar.ProlepticGregorian &&
-      millis < -141427n * 86_400_000n
+      millis < -141427n * millisecondsPerDayBigInt
     ) {
       return;
     }

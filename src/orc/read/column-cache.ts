@@ -8,6 +8,7 @@ import { validBitmap, copyNullBits } from '../../rows/validity-bitmap.js';
 import { packUtf8Dictionary } from '../../rows/packed-utf8.js';
 import { IcebergError } from '../../errors.js';
 import type { OrcTail } from './file-tail.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
 export interface OrcStringDictionary {
   readonly bytes: Buffer[];
@@ -32,13 +33,13 @@ type CachedOrcColumn = { readonly bytes: number } & (
 );
 
 export const orcCachedColumns = new LocalReadCache<CachedOrcColumn>(
-  8 * 1024 * 1024,
+  8 * bytesPerMebibyte,
   (column) => column.bytes,
 );
-export const orcDictionaryPackBudget = 8 * 1024 * 1024;
+export const orcDictionaryPackBudget = 8 * bytesPerMebibyte;
 export const orcDictionaryCheckpointRows = 256;
-export const orcTextCacheBudget = 2 * 1024 * 1024;
-export const orcBinaryCacheBudget = 1024 * 1024;
+export const orcTextCacheBudget = 2 * bytesPerMebibyte;
+export const orcBinaryCacheBudget = bytesPerMebibyte;
 
 export function cachedOrcText(
   values: unknown[],

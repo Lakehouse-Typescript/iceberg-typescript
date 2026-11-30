@@ -56,8 +56,11 @@ export class LocalTable extends LocalTableMaintenance {
   static async create(
     location: string | URL,
     schema: Schema,
-    options: CreateMetadataOptions & LocalTableOptions = {},
+    options: CreateMetadataOptions & LocalTableOptions & {
+      signal?: AbortSignal | undefined;
+    } = {},
   ): Promise<LocalTable> {
+    options.signal?.throwIfAborted();
     const syncFiles = syncLocalFiles(options);
     const path = tablePath(location);
     const root = join(path, 'metadata');
@@ -74,6 +77,7 @@ export class LocalTable extends LocalTableMaintenance {
       codec,
       normalized,
       syncFiles,
+      options.signal,
     );
     return new LocalTable(
       path,

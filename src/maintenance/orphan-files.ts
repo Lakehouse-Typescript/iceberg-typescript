@@ -15,6 +15,7 @@ import { withReadSignal } from '../io/file-io.js';
 import type { FileIO, ListedFile, WritableFileIO } from '../io/file-io.js';
 import { localCleanupTarget, localPath } from '../io/local/path.js';
 import type { TableMetadata } from '../metadata/index.js';
+import { millisecondsPerDay } from '../units/time.js';
 
 export interface OrphanFileCleanupOptions {
   olderThan?: number | Date;
@@ -124,7 +125,7 @@ function cleanupSettings(
   const olderThan =
     options.olderThan instanceof Date
       ? options.olderThan.getTime()
-      : (options.olderThan ?? now - 3 * 86_400_000);
+      : (options.olderThan ?? now - 3 * millisecondsPerDay);
   if (!Number.isSafeInteger(olderThan) || olderThan > now) {
     throw new IcebergError('INVALID_ARGUMENT', 'Invalid orphan file cutoff');
   }

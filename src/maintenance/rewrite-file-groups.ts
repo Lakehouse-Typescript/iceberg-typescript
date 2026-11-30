@@ -2,6 +2,7 @@ import { IcebergError } from '../errors.js';
 import { asLong } from '../metadata/index.js';
 import type { LongLike } from '../metadata/index.js';
 import type { PlannedFile } from '../scan/planning.js';
+import { bytesPerGibibyteBigInt } from '../units/bytes.js';
 
 export type RewriteJobOrder =
   'none' | 'bytes-asc' | 'bytes-desc' | 'files-asc' | 'files-desc';
@@ -109,7 +110,7 @@ export function fileRewritePlanner<T extends PlannedFile>(
   }
   const maxBytes =
     selection.maxFileGroupSizeBytes === undefined
-      ? 100n * 1024n ** 3n
+      ? 100n * bytesPerGibibyteBigInt
       : asLong(selection.maxFileGroupSizeBytes, 'maxFileGroupSizeBytes');
   if (maxBytes <= 0n) {
     throw new IcebergError(

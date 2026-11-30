@@ -1,6 +1,9 @@
 /** @module iceberg-typescript/arrow */
 
-import { arrowScanOutput, type ArrowBatch } from '../arrow/index.js';
+export { prepareArrowScan } from '../scan/prepare.js';
+export type { ScanPreparationOptions } from '../scan/prepare.js';
+
+import type { ArrowBatch } from '../arrow/index.js';
 import type { TableIdentifier } from '../catalog/types.js';
 import { cancellableReadIterator } from '../io/file-io.js';
 import type { RestCatalog } from '../catalog/rest/catalog.js';
@@ -16,12 +19,18 @@ export type { ArrowBatch, ArrowColumns } from '../arrow/index.js';
 type ArrowTable = IcebergTable<string | undefined> | RestTableReader;
 type ArrowScanOptions = ColumnScanOptions | RestBatchScanOptions;
 
+const arrowOutput = {
+  async load() {
+    return (await import('../arrow/output.js')).arrowScanOutput;
+  },
+};
+
 export function scanArrow(
   table: ArrowTable,
   options: ArrowScanOptions = {},
   tasks?: readonly FileScanTask[],
 ): AsyncGenerator<ArrowBatch, void, unknown> {
-  return table[tableScanOutput](options, arrowScanOutput, tasks);
+  return table[tableScanOutput](options, arrowOutput, tasks);
 }
 
 export function scanRestArrow(
@@ -29,7 +38,7 @@ export function scanRestArrow(
   id: TableIdentifier,
   options: RestBatchScanOptions = {},
 ): AsyncGenerator<ArrowBatch, void, unknown> {
-  return catalog[catalogScanOutput](id, options, arrowScanOutput);
+  return catalog[catalogScanOutput](id, options, arrowOutput);
 }
 
 function streamArrowIPC(

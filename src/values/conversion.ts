@@ -3,6 +3,11 @@ import { geospatialType, projJsonProperty } from '../geospatial/index.js';
 import { decimalParts, fixedSize } from '../metadata/schema.js';
 import { integer, isUuid, string } from '../metadata/values.js';
 import type { FormatVersion } from '../metadata/index.js';
+import {
+  denseLookupSpanPerMember,
+  maxDenseIntegerLookupSpan,
+  minimumDenseLookupMembers,
+} from './lookup-limits.js';
 
 export function isDatePromotion(
   before: unknown,
@@ -70,7 +75,7 @@ export function floorDivide(value: bigint, divisor: bigint): bigint {
 export function denseIntegerLookup(
   members: ReadonlySet<number>,
 ): Pick<ReadonlySet<number | bigint>, 'has'> {
-  if (members.size < 32) {
+  if (members.size < minimumDenseLookupMembers) {
     return members;
   }
   let min = Infinity;
@@ -82,7 +87,12 @@ export function denseIntegerLookup(
   const span = max - min + 1;
   // Bound the lookup table by both its absolute size and the number of
   // literals.
-  if (span > Math.min(128 * 1024, 128 * members.size)) {
+  if (
+    span > Math.min(
+      maxDenseIntegerLookupSpan,
+      denseLookupSpanPerMember * members.size,
+    )
+  ) {
     return members;
   }
   const present = new Uint8Array(span);

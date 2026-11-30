@@ -1,3 +1,4 @@
+import type { Row } from '../../rows/index.js';
 import { IcebergError } from '../../errors.js';
 import { parquetListElement } from '../schema.js';
 import { indexParquetLists } from './primitive-lists.js';
@@ -251,7 +252,7 @@ function value(
     }
     return readRepeated(item, cursors, member === item ? undefined : member);
   }
-  const result: Record<string, unknown> = { __proto__: null };
+  const result: Row = { __proto__: null };
   for (const child of children) {
     result[child.element.name] = read(child, cursors);
   }

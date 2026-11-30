@@ -19,8 +19,13 @@ import type {
   TableMetadata,
 } from '../metadata/index.js';
 import type { FileScanTask } from './planning.js';
+import {
+  bytesPerKibibyte,
+  bytesPerKibibyteBigInt,
+  bytesPerMebibyte,
+} from '../units/bytes.js';
 
-const budget = 16 * 1024 * 1024;
+const budget = 16 * bytesPerMebibyte;
 const maxObjects = 256;
 
 type ManifestListEntry = { kind: 'list'; value: ManifestFile[]; size: number };
@@ -111,7 +116,7 @@ const decodedManifestLists = new LocalReadCache<{
   entry: ManifestListEntry;
   capture: SmallLocalFile | undefined;
 }>(
-  1024 * 1024,
+  bytesPerMebibyte,
   ({ entry, capture }) => entry.size + capturedFileOverhead(capture),
 );
 
@@ -139,7 +144,7 @@ export function readSharedManifestList<Result>(
       value,
       size: manifestListSize(value, bytes.byteLength),
     };
-    if (bytes.byteLength <= 128 * 1024) {
+    if (bytes.byteLength <= 128 * bytesPerKibibyte) {
       decodedManifestLists.set(path, {
         bytes: capture?.bytes ?? Buffer.from(bytes),
         entry,
@@ -166,7 +171,7 @@ interface DecodedManifest {
 }
 
 const decodedManifests = new LocalReadCache<DecodedManifest>(
-  8 * 1024 * 1024,
+  8 * bytesPerMebibyte,
   ({ bytes, entries }) =>
     bytes.byteLength +
     entries.reduce((size, entry) => size + cachedFileSize(entry.file), 0),
@@ -212,7 +217,7 @@ export function shareDecodedManifest(
   omitMetrics: boolean,
   decode: () => Iterable<NormalizedManifestEntry, void, unknown>,
 ): readonly NormalizedManifestEntry[] {
-  if (bytes.byteLength > 128 * 1024) {
+  if (bytes.byteLength > 128 * bytesPerKibibyte) {
     return [...decode()];
   }
   const key = decodedManifestKey(manifest, spec, omitMetrics);
@@ -236,7 +241,7 @@ export async function readSharedManifest(
   shared: boolean;
 }> {
   const { length } = manifest;
-  if (length <= 0n || length > 128n * 1024n) {
+  if (length <= 0n || length > 128n * bytesPerKibibyteBigInt) {
     const bytes = await read();
     return {
       entries: [...decode(bytes)], length: bytes.byteLength, shared: false,
@@ -396,11 +401,14 @@ export class ScanManifestCache {
     }
     let size = 256;
     for (const task of value) {
-      if (task.deletes.length) {
-        return;
-      }
       size += 160 + cachedFileSize(task.file);
-      if (size > 256 * 1024) {
+      for (const { file } of task.deletes) {
+        if (file.format !== 'PUFFIN') {
+          return;
+        }
+        size += 160 + cachedFileSize(file);
+      }
+      if (size > 256 * bytesPerKibibyte) {
         return;
       }
     }

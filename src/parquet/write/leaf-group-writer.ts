@@ -80,6 +80,11 @@ function parquetColumnEncoding(
         return encoding;
       }
       break;
+    case 'ALP':
+      if (type === 'FLOAT' || type === 'DOUBLE') {
+        return encoding;
+      }
+      break;
   }
   throw new IcebergError(
     'INVALID_ARGUMENT',

@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import { IcebergError } from '../errors.js';
 import type { valueForWrite } from '../metadata/field-values.js';
 import { fieldPath } from '../metadata/fields.js';
@@ -20,7 +21,7 @@ export type TransformResolver = (
 
 interface BoundTransform {
   type: Primitive;
-  read(row: Record<string, unknown>, readSource: typeof valueForWrite): unknown;
+  read(row: Row, readSource: typeof valueForWrite): unknown;
 }
 
 export function bindRuntimeTransform(

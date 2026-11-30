@@ -1,7 +1,7 @@
 import { IcebergError } from '../errors.js';
 import type { LongLike } from './types.js';
 
-const LONG_MIN = -(1n << 63n);
+export const LONG_MIN = -(1n << 63n);
 export const LONG_MAX = (1n << 63n) - 1n;
 export const INT_MIN = -(2 ** 31);
 export const INT_MAX = 2 ** 31 - 1;

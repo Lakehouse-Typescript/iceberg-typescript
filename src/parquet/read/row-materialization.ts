@@ -1,3 +1,4 @@
+import type { Row } from '../../rows/index.js';
 import { rowTemplate, wideRowFactory } from '../../rows/wide-row-factory.js';
 import { IcebergError } from '../../errors.js';
 import type { Field } from '../../metadata/index.js';
@@ -10,12 +11,13 @@ import type { ColumnData as ParquetChunk } from '../types.js';
 import { runtimeCodeGeneration } from '../../runtime/codegen.js';
 import { object } from '../../metadata/index.js';
 import { parquetPageAt, canonicalParquetSpan } from './column-page-values.js';
+import { maxGeneratedParquetKeyLength } from './codegen-limits.js';
 
 export function parquetRowMaterializer(
   names: readonly string[],
   readers: readonly ((row: number) => unknown)[],
-  template: Record<string, unknown>,
-): (row: number) => Record<string, unknown> {
+  template: Row,
+): (row: number) => Row {
   const make = wideRowFactory(names, 'readers');
   if (make) {
     return (row) => make(readers, row);
@@ -52,7 +54,7 @@ export type ParquetReadColumn = {
 type ParquetPairFactory = (
   left: ParquetChunk,
   right: ParquetChunk,
-) => (row: number) => Record<string, unknown>;
+) => (row: number) => Row;
 const parquetPairFactories = new Map<string, ParquetPairFactory | undefined>();
 
 function parquetPairFactory(
@@ -62,7 +64,7 @@ function parquetPairFactory(
     return;
   }
   const key = JSON.stringify(names);
-  if (key.length > 1024) {
+  if (key.length > maxGeneratedParquetKeyLength) {
     return;
   }
   if (parquetPairFactories.has(key)) {
@@ -111,8 +113,8 @@ function parquetPairFactory(
 function parquetSpanMaterializer(
   names: readonly string[],
   pages: readonly ParquetChunk[],
-  template: Record<string, unknown>,
-): (row: number) => Record<string, unknown> {
+  template: Row,
+): (row: number) => Row {
   const start = pages[0]?.rowStart ?? 0;
   const make = pages.every((page) => page.rowStart === start)
     ? wideRowFactory(names, 'columns')
@@ -127,7 +129,7 @@ function parquetSpanMaterializer(
       return { name, columnData, rowStart };
     });
     return (row) => {
-      const result: Record<string, unknown> = { ...template };
+      const result: Row = { ...template };
       for (const { name, columnData, rowStart } of bindings) {
         result[name] = columnData[row - rowStart];
       }
@@ -225,7 +227,7 @@ export function parquetSpans(
 ):
   | ((row: number) => {
       end: number;
-      materialize: (row: number) => Record<string, unknown>;
+      materialize: (row: number) => Row;
     })
   | undefined {
   if (!columns.length) {
@@ -251,7 +253,7 @@ export function parquetSpans(
 }
 
 type AppendColumnRows = (
-  target: Record<string, unknown>[],
+  target: Row[],
   values: ParquetChunk['columnData'] | ((row: number) => unknown),
   start: number, end: number,
 ) => void;
@@ -260,7 +262,7 @@ const columnRowAppenders = new Map<string, AppendColumnRows | undefined>();
 function columnRowAppender(
   name: string, readList: boolean,
 ): AppendColumnRows | undefined {
-  if (!runtimeCodeGeneration || name.length > 1024) {
+  if (!runtimeCodeGeneration || name.length > maxGeneratedParquetKeyLength) {
     return;
   }
   const cacheKey = (readList ? 'list:' : 'value:') + name;

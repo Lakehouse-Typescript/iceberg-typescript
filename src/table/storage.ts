@@ -214,7 +214,7 @@ export abstract class LocalTableStorage extends IcebergTable {
           contents,
           codec,
           state,
-          metadataCleanupEnabled(state) ? this.metadata : undefined,
+          metadataCleanupEnabled(state) ? this[metadataState] : undefined,
           ready,
         );
       } catch (error) {

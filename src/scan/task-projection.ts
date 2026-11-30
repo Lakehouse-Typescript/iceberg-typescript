@@ -328,6 +328,7 @@ export function taskColumnSelection<T, Task extends ScanSourceTask>(
   const { file } = task;
   const lineage = projectedLineageColumns(
     scan, task, readLineage, position, predicate, residual,
+    equalityDeletes.length > 0,
   );
   if (lineage) {
     return { columnOutput: lineage, selection: undefined };
@@ -365,11 +366,12 @@ export function taskColumnSelection<T, Task extends ScanSourceTask>(
 
 function projectedLineageColumns<T, Task extends ScanSourceTask>(
   scan: ScanContext<T, Task>,
-  { file, dataSequenceNumber, deletes }: Task,
+  { file, dataSequenceNumber }: Task,
   readLineage: [Field, Field] | undefined,
   position: { row: bigint },
   predicate: BoundPredicate | undefined,
   residual: BoundPredicate | undefined,
+  hasEqualityDeletes: boolean,
 ): ScanContext<T, Task>['output']['columns'] {
   const { output, restrictions, options, metadataColumns } = scan;
   const { firstRowId } = file;
@@ -378,13 +380,14 @@ function projectedLineageColumns<T, Task extends ScanSourceTask>(
     scan.metadata['format-version'] === 3 && readLineage && !predicate &&
     !residual &&
     file.format === 'PARQUET' && columns && !output.positioned &&
-    !restrictions && !options.filter && !deletes.length &&
+    !restrictions && !options.filter && !hasEqualityDeletes &&
     !file.deletionVector && firstRowId != null && dataSequenceNumber != null
   ) {
     const projection = columnLineageProjection(scan, metadataColumns);
     if (!projection) {
       return;
     }
+    // Position masks preserve file offsets for lineage inheritance.
     return (source, exclusions) => columns(lineageColumns(
       source, projection, readLineage,
       firstRowId + position.row, dataSequenceNumber,
@@ -448,6 +451,12 @@ export function configureNativeTaskRead(
     !range
   ) {
     dataRead.parquetFilterDecodedIntegers = true;
+    if (
+      fields.some((field) => field.type === 'string') &&
+      parquetNativeMode(fields, false) === 'utf8'
+    ) {
+      dataRead[parquetNativeColumns] = 'utf8';
+    }
   }
   if (!selection && !limited) {
     const mode = parquetNativeMode(fields, hasDeleteMask);

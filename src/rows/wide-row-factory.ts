@@ -1,8 +1,9 @@
 import { runtimeCodeGeneration } from '../runtime/codegen.js';
 import { object } from '../metadata/values.js';
+import type { Row } from './index.js';
 
 type RowSource = 'values' | 'columns' | 'readers';
-type RowFactory = (source: unknown, row: number) => Record<string, unknown>;
+type RowFactory = (source: unknown, row: number) => Row;
 
 const factories = new Map<string, RowFactory | undefined>();
 

@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import { IcebergError } from '../errors.js';
 import type { ContentFileDescriptor } from '../manifests/index.js';
 import type { TableMetadata } from '../metadata/index.js';
@@ -34,19 +35,19 @@ export function copyOnWrite(
 }
 
 export function copyPatchedRow(
-  row: Readonly<Record<string, unknown>>,
-  patch: Readonly<Record<string, unknown>>,
+  row: Readonly<Row>,
+  patch: Readonly<Row>,
   sequence: string | undefined,
-): Record<string, unknown> {
+): Row {
   return { ...row, ...patch, ...(sequence && { [sequence]: null }) };
 }
 
 export function patchScannedRow(
-  row: Record<string, unknown>,
-  patch: Readonly<Record<string, unknown>>,
+  row: Row,
+  patch: Readonly<Row>,
   names: readonly string[],
   sequence?: string,
-): Record<string, unknown> {
+): Row {
   for (const name of names) {
     const value = patch[name];
     if (Object.hasOwn(row, name)) {

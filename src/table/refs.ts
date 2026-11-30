@@ -66,12 +66,12 @@ export abstract class LocalTableRefs extends LocalTableEvolution {
     const id = asLong(snapshotId, 'snapshotId');
     const settings = { ...options };
     const control = new WriteControl(settings);
-    const waitForRetry = commitRetryPolicy(self.metadata, settings);
+    const waitForRetry = commitRetryPolicy(self[metadataState], settings);
     const { planCherryPick } = await import('./cherry-pick/index.js');
     return self.retryWriteCommit(
       waitForRetry,
       async (table) => {
-        const base = table.metadata;
+        const base = table[metadataState];
         return {
           base,
           plan: await planCherryPick(self.io, base, id, settings),

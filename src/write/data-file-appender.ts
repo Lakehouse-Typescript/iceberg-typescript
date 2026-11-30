@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import { IcebergError } from '../errors.js';
 import { avroRowEncoder } from '../avro/table-writer.js';
 import { AesGcmFileWriter } from '../encryption/index.js';
@@ -11,7 +12,7 @@ import { verifySortedRows } from './sort.js';
 import type { FileSortOrder } from './sort.js';
 import type { WriteFormat } from './index.js';
 
-export type DataFileBatch = Record<string, unknown>[] | FlatParquetRows;
+export type DataFileBatch = Row[] | FlatParquetRows;
 
 interface EncodedBatch {
   bytes: Uint8Array;

@@ -50,7 +50,7 @@ test('rejects mixed field IDs when recovering a v1 inline partition spec',
     let table = await create(t);
     table = await table.updatePartitionSpec(evolved);
     table = await table.append([row], { format: 'avro' });
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const snapshot = metadata.snapshots.at(-1);
     const [manifest] = await loadSnapshotManifests(localFileIO, snapshot);
     const spec = metadata['partition-specs'].at(-1);
@@ -86,7 +86,7 @@ test('resolves a v1 inline manifest using its evolved partition fields', async (
   assert.deepEqual(await Array.fromAsync(table.scan({ where })), [row]);
   assert.deepEqual(await Array.fromAsync(table.scanAppends({ where })), [row]);
 
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   metadata['partition-specs'].push({ ...spec, 'spec-id': 9 });
   const ambiguous = IcebergTable.fromMetadataJson(
     stringifyIcebergJson(metadata),
@@ -119,7 +119,7 @@ test('recovers a previously mislabelled v1 manifest in a v2 list', async (t) => 
 
   table = await table.upgrade(2);
   table = await table.append([{ id: 3n, region: 'north' }], { format: 'avro' });
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   const snapshot = metadata.snapshots.at(-1);
   const snapshotId = snapshot['snapshot-id'];
   const path = new URL(snapshot['manifest-list']);

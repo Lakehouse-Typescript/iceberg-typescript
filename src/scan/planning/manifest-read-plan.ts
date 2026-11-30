@@ -23,7 +23,8 @@ import type {
   ContentFile, ManifestFile, ManifestReadDescriptor, NormalizedManifestEntry,
 } from '../../manifests/index.js';
 import { validateSnapshotOperation } from '../../metadata/snapshots.js';
-import { isUnpartitioned, partitionSpecsById } from '../../metadata/index.js';
+import { isUnpartitioned, partitionSpecsById, specsFor }
+  from '../../metadata/index.js';
 import type {
   PartitionSpec,
   Schema,
@@ -35,6 +36,7 @@ import { readSharedManifestList } from '../manifest-cache.js';
 import { copyManifestDataFile } from '../manifest-file-copy.js';
 import type { ScanManifestCache } from '../manifest-cache.js';
 import type { manifestFilters } from './manifest-filters.js';
+import { planIdentityRange } from './identity-range.js';
 import { sourceTypeChangesForPlan } from './scan-schema.js';
 import {
   inlineManifestReads,
@@ -60,8 +62,9 @@ import {
 import type { V4ManifestRead } from '../../manifests/v4/read-tree.js';
 import { toPlannedFile } from './planned-file.js';
 import { remoteManifestListCache } from './manifest-list-cache.js';
+import { bytesPerKibibyte } from '../../units/bytes.js';
 
-const maxRemoteManifestListBytes = 128 * 1024;
+const maxRemoteManifestListBytes = 128 * bytesPerKibibyte;
 
 export async function planningManifestList(
   io: FileIO,
@@ -207,6 +210,31 @@ function verifySnapshotSummary(
   }
 }
 
+function planningPruning(
+  metadata: TableMetadata,
+  schema: Schema,
+  options: PlanOptions,
+  sourceTypeChanges: () => ReadonlySet<number>,
+  scanProjection: boolean,
+) {
+  const { where } = options;
+  if (!where) {
+    return;
+  }
+  if (scanProjection) {
+    const identity = planIdentityRange(
+      metadata, schema, specsFor(metadata), options, sourceTypeChanges,
+    );
+    if (identity) {
+      return identity.pruning;
+    }
+  }
+  return import('./manifest-filters.js')
+    .then(({ filtersForPlanningPredicate }) => filtersForPlanningPredicate(
+      metadata, schema, where, options, sourceTypeChanges,
+    ));
+}
+
 export async function prepareManifestPlanning(
   io: FileIO,
   metadata: TableMetadata,
@@ -229,11 +257,10 @@ export async function prepareManifestPlanning(
   },
 ) {
   verifySnapshotSummary(metadata, snapshot, options);
-  const pruning = knownPruning ?? (options.where
-    ? await (await import('./manifest-filters.js')).filtersForPlanningPredicate(
-        metadata, schema, options.where, options, sourceTypeChanges,
-      )
-    : undefined);
+  const planned = knownPruning ?? planningPruning(
+    metadata, schema, options, sourceTypeChanges, scanProjection,
+  );
+  const pruning = planned instanceof Promise ? await planned : planned;
   const projection = projectManifestMetrics(
     metadata, schema, options, pruning, capture, scanProjection,
     counts && (() => { counts.skippedDataFiles++; }),

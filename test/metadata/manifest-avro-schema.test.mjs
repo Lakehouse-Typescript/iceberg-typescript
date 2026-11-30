@@ -228,6 +228,13 @@ test('rejects invalid manifest-list sequences before encoding', () => {
   assert.throws(() => encodeManifestList(2, 3n, undefined, 0n, []), {
     icebergCode: 'INVALID_ARGUMENT',
   });
+  assert.throws(
+    () => encodeManifestList(1, 3n, undefined, 1n, []),
+    {
+      icebergCode: 'INVALID_ARGUMENT',
+      message: /Invalid sequence number for v1 manifest list/,
+    },
+  );
 });
 
 for (const formatVersion of [1, 2]) {
@@ -342,6 +349,81 @@ test('validates the schema version when encoding manifests', () => {
   assert.doesNotThrow(() => encodeManifest({ ...options, version: 3 }, []));
 });
 
+test('writes v1 manifests and manifest lists with v1 wire fields', () => {
+  const schema = {
+    type: 'struct', 'schema-id': 0,
+    fields: [{ id: 1, name: 'id', type: 'int', required: true }],
+  };
+  const spec = { 'spec-id': 0, fields: [] };
+  const file = {
+    path: 'file:///data/data.avro', format: 'AVRO',
+    content: FileContent.Data, partition: {}, recordCount: 1n, fileSize: 42n,
+  };
+  const manifestBytes = encodeManifest({
+    version: 1, schema, spec, content: ManifestContent.Data,
+  }, [{
+    status: EntryStatus.Added, snapshotId: 1n,
+    dataSequenceNumber: null, fileSequenceNumber: null, file,
+  }]);
+  const manifest = decodeInternalAvro(manifestBytes);
+  const [manifestRecord] = manifest.records;
+  const manifestHeader = manifest.metadata;
+  assert.equal(Object.hasOwn(manifestHeader, 'schema'), true);
+  assert.equal(Object.hasOwn(manifestHeader, 'partition-spec'), true);
+  assert.equal(Object.hasOwn(manifestHeader, 'content'), false);
+
+  const entryFields = new Map(manifest.schema.fields.map((field) => [
+    field.name, field,
+  ]));
+  assert.equal(entryFields.has('sequence_number'), false);
+  assert.equal(entryFields.has('file_sequence_number'), false);
+  assert.equal(entryFields.get('snapshot_id').type, 'long');
+
+  const dataFileSchema = entryFields.get('data_file').type;
+  const dataFileFields = new Map(dataFileSchema.fields.map((field) => [
+    field.name, field,
+  ]));
+  assert.equal(dataFileFields.get('block_size_in_bytes').type, 'long');
+  for (const name of [
+    'content', 'equality_ids', 'referenced_data_file', 'first_row_id',
+  ]) {
+    assert.equal(
+      dataFileFields.has(name), false,
+      `unexpected v1 field ${name}`,
+    );
+  }
+  assert.equal(
+    manifestRecord.data_file.block_size_in_bytes,
+    64n * 1024n * 1024n,
+  );
+
+  const manifestListBytes = encodeManifestList(1, 1n, undefined, 0n, [{
+    path: 'file:///data/manifest.avro',
+    length: BigInt(manifestBytes.length),
+    partitionSpecId: 0, snapshotId: 1n, content: ManifestContent.Data,
+    sequenceNumber: 0n, minSequenceNumber: 0n,
+    addedFilesCount: 1, existingFilesCount: 0, deletedFilesCount: 0,
+    addedRowsCount: 1n, existingRowsCount: 0n, deletedRowsCount: 0n,
+    partitions: null, keyMetadata: null, firstRowId: null,
+  }]);
+  const manifestList = decodeInternalAvro(manifestListBytes);
+  const manifestListHeader = manifestList.metadata;
+  assert.equal(Object.hasOwn(manifestListHeader, 'sequence-number'), false);
+  const manifestListFields = new Map(manifestList.schema.fields.map((field) => [
+    field.name, field,
+  ]));
+  for (const name of [
+    'content', 'sequence_number', 'min_sequence_number', 'first_row_id',
+  ]) {
+    assert.equal(
+      manifestListFields.has(name), false,
+      `unexpected v1 manifest-list field ${name}`,
+    );
+  }
+  assert.deepEqual(manifestListFields.get('added_files_count').type,
+    ['null', 'int']);
+});
+
 test('validates descriptors when encoding and decoding v2 manifests', () => {
   const schema = {
     type: 'struct', 'schema-id': 0,
@@ -369,6 +451,32 @@ test('validates descriptors when encoding and decoding v2 manifests', () => {
   };
   const [decoded] = readManifest(valid, manifest, spec);
   assert.deepEqual(decoded.file.splitOffsets, file.splitOffsets);
+  const renamed = rewriteAvro(valid, (schema) => {
+    const dataFile = schema.fields.find((field) => field['field-id'] === 2);
+    const path = dataFile.type.fields.find(
+      (field) => field['field-id'] === 100,
+    );
+    path.name = 'renamed_path';
+    dataFile.type.fields.push({
+      name: 'file_path', 'field-id': 999, type: 'string',
+    });
+  }, (row) => {
+    row.data_file.renamed_path = row.data_file.file_path;
+    row.data_file.file_path = 'file:///data/wrong.parquet';
+  });
+  assert.deepEqual([...readManifest(renamed, manifest, spec)], [decoded]);
+  const secondPath = 'file:///data/second.parquet';
+  const multiple = encodeManifest(options, [
+    entry, { ...entry, file: { ...file, path: secondPath } },
+  ]);
+  const descriptor = { ...manifest, length: BigInt(multiple.length) };
+  const left = readManifest(multiple, descriptor, spec);
+  const right = readManifest(multiple, descriptor, spec);
+  const first = left.next().value;
+  assert.equal(right.next().value.file.path, file.path);
+  assert.equal(right.next().value.file.path, secondPath);
+  assert.equal(left.next().value.file.path, secondPath);
+  assert.deepEqual(first, decoded);
   assert.throws(() => encodeManifest(options, [{ ...entry, status: 3 }]), {
     icebergCode: 'INVALID_ARGUMENT',
   });

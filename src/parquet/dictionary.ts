@@ -14,13 +14,14 @@ import {
   decompressParquetValues,
   readParquetPlain,
 } from './read/values.js';
+import { bytesPerKibibyte } from '../units/bytes.js';
 
 export type ParquetDictionaryReader = (
   group: RowGroup,
   rowGroup: number,
   column: number,
 ) => Promise<Uint8Array | undefined>;
-const pageLimit = 64 * 1024;
+const pageLimit = 64 * bytesPerKibibyte;
 
 function exclusivelyDictionary(column: ColumnMetaData): boolean {
   if (column.encoding_stats?.length) {

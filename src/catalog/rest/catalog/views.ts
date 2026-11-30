@@ -256,7 +256,7 @@ export abstract class CatalogViews extends CatalogPublication {
       `v1${this.prefix}/views/rename`,
       {},
       { source, destination },
-      { errorOperation: 'create', signal, commit: signal !== undefined },
+      { errorOperation: 'create', signal, commit: true },
     );
   }
 
@@ -267,7 +267,7 @@ export abstract class CatalogViews extends CatalogPublication {
     await this.transport.request('DELETE', this.view(id), {}, undefined, {
       errorOperation: 'catalog',
       signal,
-      commit: signal !== undefined,
+      commit: true,
     });
   }
 }

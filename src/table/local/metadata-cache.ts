@@ -16,6 +16,7 @@ import { gunzipMetadata } from '../../metadata/gzip.js';
 import { assertTableUuid, parseMetadata } from '../../metadata/index.js';
 import type { ParseMetadataOptions, TableMetadata }
   from '../../metadata/index.js';
+import { bytesPerKibibyte, bytesPerMebibyte } from '../../units/bytes.js';
 
 const oversized = Symbol('oversized metadata');
 type MetadataEntry =
@@ -24,13 +25,13 @@ type MetadataEntry =
   | null;
 const entries = new Map<string, MetadataEntry>();
 const entryLimit = 8;
-const byteLimit = 128 * 1024;
-const largeByteLimit = 1024 * 1024;
+const byteLimit = 128 * bytesPerKibibyte;
+const largeByteLimit = bytesPerMebibyte;
 let largeMetadata:
   { location: string; bytes: Buffer; state: TableMetadata } | undefined;
 // Keep verified bytes for paths that recur after their parsed state is evicted.
 const recurringCaptures = new LocalReadCache<SmallLocalFile>(
-  1024 * 1024,
+  bytesPerMebibyte,
   (capture) =>
     capture.bytes.byteLength +
     192 +

@@ -1,5 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { isRecord } from '../metadata/values.js';
+import { millisecondsPerSecond } from '../units/time.js';
+
+const initialUploadRetryDelayMs = 50;
+const maximumUploadRetryDelayMs = millisecondsPerSecond;
 
 export function isRetryableUploadError(
   error: unknown,
@@ -27,7 +31,14 @@ export async function waitForUploadRetry(
   attempt: number,
   signal?: AbortSignal,
 ): Promise<void> {
-  await delay(Math.min(1000, 50 * 2 ** attempt), undefined, { signal }).catch(
+  await delay(
+    Math.min(
+      maximumUploadRetryDelayMs,
+      initialUploadRetryDelayMs * 2 ** attempt,
+    ),
+    undefined,
+    { signal },
+  ).catch(
     (error: unknown) => {
       signal?.throwIfAborted();
       throw error;

@@ -16,6 +16,7 @@ import { avroRecordFieldIndex } from '../../avro/record-schema.js';
 import { manifestField } from '../wire.js';
 import { entryFieldIds, fileFieldIds, partitionFieldIds } from './field-ids.js';
 import type { HistoricalPartitionLayout } from '../model.js';
+import { legacyPartitionFieldIdStart } from '../../partition/field-ids.js';
 
 const manifestSchemaResolvers = new WeakMap<
   Exclude<AvroSchema, string>,
@@ -76,7 +77,9 @@ export function matchManifestPartitionSpec(
       const sources = transformSourceIds(field);
       const storedSources = stored['source-ids'] ?? [stored['source-id']];
       return (
-        (stored['field-id'] ?? (version === 1 ? 1000 + index : undefined)) ===
+        (stored['field-id'] ?? (version === 1
+          ? legacyPartitionFieldIdStart + index
+          : undefined)) ===
           field['field-id'] &&
         typeof stored.transform === 'string' &&
         partitionTransformKey(stored.transform) ===

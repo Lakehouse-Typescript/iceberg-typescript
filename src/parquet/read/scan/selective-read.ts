@@ -1,4 +1,5 @@
 import type { ParquetReadProjection } from '../../../io/read-projection.js';
+import type { Row } from '../../../rows/index.js';
 import type { ParquetGroupRetention } from './group-retention.js';
 import { readAheadBufferBudget } from '../../../io/read-ahead-budget.js';
 import type { RowBatch } from '../../../rows/batches.js';
@@ -28,6 +29,7 @@ import {
   parquetRecordReader,
   type ParquetRowProjection,
 } from '../row-projection.js';
+import { bytesPerKibibyteBigInt } from '../../../units/bytes.js';
 
 type ParquetFilter = NonNullable<ParquetReadProjection['parquetFilter']>;
 
@@ -40,7 +42,7 @@ function parquetMatchingRows(
     return;
   }
   const input: unknown[] = [];
-  const row: Record<string, unknown> = { __proto__: null };
+  const row: Row = { __proto__: null };
   const ranges: PageRanges = [];
   let matched = 0;
   for (let index = 0; index < columns.rowCount; index++) {
@@ -88,7 +90,7 @@ function worthSelectiveRead(
     }
   }
   return predicateBytes !== undefined &&
-    projectedBytes >= 256n * 1024n &&
+    projectedBytes >= 256n * bytesPerKibibyteBigInt &&
     projectedBytes >= predicateBytes * 8n;
 }
 

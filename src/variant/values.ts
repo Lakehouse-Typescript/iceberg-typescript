@@ -21,6 +21,11 @@ import {
 } from '../values/index.js';
 import { variantDictionary, variantObjectMembers } from './containers.js';
 import { variantBytes } from './value.js';
+import {
+  microsecondsPerDay,
+  nanosecondsPerDay,
+  nanosecondsPerMicrosecond,
+} from '../units/time.js';
 
 export { variantDecimalDigits } from './scalar.js';
 
@@ -202,7 +207,7 @@ function castVariantTemporal(
     if (target === 'date' && typeof value === 'bigint' && (micros || nanos)) {
       const days = floorDivide(
         value,
-        nanos ? 86_400_000_000_000n : 86_400_000_000n,
+        nanos ? nanosecondsPerDay : microsecondsPerDay,
       );
       return primitiveValue('date', Number(days));
     }
@@ -222,10 +227,10 @@ function castVariantTemporal(
       }
       if (typeof value === 'bigint') {
         if (nanos && !targetNanos) {
-          return floorDivide(value, 1000n);
+          return floorDivide(value, nanosecondsPerMicrosecond);
         }
         if (micros && targetNanos) {
-          return primitiveValue(target, value * 1000n);
+          return primitiveValue(target, value * nanosecondsPerMicrosecond);
         }
       }
     }

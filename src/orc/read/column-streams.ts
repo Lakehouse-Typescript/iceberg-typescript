@@ -26,9 +26,16 @@ import { decodeStream } from './stripe-streams.js';
 import { orcFieldColumns, orcTypeAt } from './file-tail.js';
 import { orcDictionarySize } from '../read-limits.js';
 import { SequentialOrcStreams } from './sequential-streams.js';
+import {
+  millisecondsPerMinuteBigInt,
+  millisecondsPerSecondBigInt,
+  millisecondsPerDayBigInt,
+  nanosecondsPerDay,
+  nanosecondsPerMillisecond,
+  nanosecondsPerSecond,
+} from '../../units/time.js';
 
 const EMPTY = Buffer.alloc(0);
-const DAY_NS = 86_400_000_000_000n;
 const BASE_MS = 1_420_070_400_000n;
 
 function timezoneOffset(zone: string | undefined): (millis: bigint) => bigint {
@@ -38,7 +45,8 @@ function timezoneOffset(zone: string | undefined): (millis: bigint) => bigint {
   const fixed = /^GMT([+-])(\d{1,2})(?::?(\d{2}))?$/.exec(zone);
   if (fixed) {
     const offset =
-      BigInt((Number(fixed[2]) * 60 + Number(fixed[3] ?? '0')) * 60000) *
+      BigInt(Number(fixed[2]) * 60 + Number(fixed[3] ?? '0')) *
+      millisecondsPerMinuteBigInt *
       (fixed[1] === '-' ? -1n : 1n);
     return () => offset;
   }
@@ -62,10 +70,10 @@ function timezoneOffset(zone: string | undefined): (millis: bigint) => bigint {
     }
     return (
       BigInt(
-        ((Number(match[2]) * 60 + Number(match[3])) * 60 +
-          Number(match[4] ?? '0')) *
-          1000,
-      ) * (match[1] === '-' ? -1n : 1n)
+        (Number(match[2]) * 60 + Number(match[3])) * 60 +
+          Number(match[4] ?? '0'),
+      ) * millisecondsPerSecondBigInt *
+        (match[1] === '-' ? -1n : 1n)
     );
   };
 }
@@ -387,23 +395,25 @@ export class OrcColumnStreams {
           }
           const trailing = code & 7n;
           const nanos = (code >> 3n) * (trailing ? 10n ** (trailing + 1n) : 1n);
-          if (nanos >= 1_000_000_000n) {
+          if (nanos >= nanosecondsPerSecond) {
             throw new IcebergError(
               'CORRUPT_DATA',
               'Invalid ORC timestamp nanos',
             );
           }
-          let millis = seconds * 1000n + epoch + nanos / 1_000_000n;
-          if (millis < 0n && nanos >= 1_000_000n) {
-            millis -= 1000n;
+          let millis = seconds * millisecondsPerSecondBigInt + epoch +
+            nanos / nanosecondsPerMillisecond;
+          if (millis < 0n && nanos >= nanosecondsPerMillisecond) {
+            millis -= millisecondsPerSecondBigInt;
           }
           millis += offset(millis);
-          const day = floorDivide(millis, 86_400_000n);
+          const day = floorDivide(millis, millisecondsPerDayBigInt);
           const corrected = julianToGregorian(Number(day), this.tail.calendar);
           return (
-            floorDivide(millis, 1000n) * 1_000_000_000n +
+            floorDivide(millis, millisecondsPerSecondBigInt) *
+              nanosecondsPerSecond +
             nanos +
-            (BigInt(corrected) - day) * DAY_NS
+            (BigInt(corrected) - day) * nanosecondsPerDay
           );
         });
       }

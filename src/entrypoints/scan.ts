@@ -1,5 +1,9 @@
 /** @module iceberg-typescript/scan */
 
+export { prepareScan } from '../scan/prepare.js';
+export type { ScanPreparationOptions } from '../scan/prepare.js';
+export { IcebergTableScan, TableScan } from '../scan/builder.js';
+
 export type { StatsFunctionResolver } from '../derived-file-metrics/index.js';
 export type { ScanFunctionResolver } from '../scan/planning.js';
 export {
@@ -42,3 +46,4 @@ export type {
 } from '../scan/incremental.js';
 export type { ReadLimits } from '../io/read-limits.js';
 export type { ReadProjection } from '../io/read-projection.js';
+export type { Row, RowBatchStream, RowStream } from '../rows/index.js';

@@ -9,13 +9,13 @@ import {
 import { scanSchema } from './planning/scan-schema.js';
 import type { FileScanTask } from './planning/plan-types.js';
 import { scanResult } from './snapshot-output.js';
-import type { ColumnOutput } from './table-output.js';
+import type { ColumnOutput, LazyColumnOutput } from './table-output.js';
 
 export async function* scanWithColumnOutput<T>(
   io: FileIO,
   metadata: TableMetadata,
   options: ColumnScanOptions,
-  output: ColumnOutput<T>,
+  output: ColumnOutput<T> | LazyColumnOutput<T>,
   tasks?: readonly FileScanTask[],
 ): AsyncGenerator<T, void, unknown> {
   options.signal?.throwIfAborted();
@@ -36,7 +36,10 @@ export async function* scanWithColumnOutput<T>(
   const projection = metadataColumns?.hasProjection
     ? metadataColumns.schema
     : schema;
-  yield* scanResult(io, metadata, options, output(projection, options), {
+  const writer = typeof output === 'function'
+    ? output(projection, options)
+    : async () => (await output.load())(projection, options);
+  yield* scanResult(io, metadata, options, writer, {
     tasks,
     metadataColumns,
   });

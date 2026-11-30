@@ -3,6 +3,7 @@ import { IcebergError } from '../../errors.js';
 import { constants, deflateRawSync, zstdCompressSync } from 'node:zlib';
 import { encodeLz4Block } from '../../compression/lz4.js';
 import { compressSnappy } from '../../compression/snappy-compress.js';
+import { defaultOrcCompressionBlockBytes } from '../constants.js';
 
 function putVarint(bytes: number[], value: bigint): void {
   while (value >= 128n) {
@@ -134,7 +135,7 @@ export function orcWriteCompression(
       `Unsupported ORC compression strategy ${strategy}`,
     );
   }
-  const blockSize = 256 * 1024;
+  const blockSize = defaultOrcCompressionBlockBytes;
   let kind: number;
   let compress: (chunk: Buffer) => Uint8Array;
   switch (codec) {

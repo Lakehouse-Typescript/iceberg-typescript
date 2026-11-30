@@ -8,6 +8,7 @@ import { positiveLongProperty } from '../metadata/values.js';
 import type { Schema } from '../metadata/index.js';
 import type { WriteFormat } from './index.js';
 import { OrcFileTailLimitError } from '../orc/write/limits.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
 export function targetFileSize(
   properties: Readonly<Record<string, string>> | undefined,
@@ -18,7 +19,7 @@ export function targetFileSize(
     : WRITE_TARGET_FILE_SIZE;
   const value = properties?.[key];
   if (value === undefined) {
-    return BigInt((deleteFile ? 64 : 512) * 1024 * 1024);
+    return BigInt((deleteFile ? 64 : 512) * bytesPerMebibyte);
   }
   return positiveLongProperty(value, key);
 }

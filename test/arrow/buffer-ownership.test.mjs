@@ -85,6 +85,36 @@ test(
   },
 );
 
+test('filters nullable Parquet integer ranges across Arrow batches', async (t) => {
+  let table = await local(
+    t, [field(1, 'id', 'int', true), field(2, 'score', 'int')],
+    { 'write.parquet.page-row-limit': '73' },
+  );
+  const rows = Array.from({ length: 300 }, (_, id) => ({
+    id, score: id < 80 || id % 5 === 0 ? null : id % 7 - 3,
+  }));
+  table = await table.append(rows);
+  const where = {
+    op: 'and',
+    predicates: [
+      { op: 'gte', column: 'score', value: -1 },
+      { op: 'lt', column: 'score', value: 2 },
+    ],
+  };
+  const expected = rows
+    .filter(({ score }) => score !== null && score >= -1 && score < 2)
+    .map(({ id }) => id);
+  for (const limit of [undefined, 19]) {
+    const batches = await Array.fromAsync(
+      scanArrow(table, { columns: ['id'], where, batchSize: 11, limit }),
+    );
+    assert.deepEqual(
+      batches.flatMap((batch) => Array.from(batch.getChild('id'))),
+      expected.slice(0, limit),
+    );
+  }
+});
+
 test(
   'single-column Arrow batches own large integer buffers and schema metadata',
   async (t) => {

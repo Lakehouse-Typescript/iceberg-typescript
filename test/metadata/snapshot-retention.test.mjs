@@ -15,7 +15,7 @@ import { create, read, row, schema } from './snapshot-refs-fixture.mjs';
 
 test('validates retention while parsing v2 snapshot references', async (t) => {
   const table = await (await create(t, 2)).append([row(1)]);
-  const metadata = table.metadata;
+  const metadata = structuredClone(table.metadata);
   const id = metadata['current-snapshot-id'];
   const parseRef = (ref, name = 'review') =>
     parseMetadata(stringifyIcebergJson({

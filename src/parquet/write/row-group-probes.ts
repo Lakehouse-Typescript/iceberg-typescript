@@ -4,11 +4,12 @@ import type { SchemaTree } from '../types.js';
 import { estimateValueSize } from './dictionary.js';
 import type { WriteSizes } from './size.js';
 import type { WrittenRowGroup } from './types.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
 const smallGroupProbeRows = 100;
 const compactProbeRows = 4096;
-const flatGroupProbeBudget = 8 * 1024 * 1024;
-const flatGroupBudget = 64 * 1024 * 1024;
+const flatGroupProbeBudget = 8 * bytesPerMebibyte;
+const flatGroupBudget = 64 * bytesPerMebibyte;
 
 function flatGroupFits(
   tree: SchemaTree,

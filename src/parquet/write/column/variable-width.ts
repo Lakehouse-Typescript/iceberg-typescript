@@ -6,6 +6,7 @@ import { ByteWriter } from '../byte-writer.js';
 import { compareParquetBytes } from '../values.js';
 import type { Bounds } from './bounds.js';
 import type { PageSpan } from './pages.js';
+import { bytesPerMebibyte } from '../../../units/bytes.js';
 
 export interface PlainUtf8 {
   values: AsciiValues;
@@ -156,7 +157,7 @@ export function plainUtf8Page(
   const count = end - start - nullCount;
   const size = byteSize + 4 * count;
   // Bound the temporary string and array for large pages.
-  if (!ascii || count > 20_000 || size > 4 * 1024 * 1024) {
+  if (!ascii || count > 20_000 || size > 4 * bytesPerMebibyte) {
     return writeUtf8Page(input, span, size, bounds);
   }
   const parts = new Array<string>(2 * count);

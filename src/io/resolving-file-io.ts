@@ -16,6 +16,7 @@ export interface WritableResolvingFileIO extends WritableFileIO {
 
 const schemeName = /^[a-z][a-z0-9+.-]*$/i;
 const schemePrefix = /^([a-z][a-z0-9+.-]*):/i;
+const resolvingDeleteBatchSize = 1_000;
 
 function requireOperation<T>(operation: T | undefined, name: string): T {
   if (operation === undefined) {
@@ -98,7 +99,7 @@ function resolvingWrites(
     deleteFiles(locations, signal) {
       return deleteFileBatches(
         locations,
-        1000,
+        resolvingDeleteBatchSize,
         async (batch) => {
           const byAdapter = new Map<WritableFileIO, string[]>();
           for (const location of batch) {

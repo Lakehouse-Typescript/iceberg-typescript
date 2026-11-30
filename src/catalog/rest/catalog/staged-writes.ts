@@ -156,12 +156,13 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
       tableLocation: string,
     ) => Promise<PreparedChange | undefined>,
     retry?: number | 'rebase' | 'replan',
+    rebasePreparedChange = false,
   ): Promise<RestTableResponse> {
     const control = new WriteControl(options);
     const table = await this.loadTableForWrite(id, { signal: control.signal });
     const branch = options.branch ?? mainBranch;
     const initial = table.metadata;
-    const rebase = retry === 'rebase';
+    const rebase = retry === 'rebase' || rebasePreparedChange;
     const retries = typeof retry === 'number' ? retry : options.retries;
     const waitForRetry =
       retry === undefined &&

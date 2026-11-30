@@ -19,6 +19,7 @@ import { binary } from '../values/index.js';
 import { utf8Length } from '../values/utf8-length.js';
 import { variantBytes } from '../variant/value.js';
 import { variantBoundsSummary } from '../variant/bounds.js';
+import type { Row } from '../rows/index.js';
 import { isFloatingBound } from './bounds-values.js';
 import {
   valueSummary,
@@ -189,6 +190,7 @@ function fileMetricsPlan(
     }
     let mode: MetricsMode;
     if (partitioned.has(column.id)) {
+      // Match Iceberg Java's full metrics for ordered partition sources.
       mode = 'full';
     } else if (override === undefined) {
       mode = inferred;
@@ -272,14 +274,14 @@ function collectFileMetrics(
     get recordCount() {
       return rows;
     },
-    add(row: Record<string, unknown>): void {
+    add(row: Row): void {
       rows++;
       for (const { path, add } of fields) {
         add(readSource(row, path));
       }
     },
     addBatch(
-      batch: readonly Record<string, unknown>[] | FlatParquetRows,
+      batch: readonly Row[] | FlatParquetRows,
       known?: ReadonlyMap<number, ColumnMetrics>,
     ): void {
       rows += BigInt(batch.length);
@@ -391,7 +393,7 @@ export function fileMetricsWriter(
   order?: SortOrder,
   options?: FileMetricsOptions,
 ): (
-  rows: readonly Record<string, unknown>[] | FlatParquetRows,
+  rows: readonly Row[] | FlatParquetRows,
   sizes: ReadonlyMap<number, bigint> | null,
   known?: ReadonlyMap<number, ColumnMetrics>,
 ) => FileMetrics {

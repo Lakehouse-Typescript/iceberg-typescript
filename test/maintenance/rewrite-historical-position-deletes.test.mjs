@@ -75,7 +75,7 @@ for (const [formatVersion, retainIntSchema] of [
       olderThan: Number.MAX_SAFE_INTEGER,
       retainLast: 1,
     });
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     // Catalog expiration may discard schemas that none of the retained
     // snapshots name.
     const retained = new Set(

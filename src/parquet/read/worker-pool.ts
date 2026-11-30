@@ -15,6 +15,7 @@ import {
 import type { FlatParquetRange } from './pages.js';
 import type { ColumnData } from '../types.js';
 import { parquetUniformBinaryChunk } from './binary-page.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
 interface PendingDecode {
   resolve(pages: ColumnData[] | undefined): void;
@@ -35,7 +36,7 @@ const decoders: Decoder[] = [];
 const capacity = Math.min(4, availableParallelism() - 1);
 const minimumRows = 16_384;
 const maximumCells = 2_097_152;
-const maximumInputBytes = 8 * 1024 * 1024;
+const maximumInputBytes = 8 * bytesPerMebibyte;
 let workersUnavailable = false;
 let workersEnabled = false;
 let startScheduled = false;

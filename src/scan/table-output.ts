@@ -11,3 +11,7 @@ export type ColumnOutput<T> = (
   schema: Schema,
   options: ColumnScanOptions,
 ) => ScanOutput<T>;
+
+export interface LazyColumnOutput<T> {
+  load(): Promise<ColumnOutput<T>>;
+}

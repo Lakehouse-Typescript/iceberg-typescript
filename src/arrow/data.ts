@@ -2,7 +2,9 @@ import { Data, makeData } from 'apache-arrow/data';
 import type { Field } from 'apache-arrow/schema';
 import { Int32, Int64, List, Struct, Utf8 } from 'apache-arrow/type';
 import { IcebergError } from '../errors.js';
+import { asLong, isArray } from '../metadata/values.js';
 import { copyUtf8Spans, packUtf8, validity } from '../rows/packed-utf8.js';
+import { clearBit, validBitmap } from '../rows/validity-bitmap.js';
 import type { Utf8Span } from '../rows/packed-utf8.js';
 import type { NativeColumnPart } from '../rows/batches.js';
 import type { NativeColumnBatch } from '../scan/output.js';
@@ -48,6 +50,36 @@ function arrowUtf8Parts(
   return makeData({ type, ...copyUtf8Spans(spans, length) });
 }
 
+function arrowLongParts(
+  type: Int64, parts: readonly NativeColumnPart[], length: number, name: string,
+): Data<ArrowValueType> {
+  const data = new BigInt64Array(length);
+  let offset = 0;
+  let nullCount = 0;
+  let nullBitmap: Uint8Array | undefined;
+  for (const part of parts) {
+    if (part instanceof BigInt64Array) {
+      data.set(part, offset);
+      offset += part.length;
+    } else if (isArray(part)) {
+      for (const value of part) {
+        if (value == null) {
+          clearBit(nullBitmap ??= validBitmap(length), offset);
+          nullCount++;
+        } else {
+          data[offset] = asLong(value, name);
+        }
+        offset++;
+      }
+    } else {
+      throw new IcebergError('CORRUPT_DATA', `Unexpected longs for ${name}`);
+    }
+  }
+  return makeData({
+    type, length, nullCount, data, ...(nullBitmap && { nullBitmap }),
+  });
+}
+
 function arrowParts(
   field: Field<ArrowValueType>,
   parts: readonly NativeColumnPart[],
@@ -66,6 +98,9 @@ function arrowParts(
   }
   if (type instanceof Int32) {
     return arrowIntParts(type, parts, length, name);
+  }
+  if (type instanceof Int64) {
+    return arrowLongParts(type, parts, length, name);
   }
   throw new IcebergError(
     'CORRUPT_DATA',

@@ -7,6 +7,7 @@ import {
   type AvroNode,
   type AvroPrimitive,
 } from './schema.js';
+import { decodeAvroBoolean } from './wire-cursor.js';
 
 export type ReadDatum = (cursor: AvroCursor) => unknown;
 
@@ -127,7 +128,10 @@ export const longLayout = scalar(
 export const primitives: ReadonlyMap<string, Scalar> = new Map([
   ['null', scalar('null', () => null, noValue, isNull, noValue)],
   ['boolean', scalar(
-    'boolean', (cursor) => cursor.byte() !== 0, (cursor) => cursor.skip(1),
+    'boolean', (cursor) => decodeAvroBoolean(cursor.byte()),
+    (cursor) => {
+      decodeAvroBoolean(cursor.byte());
+    },
     isBoolean, (writer, value) => writer.byte(Number(value)),
   )],
   ['int', scalar(

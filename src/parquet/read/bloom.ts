@@ -18,6 +18,12 @@ import { decimalParts, fixedSize } from '../../metadata/schema.js';
 import type { Primitive } from '../../metadata/index.js';
 import { binary, decimalValue, signedBytes, uuidBytes }
   from '../../values/index.js';
+import {
+  microsecondsPerMillisecond,
+  nanosecondsPerMicrosecond,
+  nanosecondsPerMillisecond,
+} from '../../units/time.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
 
 export type ParquetBloomReader = (
   group: RowGroup,
@@ -28,7 +34,7 @@ type OpenBloomModule = (bytes: Buffer, header: boolean) => Buffer;
 
 const blockSize = 32;
 const headerLimit = 256;
-const bitsetLimit = 128 * 1024 * 1024;
+const bitsetLimit = 128 * bytesPerMebibyte;
 
 function supportedUnion(value: unknown, member: keyof WireStruct): boolean {
   const union = wireStruct(value);
@@ -226,15 +232,15 @@ function timestampInteger(
   if (!unit || (unit === 'NANOS' && !type.endsWith('_ns'))) {
     return;
   }
-  let factor: 1000000n | 1000n | 1n;
+  let factor: bigint;
   if (unit === 'MILLIS') {
     if (type.endsWith('_ns')) {
-      factor = 1_000_000n;
+      factor = nanosecondsPerMillisecond;
     } else {
-      factor = 1000n;
+      factor = microsecondsPerMillisecond;
     }
   } else if (unit === 'MICROS' && type.endsWith('_ns')) {
-    factor = 1000n;
+    factor = nanosecondsPerMicrosecond;
   } else {
     factor = 1n;
   }

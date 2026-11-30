@@ -40,6 +40,7 @@ import {
   parquetRecordReader,
   type ParquetRowProjection,
 } from '../row-projection.js';
+import { bytesPerMebibyteBigInt } from '../../../units/bytes.js';
 
 export type ParquetFileReader = (
   schema: Schema,
@@ -156,7 +157,7 @@ function smallProjectedGroups(
     return;
   }
   const projected = groups.map(layout.projectGroup);
-  let budget = 16n * 1024n * 1024n;
+  let budget = 16n * bytesPerMebibyteBigInt;
   for (const group of projected) {
     for (const chunk of group.columns) {
       const column = chunk.meta_data;

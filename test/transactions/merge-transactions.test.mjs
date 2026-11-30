@@ -102,7 +102,7 @@ test(
     localTable = await localTable.append([row(1, 'a', 1), row(2, 'b', 2)]);
     const id = { namespace: ['db'], name: 'data' };
     const path = '/v1/namespaces/db/tables/data';
-    const state = localTable.metadata;
+    const state = structuredClone(localTable.metadata);
     const response = () =>
       new Response(
         stringifyIcebergJson({

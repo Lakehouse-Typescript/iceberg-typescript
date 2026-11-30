@@ -1,5 +1,6 @@
 import { cancellableReadIterator } from '../io/file-io.js';
 import { iterateScanRows, scanRowBatch } from '../rows/batches.js';
+import type { Row, RowBatchStream, RowStream } from '../rows/index.js';
 import type { ScanRowsItem } from '../rows/batches.js';
 import { checkBatchSize, scanNeedsCancellation } from './options.js';
 import type {
@@ -27,7 +28,7 @@ export function cancellableScan<
 export function streamScanRows(
   options: ScanOptions,
   open: <T>(output: ScanOutput<T>) => AsyncGenerator<T, void, unknown>,
-): AsyncGenerator<Record<string, unknown>, unknown, unknown> {
+): RowStream {
   if (options.filter) {
     return open(rowScanOutput);
   }
@@ -40,13 +41,13 @@ export function streamScanRows(
 }
 
 export async function* streamScanRowBatches(
-  { batchSize = 4096, signal }: RowBatchScanOptions,
+  { batchSize = 16_384, signal }: RowBatchScanOptions,
   open: <T>(output: ScanOutput<T>) => AsyncGenerator<T, void, unknown>,
-): AsyncGenerator<Record<string, unknown>[], void, unknown> {
+): RowBatchStream {
   checkBatchSize(batchSize);
   signal?.throwIfAborted();
   const output = batchedRowsOutput();
-  let batch: Record<string, unknown>[] = [];
+  let batch: Row[] = [];
   for await (const item of open<ScanRowsItem>(output)) {
     if (!(scanRowBatch in item)) {
       batch.push(item);

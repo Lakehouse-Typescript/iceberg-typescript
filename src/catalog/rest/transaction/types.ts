@@ -99,6 +99,7 @@ interface TransactionMaintenance {
     options?: ConvertEqualityDeletesOptions,
   ): Promise<void>;
   rewriteManifests(options?: RewriteManifestsOptions): Promise<void>;
+  finalizeV4Upgrade(options?: DeleteOptions): Promise<void>;
 }
 
 export interface RestTransaction<Location extends string | undefined = string>

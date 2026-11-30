@@ -251,6 +251,30 @@ test(
   },
 );
 
+test(
+  'commits Java preview v4 snapshots strictly after their branch parent',
+  async (t) => {
+    let table = await create(t, 4);
+    table = await table.updateProperties({
+      'write.v4.manifest-layout': 'java-1.12-preview',
+    });
+    table = await table.append(values([1]));
+    const parent = { ...current(table), 'timestamp-ms': Date.now() + 100_000 };
+    const { snapshot } = await prepareSnapshotCommit({
+      io: localFileIO,
+      table: table.metadata,
+      parent,
+      root: new URL('.', table.metadataLocation).href,
+      content: { groups: [], removed: [], summary: { operation: 'replace' } },
+      encryption: undefined,
+    });
+    assert.equal(snapshot['timestamp-ms'], parent['timestamp-ms'] + 1);
+    assert.equal(snapshot['parent-snapshot-id'], parent['snapshot-id']);
+    assert.ok(snapshot['manifest-list']);
+    assert.equal(snapshot['root-manifest'], undefined);
+  },
+);
+
 test('retires only the replaced blob in a carried v3 delete manifest', async (
   t) => {
   let table = await create(t, 3);

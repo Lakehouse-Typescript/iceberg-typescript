@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import {
   type FlatParquetRows,
   reorderedInt32FieldSlots,
@@ -16,22 +17,22 @@ import type { ArrayWriteRun } from './row-input.js';
 import { isImmediateRow } from './row-input.js';
 
 type IntRowFallback = (
-  row: Record<string, unknown>,
+  row: Row,
   index: number,
   own: boolean,
   value: unknown,
-) => Record<string, unknown>;
+) => Row;
 type IntRowCapture = (
-  row: Record<string, unknown>,
+  row: Row,
   values: Int32Array,
   hasOwn: typeof Object.hasOwn,
   fallback: IntRowFallback,
-) => true | Record<string, unknown> | undefined;
+) => true | Row | undefined;
 type IntRowRoute = (value: number) => IntPartitionGroup;
 export type IntRowCount = (count: number) => number;
 type IntRowOther = (
-  row: Record<string, unknown>,
-  captured?: Record<string, unknown>,
+  row: Row,
+  captured?: Row,
 ) => boolean;
 
 interface IntRowReader {
@@ -60,7 +61,7 @@ const intRowReaders = new Map<string, IntRowReader | undefined>();
 function reorderedIntRowReader(names: readonly string[]) {
   const fieldSlots = reorderedInt32FieldSlots(names);
   return (
-    row: Record<string, unknown>,
+    row: Row,
     keys: readonly string[],
     values: Int32Array,
   ): ReturnType<IntRowCapture> => {
@@ -85,7 +86,7 @@ function reorderedIntRowReader(names: readonly string[]) {
       }
       // Resume the snapshot in property order without reading earlier getters
       // again.
-      const snapshot: Record<string, unknown> = { __proto__: null };
+      const snapshot: Row = { __proto__: null };
       const copies = new Map<object, object>([[row, snapshot]]);
       for (const [index, key] of keys.entries()) {
         if (index < position) {
@@ -318,7 +319,7 @@ export function intPartitionInput(schema: Schema, spec: PartitionSpec) {
   // Keep the values already read if a getter changes the row shape or a value
   // needs validation.
   const fallback: IntRowFallback = (row, failed, own, value) => {
-    const snapshot: Record<string, unknown> = { __proto__: null };
+    const snapshot: Row = { __proto__: null };
     for (const [index, name] of names.entries()) {
       if (index < failed) {
         snapshot[name] = values[index];
@@ -363,8 +364,8 @@ export function intPartitionInput(schema: Schema, spec: PartitionSpec) {
       return values[index] ?? 0;
     },
     capture(
-      row: Record<string, unknown>,
-    ): true | Record<string, unknown> | undefined {
+      row: Row,
+    ): true | Row | undefined {
       if (reader) {
         return reader.capture(row, values, Object.hasOwn, fallback);
       }
@@ -398,7 +399,7 @@ export function partitionRouter(
   const fields = partitionReaders(schema, spec, valueForWrite, resolve);
   const single = fields.length === 1 ? fields[0] : undefined;
   if (!single) {
-    return (row: Record<string, unknown>) => {
+    return (row: Row) => {
       const partition = Object.fromEntries(
         fields.map(({ name, read }) => [name, read(row)]),
       );
@@ -406,7 +407,7 @@ export function partitionRouter(
     };
   }
   let last: { value: unknown; partition: Partition; key: string } | undefined;
-  return (row: Record<string, unknown>) => {
+  return (row: Row) => {
     const value = single.read(row);
     if (
       last &&

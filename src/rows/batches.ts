@@ -1,4 +1,4 @@
-import type { Row } from './index.js';
+import type { Row, RowStream } from './index.js';
 import { IcebergError } from '../errors.js';
 import type { PackedUtf8, Utf8Span } from './packed-utf8.js';
 import type { IntegerMembership, StringMembership }
@@ -75,6 +75,7 @@ export type NativeColumnPart =
   | NativeStructSlice
   | SelectedInt32Slice;
 
+/** Supplies schema-absent columns, with exclusions applied for longs. */
 export type MissingNativeColumn = (
   index: number,
 ) => NativeColumnPart | undefined;
@@ -178,11 +179,7 @@ export type RewriteColumns = Pick<RowBatchColumns, 'names' | 'rowCount'> & {
 export type RowBatchSelector = (row: Row, offset: number) => Row | undefined;
 export type RowBatchAppender = (target: Row[], capacity: number) => boolean;
 
-export interface RowBatch extends Iterable<
-  Record<string, unknown>,
-  unknown,
-  unknown
-> {
+export interface RowBatch extends Iterable<Row, unknown, unknown> {
   readonly rowCount?: number;
   /**
    * Count-only batch whose rows satisfy the predicate without reading column
@@ -204,7 +201,7 @@ export interface RowBatch extends Iterable<
 
 export async function* rowsFromBatches(
   batches: AsyncIterable<RowBatch, unknown, unknown>,
-): AsyncGenerator<Record<string, unknown>, void, unknown> {
+): RowStream<Row, void> {
   for await (const batch of batches) {
     for (const row of batch) {
       yield row;
@@ -477,7 +474,7 @@ export function takeBatchRows(
     ...(readRows && {
       readRows(select?: RowBatchSelector) {
         const append = readRows.call(batch, select);
-        return (target: Record<string, unknown>[], capacity: number) => {
+        return (target: Row[], capacity: number) => {
           const start = target.length;
           const done = append(
             target,

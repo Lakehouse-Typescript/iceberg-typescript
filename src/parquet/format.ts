@@ -1,6 +1,7 @@
 import { endianness } from 'node:os';
 import { INT_MAX, stringValues as enumNames } from '../metadata/values.js';
 import { cipherOverhead } from '../encryption/framing.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
 export const littleEndian = endianness() === 'LE';
 export const parquetMagic = 'PAR1';
@@ -24,7 +25,9 @@ function namesById<Name extends string>(
 export const parquetGcmModuleOverhead = 4 + cipherOverhead;
 
 export const maxParquetPageField = INT_MAX;
-export const maxDecodedPageBytes = 256 * 1024 * 1024;
+export const maxParquetFooterBytes = INT_MAX;
+export const defaultParquetFooterBytes = 256 * bytesPerMebibyte;
+export const maxDecodedPageBytes = 256 * bytesPerMebibyte;
 export const defaultParquetPageValues = 16 * 1024 * 1024;
 
 export const parquetTypes = enumNames(

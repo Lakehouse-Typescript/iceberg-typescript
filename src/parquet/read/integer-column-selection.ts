@@ -1,9 +1,14 @@
 import { IcebergError } from '../../errors.js';
-import type { IntegerSelection, SelectableBatchColumns }
+import type {
+  IntegerSelection,
+  SelectableBatchColumns,
+}
   from '../../rows/batches.js';
 import type { ColumnData as ParquetChunk } from '../types.js';
 import type { ParquetColumnCursor } from './column-batch-cursor.js';
-import { firstParquetPage, parquetPageAt } from './column-page-values.js';
+import {
+  canonicalParquetSpan, firstParquetPage, parquetPageAt,
+} from './column-page-values.js';
 import {
   collectIntegerPositions,
   sortedInt32Range,
@@ -14,7 +19,31 @@ import { parquetInteger } from './integer-row-selection.js';
 interface IntegerMatches {
   selected: number;
   endSelection: number;
-  mask: Uint8Array | undefined;
+  positions: number[] | undefined;
+}
+
+interface IntegerPageMatches {
+  selected: number;
+  endSelection: number;
+  reachedLimit: boolean;
+}
+
+function nullableIntegerSpan(
+  pages: readonly ParquetChunk[], page: number, start: number, end: number,
+): boolean {
+  for (let row = start; row < end; page++) {
+    const chunk = pages[page];
+    if (!chunk || chunk.rowStart > row || chunk.rowEnd <= row) {
+      return false;
+    }
+    if (!chunk.packedInt32 && !canonicalParquetSpan(
+      'int', pages, row, Math.min(end, chunk.rowEnd), page, 'nullable', true,
+    )) {
+      return false;
+    }
+    row = chunk.rowEnd;
+  }
+  return true;
 }
 
 function appendSelectedColumns(
@@ -53,6 +82,119 @@ function appendSelectedColumns(
   }
 }
 
+function selectPointMatches(
+  cursor: ParquetColumnCursor,
+  selection: IntegerSelection,
+  targets: readonly unknown[][],
+  pages: readonly ParquetChunk[],
+  start: number,
+  end: number,
+  points: readonly [number, number],
+  excluded: Uint8Array | undefined,
+  maxMatches: number,
+): number {
+  const positions: number[] | undefined = targets.length ? [] : undefined;
+  const matched = Math.min(
+    maxMatches,
+    collectIntegerPositions(
+      pages, start, end, points, positions, excluded,
+    ),
+  );
+  cursor.appendPoints(selection.outputs, targets, positions, matched);
+  cursor.next = end;
+  return matched;
+}
+
+function int32ValueValid(
+  validity: Uint8Array | undefined,
+  index: number,
+): boolean {
+  return !validity ||
+    ((validity[index >>> 3] ?? 0) & (1 << (index & 7))) !== 0;
+}
+
+function findInt32PageMatches(
+  values: Int32Array,
+  validity: Uint8Array | undefined,
+  rowStart: number,
+  start: number,
+  stop: number,
+  lower: number,
+  upper: number,
+  positions: number[] | undefined,
+  maxMatches: number,
+): IntegerPageMatches {
+  let selected = 0;
+  for (let row = start; row < stop; row++) {
+    const index = row - rowStart;
+    if (
+      !int32ValueValid(validity, index) ||
+      (values[index] ?? 0) < lower ||
+      (values[index] ?? 0) >= upper
+    ) {
+      continue;
+    }
+    positions?.push(row);
+    if (++selected === maxMatches) {
+      return { selected, endSelection: row + 1, reachedLimit: true };
+    }
+  }
+  return { selected, endSelection: stop, reachedLimit: false };
+}
+
+function integerValueMatches(
+  value: number | bigint,
+  members: Pick<ReadonlySet<number | bigint>, 'has'> | undefined,
+  negated: boolean,
+  lower: number,
+  upper: number,
+): boolean {
+  return members
+    ? members.has(value) !== negated
+    : value >= lower && value < upper;
+}
+
+function findValuePageMatches(
+  chunk: ParquetChunk,
+  rangeStart: number,
+  start: number,
+  stop: number,
+  members: Pick<ReadonlySet<number | bigint>, 'has'> | undefined,
+  negated: boolean,
+  lower: number,
+  upper: number,
+  excluded: Uint8Array | undefined,
+  nullable: boolean,
+  positions: number[] | undefined,
+  maxMatches: number,
+): IntegerPageMatches {
+  const { rowStart } = chunk;
+  const packed = nullable ? chunk.packedInt32 : undefined;
+  const values = packed?.intValues ?? chunk.columnData;
+  const validity = packed?.nullBitmap;
+  let selected = 0;
+  for (let row = start; row < stop; row++) {
+    const offset = row - rangeStart;
+    const index = row - rowStart;
+    const raw = values[index];
+    const isNull = validity
+      ? !int32ValueValid(validity, index)
+      : nullable && raw === null;
+    const value = isNull ? NaN : parquetInteger(raw);
+    if (
+      excluded?.[offset] ||
+      !integerValueMatches(value, members, negated, lower, upper)
+    ) {
+      continue;
+    }
+    positions?.push(row);
+    if (++selected === maxMatches) {
+      return { selected, endSelection: row + 1, reachedLimit: true };
+    }
+  }
+  return { selected, endSelection: stop, reachedLimit: false };
+}
+
 function findIntegerMatches(
   pages: readonly ParquetChunk[],
   firstPage: number,
@@ -61,38 +203,41 @@ function findIntegerMatches(
   end: number,
   maxMatches: number,
   excluded: Uint8Array | undefined,
-  collectMask: boolean,
+  collectPositions: boolean,
+  nullable: boolean,
 ): IntegerMatches {
   const members = 'members' in selection ? selection.members : undefined;
   const negated = 'negated' in selection && selection.negated;
   const lower = 'lower' in selection ? selection.lower : 0;
   const upper = 'upper' in selection ? selection.upper : 0;
-  let mask = collectMask ? excluded?.slice() : undefined;
+  const positions: number[] | undefined = collectPositions ? [] : undefined;
   let selected = 0;
   let page = firstPage;
   for (let row = start; row < end;) {
-    const { columnData, rowStart, rowEnd } = parquetPageAt(pages, page++);
+    const chunk = parquetPageAt(pages, page++);
+    const { rowStart, rowEnd } = chunk;
+    const packed = nullable ? chunk.packedInt32 : undefined;
+    const values = packed?.intValues ?? chunk.columnData;
     const stop = Math.min(rowEnd, end);
-    for (; row < stop; row++) {
-      const offset = row - start;
-      const value = parquetInteger(columnData[row - rowStart]);
-      if (
-        !excluded?.[offset] &&
-        (members
-          ? members.has(value) !== negated
-          : value >= lower && value < upper)
-      ) {
-        if (++selected === maxMatches) {
-          return { selected, endSelection: row + 1, mask };
-        }
-        continue;
-      }
-      if (collectMask) {
-        (mask ??= new Uint8Array(end - start))[offset] = 1;
-      }
+    const remaining = maxMatches - selected;
+    const found = !members && !excluded && values instanceof Int32Array
+      ? findInt32PageMatches(
+          values, packed?.nullBitmap, rowStart, row, stop, lower, upper,
+          positions, remaining,
+        )
+      : findValuePageMatches(
+          chunk, start, row, stop, members, negated, lower, upper, excluded,
+          nullable, positions, remaining,
+        );
+    selected += found.selected;
+    if (found.reachedLimit) {
+      return {
+        selected, endSelection: found.endSelection, positions,
+      };
     }
+    row = stop;
   }
-  return { selected, endSelection: end, mask };
+  return { selected, endSelection: end, positions };
 }
 
 export function selectParquetIntegers(
@@ -116,38 +261,29 @@ export function selectParquetIntegers(
   ) {
     return;
   }
-  if (!cursor.columnAppenders()[selection.index]) {
+  const { pages } = source;
+  const limit = next + count;
+  const page = firstParquetPage(pages, next);
+  const nullable = !source.field.required;
+  const nullableInt32 = source.field.type === 'int' && nullable;
+  if (nullableInt32
+    ? !nullableIntegerSpan(pages, page, next, limit)
+    : !cursor.columnAppenders()[selection.index]) {
     return;
   }
-  const { pages } = source;
   const negated = 'negated' in selection && selection.negated;
-  const limit = next + count;
   const points =
     !negated && 'points' in selection
       ? selection.points
       : undefined;
-  if (points) {
-    const positions: number[] | undefined = targets.length
-      ? []
-      : undefined;
-    const matched = Math.min(
+  if (points && !nullable) {
+    return selectPointMatches(
+      cursor, selection, targets, pages, next, limit, points, excluded,
       maxMatches,
-      collectIntegerPositions(
-        pages,
-        next,
-        limit,
-        points,
-        positions,
-        excluded,
-      ),
     );
-    cursor.appendPoints(selection.outputs, targets, positions, matched);
-    cursor.next = limit;
-    return matched;
   }
-  const page = firstParquetPage(pages, next);
   const contiguous =
-    !excluded && range
+    !excluded && range && !nullable
       ? sortedInt32Range(
           parquetPageAt(pages, page),
           next,
@@ -162,20 +298,24 @@ export function selectParquetIntegers(
     matches = {
       selected: endSelection - contiguous[0],
       endSelection,
-      mask: undefined,
+      positions: undefined,
     };
   } else {
     matches = findIntegerMatches(
       pages, page, selection, next, limit, maxMatches, excluded,
-      targets.length > 0,
+      targets.length > 0, nullable,
     );
   }
-  const { selected, endSelection, mask } = matches;
+  const { selected, endSelection, positions } = matches;
   if (selected > 0) {
-    appendSelectedColumns(
-      cursor, selection.outputs, targets,
-      contiguous?.[0] ?? next, endSelection, mask,
-    );
+    if (contiguous) {
+      appendSelectedColumns(
+        cursor, selection.outputs, targets, contiguous[0], endSelection,
+        undefined,
+      );
+    } else {
+      cursor.appendPoints(selection.outputs, targets, positions, selected);
+    }
   }
   cursor.next = limit;
   return selected;

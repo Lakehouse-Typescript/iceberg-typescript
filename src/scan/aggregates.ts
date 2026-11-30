@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import {
   hasLegacySpecs, recoverLegacyScanSpecs,
 } from '../manifests/legacy-specs.js';
@@ -105,7 +106,7 @@ function add(aggregate: BoundAggregate, value: ScanAggregateValue): void {
 
 function rowValue(
   aggregate: BoundAggregate,
-  row: Record<string, unknown>,
+  row: Row,
 ): ScanAggregateValue {
   const value = aggregate.path && nestedValue(row, aggregate.path);
   if (aggregate.op === 'count') {

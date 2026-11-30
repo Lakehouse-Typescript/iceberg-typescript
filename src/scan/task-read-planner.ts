@@ -46,6 +46,7 @@ import type { EqualityFieldResolver } from './equality-fields.js';
 import type { equalityFieldIds, TaskDeleteLoader }
   from './task-delete-loader.js';
 import { checkedScanRange, openTaskBatches } from './task-batches.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
 interface MetadataMatch {
   rows: 'all' | 'none' | 'unknown';
@@ -58,7 +59,7 @@ interface TaskDeleteReaders<Task extends ScanSourceTask> {
   equalityIds: typeof equalityFieldIds;
 }
 
-const defaultEqualityDeleteKeyBytes = 64 * 1024 * 1024;
+const defaultEqualityDeleteKeyBytes = 64 * bytesPerMebibyte;
 const noEqualityIds: ReadonlySet<number> = new Set();
 const noDeletes: TaskDeleteFiles = {
   positionDeletes: [],

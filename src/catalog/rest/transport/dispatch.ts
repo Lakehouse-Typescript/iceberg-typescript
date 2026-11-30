@@ -1,5 +1,5 @@
 import {
-  isTransientHttpStatus, maxTimerDelay,
+  isTransientHttpStatus, jitteredBackoff, maxTimerDelay,
 } from '../../../runtime/retry-timing.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { IcebergError, withIcebergErrorCode } from '../../../errors.js';
@@ -14,6 +14,7 @@ import { awaitWithSignal } from '../../../runtime/abort.js';
 import type { RestOAuth2Session } from '../oauth2-session.js';
 import { failRequest, readRestResponse } from './response.js';
 import { secureAuthUrl } from './paths.js';
+import { millisecondsPerSecond } from '../../../units/time.js';
 
 type Dispatch = { response: Response } | { error: unknown };
 
@@ -42,15 +43,16 @@ function retryDelay(attempt: Dispatch, retries: number): number {
     'response' in attempt ? attempt.response.headers.get('retry-after') : null;
   if (header) {
     if (/^\d+$/.test(header)) {
-      return Number(header) * 1000;
+      return Number(header) * millisecondsPerSecond;
     }
     const date = Date.parse(header);
     if (!Number.isNaN(date)) {
       return Math.max(0, date - Date.now());
     }
   }
-  const backoff = 1000 * 2 ** Math.min(retries, 6);
-  return backoff + Math.floor((Math.random() * backoff) / 10);
+  return jitteredBackoff(
+    retries, millisecondsPerSecond, 64 * millisecondsPerSecond,
+  );
 }
 
 function discardResponse(attempt: Dispatch): void {

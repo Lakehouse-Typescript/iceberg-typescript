@@ -2,6 +2,8 @@ import { IcebergError, withIcebergErrorCode } from '../errors.js';
 import type { IcebergErrorCode } from '../errors.js';
 import type { ReadBudget } from './read-budget.js';
 
+const individualDeleteBatchSize = 32;
+
 export function storageHttpErrorCode(status: number): IcebergErrorCode {
   switch (status) {
     case 401:
@@ -164,7 +166,7 @@ export function deleteIndividualFiles(
 ): Promise<void> {
   return deleteFileBatches(
     locations,
-    32,
+    individualDeleteBatchSize,
     async (files) => {
       const results = await Promise.allSettled(
         files.map(async (path) => remove(path)),
@@ -454,6 +456,7 @@ export async function openRangeFile(
   io: FileIO,
   path: string,
   size: bigint,
+  signal?: AbortSignal,
 ): Promise<BufferRangeFile | undefined> {
   if (!io.readRange || size > BigInt(Number.MAX_SAFE_INTEGER)) {
     return;
@@ -461,7 +464,7 @@ export async function openRangeFile(
   const checkWhileReading = size > 0n && checksRangeSize(io, path);
   if (
     size < 0n ||
-    (!checkWhileReading && io.size && (await io.size(path)) !== size)
+    (!checkWhileReading && io.size && (await io.size(path, signal)) !== size)
   ) {
     throw new IcebergError(
       'CORRUPT_DATA',

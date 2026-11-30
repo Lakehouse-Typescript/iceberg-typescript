@@ -27,6 +27,51 @@ export function compareExpressionValues(
   return testComparison(op, compareValues(type, left, right));
 }
 
+export function sortBoundValues(
+  type: Primitive,
+  values: readonly unknown[],
+): unknown[] {
+  return values
+    .filter((value) => !(typeof value === 'number' && Number.isNaN(value)))
+    .sort((left, right) => compareValues(type, left, right));
+}
+
+export function sortedValueStart(
+  type: Primitive,
+  values: readonly unknown[],
+  lower: unknown | undefined,
+): number {
+  if (lower === undefined) {
+    return 0;
+  }
+  let start = 0;
+  let end = values.length;
+  while (start < end) {
+    const middle = (start + end) >>> 1;
+    const value = values[middle];
+    if (value === undefined) {
+      return start;
+    }
+    if (compareValues(type, value, lower) < 0) {
+      start = middle + 1;
+    } else {
+      end = middle;
+    }
+  }
+  return start;
+}
+
+export function sortedValueInRange(
+  type: Primitive,
+  values: readonly unknown[],
+  lower: unknown | undefined,
+  upper: unknown | undefined,
+): boolean {
+  const value = values[sortedValueStart(type, values, lower)];
+  return value !== undefined &&
+    (upper === undefined || compareValues(type, value, upper) <= 0);
+}
+
 export function bindIn(
   type: Primitive,
   values: readonly unknown[],

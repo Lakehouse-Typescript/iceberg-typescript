@@ -1,11 +1,12 @@
+import type { Row } from '../rows/index.js';
 import { withIcebergErrorCode } from '../errors.js';
 import { types } from 'node:util';
 import { retainFileUri } from '../values/file.js';
 import { isRecord, object } from '../metadata/values.js';
 
 export function copyWriteRow(
-  row: Record<string, unknown>,
-): Record<string, unknown> {
+  row: Row,
+): Row {
   return object(copyWriteValue(row), 'row');
 }
 
@@ -56,7 +57,7 @@ export function copyWriteValue(
     copies?.set(value, copy);
     return copy;
   }
-  const copy: unknown[] | Record<string, unknown> = array
+  const copy: unknown[] | Row = array
     ? new Array<unknown>(value.length)
     : { __proto__: null };
   return copyWriteFields(value, copy, copies);
@@ -64,7 +65,7 @@ export function copyWriteValue(
 
 function copyWriteFields(
   value: object,
-  copy: unknown[] | Record<string, unknown>,
+  copy: unknown[] | Row,
   copies?: Map<object, object>,
 ): unknown {
   copies?.set(value, copy);

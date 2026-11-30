@@ -80,6 +80,7 @@ export type WriteTableStatisticsOptions = SnapshotSelection &
 export interface ReadTableStatisticsOptions
   extends SnapshotSelection,
     Pick<PuffinReadOptions, 'maxDecodedBytes' | 'readLimits'> {
+  signal?: AbortSignal | undefined;
   encryption?: EncryptionOptions;
   /** Select a registered Puffin file by its resolved path. */
   path?: string;
@@ -242,6 +243,7 @@ export async function readRegisteredTableStatistics(
   const size = descriptor['file-size-in-bytes'];
   const readOptions = {
     footerSize: descriptor['file-footer-size-in-bytes'],
+    ...(options.signal !== undefined && { signal: options.signal }),
     ...(options.maxDecodedBytes !== undefined && {
       maxDecodedBytes: options.maxDecodedBytes,
     }),
@@ -265,17 +267,20 @@ export async function readRegisteredTableStatistics(
           'Puffin statistics',
         )
       : encoded;
-    const ranges = await openEncryptedRange(io, path, key, size);
+    options.signal?.throwIfAborted();
+    const ranges = await openEncryptedRange(
+      io, path, key, size, options.signal,
+    );
     return openPuffin(
-      ranges ?? (await readEncrypted(io, path, key, size)),
+      ranges ?? (await readEncrypted(io, path, key, size, options.signal)),
       readOptions,
     );
   }
-  const ranges = await openRangeFile(io, path, size);
+  const ranges = await openRangeFile(io, path, size, options.signal);
   if (ranges) {
     return openPuffin(ranges, readOptions);
   }
-  const bytes = await io.read(path);
+  const bytes = await io.read(path, options.signal);
   if (BigInt(bytes.length) !== size) {
     throw new IcebergError(
       'CORRUPT_DATA',

@@ -5,6 +5,9 @@ import { isArray, isRecord } from '../../metadata/index.js';
 
 import { tokenEndpoint } from './oauth2-settings.js';
 import type { RestOAuth2Options, TokenSource } from './oauth2-settings.js';
+import {
+  millisecondsPerHour, millisecondsPerSecond,
+} from '../../units/time.js';
 
 export { oauth2Properties, scopedOAuth2Subject } from './oauth2-settings.js';
 export type { RestOAuth2Options } from './oauth2-settings.js';
@@ -27,7 +30,7 @@ export class RestOAuth2Error
 const CLIENT_CREDENTIALS = 'client_credentials';
 const TOKEN_EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const ACCESS_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token';
-const DEFAULT_LIFETIME = 3_600_000;
+const DEFAULT_LIFETIME = millisecondsPerHour;
 const commonErrors = new Set([
   'invalid_request',
   'invalid_client',
@@ -73,9 +76,9 @@ function jwtExpiration(token: string): number | undefined {
       typeof seconds === 'number' &&
       Number.isFinite(seconds) &&
       seconds >= 0 &&
-      seconds <= Number.MAX_SAFE_INTEGER / 1000
+      seconds <= Number.MAX_SAFE_INTEGER / millisecondsPerSecond
     ) {
-      return seconds * 1000;
+      return seconds * millisecondsPerSecond;
     }
   } catch {
     // Opaque bearer tokens do not provide a JWT expiration hint.
@@ -437,7 +440,7 @@ export class RestOAuth2Session {
     if (data.expires_in === undefined) {
       lifetime = this.#lifetime;
     } else if (typeof data.expires_in === 'number') {
-      lifetime = data.expires_in * 1000;
+      lifetime = data.expires_in * millisecondsPerSecond;
     } else {
       lifetime = NaN;
     }

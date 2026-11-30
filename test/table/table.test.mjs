@@ -1098,7 +1098,7 @@ test(
       ['1970-01-01T00:00:00.000000001+00:00', null],
       { keys: ['1969-12-31T23:59:59.999999+00:00'], values: ['+10000-01-01'] },
     ]);
-    const legacy = table.metadata;
+    const legacy = structuredClone(table.metadata);
     legacy.schemas.at(-1).fields.splice(-3, 3, ...fields);
     const legacyTable = IcebergTable.fromMetadataJson(
       stringifyIcebergJson(legacy),
@@ -4077,7 +4077,7 @@ test(
     assert.deepEqual(defaults(table.schema.fields), expected);
     table = await table.updateSchema(next);
 
-    const legacy = table.metadata;
+    const legacy = structuredClone(table.metadata);
     const [payload, token] = legacy.schemas.at(-1).fields.slice(2);
     payload['initial-default'] = { 0: 0, 1: 255 };
     token['write-default'] = { 0: 0, 1: 255 };
@@ -4633,7 +4633,7 @@ test(
       },
     });
     table = await table.append([row(1, 'original'), row(2)]);
-    const legacy = table.metadata;
+    const legacy = structuredClone(table.metadata);
     legacy['partition-specs'].push({
       'spec-id': 1,
       fields: [{ ...identity, 'field-id': 1001 }],
@@ -6313,6 +6313,83 @@ test(
     );
   },
 );
+
+test('reads small local Arrow files in plan order', async (t) => {
+  const { scanArrow } = await import('../../dist/entrypoints/arrow.js');
+  const empty = await local(t, { formatVersion: 3 });
+  const rows = Array.from({ length: 12 }, (_, id) => row(id));
+  const table = await empty.append(rows, { maxRowsPerFile: 1 });
+  const options = { columns: ['id', '_row_id'], batchSize: 1 };
+  const batches = (fileConcurrency) => Array.fromAsync(
+    scanArrow(table, { ...options, fileConcurrency }),
+    (batch) => batch.get(0).toArray(),
+  );
+  const serial = await batches(1);
+  assert.equal(serial.length, rows.length);
+
+  const interrupted = scanArrow(table, options);
+  const first = await interrupted.next();
+  assert.deepEqual(first.value.get(0).toArray(), serial[0]);
+  await interrupted.return();
+  assert.deepEqual(await batches(), serial);
+});
+
+test('preserves v3 Arrow lineage across deletion-vector gaps', async (t) => {
+  const { scanArrow } = await import('../../dist/entrypoints/arrow.js');
+  let table = await local(t, { formatVersion: 3 });
+  table = await table.append(Array.from({ length: 10 }, (_, id) => row(id)));
+  const [{ file }] = await table.planFiles();
+  table = await table.deletePositions([0n, 3n, 4n, 8n].map((position) =>
+    ({ path: file.path, position }),
+  ));
+
+  async function read(limit) {
+    const rows = [];
+    const columns = ['id', '_row_id', '_last_updated_sequence_number'];
+    const options = { columns, batchSize: 3, limit };
+    for await (const batch of scanArrow(table, options)) {
+      const values = columns.map((name) => batch.getChild(name).toArray());
+      for (let index = 0; index < batch.numRows; index++) {
+        rows.push(values.map((column) => column[index]));
+      }
+    }
+    return rows;
+  }
+
+  const rows = [1n, 2n, 5n, 6n, 7n, 9n].map((id) => [id, id, 1n]);
+  assert.deepEqual(await read(), rows);
+  assert.deepEqual(await read(4), rows.slice(0, 4));
+
+  table = await table.deleteEqual(['id'], [{ id: 5n }]);
+  assert.deepEqual(await read(), rows.filter(([id]) => id !== 5n));
+});
+
+test('assembles Arrow int and lineage buffers across deletion gaps', async (t) => {
+  const { scanArrow } = await import('../../dist/entrypoints/arrow.js');
+  const directory = await mkdtemp(join(tmpdir(), 'iceberg-arrow-deletes-'));
+  t.after(() => rm(directory, { force: true, recursive: true }));
+  const shape = {
+    ...schema,
+    fields: [{ ...schema.fields[0], type: 'int' }],
+  };
+  let table = await LocalTable.create(directory, shape, { formatVersion: 3 });
+  table = await table.append(Array.from({ length: 10 }, (_, id) => ({ id })));
+  const [{ file }] = await table.planFiles();
+  table = await table.deletePositions(
+    [0n, 3n, 4n, 8n].map((position) => ({ path: file.path, position })),
+  );
+  const columns = ['id', '_row_id', '_last_updated_sequence_number'];
+  const batches = await Array.fromAsync(scanArrow(table, {
+    columns, batchSize: 3,
+  }));
+  assert.deepEqual(batches.map((batch) => batch.numRows), [3, 3]);
+  assert.deepEqual(batches.flatMap((batch) => batch.toArray().map(
+    (row) => row.toArray(),
+  )), [
+    [1, 1n, 1n], [2, 2n, 1n], [5, 5n, 1n],
+    [6, 6n, 1n], [7, 7n, 1n], [9, 9n, 1n],
+  ]);
+});
 
 test(
   'preserves v3 lineage through projected page pruning across upgraded and native Parquet files',

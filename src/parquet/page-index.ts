@@ -13,6 +13,7 @@ import {
 } from './page-index/reader.js';
 import type { IndexRead, Page } from './page-index/reader.js';
 import type { WireStruct } from './thrift.js';
+import { bytesPerKibibyteBigInt } from '../units/bytes.js';
 
 export type EncodedPageBounds = readonly [Uint8Array, Uint8Array];
 
@@ -423,7 +424,8 @@ export async function planParquetProjectionPages(
       0n,
     );
     const extraRequests = BigInt(Math.max(0, reads.length - projected.length));
-    return bytes * 2n <= total && total - bytes >= extraRequests * 64n * 1024n;
+    return bytes * 2n <= total &&
+      total - bytes >= extraRequests * 64n * bytesPerKibibyteBigInt;
   }
   const merged = coalesceParquetPageReads(fetches);
   const prefetch = merged && affordable(merged) ? merged : undefined;

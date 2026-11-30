@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import type { Schema } from '../metadata/index.js';
 import { onFileRowCount, type AvroReadProjection }
   from '../io/read-projection.js';
@@ -20,8 +21,9 @@ import type { BufferRangeFile, RangeFile } from '../io/file-io.js';
 import { withRangeReadBudget } from '../io/read-budget.js';
 import { rowsFromBatches } from '../rows/batches.js';
 import { avroRowProjector } from './projection.js';
+import { bytesPerKibibyte } from '../units/bytes.js';
 
-export const AVRO_READ_WINDOW = 64 * 1024;
+export const AVRO_READ_WINDOW = 64 * bytesPerKibibyte;
 
 function validateEmptyBlock(payload: Buffer): void {
   if (payload.length !== 0) {
@@ -209,7 +211,7 @@ export function decodeAvroFile(
   file: RangeFile,
   schema: Schema,
   options: AvroFileReadOptions = {},
-): AsyncGenerator<Record<string, unknown>, void, unknown> {
+): AsyncGenerator<Row, void, unknown> {
   const bounded = withRangeReadBudget(
     file, options.readLimits?.inFlightReadBytes,
   );

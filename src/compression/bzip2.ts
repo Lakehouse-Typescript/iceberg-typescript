@@ -1,5 +1,8 @@
 import { IcebergError } from '../errors.js';
 import { checkReadLimit } from '../io/read-limits.js';
+import { bytesPerKibibyte } from '../units/bytes.js';
+
+const maxBzipOutputChunkBytes = 64 * bytesPerKibibyte;
 
 function invalidBzip2(reason: string): never {
   throw new IcebergError('CORRUPT_DATA', 'Invalid bzip2 stream: ' + reason);
@@ -213,7 +216,9 @@ class BzipOutput {
     while (count > 0) {
       let target = this.chunks.at(-1);
       if (!target || this.used === target.length) {
-        target = Buffer.allocUnsafe(Math.min(65536, this.limit - this.length));
+        target = Buffer.allocUnsafe(
+          Math.min(maxBzipOutputChunkBytes, this.limit - this.length),
+        );
         this.chunks.push(target);
         this.used = 0;
       }

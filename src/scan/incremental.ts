@@ -27,6 +27,7 @@ import type {
   LongLike, PartitionSpec, Snapshot, TableMetadata,
 } from '../metadata/index.js';
 import type { ScanOptions } from './options.js';
+import type { Row } from '../rows/index.js';
 import type { ReadLimits } from '../io/read-limits.js';
 import { dataPruning } from './planning/manifest-pruning.js';
 import { taskWithDeletes } from './planning/manifest-read-plan.js';
@@ -55,11 +56,11 @@ export interface IncrementalAppendPlanOptions extends Pick<
   toSnapshot?: LongLike | string;
   branch?: string;
 }
-export interface IncrementalAppendScanOptions
+export interface IncrementalAppendScanOptions<TRow extends object = Row>
   extends
     IncrementalAppendPlanOptions,
     Pick<
-      ScanOptions,
+      ScanOptions<TRow>,
       | 'columns'
       | 'lineage'
       | 'filter'

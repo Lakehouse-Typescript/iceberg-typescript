@@ -33,6 +33,7 @@ import {
   prepareLocalTableMetadata,
 } from '../../table/local-table.js';
 import type { LocalTableCommitStore } from '../../table/local-table.js';
+import { metadataState } from '../../table/iceberg-table.js';
 import { cleanupFiles } from '../../write/index.js';
 import { awaitWithSignal } from '../../runtime/abort.js';
 import { WriteControl } from '../../write/control.js';
@@ -144,7 +145,7 @@ export async function commitMetastoreReplacement(
   const existing = await awaitWithSignal(
     loadMetastoreReplacement(catalog), control.signal,
   );
-  const previous = existing?.metadata;
+  const previous = existing?.[metadataState];
   const io = catalog.store.io ?? localFileIO;
   const files = localTransactionFiles(control.fileIO(io));
   let preview: string | undefined;
@@ -153,9 +154,11 @@ export async function commitMetastoreReplacement(
     let base = existing;
     let state: TableMetadata;
     if (base) {
-      const metadata = await recoverLegacySpecs(io, base.metadata, {
+      const metadata = await recoverLegacySpecs(
+        io, base[metadataState], {
         signal: control.signal, verifyDefault: true,
-      });
+        },
+      );
       state = planTableReplacement(
         metadata, schema, settings, target ?? metadata.location,
       );
@@ -274,7 +277,10 @@ async function stageTransactionChanges(
         key,
         expected: table.metadataLocation,
         location,
-        change: { before: table.metadata, after: commit.state },
+        change: {
+          before: table[metadataState],
+          after: commit.state,
+        },
         properties: table.metadata.properties,
       },
     });
@@ -381,7 +387,7 @@ export async function commitMetastoreTransaction(
       return published;
     }
     const states = prepared.map(({ table, commit }) => ({
-      state: commit?.state ?? table.metadata,
+      state: commit?.state ?? table[metadataState],
       location: table.metadataLocation,
     }));
     finalStates = states.map(({ state }) => state);
@@ -418,7 +424,10 @@ export async function commitMetastoreTransaction(
     await catalog.cleanupHistory(
       changes.flatMap(({ table, commit }) =>
         metadataCleanupEnabled(commit.state)
-          ? [{ before: table.metadata, after: commit.state }]
+          ? [{
+            before: table[metadataState],
+            after: commit.state,
+          }]
           : [],
       ),
       finalStates,

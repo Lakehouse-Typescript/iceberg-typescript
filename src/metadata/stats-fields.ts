@@ -1,4 +1,5 @@
 import { IcebergError, invalidMetadata } from '../errors.js';
+import { legacyPartitionFieldIdStart } from '../partition/field-ids.js';
 import {
   INT_MAX,
   array,
@@ -71,7 +72,7 @@ export function validateStatsOnlyFields(
         'stats-only partition field ID',
       );
       if (
-        partition < 1000 ||
+        partition < legacyPartitionFieldIdStart ||
         partition > INT_MAX ||
         field['data-type'] !== undefined
       ) {

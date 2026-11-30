@@ -97,12 +97,10 @@ export function nativeParquetColumns(
     packedStructs && !excluded
       ? columns.map(({ takeStruct }) => takeStruct?.(next, limit))
       : undefined;
-  const packed =
-    (strings?.some(Boolean) ||
-      lists?.some(Boolean) ||
-      structs?.some(Boolean)) ??
-    false;
-  if (!packed && buffered && !packedInts) {
+  const packed = [strings, lists, structs].some(
+    (parts) => parts?.some(Boolean),
+  );
+  if (!packed && buffered && !packedInts && !missing) {
     return;
   }
   const native = columns.map(

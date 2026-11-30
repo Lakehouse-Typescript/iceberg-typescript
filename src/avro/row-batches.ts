@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import { IcebergError } from '../errors.js';
 import { compile, readAvroBlock } from './container.js';
 import type { AvroHeader, AvroRecordDecoder } from './container.js';
@@ -14,6 +15,7 @@ import type { Schema } from '../metadata/index.js';
 import type { AvroReadProjection } from '../io/read-projection.js';
 import { valueBlock } from './value-block.js';
 import type { RowBatch } from '../rows/batches.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 
 interface AvroIntegerColumns {
   readonly columns: readonly (Int32Array | BigInt64Array)[];
@@ -29,13 +31,13 @@ interface AvroCachedBlock {
 // Reopened tables can share blocks after the local reader verifies the file
 // identity.
 export const avroLocalBlocks = new LocalReadCache<AvroCachedBlock>(
-  8 * 1024 * 1024,
+  8 * bytesPerMebibyte,
   (block) =>
     block.payload.buffer.byteLength +
     (block.integers?.bytes ?? 0) +
     (block.text?.bytes ?? 0),
 );
-const MAX_CACHED_INTEGER_BLOCK_BYTES = 1024 * 1024;
+const MAX_CACHED_INTEGER_BLOCK_BYTES = bytesPerMebibyte;
 
 type AvroBlockReader = (
   count: number,
@@ -47,7 +49,7 @@ export function planAvroBlockReader(
   header: AvroHeader,
   schema: Schema,
   options: AvroReadProjection,
-  project: (row: unknown) => Record<string, unknown>,
+  project: (row: unknown) => Row,
   cacheText: boolean,
   collectionItems: number,
 ): AvroBlockReader {

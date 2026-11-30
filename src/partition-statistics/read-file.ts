@@ -1,3 +1,4 @@
+import type { Row } from '../rows/index.js';
 import { integer, asLong, object } from '../metadata/index.js';
 import type { FileIO } from '../io/file-io.js';
 import type { PartitionStatisticsFile, Schema } from '../metadata/index.js';
@@ -10,7 +11,7 @@ import { openRangeFile } from '../io/file-io.js';
 import type { PartitionStatistics } from './model.js';
 
 export function readStatisticsRow(
-  row: Record<string, unknown>,
+  row: Row,
 ): PartitionStatistics {
   const optionalInt = (key: string) =>
     row[key] == null ? null : integer(row[key], key);
@@ -43,7 +44,7 @@ export async function* readStatisticsFile(
   descriptor: PartitionStatisticsFile,
   schema: Schema,
   projection: ReadProjection,
-): AsyncGenerator<Record<string, unknown>, void, unknown> {
+): AsyncGenerator<Row, void, unknown> {
   const path = descriptor['statistics-path'];
   const size = descriptor['file-size-in-bytes'];
   const format = path.split('.').at(-1)?.toLowerCase();

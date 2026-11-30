@@ -179,7 +179,7 @@ test('publishes writes for v3 types after upgrading imported v2 metadata',
     const dir = await fs.mkdtemp(join(tmpdir(), 'iceberg-v2-schema-'));
     t.after(() => fs.rm(dir, { recursive: true, force: true }));
     const original = await LocalTable.create(dir, schema, { formatVersion: 2 });
-    const metadata = original.metadata;
+    const metadata = structuredClone(original.metadata);
     metadata.schemas[0].fields[0].type = 'timestamp_ns';
     await fs.writeFile(new URL(original.metadataLocation),
       stringifyIcebergJson(metadata));
@@ -214,7 +214,7 @@ test('checks the declared schema version when strict checking is requested',
     for (const field of [
       { type: 'variant' }, { 'write-default': 1 },
     ]) {
-      const metadata = table.metadata;
+      const metadata = structuredClone(table.metadata);
       Object.assign(metadata.schemas[0].fields[0], field);
       const contents = stringifyIcebergJson(metadata);
       await fs.writeFile(new URL(location), contents);
@@ -235,7 +235,7 @@ test(
     for (const id of [1n, 2n, 3n]) {
       table = await table.append([{ id }], { format: 'avro' });
     }
-    const metadata = table.metadata;
+    const metadata = structuredClone(table.metadata);
     const [first, second, third] = metadata.snapshots.map(
       (snapshot) => snapshot['snapshot-id'],
     );
@@ -269,7 +269,7 @@ test(
     const first = await IcebergTable.fromMetadata(location);
     const second = await IcebergTable.fromMetadata(location);
     const third = await IcebergTable.fromMetadata(location);
-    const copy = second.metadata;
+    const copy = structuredClone(second.metadata);
     copy.schemas[0].fields[0].name = 'changed';
     copy.snapshots.length = 0;
     assert.equal(second.schema.fields[0].name, 'id');
@@ -337,7 +337,7 @@ test('round-trips exact metadata timestamps beyond safe numbers', async (t) => {
   table = await table.append([{ id: 2n }]);
   const opened = await LocalTable.open(directory);
   const secondTimestamp = firstTimestamp + 1n;
-  const metadata = opened.metadata;
+  const metadata = structuredClone(opened.metadata);
   assert.equal(metadata['last-updated-ms'], secondTimestamp);
   assert.equal(metadata['metadata-log'].at(-1)['timestamp-ms'], firstTimestamp);
   assert.deepEqual(
@@ -374,7 +374,7 @@ test(
     const first = await IcebergTable.fromMetadata(location);
     await IcebergTable.fromMetadata(location);
     const warm = await IcebergTable.fromMetadata(location);
-    warm.schema.fields[0].name = 'changed';
+    structuredClone(warm.schema).fields[0].name = 'changed';
     assert.deepEqual(await Array.fromAsync(warm.scan()), [{ id: 1n }]);
 
     const renamed = original.replace(/("name"\s*:\s*)"id"/g, '$1"ix"');
@@ -397,7 +397,7 @@ test(
       code: 'Z_DATA_ERROR',
     });
 
-    const large = first.metadata;
+    const large = structuredClone(first.metadata);
     large.properties = { ...large.properties, payload: 'x'.repeat(140 * 1024) };
     const compressed = gzipSync(stringifyIcebergJson(large));
     assert.ok(compressed.byteLength < 128 * 1024);
@@ -458,7 +458,8 @@ test('enforces the gzip metadata limit on direct and cached reads', {
 test('checks the bytes of cached large local metadata on every open', async (
   t) => {
   const table = await (await create(t, 'none')).append([{ id: 1n }]);
-  const { metadataLocation: location, metadata } = table;
+  const { metadataLocation: location } = table;
+  const metadata = structuredClone(table.metadata);
   const path = fileURLToPath(location);
   metadata.properties = {
     ...metadata.properties,
@@ -492,7 +493,7 @@ test(
     const firstSnapshot = base.metadata['current-snapshot-id'];
     base = await base.append([{ id: 2n }]);
     const before = base.metadata;
-    const input = base.schema;
+    const input = structuredClone(base.schema);
     input.fields.push({ id: 2, name: 'added', type: 'int', required: false });
     const evolved = await base.updateSchema(input);
     const evolvedMetadata = evolved.metadata;
@@ -596,7 +597,7 @@ test(
         formatVersion: 1,
         properties: { 'commit.retry.min-wait-ms': '0' },
       });
-      const metadata = table.metadata;
+      const metadata = structuredClone(table.metadata);
       delete metadata['table-uuid'];
       await fs.writeFile(
         new URL(table.metadataLocation),

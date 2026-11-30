@@ -20,6 +20,7 @@ import type { EncryptionOptions } from '../encryption/index.js';
 import { IcebergError } from '../errors.js';
 import { readMetadataArtifact } from '../io/local/file-io.js';
 import type { ReadLimits } from '../io/read-limits.js';
+import { bytesPerKibibyte } from '../units/bytes.js';
 
 export async function readRootManifest(
   ...args: Parameters<
@@ -62,7 +63,7 @@ export function inlineManifestFile(
   };
 }
 
-const manifestHeaderBytes = 16 * 1024;
+const manifestHeaderBytes = 16 * bytesPerKibibyte;
 
 async function recoverListedSpec(
   io: FileIO,

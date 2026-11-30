@@ -481,7 +481,8 @@ test('reads Avro ranges from a source that reuses its buffer', async () => {
       { name: 'value', type: 'string', 'field-id': 2 },
     ],
   };
-  for (const metadata of [{}, { description: 'd'.repeat(2 * AVRO_READ_WINDOW) }]) {
+  const headers = [{}, { description: 'd'.repeat(2 * AVRO_READ_WINDOW) }];
+  for (const metadata of headers) {
     const bytes = encodeAvro(avroSchema, records, metadata, 'null');
     const scratch = new Uint8Array(bytes.length);
     const file = {
@@ -491,6 +492,7 @@ test('reads Avro ranges from a source that reuses its buffer', async () => {
         return scratch.subarray(0, length);
       },
     };
-    assert.deepEqual(await Array.fromAsync(decodeAvroFile(file, schema)), records);
+    const decoded = await Array.fromAsync(decodeAvroFile(file, schema));
+    assert.deepEqual(decoded, records);
   }
 });

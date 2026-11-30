@@ -10,7 +10,7 @@ Bun, Deno, and modern browsers.
 Install the release tarball in your app's directory.
 
 ```sh
-npm install /path/to/iceberg-meta-0.1.0-rc.1.tgz
+npm install /path/to/iceberg-meta-0.1.0-rc.2.tgz
 ```
 
 ```ts

@@ -10,7 +10,7 @@ table files.
 In your app directory, install the [release archive] with Bun.
 
 ```sh
-bun add /absolute/path/to/iceberg-typescript-0.1.0-rc.1.tgz
+bun add /absolute/path/to/iceberg-typescript-0.1.0-rc.2.tgz
 ```
 
 ## Save the script

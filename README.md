@@ -1,6 +1,8 @@
 # iceberg-typescript
 
-Read and write Apache Iceberg v1–v3 tables from TypeScript or JavaScript.
+Read and write Apache Iceberg v1–v3 tables from TypeScript or JavaScript. You
+can also opt in to use the pinned v4 draft. See the
+[feature guide](docs/feature-status.md) for coverage details.
 
 - **Node.js, Bun, and Deno.** Open a table on disk or connect to a REST, SQLite,
   or PostgreSQL catalog.

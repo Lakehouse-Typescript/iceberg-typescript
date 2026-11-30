@@ -22,13 +22,17 @@ export interface ScanScheduling {
   rowGroupConcurrency?: number;
 }
 
+export type ScanFilter<TRow extends object> = {
+  filter(row: TRow): boolean;
+}['filter'];
+
 export interface ScanOptions<TRow extends object = Row> extends
   Omit<PlanOptions, 'ignoreResiduals' | 'statsFields'>, ScanScheduling {
   columns?: readonly ColumnReference[];
   lineage?: boolean;
   /** Maximum number of visible rows after filtering and deletes. */
   limit?: LongLike | undefined;
-  filter?: (row: TRow) => boolean;
+  filter?: ScanFilter<TRow>;
   orc?: OrcReadOptions;
   /** Observe bytes returned by storage reads during this scan. */
   readObserver?: (path: string, bytes: number) => void;

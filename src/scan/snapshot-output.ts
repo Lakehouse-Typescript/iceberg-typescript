@@ -31,7 +31,7 @@ export interface ScanResultPlan {
 export function scanResult<T>(
   io: FileIO,
   metadata: TableMetadata,
-  options: ScanOptions,
+  options: ScanOptions<object>,
   output: ScanOutputInput<T, FileScanTask>,
   {
     tasks,

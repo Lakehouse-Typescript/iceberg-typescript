@@ -14,8 +14,8 @@ export function scanAppends<TRow extends object = Row>(
   io: FileIO,
   metadata: TableMetadata,
   options: IncrementalAppendScanOptions<TRow> = {},
-): RowStream<TRow> {
-  return cancellableScan(options as IncrementalAppendScanOptions, (settings) =>
+): RowStream {
+  return cancellableScan(options, (settings) =>
     streamScanRows(settings, async function* <T>(output: ScanOutput<T>) {
       settings.signal?.throwIfAborted();
       const {
@@ -54,5 +54,5 @@ export function scanAppends<TRow extends object = Row>(
         snapshots,
       );
     }),
-  ) as unknown as RowStream<TRow>;
+  );
 }

@@ -112,10 +112,10 @@ export interface FieldDefinition<
   type: Type;
 }
 
-declare const schemaRow: unique symbol;
+const schemaRow: unique symbol = Symbol('schemaRow');
 
 export type SchemaWithRow<TRow extends object> = Schema & {
-  readonly [schemaRow]: TRow;
+  readonly [schemaRow]: (row: TRow) => TRow;
 };
 
 type RequiredFields<Fields extends readonly FieldDefinition[]> = Extract<
@@ -310,5 +310,10 @@ export function defineSchema<const Fields extends readonly FieldDefinition[]>(
     });
   }
   validateSchema(schema);
-  return schema as SchemaWithRow<RowFromFields<Fields>>;
+  const schemaWithRow: SchemaWithRow<RowFromFields<Fields>> = {
+    ...schema,
+    [schemaRow]: (row) => row,
+  };
+  Object.defineProperty(schemaWithRow, schemaRow, { enumerable: false });
+  return schemaWithRow;
 }

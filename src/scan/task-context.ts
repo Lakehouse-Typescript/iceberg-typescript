@@ -65,7 +65,7 @@ export function assertScanTaskContext(
   tasks: readonly FileScanTask[],
   metadata: TableMetadata,
   snapshot: Snapshot | undefined,
-  options: ScanOptions,
+  options: ScanOptions<object>,
 ): void {
   const seen = new Set<ScanTaskContext>();
   let schemaId: number | undefined;

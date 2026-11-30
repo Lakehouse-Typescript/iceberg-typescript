@@ -26,7 +26,7 @@ export function cancellableScan<
 }
 
 export function streamScanRows(
-  options: ScanOptions,
+  options: ScanOptions<object>,
   open: <T>(output: ScanOutput<T>) => AsyncGenerator<T, void, unknown>,
 ): RowStream {
   if (options.filter) {
@@ -41,7 +41,7 @@ export function streamScanRows(
 }
 
 export async function* streamScanRowBatches(
-  { batchSize = 16_384, signal }: RowBatchScanOptions,
+  { batchSize = 16_384, signal }: RowBatchScanOptions<object>,
   open: <T>(output: ScanOutput<T>) => AsyncGenerator<T, void, unknown>,
 ): RowBatchStream {
   checkBatchSize(batchSize);

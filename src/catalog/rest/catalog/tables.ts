@@ -388,7 +388,7 @@ export abstract class CatalogTables extends CatalogConnection {
   scanRowBatches<TRow extends object = Row>(
     id: TableIdentifier,
     options?: RestBatchScanOptions<TRow>,
-  ): RowBatchStream<TRow> {
+  ): RowBatchStream {
     return this.tableReader(id).scanRowBatches<TRow>(options);
   }
 
@@ -418,23 +418,23 @@ export abstract class CatalogTables extends CatalogConnection {
   scanAppends<TRow extends object = Row>(
     id: TableIdentifier,
     options: RestIncrementalAppendOptions<TRow> = {},
-  ): RowStream<TRow> {
+  ): RowStream {
     return deferredRead(
       options,
       async (settings) => {
         const { streamScanRows } = await import('../../../scan/index.js');
         const scans = await this.scans();
         return streamScanRows(
-          settings as unknown as RestIncrementalAppendOptions,
+          settings,
           (output) => scans.appends(
             id,
-            settings as unknown as RestIncrementalAppendOptions,
+            settings,
             output,
           ),
         );
       },
       scanNeedsCancellation(options),
-    ) as unknown as RowStream<TRow>;
+    );
   }
 
   scanChanges(

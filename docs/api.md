@@ -50,18 +50,25 @@ On this page
 - **`LocalTable.open(directory, options)`**. Open a directory-backed table at
   its latest published version.
 - **`IcebergTable.fromMetadata(location, io, options)`**. Open a read-only
-  handle to a metadata file. Supply a `FileIO` for remote storage.
+  handle to a metadata file. Supply a `FileIO` for remote storage. Pass
+  `{ strictSchemaVersion: true }` in `options` to validate schema features
+  against the declared format version. This option is also available on
+  `IcebergTable.fromMetadataJson()`.
 - **`catalog.loadTable(id)`**. Load a table through a SQL or REST catalog,
   then call `table.scan(options)`. SQL handles also support writes. REST
   handles use the catalog's permissions, storage credentials, and planning.
   You can also read directly with `RestCatalog.scan(id, options)`.
 
-A table handle reads the metadata version it opened. Local and SQL writes
-return the updated handle. Call `refresh()` on a catalog or local handle to
-open the latest version. In v1–v3, `updateLocation()` sends future
-writes to the new location and keeps existing file paths intact. Reopen a local
-table by its original directory, or a catalog table by its identifier.
+A table handle keeps the metadata version it opened. Local and SQL writes
+return an updated handle. Call `refresh()` on a catalog or local handle to
+open the latest version. In v1–v3, `updateLocation()` sends future writes to
+the new location and keeps existing file paths intact. Reopen a local table
+by its original directory, or a catalog table by its identifier.
 [Draft v4 location handling](feature-status.md#table-location)
+
+`table.metadata` and `table.schema` are cached, deeply read-only values. Clone
+either value before editing it, for example with
+`const metadata = structuredClone(table.metadata)`.
 
 Use `RestCatalog.loadTableMetadata(id)` for the REST response and its ETag.
 Pass that ETag to `loadTableMetadataIfChanged()` to check a cached response.
@@ -70,14 +77,14 @@ verify the identity of a table you load or reopen.
 
 ### Define and create a table
 
-Use `defineSchema()` for new schemas. It assigns field IDs in declaration
-order, skipping explicit IDs anywhere in the schema. Pass `{ id }` to a field
-constructor when you manage IDs yourself. Nested structs accept a `fields`
-array. Lists accept `element`, `elementId`, and `elementRequired`. Maps
-accept `key`, `value`, `keyId`, `valueId`, and `valueRequired`.
-List elements and map values default to optional. For identifier fields, pass
-column names in `{ identifierFields }`. Use the schema editor for evolution so
-existing columns keep their IDs.
+Use `defineSchema()` for a new table. It assigns field IDs in declaration
+order and skips IDs you provide yourself anywhere in the schema. Pass `{ id }`
+to a field constructor to set an ID manually. Nested structs use a `fields`
+array. Lists use `element`, `elementId`, and `elementRequired`. Maps use
+`key`, `value`, `keyId`, `valueId`, and `valueRequired`. List elements and map
+values are optional by default. For identifier fields, pass column names in
+`{ identifierFields }`. When changing an existing schema, use the schema
+editor to keep each column's field ID.
 
 ```js
 import {
@@ -95,7 +102,7 @@ const table = await catalog.createTable(id, schema, {
 ```
 
 `partitionBy()` resolves column names and assigns partition field IDs
-starting at 1000. Give a transform an explicit name to override the generated
+starting at 1000. Give a transform an explicit name to replace its generated
 name. Pass the target `formatVersion` to validate for that version.
 `LocalTable.create(directory, schema, options)` accepts the same schema and
 partition spec. Creation also accepts Iceberg schema and partition objects
@@ -136,13 +143,49 @@ first. REST scans apply filters with signed-zero literals on the client.
 
 ### Choose a scan method
 
-- **`scan(options)`**. One row object per iteration
+- **`scan(options)`**. A reusable scan builder that iterates one row object at
+  a time
 - **`scanRowBatches(options)`**. Arrays of row objects
 - **`scanColumns(options)`**. Batches with `rowCount` and `columns` keyed by
   field name
 - **`countRows(options)`**. Exact visible row count as a `bigint`
 - **`aggregate(requests, options)`**. Results in request order for `count`,
   `count-null`, `min`, and `max`
+
+Refine a scan before choosing its output. Each fluent method returns a scan
+with updated options. `where()` adds an Iceberg predicate, `select()` sets the
+returned columns, and `limit()` caps visible rows. Repeated `where()` calls
+combine with `and`. Use `useSnapshot()`, `useRef()`, or `asOf()` to select the
+table version. Use `batchSize()` for batch output and `withOptions()` for scan
+settings such as cancellation, concurrency, and read limits. The scan can be
+iterated directly for rows or called with `rows()`, `rowBatches()`, or
+`columns()` to select an output explicitly. On an `IcebergTable`, `planFiles()`
+and `planTasks()` plan the configured scan.
+
+For TypeScript, `SchemaRow<typeof schema>` derives the row shape from a schema
+created with `defineSchema()`. Pass that type to `scan()` to type rows passed
+to a custom `filter` callback. Scan output uses `Row` (and `Row[]` for batches);
+`select()` controls which fields are present, and narrow values before using
+their field-specific types.
+
+```ts
+import type { SchemaRow } from 'iceberg-typescript';
+
+const scan = table.scan<SchemaRow<typeof schema>>({
+  filter: (row) => row.id >= 10n,
+})
+  .where({ op: 'gte', column: 'id', value: 10n })
+  .select(['id', 'message'])
+  .limit(100);
+
+for await (const row of scan.rows()) {
+  if (typeof row.id === 'bigint') {
+    console.log(row.id, row.message);
+  }
+}
+
+const files = await scan.planFiles();
+```
 
 To scan or count with `RestCatalog`, pass the table identifier first. An
 open table can use statistics from manifests or values from partitions when
@@ -163,62 +206,67 @@ all matching values were null.
   safe integer or a `bigint` through `2^63 - 1`. Use `0` for an empty result
   before reading data.
 - **`batchSize`**. Caps rows per batch for row-batch, column, and Arrow scans.
-  Defaults to 4,096.
-- **`fileConcurrency`**. Maximum Parquet tasks reading ahead, including the
-  active task. Checked remote ranges default to 8 for unbounded scans and
-  limits that can use file row counts. Local scans, filtered limits, and REST
-  scans with vended credentials default to 1. An unbounded remote scan can
-  queue up to 32 small plaintext Parquet files of at most 16 KiB each with
-  automatic settings. It decodes each file when its turn arrives. Automatic
-  remote read-ahead uses an 8 MiB buffer allowance, configurable through
-  `readLimits`.
+  Defaults to 16,384.
+- **`fileConcurrency`**. Maximum number of Parquet tasks that can read at the
+  same time, including the active task. For remote storage with range-read
+  support, the default is 8 for unbounded scans and limits that can use file
+  row counts. Local scans, filtered limits, and REST scans with vended
+  credentials default to 1. For unfiltered native-column scans on local
+  storage, automatic settings can read ahead by up to 8 small Parquet files. An
+  unbounded remote scan can queue up to 32 small plaintext Parquet files. Each
+  remote file can be up to 16 KiB and is decoded when its turn arrives.
+  Automatic remote read-ahead uses an 8 MiB buffer budget. Configure it
+  through `readLimits`.
 - **`rowGroupConcurrency`**. Maximum Parquet row groups reading ahead per task.
   Defaults to 1.
 - **`signal`**. Cancels the scan. Closing the iterator also cancels pending
   reads on built-in storage adapters.
-- **`readLimits`**. Sets resource limits for a scan. Byte budgets and decoder
-  limits apply to different scopes. A query can return rows in small batches
-  while still reading a large page or building an equality-delete index.
-  Table scans and planning can set `inFlightReadBytes` to share a byte
-  allowance across outstanding storage requests. Reads wait for capacity.
-  An individual request exceeding
-  the allowance fails with `DATA_SIZE_LIMIT`. Whole-file reads use the known
-  file length or the storage adapter's `size()`. The allowance is returned
-  when each request settles. Standalone range readers accept the same option.
-  Set `readAheadBufferBytes` to share a byte allowance across Parquet files
-  and row groups. Speculative groups reserve input bytes before fetching
-  ranges and account for decoded backing buffers as they are retained.
-  If a coalesced range bundle cannot fit, the reader tries the required
-  ranges directly. If a speculative group cannot fit, it is read on demand
-  in scan order.
-  The reader processes the current group with the per-page limits below.
-  Whole-file reads on adapters without range support wait until
-  the file is needed. Standalone Parquet range readers accept this option too.
-  Set `equalityDeleteKeyBytes` to limit the estimated key storage across all
-  equality-delete indexes in a scan. Duplicate keys within a delete file
-  share one entry. The limit defaults to 64 MiB. A scan that exceeds the
-  limit returns `DATA_SIZE_LIMIT`.
-  Use `puffinBlobBytes`
-  to cap deletion vectors and statistics blobs, and `puffinFooterBytes` to
-  cap deletion-vector and statistics footers. The same options apply to
-  `openPuffin()` and
-  `readTableStatistics()`. Use `avroStoredBlockBytes`,
-  `avroDecodedBlockBytes`, `avroBlockRecords`, and `avroCollectionItems`
-  for Avro manifest lists, manifests, data and delete files, and standalone
-  reads with `decodeAvro()` or `decodeAvroFile()`.
-  Avro and Puffin byte limits default to 256 MiB. Avro defaults to
-  10 million records per block and 1 million array items and map entries per
-  record. Parquet accepts `parquetStoredPageBytes`, `parquetDecodedPageBytes`,
-  and `parquetPageValues` for stored page bodies, uncompressed page bodies,
-  and values per data or dictionary page. Parquet defaults to the format's
-  signed 32-bit maximum for stored page bodies, 256 MiB for uncompressed page
-  bodies, and 16,777,216 values per page. Limits apply to pages the reader uses.
-  ORC accepts `orcStoredStreamBytes` and `orcDecodedStreamBytes` for each
-  stream or metadata section the reader uses, including selected stream
-  ranges. The decoded cap defaults to 256 MiB with every compression codec.
-  The stored cap is optional. `orcDictionaryItems` caps entries in one
-  string dictionary. `orcCollectionItems` caps the total items in one list
-  or map column per decoded batch. Both default to 10 million items.
+- **`readLimits`**. Sets limits for storage reads and file decoders. A scan can
+  return small batches and still read a large page or build a large
+  equality-delete index. Byte budgets and decoder limits apply to different
+  parts of the read.
+  - **Storage reads.** `inFlightReadBytes` shares a byte budget across
+    outstanding storage requests during scans and planning. Reads wait for
+    capacity. A request larger than the budget fails with `DATA_SIZE_LIMIT`.
+    Whole-file reads use the known file length or the storage adapter's
+    `size()`. Each request returns its allowance when it finishes. Standalone
+    range readers accept this option too.
+  - **Parquet read-ahead.** `readAheadBufferBytes` shares a byte budget across
+    Parquet files and row groups. Before fetching ranges, speculative groups
+    reserve space for input bytes. The reader also counts decoded buffers
+    while it keeps them. If a combined range request does not fit, the reader
+    tries its required ranges directly. If a speculative group does not fit,
+    the reader waits and reads it in scan order. The current group follows the
+    per-page limits below. Adapters without range support wait until a file is
+    needed before reading it. Standalone Parquet range readers accept this
+    option too.
+  - **Equality deletes.** `equalityDeleteKeyBytes` limits estimated key
+    storage across all equality-delete indexes in a scan. Duplicate keys in
+    one delete file share an entry. The default is 64 MiB. Exceeding the limit
+    returns `DATA_SIZE_LIMIT`.
+  - **Puffin.** `puffinBlobBytes` limits deletion-vector and statistics blobs.
+    `puffinFooterBytes` limits their footers. These options also apply to
+    `openPuffin()` and `readTableStatistics()`. Both byte limits default to
+    256 MiB.
+  - **Avro.** Use `avroStoredBlockBytes`, `avroDecodedBlockBytes`,
+    `avroBlockRecords`, and `avroCollectionItems` for manifest lists,
+    manifests, data and delete files, and standalone `decodeAvro()` and
+    `decodeAvroFile()` reads. The byte limits default to 256 MiB. The defaults
+    are 10 million records per block and 1 million array items and map entries
+    per record.
+  - **Parquet.** `parquetFooterBytes` caps serialized footer bytes per file
+    (default 256 MiB). `parquetStoredPageBytes`, `parquetDecodedPageBytes`,
+    and `parquetPageValues` cap stored page bodies, uncompressed page bodies,
+    and values per data or dictionary page. Defaults are the format's signed
+    32-bit maximum for stored page bodies, 256 MiB for uncompressed page
+    bodies, and 16,777,216 values per page. Limits apply to pages the reader
+    uses.
+  - **ORC.** `orcStoredStreamBytes` and `orcDecodedStreamBytes` cap each
+    stream or metadata section the reader uses, including selected ranges.
+    The decoded limit defaults to 256 MiB with every compression codec. The
+    stored limit is optional. `orcDictionaryItems` caps entries in one string
+    dictionary. `orcCollectionItems` caps the total items in one list or map
+    column per decoded batch. Both default to 10 million items.
 - **`metricsReporter`**. Receives completed planning metrics. Set `estimateRows`
   to request advisory estimates for direct equality or `IN` predicates when
   matching Puffin statistics are available.
@@ -302,20 +350,21 @@ Pass planned file tasks as the third argument to `scanArrow` or
 
 ### Plan scans
 
-`planFiles()` returns data file tasks and the deletes that apply to them.
-Each task can include a `residual` predicate for filtering rows. Choose which
-stored column metrics to include with `statsFields`. If your reader handles
-filtering separately, set `ignoreResiduals` to leave the predicates out.
-Avro plans can create empty projected metric Maps on first access.
+`planFiles()` returns tasks for data files and the deletes that apply to each
+file. A task can include a `residual` filter that your reader must still apply
+to rows. Use `statsFields` to choose which stored column metrics to include.
+If your reader handles filtering separately, set `ignoreResiduals` to omit
+these filters. Avro plans can create empty projected metric Maps on first
+access.
 
-`planTasks()` groups files and Parquet ranges by estimated read cost.
-Use `iterateTaskGroups()` to start processing groups as they become available.
-Handle planning errors around the whole loop, since later manifests are read
-as you go. Pass a group as the second argument to `scan()` or `scanColumns()`.
-Give every worker the same metadata version, snapshot selection, and filters.
-Planned tasks carry this context so scans can catch a mismatch. Use
-`splitScanTasks()` for individual ranges. Row positions and lineage refer
-to the original file.
+`planTasks()` groups files and Parquet ranges by estimated read cost. Use
+`iterateTaskGroups()` to process each group as soon as it is ready. Manifests
+may be read during this loop, so handle errors around the whole loop. Pass a
+group as the second argument to `scan()` or `scanColumns()`.
+If several workers scan the groups, give each worker the same metadata version,
+snapshot, and filters. The tasks carry this context so a scan can detect a
+mismatch. Use `splitScanTasks()` to split groups into individual ranges. Row
+positions and lineage always refer to the original file.
 
 REST scans choose between server and client planning based on advertised
 capabilities and the selected snapshot. Set `planning: 'server'` or
@@ -375,28 +424,30 @@ with `appendFiles()`, import `DataFileDescriptor` from `iceberg-typescript`.
 
 ### Import existing data files
 
-V2 and later data file imports verify physical row counts, schema compatibility,
-partition values, and any declared sort order. They rebuild supplied column
-statistics using the table's metrics settings. Pass `orc.keyProvider` to
-`appendFiles()` when validation needs to read encrypted ORC columns.
-For metadata-only migrations or descriptors from a trusted Iceberg writer,
-pass `{ trustFileMetadata: true }` to use the supplied partitions, sort order,
-and statistics. In v2 and v3, `appendManifests()` uses these values from the
-manifest. In v4, it verifies physical partition values and sort order by default
-and keeps verified statistics when writing native leaves with the commit's
-snapshot ID. Both paths check physical row counts and schema compatibility.
-V2 imports also
-check required values and use identity partitions to fill omitted columns.
-For Avro migration, use files with complete field IDs or files whose columns
-use the table's name mapping throughout.
-For v3 and v4 prewritten imports, supply fields with active write defaults
-in the file or through identity partitions. Use `append()` to apply current
-write defaults as rows are written.
-For historical files, pass `{ allowMissingWriteDefaults: true }` to
-`appendFiles()` or `appendManifests()` to use the schema's initial defaults
-for missing fields.
-Supply key metadata for files that use file-level encryption. V3 and v4 imports
-assign fresh lineage to rows with unassigned lineage fields.
+V2 and later data-file imports check the physical row count, schema, partition
+values, and any declared sort order. They rebuild the supplied column
+statistics using the table's metrics settings. If validation needs to read
+encrypted ORC columns, pass `orc.keyProvider` to `appendFiles()`.
+
+For a metadata-only migration or files from a trusted Iceberg writer, pass
+`{ trustFileMetadata: true }` to `appendFiles()`. This uses the supplied
+partition values, sort order, and statistics. `appendManifests()` uses values
+from the manifest for v2 and v3. For v4, it checks physical partition values
+and sort order by default. It keeps verified statistics when writing native
+leaf manifests with the commit's snapshot ID. Both methods check physical row
+counts and schema compatibility.
+
+V2 imports also check required values. They can use identity partitions to
+fill columns missing from the file. For an Avro migration, use files with
+complete field IDs or use the table's name mapping throughout the file.
+
+For v3 and v4 imports, include fields with active write defaults in the file or
+provide them through identity partitions. To apply current write defaults to
+new rows, use `append()`. For historical files, pass
+`{ allowMissingWriteDefaults: true }` to `appendFiles()` or
+`appendManifests()` to use the schema's initial defaults for missing fields.
+For files with file-level encryption, supply key metadata. V3 and v4 imports
+assign row lineage when the files do not already have it.
 
 ### Write or import row deletes
 
@@ -431,12 +482,6 @@ a trusted rewrite job that already checks row equivalence, pass
 `{ trustRewrittenRows: true, validateFromSnapshot: planningSnapshotId }`.
 The rewrite checks for new deletes on the replaced files after the planning
 snapshot. Use `removeFiles()` to remove visible rows by file.
-
-Direct file overwrites, merges, and deletes retry commit conflicts when the
-changed files are disjoint from the prepared operation. They use
-`commit.retry.num-retries` with a default of four retries. Pass `retries` to
-set the limit for one call. To apply a predicate delete to rows that appear
-during a retry, pass `{ conflict: 'delete-latest' }`.
 
 ### Register a deletion vector
 
@@ -484,8 +529,10 @@ the change is visible before retrying.
 `retries` counts additional commit attempts. Where the operation accepts it,
 `retries: 0` disables commit retries. An explicit count takes precedence over
 `commit.retry.num-retries`. Append and eligible predicate deletes default to
-four retries. Predicate deletes can rebase a prepared change when it is still
-valid. With `conflict: 'delete-latest'`, they can evaluate the predicate
+four retries. Direct file overwrites, merges, and deletes also use this
+setting. They retry a conflict only when the changed files do not overlap the
+prepared operation. Predicate deletes can rebase a prepared change when it is
+still valid. With `conflict: 'delete-latest'`, they can evaluate the predicate
 against a newer snapshot. `updateWhere()` defaults to one attempt and can
 prepare the update again when retries are configured.
 
@@ -528,9 +575,10 @@ with your references in place, scan a specific snapshot. [Snapshot scans]
   Pass `paths` to select equality delete files or `branch` to select a branch.
 - **`finalizeV4Upgrade()`**. On a writable local or SQL table, convert
   inherited deletes to colocated deletion vectors and publish a native v4
-  branch head. The operation preserves data files, row lineage, and historical
-  snapshots, and publishes its maintenance snapshots in one metadata commit.
-  Pass `branch` to finalize a branch other than `main`.
+  branch head. For REST, call `catalog.finalizeV4Upgrade(id, options)` and
+  configure `metadataLocationGuard`. The operation preserves data files, row
+  lineage, and historical snapshots, and publishes its maintenance snapshots
+  in one metadata commit. Pass `branch` to finalize a branch other than `main`.
 - **`repairFileMetrics()`**. Preview incorrect record counts and file sizes.
   Pass `repairColumnMetrics: true` to include supported Parquet and ORC
   metrics. Apply with `dryRun: false` and use the preview's `snapshotId` as

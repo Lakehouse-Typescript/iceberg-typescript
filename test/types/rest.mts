@@ -1,6 +1,7 @@
 import {
   type RestCatalog,
   type RestCatalogOptions,
+  type Row,
   type RestTable,
 } from 'iceberg-typescript';
 import { type PartitionWriterOptions } from 'iceberg-typescript/table';
@@ -138,4 +139,22 @@ export async function appendAndScan(
 
 export async function loadRestTable(catalog: RestCatalog): Promise<RestTable> {
   return catalog.loadTable(commit.identifier);
+}
+
+export function typedRestScanOutputs(
+  catalog: RestCatalog,
+  table: RestTable,
+) {
+  const scan = table.scan<Event>({ filter: (row) => row.id > 0n });
+  const iterable: AsyncIterable<Row, unknown, unknown> = scan;
+  const next: Promise<IteratorResult<Row, unknown>> = scan.next();
+  const rows: AsyncGenerator<Row, unknown, unknown> = scan.rows();
+  const batches: AsyncGenerator<Row[], void, unknown> = scan.rowBatches();
+  const directBatches: AsyncGenerator<Row[], void, unknown> =
+    table.scanRowBatches<Event>();
+  const appends: AsyncGenerator<Row, unknown, unknown> =
+    catalog.scanAppends<Event>(commit.identifier);
+  // @ts-expect-error The filter type does not infer the returned row shape.
+  const typedRows: AsyncGenerator<Event, unknown, unknown> = scan.rows();
+  return [iterable, next, rows, batches, directBatches, appends, typedRows];
 }

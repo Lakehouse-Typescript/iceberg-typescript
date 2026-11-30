@@ -9,6 +9,7 @@ import { missingDependency } from '../errors.js';
 import type { DeepReadonly, Field, TableMetadata } from '../metadata/index.js';
 import type { ScanAggregate } from '../scan/aggregates.js';
 import type { ScanOptions } from '../scan/options.js';
+import type { MetadataTableType } from '../metadata-tables/index.js';
 import { scanSchema } from '../scan/planning/scan-schema.js';
 import {
   id,
@@ -16,8 +17,9 @@ import {
   scanOptions,
   selection,
   selectionOptions,
+  type Arguments,
+  type Command,
 } from './arguments.js';
-import type { Arguments } from './arguments.js';
 import { isRestCatalog, identifier } from './connection.js';
 import type { Commands, Context } from './context.js';
 import { jsonInput } from './input.js';
@@ -172,22 +174,24 @@ const metadataDescriptions: readonly (readonly [
   ['metadata_log_entries', 'Metadata file history'],
 ];
 
-const metadataCommands = Object.fromEntries(
-  metadataDescriptions.map(([type, description]) => [
-    type.replaceAll('_', '-'),
-    {
-      usage: `TABLE ${selectionUsage}`,
-      description,
-      options: selectionOptions,
-      async run({ args, connection, output, signal }: Context) {
-        const [target] = args.positions(1);
-        const table = await connection.openTable(target);
-        await output.rows(
-          table.scanMetadata(type, { ...selection(args), signal }),
-        );
+const metadataCommands: Commands = Object.fromEntries(
+  metadataDescriptions.map(
+    ([type, description]): [string, Command<Context>] => [
+      type.replaceAll('_', '-'),
+      {
+        usage: `TABLE ${selectionUsage}`,
+        description,
+        options: selectionOptions,
+        async run({ args, connection, output, signal }) {
+          const [target] = args.positions(1);
+          const table = await connection.openTable(target);
+          await output.rows(
+            table.scanMetadata(type, { ...selection(args), signal }),
+          );
+        },
       },
-    },
-  ]),
+    ],
+  ),
 );
 
 export const readCommands: Commands = {

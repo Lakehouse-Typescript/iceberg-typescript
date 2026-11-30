@@ -15,7 +15,7 @@ import { bytesPerMebibyteBigInt } from '../units/bytes.js';
 export interface ColumnPartitionJob {
   readonly location: string;
   readonly metadata: string;
-  readonly options: ColumnScanOptions;
+  readonly options: ColumnScanOptions<object>;
   readonly tasks: readonly FileScanTask[];
   readonly program: string;
   readonly input: unknown;
@@ -121,7 +121,9 @@ function runPartition(
   });
 }
 
-function supportsLocalColumnPartitions(options: ColumnScanOptions): boolean {
+function supportsLocalColumnPartitions(
+  options: ColumnScanOptions<object>,
+): boolean {
   return !(options.limit !== undefined ||
     options.functions || options.filter || options.encryption ||
     options.orc || options.readLimits || options.readObserver ||
@@ -133,7 +135,7 @@ type ColumnPartitionTable = Pick<IcebergTable, 'metadata' | 'planFiles'>;
 export function runLocalColumnPartitions<Result>(
   table: ColumnPartitionTable,
   location: string,
-  options: ColumnScanOptions,
+  options: ColumnScanOptions<object>,
   program: URL,
   input: unknown,
   observers?: ColumnPartitionObservers,
@@ -141,7 +143,7 @@ export function runLocalColumnPartitions<Result>(
 export async function runLocalColumnPartitions(
   table: ColumnPartitionTable,
   location: string,
-  options: ColumnScanOptions,
+  options: ColumnScanOptions<object>,
   program: URL,
   input: unknown,
   observers?: ColumnPartitionObservers,

@@ -33,8 +33,9 @@ features against the table version.
 ## Use it in a browser
 
 For the browser, use the package's browser export or serve `dist/browser.js`
-as an ES module. Use a browser with Web Crypto, `JSON.rawJSON`, and source
-text access in `JSON.parse`.
+as an ES module. Use a browser with Web Crypto, `JSON.rawJSON`, and the
+`context.source` field in the `JSON.parse` reviver. This field lets the parser
+preserve the original text of large integers.
 
 ## Handle validation errors
 

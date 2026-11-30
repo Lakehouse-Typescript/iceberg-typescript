@@ -9,7 +9,7 @@ export const catalogScanOutput =
 
 export type ColumnOutput<T> = (
   schema: Schema,
-  options: ColumnScanOptions,
+  options: ColumnScanOptions<object>,
 ) => ScanOutput<T>;
 
 export interface LazyColumnOutput<T> {

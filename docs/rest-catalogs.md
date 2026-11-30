@@ -103,10 +103,11 @@ const catalog = await RestCatalog.connect(env.ICEBERG_CATALOG_URL, {
 });
 ```
 
-The example uses S3 credential vending. Set `ICEBERG_TOKEN` when connecting
-to a service that expects a bearer token. For a trusted local development
-catalog that shares your filesystem, use `allowLocalFileIO: true` in place
-of the S3 and delegation options. [Gravitino REST setup]
+The example asks the catalog for temporary S3 credentials. Set
+`ICEBERG_TOKEN` when connecting to a service that expects a bearer token. For
+a trusted local development catalog that shares your filesystem, use
+`allowLocalFileIO: true` in place of the S3 and delegation options.
+[Gravitino REST setup]
 
 ## Lakekeeper
 

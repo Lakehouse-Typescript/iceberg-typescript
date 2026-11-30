@@ -10,8 +10,8 @@ npm run test:platforms
 ```
 
 The script builds the package first. Each test uses a unique table name and
-purges its table when it finishes. If a test fails, you may need to clean up
-test tables whose names start with `iceberg_ts_`.
+removes its table when it finishes. If a test stops before cleanup, remove any
+remaining table whose name starts with `iceberg_ts_`.
 
 On this page
 

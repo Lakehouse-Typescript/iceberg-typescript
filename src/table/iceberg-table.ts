@@ -221,7 +221,7 @@ export class IcebergTable<Location extends string | undefined = string> {
   private scanRows<TRow extends object = Row>(
     options: ScanOptions<TRow> = {},
     tasks?: readonly FileScanTask[],
-  ): RowStream<TRow> {
+  ): RowStream {
     return deferredRead(
       options,
       async (settings) =>
@@ -238,7 +238,7 @@ export class IcebergTable<Location extends string | undefined = string> {
   scanRowBatches<TRow extends object = Row>(
     options: RowBatchScanOptions<TRow> = {},
     tasks?: readonly FileScanTask[],
-  ): RowBatchStream<TRow> {
+  ): RowBatchStream {
     return deferredRead(
       options,
       async (settings) =>
@@ -363,7 +363,7 @@ export class IcebergTable<Location extends string | undefined = string> {
 
   scanAppends<TRow extends object = Row>(
     options: IncrementalAppendScanOptions<TRow> = {},
-  ): RowStream<TRow> {
+  ): RowStream {
     return deferredRead(options, async (settings) =>
       (await import('../scan/incremental.js')).scanAppends<TRow>(
         this.io,

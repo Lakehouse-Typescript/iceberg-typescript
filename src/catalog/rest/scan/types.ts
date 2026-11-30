@@ -4,7 +4,11 @@ import type {
 import type { ContentFile } from '../../../manifests/index.js';
 import type { Predicate } from '../../../predicate/index.js';
 import type { RestLoadOptions, StorageCredential } from '../types.js';
-import type { ScanBatchOptions, ScanOptions } from '../../../scan/options.js';
+import type {
+  ScanBatchOptions,
+  ScanFilter,
+  ScanOptions,
+} from '../../../scan/options.js';
 import type { Row } from '../../../rows/index.js';
 
 export interface RestPlanningOptions extends RestLoadOptions {
@@ -20,8 +24,10 @@ export interface RestPlanningOptions extends RestLoadOptions {
 
 export interface RestScanOptions<TRow extends object = Row>
   extends
-    Omit<ScanOptions<TRow>, 'estimateRows'>,
-    RestPlanningOptions {}
+    Omit<ScanOptions<TRow>, 'estimateRows' | 'filter'>,
+    RestPlanningOptions {
+  filter?: ScanFilter<TRow>;
+}
 
 export type RestCountRowsOptions<TRow extends object = Row> = Omit<
   RestScanOptions<TRow>, 'columns' | 'limit'

@@ -1,5 +1,8 @@
 import type { ArrowBatch } from 'iceberg-typescript/arrow';
-import type { IcebergTable, Schema } from 'iceberg-typescript';
+import { defineSchema, optional, required } from 'iceberg-typescript';
+import type {
+  IcebergTable, Row, Schema, SchemaRow,
+} from 'iceberg-typescript';
 import type { RangeFile } from 'iceberg-typescript/storage';
 import { decodeAvro, decodeAvroFile } from 'iceberg-typescript/avro';
 import { decodeOrcFile } from 'iceberg-typescript/orc';
@@ -22,6 +25,40 @@ export function typedScanFilters() {
     typedTable.scan<TypedRow>({ filter: (row) => row.id > 0 }),
     typedTable.scanRowBatches<TypedRow>({ filter: (row) => row.id > 0 }),
   ];
+}
+
+export function typedScanOutputs() {
+  const scan = typedTable.scan<TypedRow>({
+    filter: (row) => row.id > 0,
+  }).select(['id']);
+  const iterable: AsyncIterable<Row, unknown, unknown> = scan;
+  const next: Promise<IteratorResult<Row, unknown>> = scan.next();
+  const rows: AsyncGenerator<Row, unknown, unknown> = scan.rows();
+  const batches: AsyncGenerator<Row[], void, unknown> =
+    scan.rowBatches();
+  const directBatches: AsyncGenerator<Row[], void, unknown> =
+    typedTable.scanRowBatches<TypedRow>();
+  const appends: AsyncGenerator<Row, unknown, unknown> =
+    typedTable.scanAppends<TypedRow>();
+  // @ts-expect-error The filter type does not infer the returned row shape.
+  const typedRows: AsyncGenerator<TypedRow, unknown, unknown> = scan.rows();
+  return [iterable, next, rows, batches, directBatches, appends, typedRows];
+}
+
+const eventSchema = defineSchema([
+  required('id', 'long'),
+  optional('message', 'string'),
+]);
+type EventRow = SchemaRow<typeof eventSchema>;
+
+export function schemaDerivedScanTypes() {
+  const scan = typedTable.scan<EventRow>({
+    filter: (row) => row.id >= 10n,
+  }).select(['id', 'message']);
+  const rows: AsyncGenerator<Row, unknown, unknown> = scan.rows();
+  // @ts-expect-error Scan outputs stay generic after projection.
+  const typedRows: AsyncGenerator<EventRow, unknown, unknown> = scan.rows();
+  return [rows, typedRows];
 }
 
 type ArrowRow = NonNullable<ReturnType<ArrowBatch['get']>>;

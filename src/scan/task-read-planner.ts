@@ -39,6 +39,7 @@ import type { BoundPredicate } from '../predicate/index.js';
 import type { PartitionFilter } from '../predicate/types.js';
 import { FileContent } from '../manifests/wire.js';
 import { IcebergError } from '../errors.js';
+import { bindTaskResidual } from './task-residual.js';
 import type { ScanContext, PreparedTask, TaskDeleteFiles }
   from './task-types.js';
 import type { ScanOutput } from './output.js';
@@ -66,8 +67,6 @@ const noDeletes: TaskDeleteFiles = {
   streamedPositionDeletes: [],
   equalityDeletes: [],
 };
-let bindResidual: typeof import('../predicate/index.js').bindScanPredicate
-  | undefined;
 let deleteMasks: typeof import('./delete-files/masks.js') | undefined;
 let countStreamedDeletes: typeof import('./delete-files/position-stream.js')
   .countWithPositionDeleteStreams | undefined;
@@ -418,19 +417,7 @@ export class TaskReadPlanner<T, Task extends ScanSourceTask> {
     task: Task,
   ): BoundPredicate | Promise<BoundPredicate> | undefined {
     const { schema, options, restResiduals } = this.scan;
-    const residual = task.residual;
-    if (residual && (restResiduals || residual !== options.where)) {
-      const bind = (binder: NonNullable<typeof bindResidual>) => binder(
-        schema, residual, restResiduals, options.caseSensitive,
-        options.functions,
-      );
-      if (bindResidual) {
-        return bind(bindResidual);
-      }
-      return import('../predicate/index.js').then(({ bindScanPredicate }) =>
-        bind(bindResidual = bindScanPredicate),
-      );
-    }
+    return bindTaskResidual(task, schema, options, restResiduals);
   }
 
   /**

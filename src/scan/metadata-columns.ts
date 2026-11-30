@@ -273,7 +273,7 @@ export async function resolveScanMetadataColumns(
   io: FileIO,
   table: TableMetadata,
   schema: Schema,
-  options: ScanOptions,
+  options: ScanOptions<object>,
   snapshot?: Snapshot | Snapshot[],
   selected = scanMetadataColumns(table, schema, options),
 ): Promise<ScanMetadataColumns | undefined> {

@@ -29,7 +29,7 @@ let taskReadPlanner:
   typeof import('./task-read-planner.js').TaskReadPlanner | undefined;
 
 function localParquetReadAhead(
-  io: FileIO, options: ScanOptions, tasks: readonly ScanSourceTask[],
+  io: FileIO, options: ScanOptions<object>, tasks: readonly ScanSourceTask[],
 ): number | undefined {
   if (
     tasks.length > 1 && options.fileConcurrency === undefined &&
@@ -80,7 +80,7 @@ function scanReadAhead(
   fileConcurrency: number,
   taskCount: number,
   remaining: () => number,
-  options: ScanOptions,
+  options: ScanOptions<object>,
   limitByRows: boolean,
 ) {
   if (Math.min(fileConcurrency, remaining(), taskCount) <= 1) {
@@ -158,7 +158,7 @@ async function readPlanWithOutput<T, Task extends ScanSourceTask>(
 function scanMetadataProjection(
   io: FileIO,
   metadata: TableMetadata,
-  options: ScanOptions,
+  options: ScanOptions<object>,
   source: Pick<ScanSource<ScanSourceTask>,
     'schema' | 'metadataColumns' | 'snapshot'>,
 ) {
@@ -177,7 +177,7 @@ function scanMetadataProjection(
 
 async function bindUserPredicate(
   io: FileIO, metadata: TableMetadata, schema: Schema,
-  options: ScanOptions, where: Predicate, localRange: boolean,
+  options: ScanOptions<object>, where: Predicate, localRange: boolean,
 ) {
   if (localRange) {
     const { bindLocalScanRange } =
@@ -198,7 +198,7 @@ async function planScanInputs<T, Task extends ScanSourceTask>(
   fileIO: FileIO,
   planningIO: FileIO,
   metadata: TableMetadata,
-  options: ScanOptions,
+  options: ScanOptions<object>,
   outputInput: ScanOutputInput<T, Task>,
   source: ScanSource<Task>,
   restrictions: ScanReadRestrictions | undefined,
@@ -252,7 +252,7 @@ async function planScanInputs<T, Task extends ScanSourceTask>(
 export async function openScan<T, Task extends ScanSourceTask>(
   fileIO: FileIO,
   metadata: TableMetadata,
-  options: ScanOptions,
+  options: ScanOptions<object>,
   outputInput: ScanOutputInput<T, Task>,
   source: ScanSource<Task>,
   restrictions: ScanReadRestrictions | undefined,

@@ -271,7 +271,7 @@ export class RestTableScan {
 
   async *appends<T>(
     id: TableIdentifier,
-    settings: RestIncrementalAppendOptions,
+    settings: RestIncrementalAppendOptions<object>,
     output: ScanOutput<T>,
   ): AsyncGenerator<T, void, unknown> {
     const route = this.access.tableRoute(id);

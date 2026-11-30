@@ -28,7 +28,7 @@ let positionStreams:
   typeof import('./delete-files/position-stream.js') | undefined;
 
 function scanScheduling(
-  remote: boolean, options: ScanOptions, limited: boolean,
+  remote: boolean, options: ScanOptions<object>, limited: boolean,
   restricted: boolean,
 ) {
   const smallFilesAhead = remote && !limited && !restricted &&
@@ -194,7 +194,7 @@ async function* emitTaskBatches<T, Task extends ScanSourceTask>(
 export async function* rowsFromTasks<T, Task extends ScanSourceTask>(
   fileIO: FileIO,
   metadata: TableMetadata,
-  options: ScanOptions,
+  options: ScanOptions<object>,
   outputInput: ScanOutputInput<T, Task>,
   prepare: () => ScanSource<Task> | undefined | Promise<undefined>,
   restrictions?: ScanReadRestrictions,

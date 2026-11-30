@@ -15,7 +15,7 @@ import type { ColumnBatch, ScanOutput } from '../../scan/output.js';
 import type { Row, RowBatchStream, RowStream } from '../../rows/index.js';
 
 type SnapshotReader = <T>(
-  options: RestScanOptions,
+  options: RestScanOptions<object>,
   output: (schema: Schema) => ScanOutput<T>,
 ) => Promise<AsyncGenerator<T, void, unknown>>;
 
@@ -38,9 +38,9 @@ export class RestTableReader {
 
   private scanRows<TRow extends object = Row>(
     options: RestScanOptions<TRow> = {},
-  ): RowStream<TRow> {
+  ): RowStream {
     return deferredRead(
-      options as unknown as RestScanOptions,
+      options,
       async (settings) => {
         const { streamScanRows } = await import('../../scan/index.js');
         const read = this.#read;
@@ -49,14 +49,14 @@ export class RestTableReader {
         });
       },
       scanNeedsCancellation(options),
-    ) as unknown as RowStream<TRow>;
+    );
   }
 
   scanRowBatches<TRow extends object = Row>(
     options: RestBatchScanOptions<TRow> = {},
-  ): RowBatchStream<TRow> {
+  ): RowBatchStream {
     return deferredRead(
-      options as unknown as RestBatchScanOptions,
+      options,
       async (settings) => {
         const { streamScanRowBatches } = await import('../../scan/index.js');
         const read = this.#read;
@@ -65,14 +65,14 @@ export class RestTableReader {
         });
       },
       scanNeedsCancellation(options),
-    ) as unknown as RowBatchStream<TRow>;
+    );
   }
 
   scanColumns<TRow extends object = Row>(
     options: RestBatchScanOptions<TRow> = {},
   ): AsyncGenerator<ColumnBatch, void, unknown> {
     return deferredRead(
-      options as unknown as RestBatchScanOptions,
+      options,
       async ({ batchSize, ...settings }) => {
         const { columnScanOutput } = await import('../../scan/output.js');
         const output = columnScanOutput(

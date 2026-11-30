@@ -1,8 +1,8 @@
 # Configuration
 
-For a table on your machine, you can open its directory directly. Use a
-catalog when you want to find tables by name or share them with other apps
-and tools.
+Iceberg table data and metadata live in a warehouse (a storage location for
+table files). On your machine, you can open a table's directory directly. Use
+a catalog to find tables by name or share them with other apps and tools.
 
 When bundling a Node.js app, keep `iceberg-typescript` as an installed runtime
 dependency. For esbuild, use `external: ['iceberg-typescript']`.
@@ -19,10 +19,10 @@ On this page
 
 ## Directory-backed tables
 
-Local tables use `durability: 'sync'` by default. That syncs file contents
-and, where supported, directory entries. On Windows it syncs file contents.
-Choose `durability: 'buffered'` if you'd like the operating system to handle
-flushing. Both modes close files before publishing metadata.
+Local tables use `durability: 'sync'` by default. This flushes file contents
+and, where supported, directory entries. On Windows, it flushes file contents.
+Choose `durability: 'buffered'` to let the operating system handle flushing.
+Both modes close files before publishing metadata.
 
 In Deno, grant the app read and write access to the warehouse directory.
 [Deno permissions]
@@ -163,9 +163,9 @@ supports. Set `planning: 'client'` to read manifests in your app, or
 
 ### Storage credentials and request signing
 
-When the service supplies storage credentials, use
-`accessDelegation: 'vended-credentials'`. Built-in cloud adapters use
-matching storage prefixes and refresh credentials through the catalog when
+When the catalog supplies temporary credentials for object storage, set
+`accessDelegation: 'vended-credentials'`. Built-in cloud adapters match the
+credentials to the storage path and refresh them through the catalog when
 supported. A custom `fileIO(table, context)` callback can use
 `context.loadCredentials()` or `context.signStorageRequest()`. For remote
 signing, use `accessDelegation: 'remote-signing'` with the S3 adapter. Pass
@@ -175,7 +175,8 @@ values, set the raw `X-Iceberg-Access-Delegation` header.
 
 ## File I/O
 
-On Node.js, Bun, and Deno, use the built-in adapters below.
+A `FileIO` adapter reads and writes table files. On Node.js, Bun, and Deno,
+use the built-in adapters below.
 
 | Storage | Adapter | REST option |
 | --- | --- | --- |
@@ -215,10 +216,10 @@ On Node.js, `createHttpFileIO()` uses the Node HTTP agents for reads and
 file sizes. Pass `fetch: (url, init) => fetch(url, init)` to route requests
 through a configured Fetch dispatcher or Fetch instrumentation.
 
-To route multiple location types through one adapter, use
-`createResolvingFileIO()`. Implement `readRange()` and `size()` on a custom
-`FileIO` to let readers fetch the bytes they need. Use the supplied abort
-signal to cancel pending reads.
+Use `createResolvingFileIO()` to route multiple location types through one
+adapter. On a custom `FileIO`, implement `readRange()` and `size()` so readers
+can request only the bytes they need. Use the supplied abort signal to cancel
+pending reads.
 
 The S3 adapter can confirm a write after a lost upload reply using object
 metadata. Direct AWS connections use this by default. Set
@@ -440,6 +441,10 @@ ORC. Parquet also accepts per-leaf overrides for compression, encoding,
 dictionaries, and statistics. Use Iceberg paths such as `details.code`,
 `items.element`, and `lookup.value`. Use `write.metadata.metrics.default` or
 `write.metadata.metrics.column.<path>` to choose manifest metrics.
+
+Set `write.parquet.encoding.column.<path>` to `alp` to use the ALP encoding for
+a `FLOAT` or `DOUBLE` leaf. ALP stores floating-point values without loss.
+Enable it only when your target readers support ALP.
 [Iceberg table properties]
 
 Use `maxRowsPerFile` for a row cap. Use

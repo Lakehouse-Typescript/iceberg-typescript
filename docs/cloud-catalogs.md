@@ -18,7 +18,8 @@ On this page
 Use your AWS SDK credentials, such as a signed-in AWS profile or the role
 attached to your application. Set `ICEBERG_AWS_REGION` to the Glue catalog's
 region and `ICEBERG_WAREHOUSE` to its catalog ID. Give your principal access
-to the tables through Glue and Lake Formation for vended S3 access.
+to the tables through Glue and Lake Formation. The example asks the catalog
+for temporary S3 credentials to read table files.
 
 ```sh
 npm install @aws-sdk/client-s3 @aws-sdk/credential-provider-node \
@@ -45,9 +46,9 @@ or an S3 Tables namespace as the namespace argument to the scan script.
 
 ## Google BigLake
 
-Use a Lakehouse runtime catalog. Match `ICEBERG_BIGLAKE_ACCESS` to the
-catalog's credential mode. The example requests vended credentials by
-default. Set it to `end-user` for a catalog that uses end-user credentials.
+Use a Lakehouse runtime catalog. By default, the example asks the catalog for
+temporary storage credentials. Set `ICEBERG_BIGLAKE_ACCESS` to `end-user` if
+the catalog uses your application's credentials to read Cloud Storage.
 Set `ICEBERG_WAREHOUSE` to
 `bl://projects/PROJECT/catalogs/CATALOG` for a multi-bucket catalog, or
 `gs://BUCKET` for a single-bucket catalog. Set `ICEBERG_BILLING_PROJECT`
@@ -128,9 +129,9 @@ const catalog = await RestCatalog.connect(
 ```
 
 For the OAuth2 example, use your tenant's Entra v2 token endpoint as
-`ICEBERG_OAUTH_TOKEN_URL`. OneLake vends storage credentials scoped to the
-table. Use a native Iceberg table for appends. Fabric also exposes compatible
-Delta tables for reads when Iceberg metadata conversion is enabled.
+`ICEBERG_OAUTH_TOKEN_URL`. OneLake provides storage credentials scoped to the
+table's files. Use a native Iceberg table for appends. Fabric also exposes
+compatible Delta tables for reads when Iceberg metadata conversion is enabled.
 [OneLake Iceberg API] · [OneLake storage setup]
 
 ## List and scan

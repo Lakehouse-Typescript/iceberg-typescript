@@ -115,7 +115,7 @@ interface ScanReadContext {
 
 interface ScanProjectionContext {
   metadata: TableMetadata;
-  options: ScanOptions;
+  options: ScanOptions<object>;
   schema: Schema;
   restrictions: ScanReadRestrictions | undefined;
   predicate: BoundPredicate | undefined;

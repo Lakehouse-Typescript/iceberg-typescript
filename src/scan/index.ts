@@ -64,13 +64,13 @@ export function scanRows<TRow extends object = Row>(
   metadata: TableMetadata,
   options: ScanOptions<TRow> = {},
   tasks?: readonly FileScanTask[],
-): RowStream<TRow> {
+): RowStream {
   return scanRowsForPlan(
     io,
     metadata,
-    options as unknown as ScanOptions,
+    options,
     { tasks },
-  ) as unknown as RowStream<TRow>;
+  );
 }
 
 /**
@@ -82,22 +82,22 @@ export function scanRowsFromSnapshotTasks<TRow extends object = Row>(
   metadata: TableMetadata,
   options: ScanOptions<TRow>,
   tasks: readonly FileScanTask[],
-): RowStream<TRow> {
+): RowStream {
   return scanRowsForPlan(
     io,
     metadata,
-    options as unknown as ScanOptions,
+    options,
     {
       tasks,
       readEqualityManifests: true,
     },
-  ) as unknown as RowStream<TRow>;
+  );
 }
 
 function scanRowsForPlan(
   io: FileIO,
   metadata: TableMetadata,
-  options: ScanOptions,
+  options: ScanOptions<object>,
   plan: ScanResultPlan,
 ): RowStream {
   return cancellableScan(options, (settings) =>
@@ -112,14 +112,14 @@ export function scanRowBatches<TRow extends object = Row>(
   metadata: TableMetadata,
   options: RowBatchScanOptions<TRow> = {},
   tasks?: readonly FileScanTask[],
-): RowBatchStream<TRow> {
+): RowBatchStream {
   return cancellableScan(
-    options as unknown as RowBatchScanOptions,
+    options,
     (settings) =>
       streamScanRowBatches(settings, (output) =>
         scanResult(io, metadata, settings, output, { tasks }),
       ),
-  ) as unknown as RowBatchStream<TRow>;
+  );
 }
 
 export function scanRowsForWrite(
@@ -166,7 +166,7 @@ export function scanColumns<TRow extends object = Row>(
   tasks?: readonly FileScanTask[],
 ): AsyncGenerator<ColumnBatch, void, unknown> {
   return cancellableScan(
-    options as unknown as ColumnScanOptions,
+    options,
     async function* (settings) {
       yield* scanResult(
         io,
@@ -243,7 +243,7 @@ export function scanPlannedOutput<T>(
   io: FileIO,
   metadata: TableMetadata,
   schema: Schema,
-  options: ScanOptions,
+  options: ScanOptions<object>,
   output: ScanOutput<T>,
   plan: (io: FileIO) => Promise<readonly FileScanTask[]>,
   snapshots: Snapshot[],

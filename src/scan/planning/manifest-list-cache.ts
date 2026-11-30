@@ -20,7 +20,8 @@ export function openingRemoteManifestList(io: FileIO): boolean {
 }
 
 export function openRemoteManifestList(
-  io: FileIO, metadata: TableMetadata, options: ColumnScanOptions = {},
+  io: FileIO, metadata: TableMetadata,
+  options: ColumnScanOptions<object> = {},
 ): { io: FileIO; controller: AbortController } | undefined {
   if (metadata['format-version'] !== 3 || !allowsHttpManifestListCache(io) ||
       options.filter || options.lineage ||

@@ -14,7 +14,7 @@ import type { ColumnOutput, LazyColumnOutput } from './table-output.js';
 export async function* scanWithColumnOutput<T>(
   io: FileIO,
   metadata: TableMetadata,
-  options: ColumnScanOptions,
+  options: ColumnScanOptions<object>,
   output: ColumnOutput<T> | LazyColumnOutput<T>,
   tasks?: readonly FileScanTask[],
 ): AsyncGenerator<T, void, unknown> {

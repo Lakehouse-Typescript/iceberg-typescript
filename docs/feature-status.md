@@ -1,7 +1,7 @@
 # Feature status
 
-Check which features you can use. Start with your Iceberg table version
-(v1, v2, or v3), then check your data file format and catalog.
+Use your Iceberg table version to check feature support. Then check your data
+file format and catalog.
 
 On this page
 
@@ -16,23 +16,27 @@ On this page
 | Iceberg version | What you can use |
 | --- | --- |
 | v1 | File scans, append, overwrite, and copy-on-write updates and deletes. |
-| v2 | Position and equality deletes, merge-on-read. [Java notes][v2 Java]. |
-| v3 | Row lineage, deletion vectors, defaults, Variant, and geospatial types. |
+| v2 | Row deletes, merge-on-read, branches, tags. [Java notes][v2 Java]. |
+| v3 | Lineage, deletion vectors, defaults, Variant, and geospatial types. |
 | [Draft v4](#draft-v4) | Opt-in support for the pinned draft. |
 
 [v2 Java]: #java-compatibility
 
-V1–v3 use Avro manifests and manifest lists. Legacy v1 snapshots can also
-list manifest paths directly. Snapshot scans resolve partition layouts from the
-requested snapshots. When legacy manifests omit spec IDs, inferred IDs can
-vary with the layouts in the scan. Writes and upgrades validate retained
-history. When all retained layouts have known IDs, local and SQL catalog
-writes and upgrades can assign a fresh ID to a new active legacy layout.
-For REST writes and upgrades, use a catalog that exposes the table UUID.
-For a legacy table without a UUID, have the catalog assign and persist one
-before committing through REST. For evolved v1 tables with inline manifests,
-have the catalog publish the current spec ID and the partition specs referenced
-by retained snapshots. Reload the table through REST before writing or
+V3 also adds nanosecond timestamps, `unknown`, multi-argument transforms, and
+table encryption keys.
+
+V1–v3 use Avro manifests and manifest lists. Legacy v1 snapshots can also list
+manifest paths directly. When scanning snapshots, the reader uses each
+snapshot's partition layout. Legacy manifests may leave out a spec ID. In
+those cases, the inferred ID can depend on which snapshots the scan includes.
+
+Writes and upgrades validate the retained history. If every retained layout
+has a known ID, local and SQL catalog writes and upgrades can assign a new ID
+to an active legacy layout. For REST writes and upgrades, use a catalog that
+returns the table UUID. If a legacy table has no UUID, have the catalog assign
+and save one before committing through REST. For evolved v1 tables with inline
+manifests, have the catalog return the current spec ID and the partition specs
+used by retained snapshots. Reload the table through REST before writing or
 upgrading.
 The metadata parser keeps signed 64-bit values exact in plain and
 gzip-compressed JSON.
@@ -108,6 +112,9 @@ use Puffin.
 | Signed-zero map keys with Java ORC 1.9.9 readers | Avro or Parquet. |
 | Java 1.12.0 partitioning and sorting | Single-source transforms. |
 
+Optional null defaults are written as unset metadata fields. Iceberg resolves
+an unset optional default to null, including when Java 1.12.0 reads the table.
+
 See [spatial filters](api.md#filter-spatial-data) for supported CRS and
 edge-interpolation combinations.
 
@@ -153,16 +160,16 @@ Use SQLite or PostgreSQL to share JDBC table registrations with Java.
 
 ## Interoperability
 
-To see how your setup works with Java, choose a suite that covers your
-format, catalog, and storage. The Java suite exchanges tables with Apache
-Iceberg Java 1.12.0 and covers metadata, data files, row deletes, schema
-evolution, encryption, and selected catalog operations. Apache Iceberg
-Verification fixtures cover snapshots, types, and transforms.
+Choose a suite that matches your format, catalog, and storage to check Java
+compatibility. The Java suite exchanges tables with Apache Iceberg Java 1.12.0.
+It checks metadata, data files, row deletes, schema changes, encryption, and
+selected catalog operations. Apache Iceberg Verification fixtures check
+snapshots, types, and transforms.
 [Verification commands]
 
-For multi-argument transforms, choose consumers that support Iceberg's
-`source-ids` metadata. Supply a deterministic
-`transformResolver` for TypeScript writes. [Iceberg partition specs][partitions]
+For multi-argument transforms, use consumers that support Iceberg's
+`source-ids` metadata. Supply a deterministic `transformResolver` for
+TypeScript writes. [Iceberg partition specs][partitions]
 
 See [Java interoperability](#java-interoperability) for the v4 layouts.
 
@@ -177,24 +184,25 @@ vector, the same manifest entry tracks both the data file and its vector.
 
 ### Table location
 
-New paths under the table location are stored relative to it. If your
-metadata leaves the location up to the reader, pass `{ tableLocation }` as
+The table location is the base path for relative file paths. For example,
+`data/file.parquet` is resolved under the table location. New v4 paths are
+stored relative to that location.
+
+If the metadata does not include a table location, pass `{ tableLocation }` as
 the last argument to `IcebergTable.fromMetadata()` or
 `IcebergTable.fromMetadataJson()`. `LocalTable.open()` uses the table
-directory.
+directory. If input metadata omits the location, local commits keep the
+location separate from metadata. Data rewrites preserve relative `file` URIs
+so they still resolve under the table location after a move.
 
-Local commits keep the location external when the input metadata
-omits it. Data rewrites preserve relative `file` URIs so they can resolve
-under the table location when it moves.
-
-For REST, the catalog can return a `table-location` extension. If the location
-is stored separately, supply
-`resolveTableLocation(identifier, { metadataLocation, config })` on the catalog
-connection. For location changes, local and SQL catalogs rewrite affected
-manifests to preserve existing data-file addresses. They copy deletion vectors
-when the manifest changes a referenced path from relative to absolute. To
-move a populated REST table, make its files accessible at the same relative
-paths under the new location.
+For REST, the catalog can return a `table-location` extension. If the catalog
+stores the location separately, provide
+`resolveTableLocation(identifier, { metadataLocation, config })` when
+connecting. When a local or SQL catalog changes a table's location, it
+rewrites affected manifests to keep existing data-file paths valid. It also
+copies deletion vectors when a manifest changes a path from relative to
+absolute. When moving a populated REST table, keep the files at the same
+relative paths under the new location.
 
 The `file` type holds inline bytes or an external URI. Avro, Parquet, and ORC
 support reads and writes. Parquet uses the `FILE` annotation introduced in
@@ -203,15 +211,15 @@ Relative URIs resolve against the current table location.
 
 ### Column files
 
-Use `updateWhere(where, patch, { columnFiles: true })` to write an aligned
-column file while keeping the base data file and its row IDs. The default format
-is Parquet. Pass `format: 'avro'` or `format: 'orc'` to choose another format.
+Use `updateWhere(where, patch, { columnFiles: true })` to write updated values
+to a column file while keeping the base data file and its row IDs. The default
+format is Parquet. Pass `format: 'avro'` or `format: 'orc'` to choose another
+format.
 
-Scans combine column files by physical row position and Iceberg field ID before
-applying deletes and filters. Keep the shapes of the base and overlay values
-aligned so the scan can combine them. List overlays match elements by
-position, and map value overlays match existing keys. To change a map key,
-replace the whole map.
+Scans match column-file values to the base file by row position and Iceberg
+field ID, then apply deletes and filters. Keep nested value shapes aligned
+between the two files. For lists, elements match by position. For maps, values
+match existing keys. To change a map key, replace the whole map.
 
 ### Constraints and defaults
 
@@ -265,8 +273,10 @@ filesystem scheme and authority.
   native v4 snapshot and then run
   `rewriteManifests({ refreshStatistics: true })` to make the new head
   readable in this Java revision. For local and SQL tables with inherited
-  deletes, use `finalizeV4Upgrade()` to publish a native v4 head while
-  preserving the original data files and historical snapshots. TypeScript
+  deletes, use `finalizeV4Upgrade()`; with REST, use
+  `catalog.finalizeV4Upgrade(id)` and configure a metadata location guard.
+  This publishes a native v4 head while preserving the original data files
+  and historical snapshots. TypeScript
   applies inherited delete manifests in upgraded tables, including after a
   statistics rewrite. Use the pinned
   Java revision for the workflows covered by the fixture. Use TypeScript for

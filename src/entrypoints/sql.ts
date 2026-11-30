@@ -14,6 +14,8 @@ export type {
   NamespacePropertyResult,
   NamespacePropertyUpdate,
   TableIdentifier,
+  TableMetadataCommitOptions,
+  TableMetadataCommitResult,
 } from '../catalog/types.js';
 export type {
   TableDropOptions,

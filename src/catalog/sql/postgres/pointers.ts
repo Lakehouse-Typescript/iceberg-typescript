@@ -35,7 +35,6 @@ import type {
   MetadataCleanupResult,
   MetadataHistoryChange,
 } from '../retention.js';
-import type { TableIdentifier } from '../../types.js';
 import type { FileIO } from '../../../io/file-io.js';
 import {
   isRemoteMetastorePath,
@@ -44,6 +43,12 @@ import type {
   LocalTableCommitStore,
   LocalTableVersion,
 } from '../../../table/local-table.js';
+import { commitTableMetadata as commitMetadata } from '../commit-metadata.js';
+import type {
+  TableIdentifier,
+  TableMetadataCommitOptions,
+  TableMetadataCommitResult,
+} from '../../types.js';
 import { cleanupFiles } from '../../../io/file-io.js';
 import {
   tableKey,
@@ -286,6 +291,20 @@ export class PostgreSQLCatalogPointers extends PostgreSQLCatalogNamespaces {
         return location;
       },
     };
+  }
+
+  commitTableMetadata(
+    id: TableIdentifier,
+    expectedMetadataLocation: string,
+    metadata: TableMetadata,
+    options?: TableMetadataCommitOptions,
+  ): Promise<TableMetadataCommitResult> {
+    return commitMetadata(
+      this.store(this.key(id)),
+      expectedMetadataLocation,
+      metadata,
+      options,
+    );
   }
 
   private async publishTablePointer(

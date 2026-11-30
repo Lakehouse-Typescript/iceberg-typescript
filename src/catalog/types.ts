@@ -18,3 +18,12 @@ export interface NamespacePropertyResult {
   removed: string[];
   missing: string[];
 }
+
+export interface TableMetadataCommitOptions {
+  signal?: AbortSignal | undefined;
+}
+
+export interface TableMetadataCommitResult {
+  metadata: import('../metadata/types.js').TableMetadata;
+  metadataLocation: string;
+}

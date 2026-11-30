@@ -29,7 +29,6 @@ import type {
   MetadataCleanupResult,
   MetadataHistoryChange,
 } from '../retention.js';
-import type { TableIdentifier } from '../../types.js';
 import type { FileIO } from '../../../io/file-io.js';
 import {
   type metastoreMetadataRoot,
@@ -38,6 +37,13 @@ import type {
   LocalTableCommitStore,
   LocalTableVersion,
 } from '../../../table/local-table.js';
+import { commitTableMetadata as commitMetadata } from '../commit-metadata.js';
+import type {
+  TableIdentifier,
+  TableMetadataCommitOptions,
+  TableMetadataCommitResult,
+} from '../../types.js';
+import type { TableMetadata } from '../../../metadata/index.js';
 import { cleanupFiles } from '../../../io/file-io.js';
 import {
   objectRelation,
@@ -239,6 +245,20 @@ export class SQLiteCatalogPointers extends SQLiteCatalogNamespaces {
         return location;
       },
     };
+  }
+
+  commitTableMetadata(
+    id: TableIdentifier,
+    expectedMetadataLocation: string,
+    metadata: TableMetadata,
+    options?: TableMetadataCommitOptions,
+  ): Promise<TableMetadataCommitResult> {
+    return commitMetadata(
+      this.store(this.objectKey(id)),
+      expectedMetadataLocation,
+      metadata,
+      options,
+    );
   }
 
   protected async cleanupMetadataHistory(

@@ -205,7 +205,8 @@ try {
     });
     const { metafile } = await bundle([
       "export { RestCatalog } from 'iceberg-typescript';",
-      "export { RestOAuth2Error } from 'iceberg-typescript/rest';",
+      'export { RestOAuth2Error, applyTableCommit, ' +
+        "validateTableCommitRequirements } from 'iceberg-typescript/rest';",
     ].join('\n'));
     const source = 'node_modules/iceberg-typescript/';
     const condition = conditions[0] ?? platform;

@@ -1,11 +1,14 @@
 import { v4VectorDataLocations } from '../../manifests/v4/types.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import { IcebergError } from '../../errors.js';
-import { fileReadSignal, readSignalSource } from '../../io/file-io.js';
+import {
+  fileReadSignal,
+  readSignalSource,
+  readWholeFile,
+} from '../../io/file-io.js';
 import type { FileIO } from '../../io/file-io.js';
 import {
   isBuiltInLocalRead,
-  readMetadataArtifact,
 } from '../../io/local/file-io.js';
 import {
   colocatedDeletionFile,
@@ -98,7 +101,7 @@ export async function planningManifestList(
   fileReadSignal(io)?.throwIfAborted();
   const previous = remote?.entry;
   const bytes = previous?.snapshot === snapshot ? previous.bytes :
-    await readMetadataArtifact(io, path);
+    await readWholeFile(io, path);
   const manifests = readManifestList(bytes, legacy);
   validateSnapshotManifestList(snapshot, manifests);
   if (remote && bytes.byteLength <= maxRemoteManifestListBytes &&

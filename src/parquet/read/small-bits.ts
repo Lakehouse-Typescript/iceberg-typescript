@@ -87,15 +87,33 @@ export function gatherParquetTenBitDictionary(
       const second = (word >>> 10) & 1023;
       const third = (word >>> 20) & 1023;
       const fourth = (word >>> 30) | (view.getUint8(byte + 4) << 2);
-      values[index] = dictionary[first]!;
-      values[index + 1] = dictionary[second]!;
-      values[index + 2] = dictionary[third]!;
-      values[index + 3] = dictionary[fourth]!;
+      const firstValue = dictionary[first];
+      const secondValue = dictionary[second];
+      const thirdValue = dictionary[third];
+      const fourthValue = dictionary[fourth];
+      if (
+        firstValue === undefined || secondValue === undefined ||
+        thirdValue === undefined || fourthValue === undefined
+      ) {
+        throw new IcebergError(
+          'CORRUPT_DATA', 'Invalid Parquet dictionary index',
+        );
+      }
+      values[index] = firstValue;
+      values[index + 1] = secondValue;
+      values[index + 2] = thirdValue;
+      values[index + 3] = fourthValue;
     }
     for (let bit = 0; index < count; index++, bit += 10) {
       const word = view.getUint16(byte + (bit >>> 3), true);
       const entry = (word >>> (bit & 7)) & 1023;
-      values[index] = dictionary[entry]!;
+      const value = dictionary[entry];
+      if (value === undefined) {
+        throw new IcebergError(
+          'CORRUPT_DATA', 'Invalid Parquet dictionary index',
+        );
+      }
+      values[index] = value;
     }
     return values;
   }
@@ -110,10 +128,22 @@ export function gatherParquetTenBitDictionary(
         'CORRUPT_DATA', 'Invalid Parquet dictionary index',
       );
     }
-    values[index] = dictionary[first]!;
-    values[index + 1] = dictionary[second]!;
-    values[index + 2] = dictionary[third]!;
-    values[index + 3] = dictionary[fourth]!;
+    const firstValue = dictionary[first];
+    const secondValue = dictionary[second];
+    const thirdValue = dictionary[third];
+    const fourthValue = dictionary[fourth];
+    if (
+      firstValue === undefined || secondValue === undefined ||
+      thirdValue === undefined || fourthValue === undefined
+    ) {
+      throw new IcebergError(
+        'CORRUPT_DATA', 'Invalid Parquet dictionary index',
+      );
+    }
+    values[index] = firstValue;
+    values[index + 1] = secondValue;
+    values[index + 2] = thirdValue;
+    values[index + 3] = fourthValue;
   }
   for (let bit = 0; index < count; index++, bit += 10) {
     const word = view.getUint16(byte + (bit >>> 3), true);
@@ -123,7 +153,13 @@ export function gatherParquetTenBitDictionary(
         'CORRUPT_DATA', 'Invalid Parquet dictionary index',
       );
     }
-    values[index] = dictionary[entry]!;
+    const value = dictionary[entry];
+    if (value === undefined) {
+      throw new IcebergError(
+        'CORRUPT_DATA', 'Invalid Parquet dictionary index',
+      );
+    }
+    values[index] = value;
   }
   return values;
 }

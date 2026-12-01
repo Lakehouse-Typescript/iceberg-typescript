@@ -191,7 +191,7 @@ export class SQLiteCatalogPointers extends SQLiteCatalogNamespaces {
     const current = this.db.prepare(
       'SELECT table_location FROM iceberg_catalog_table_locations WHERE ' +
         'catalog_name = ? AND table_namespace = ? AND table_name = ?',
-    ).get(...key) as { table_location: string | null } | undefined;
+    ).get(...key);
     const locationChanged = current?.table_location !== tableLocation;
     if (locationChanged) {
       this.db.prepare(

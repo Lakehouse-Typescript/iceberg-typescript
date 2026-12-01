@@ -249,12 +249,12 @@ export function scanArrowLayout(
       options.arrowStringEncoding !== 'utf8' &&
       field.type === 'string'
     ) {
-      return new Field(
+      return new Field<ArrowValueType>(
         output.name,
         new Dictionary(new Utf8(), new Uint32(), dictionaryId++, false),
         output.nullable,
         output.metadata,
-      ) as Field<ArrowValueType>;
+      );
     }
     return output;
   });

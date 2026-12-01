@@ -1,6 +1,6 @@
 import { IcebergError } from '../../errors.js';
 import { asLong, schemaFor } from '../../metadata/index.js';
-import type { TableMetadata } from '../../metadata/index.js';
+import type { DeepReadonly, TableMetadata } from '../../metadata/index.js';
 import { initialLastAssignedPartitionFieldId }
   from '../../partition/field-ids.js';
 import type { CommitRequirement } from './commit-types.js';
@@ -25,7 +25,7 @@ export function sameLong(first: unknown, second: unknown): boolean {
 }
 
 export function validateTableCommitRequirements(
-  metadata: TableMetadata,
+  metadata: DeepReadonly<TableMetadata>,
   requirements: readonly CommitRequirement[],
 ): void {
   for (const requirement of requirements) {

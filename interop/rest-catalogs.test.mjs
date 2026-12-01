@@ -95,7 +95,7 @@ describe('Apache Polaris', { skip: !polaris || !silo }, () => {
       s3,
     });
     const id = await readWithVendedCredentials(catalog, 'vended_read');
-    await verifyGuide('Apache Polaris', fixture, id, exactLong);
+    await verifyGuide('Polaris', fixture, id, exactLong);
   });
 
   test('uses app-managed S3 credentials without requesting delegation', async () => {
@@ -380,7 +380,7 @@ describe('Apache Gravitino', { skip: !gravitino }, () => {
       s3: fixture.s3,
     });
     const id = await readWithVendedCredentials(catalog, 'vended_storage');
-    await verifyGuide('Apache Gravitino', {
+    await verifyGuide('Gravitino', {
       ...fixture, warehouse: 'objectstore',
     }, id, exactLong);
   });

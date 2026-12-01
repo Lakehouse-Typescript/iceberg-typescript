@@ -69,8 +69,9 @@ export function parseStorageSignRequest(
   value: unknown,
 ): RestStorageSignRequest {
   const request = object(value, 'remote signing request');
-  const method = string(request.method, 'storage signing method');
-  if (!methods.includes(method as StorageSignMethod)) {
+  const methodValue = string(request.method, 'storage signing method');
+  const method = methods.find((candidate) => candidate === methodValue);
+  if (method === undefined) {
     throw new IcebergError(
       'INVALID_ARGUMENT', 'Unsupported storage signing method',
     );
@@ -78,7 +79,7 @@ export function parseStorageSignRequest(
   return {
     uri: storageUri(request.uri),
     region: string(request.region, 'storage signing region'),
-    method: method as StorageSignMethod,
+    method,
     headers: headerMap(request.headers),
     ...(request.properties !== undefined && {
       properties: properties(request.properties),

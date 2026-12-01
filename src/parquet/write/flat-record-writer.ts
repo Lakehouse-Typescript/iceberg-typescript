@@ -116,7 +116,7 @@ function directFlatRecordWriter(
     }
   `).join('\n');
   try {
-    const writer = new Function(
+    const generated = new Function(
       'row', 'keys', 'columns', 'index', 'normalize', 'defaultValue',
       'wellFormed',
       `
@@ -125,7 +125,19 @@ function directFlatRecordWriter(
         ${writes}
         return true;
       `,
-    ) as DirectRecordWriter;
+    );
+    const writer: DirectRecordWriter = (
+      row, keys, columns, index, normalize, defaultValue, wellFormed,
+    ) => generated.call(
+      undefined,
+      row,
+      keys,
+      columns,
+      index,
+      normalize,
+      defaultValue,
+      wellFormed,
+    ) === true;
     directRecordWriters.set(fields, { signature, writer });
     return writer;
   } catch (error) {
@@ -231,7 +243,12 @@ export function mergeDirectColumns(
       const offset = start + row;
       const value = tail.data[row];
       if (column.data instanceof Int32Array) {
-        column.data[offset] = value as number;
+        if (typeof value !== 'number') {
+          throw new IcebergError(
+            'INTERNAL_ERROR', 'Expected a number for a packed int column',
+          );
+        }
+        column.data[offset] = value;
       } else {
         column.data[offset] = value;
       }

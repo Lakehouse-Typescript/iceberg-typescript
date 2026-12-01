@@ -13,12 +13,11 @@ import { readManifestList, validateSnapshotManifestList }
 import { readManifestBytes } from './read-manifest.js';
 import { readManifestBatches, type ManifestRead } from './read-batches.js';
 import { decodeInternalAvro, readAvroHeader } from '../avro/container.js';
-import { openRangeFile } from '../io/file-io.js';
+import { openRangeFile, readWholeFile } from '../io/file-io.js';
 import type { FileIO } from '../io/file-io.js';
 import type { Snapshot, TableMetadata } from '../metadata/types.js';
 import type { EncryptionOptions } from '../encryption/index.js';
 import { IcebergError } from '../errors.js';
-import { readMetadataArtifact } from '../io/local/file-io.js';
 import type { ReadLimits } from '../io/read-limits.js';
 import { bytesPerKibibyte } from '../units/bytes.js';
 
@@ -153,7 +152,7 @@ export async function readSnapshotManifestList(
     const key = await unwrapSnapshotKey(metadata, keyId, encryption);
     bytes = await readEncrypted(io, path, key);
   } else {
-    bytes = await readMetadataArtifact(io, path);
+    bytes = await readWholeFile(io, path);
   }
   const manifests = readManifestList(
     bytes, legacy && legacyPathPrefix(path), readLimits,
@@ -199,7 +198,7 @@ export async function loadSnapshotManifests(
     (snapshot.manifests ?? []).map(async (path) =>
       inlineManifestFile(
         path,
-        await readMetadataArtifact(io, path),
+        await readWholeFile(io, path),
         snapshot['snapshot-id'],
         metadata,
         legacyAbsolutePaths,

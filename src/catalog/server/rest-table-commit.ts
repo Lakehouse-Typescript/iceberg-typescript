@@ -1,14 +1,15 @@
 import { IcebergError } from '../../errors.js';
-import type { TableMetadata } from '../../metadata/types.js';
 import type { TableIdentifier } from '../types.js';
 import { applyTableCommit } from '../rest/apply-commit.js';
 import { applyTableCreateCommit } from '../rest/apply-create-commit.js';
-import type { CommitRequirement, TableUpdate } from '../rest/commit-types.js';
 import type { RestActionState, RestServerContext } from './types.js';
+import {
+  parseCommitRequirement,
+  parseTableUpdate,
+} from './rest-commit-parsing.js';
 import {
   locationString,
   readJson,
-  record,
 } from './rest-protocol.js';
 import { tableJsonResponse } from './rest-table-response.js';
 import { runIdempotentMutation } from './rest-idempotency.js';
@@ -36,12 +37,10 @@ export async function commitTable(
         'INVALID_ARGUMENT', 'Expected commit requirements and updates',
       );
     }
-    const requirements = input.requirements.map((value) =>
-      record(value, 'commit requirement') as unknown as CommitRequirement,
-    );
-    const updates = input.updates.map((value) =>
-      record(value, 'table update') as unknown as TableUpdate,
-    );
+    const rawRequirements: unknown[] = input.requirements;
+    const rawUpdates: unknown[] = input.updates;
+    const requirements = rawRequirements.map(parseCommitRequirement);
+    const updates = rawUpdates.map(parseTableUpdate);
     if (requirements.some((item) => item.type === 'assert-create')) {
       const metadata = applyTableCreateCommit(requirements, updates);
       await context.catalog.commitTableMetadataTransaction([{
@@ -55,7 +54,7 @@ export async function commitTable(
         context,
         request,
         identifier,
-        created.metadata as TableMetadata,
+        created.metadata,
         created.metadataLocation,
       );
     }
@@ -64,7 +63,7 @@ export async function commitTable(
     });
     const expected = locationString(table.metadataLocation);
     const updated = applyTableCommit(
-      table.metadata as TableMetadata,
+      table.metadata,
       requirements,
       updates,
     );

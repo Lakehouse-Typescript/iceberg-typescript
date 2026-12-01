@@ -83,7 +83,7 @@ function dictionaryData(
   const values = new Vector([
     makeData({ type: new Utf8(), ...copyPackedUtf8(dictionary) }),
   ]);
-  return new Data(
+  return new Data<ArrowValueType>(
     type,
     0,
     indexes.length,
@@ -91,7 +91,7 @@ function dictionaryData(
     [undefined, indexes, nullBitmap ?? new Uint8Array(0)],
     [],
     values,
-  ) as Data<ArrowValueType>;
+  );
 }
 
 function encodePackedUtf8Dictionary(
@@ -280,7 +280,7 @@ export function arrowData(
     const packed = packUtf8(values, name);
     return encodePackedUtf8Dictionary(
       type,
-      packed as ReturnType<typeof copyUtf8Spans>,
+      packed,
     );
   }
   const shape = validity(values);

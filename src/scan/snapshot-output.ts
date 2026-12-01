@@ -139,7 +139,7 @@ function scanSource<T>(
   exposeTasks: boolean | undefined,
   readEqualityManifests: boolean,
 ): ScanSource<FileScanTask> | undefined | Promise<undefined> {
-  const snapshot = selectSnapshot(metadata, options) as Snapshot | undefined;
+  const snapshot = selectSnapshot(metadata, options);
   if (tasks) {
     assertScanTaskContext(tasks, metadata, snapshot, options);
   }

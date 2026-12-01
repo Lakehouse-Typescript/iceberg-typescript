@@ -1,4 +1,4 @@
-import type { TableMetadata } from '../../metadata/types.js';
+import type { DeepReadonly, TableMetadata } from '../../metadata/types.js';
 import type { TableIdentifier } from '../types.js';
 import type { StorageCredential } from '../rest/types.js';
 import type { RestServerContext } from './types.js';
@@ -8,7 +8,7 @@ export async function tableJsonResponse(
   context: RestServerContext,
   request: Request,
   identifier: TableIdentifier,
-  metadata: TableMetadata,
+  metadata: DeepReadonly<TableMetadata>,
   metadataLocation?: string | URL,
 ): Promise<Response> {
   const storageCredentials = await loadVendedCredentials(
@@ -23,7 +23,7 @@ export async function loadVendedCredentials(
   context: RestServerContext,
   request: Request,
   identifier: TableIdentifier,
-  metadata: TableMetadata,
+  metadata: DeepReadonly<TableMetadata>,
   planId?: string,
 ): Promise<readonly StorageCredential[]> {
   return await context.options.loadStorageCredentials?.({

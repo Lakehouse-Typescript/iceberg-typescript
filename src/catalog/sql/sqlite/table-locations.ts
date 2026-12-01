@@ -1,4 +1,5 @@
 import { readTableMetadata } from '../../../table/local/metadata-cache.js';
+import { string } from '../../../metadata/values.js';
 import type {
   CatalogTableLocation,
   ListTableLocationsOptions,
@@ -6,14 +7,6 @@ import type {
 } from '../../types.js';
 import { tableLocationPrefixHashes } from '../location.js';
 import { SQLiteCatalogCommitPointers } from './commit-pointers.js';
-
-interface TableLocationRow {
-  table_namespace: string;
-  table_name: string;
-  metadata_location: string | null;
-  indexed_metadata_location: string | null;
-  indexed_table_location: string | null;
-}
 
 interface TableLocationIndexEntry {
   identifier: TableIdentifier;
@@ -57,7 +50,7 @@ export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {
 
   private tableLocationRows(
     options: ListTableLocationsOptions,
-  ): TableLocationRow[] {
+  ): Record<string, unknown>[] {
     const prefixes =
       options.overlappingLocation === undefined
         ? undefined
@@ -111,17 +104,20 @@ export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {
       : '';
     return this.db
       .prepare(query + typeFilter)
-      .all(...parameters) as unknown as TableLocationRow[];
+      .all(...parameters);
   }
 
   private async resolveTableLocation(
-    row: TableLocationRow,
+    row: Record<string, unknown>,
     options: ListTableLocationsOptions,
   ): Promise<ResolvedTableLocation> {
     options.signal?.throwIfAborted();
     const identifier: TableIdentifier = {
-      namespace: row.table_namespace ? row.table_namespace.split('.') : [],
-      name: row.table_name,
+      namespace: typeof row.table_namespace === 'string' &&
+          row.table_namespace
+        ? row.table_namespace.split('.')
+        : [],
+      name: string(row.table_name, 'table name'),
     };
     const metadataLocation =
       typeof row.metadata_location === 'string'

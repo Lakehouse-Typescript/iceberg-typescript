@@ -285,7 +285,7 @@ async function installLocationTrackingFunction(
   );
 }
 
-const locationTriggers = [
+const locationTriggers: readonly (readonly [string, string])[] = [
   [
     'iceberg_catalog_table_location_insert',
     'CREATE TRIGGER iceberg_catalog_table_location_insert ' +
@@ -304,7 +304,7 @@ const locationTriggers = [
       'AFTER DELETE ON iceberg_tables FOR EACH ROW EXECUTE FUNCTION ' +
       'iceberg_catalog_track_table_location()',
   ],
-] as const;
+];
 
 async function setLocationIndexVersion(
   client: PostgreSQLQueries,

@@ -9,14 +9,6 @@ import { tableLocationPrefixHashes } from '../location.js';
 import { tableKey, transaction } from './common.js';
 import { PostgreSQLCatalogCommitPointers } from './commit-pointers.js';
 
-interface TableLocationRow {
-  table_namespace: unknown;
-  table_name: unknown;
-  metadata_location: unknown;
-  indexed_metadata_location: unknown;
-  indexed_table_location: unknown;
-}
-
 interface TableLocationIndexEntry {
   identifier: TableIdentifier;
   metadataLocation: string;
@@ -61,7 +53,7 @@ export class PostgreSQLCatalogTableLocations
 
   private async tableLocationRows(
     options: ListTableLocationsOptions,
-  ): Promise<TableLocationRow[]> {
+  ): Promise<Record<string, unknown>[]> {
     const prefixes =
       options.overlappingLocation === undefined
         ? undefined
@@ -106,11 +98,11 @@ export class PostgreSQLCatalogTableLocations
       ? " AND (t.iceberg_type = 'TABLE' OR t.iceberg_type IS NULL)"
       : " AND coalesce(to_jsonb(t)->>'iceberg_type', 'TABLE') = 'TABLE'";
     const { rows } = await this.pool.query(query + typeFilter, parameters);
-    return rows as unknown as TableLocationRow[];
+    return rows;
   }
 
   private async resolveTableLocation(
-    row: TableLocationRow,
+    row: Record<string, unknown>,
     options: ListTableLocationsOptions,
   ): Promise<ResolvedTableLocation> {
     options.signal?.throwIfAborted();

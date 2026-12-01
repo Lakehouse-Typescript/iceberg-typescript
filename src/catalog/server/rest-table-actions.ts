@@ -1,5 +1,4 @@
 import { IcebergError } from '../../errors.js';
-import type { TableMetadata } from '../../metadata/types.js';
 import type { Namespace, TableIdentifier } from '../types.js';
 import { runIdempotentMutation } from './rest-idempotency.js';
 import { jsonResponse, noContent } from './rest-protocol.js';
@@ -40,7 +39,7 @@ export async function loadTable(
     context,
     request,
     id,
-    table.metadata as TableMetadata,
+    table.metadata,
     table.metadataLocation,
   );
 }
@@ -92,7 +91,7 @@ export async function loadCredentials(
     context,
     request,
     id,
-    table.metadata as TableMetadata,
+    table.metadata,
     planId ?? undefined,
   );
   return jsonResponse({ 'storage-credentials': credentials });

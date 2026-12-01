@@ -1,10 +1,13 @@
 import { IcebergError } from '../../errors.js';
-import type { TableMetadata } from '../../metadata/types.js';
 import { applyTableCommit } from '../rest/apply-commit.js';
 import { applyTableCreateCommit } from '../rest/apply-create-commit.js';
 import type { CommitRequirement, TableUpdate } from '../rest/commit-types.js';
 import type { MetastoreTableMetadataChange } from '../sql/types.js';
 import type { RestActionState, RestServerContext } from './types.js';
+import {
+  parseCommitRequirement,
+  parseTableUpdate,
+} from './rest-commit-parsing.js';
 import {
   identifier,
   locationString,
@@ -44,7 +47,8 @@ export async function commitTransaction(
       'INVALID_ARGUMENT', 'Expected at least one table change',
     );
   }
-  const targets = tableChanges.map((value) => {
+  const rawChanges: unknown[] = tableChanges;
+  const targets = rawChanges.map((value) => {
     const change = record(value, 'table change');
     return {
       change,
@@ -75,7 +79,7 @@ export async function commitTransaction(
         identifier: commit.identifier,
         expectedMetadataLocation: locationString(table.metadataLocation),
         metadata: applyTableCommit(
-          table.metadata as TableMetadata,
+          table.metadata,
           commit.requirements,
           commit.updates,
         ),
@@ -104,11 +108,7 @@ function parseTableCommit(value: unknown, separator: string): {
   }
   return {
     identifier: identifier(change.identifier, separator),
-    requirements: change.requirements.map((value) =>
-      record(value, 'commit requirement') as unknown as CommitRequirement,
-    ),
-    updates: change.updates.map((value) =>
-      record(value, 'table update') as unknown as TableUpdate,
-    ),
+    requirements: change.requirements.map(parseCommitRequirement),
+    updates: change.updates.map(parseTableUpdate),
   };
 }

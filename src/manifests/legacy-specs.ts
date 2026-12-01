@@ -1,7 +1,11 @@
 import { parseAvroHeader } from '../avro/container-header.js';
 import { IcebergError } from '../errors.js';
-import { openRangeFile, withReadSignal, type FileIO } from '../io/file-io.js';
-import { readMetadataArtifact } from '../io/local/file-io.js';
+import {
+  openRangeFile,
+  readWholeFile,
+  withReadSignal,
+  type FileIO,
+} from '../io/file-io.js';
 import { withReadBudget } from '../io/read-budget.js';
 import type { ReadLimits } from '../io/read-limits.js';
 import { parseIcebergJson } from '../metadata/json.js';
@@ -55,7 +59,7 @@ async function readSpec(io: FileIO, path: string, listed?: {
   );
   let header = prefix;
   if (!header) {
-    const bytes = await readMetadataArtifact(io, path, listed?.length);
+    const bytes = await readWholeFile(io, path, listed?.length);
     header = parseAvroHeader(
       Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), true,
     );

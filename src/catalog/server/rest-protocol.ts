@@ -8,12 +8,12 @@ import {
 import { validateSchema } from '../../metadata/schema.js';
 import type {
   FormatVersion,
-  PartitionSpec,
   Schema,
-  SortOrder,
 } from '../../metadata/types.js';
 import {
   defaultFormatVersion,
+  integer,
+  isRecord,
   tableCreationVersion,
 } from '../../metadata/values.js';
 import { validateSortOrderWrite } from '../../metadata/layout.js';
@@ -28,6 +28,7 @@ import type { MetastoreCreateTableOptions } from '../sql/types.js';
 import type { Namespace, TableIdentifier } from '../types.js';
 import { createIdempotencyContext } from './rest-idempotency-config.js';
 import { endpointList } from './rest-endpoints.js';
+import { parsePartitionSpec, parseSortOrder } from './rest-layout-parsing.js';
 
 const defaultMaxRequestBytes = 16 * 1024 * 1024;
 const maxPageSize = 10_000;
@@ -56,10 +57,10 @@ const errorResponses: Partial<Record<IcebergErrorCode, HttpFailure>> = {
 };
 
 export function record(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new IcebergError('INVALID_ARGUMENT', `Expected ${label} object`);
   }
-  return value as Record<string, unknown>;
+  return value;
 }
 
 export function string(value: unknown, label: string): string {
@@ -69,36 +70,58 @@ export function string(value: unknown, label: string): string {
   return value;
 }
 
+export function stringArray(value: unknown, label: string): string[] {
+  if (!Array.isArray(value)) {
+    throw new IcebergError('INVALID_ARGUMENT', `Expected ${label}`);
+  }
+  const values: unknown[] = value;
+  const result: string[] = [];
+  for (const part of values) {
+    if (typeof part !== 'string') {
+      throw new IcebergError('INVALID_ARGUMENT', `Expected ${label}`);
+    }
+    result.push(part);
+  }
+  return result;
+}
+
+export function integerArray(value: unknown, label: string): number[] {
+  if (!Array.isArray(value)) {
+    throw new IcebergError('INVALID_ARGUMENT', `Expected ${label}`);
+  }
+  const values: unknown[] = value;
+  return values.map((part) => integer(part, label));
+}
+
 export function stringMap(
   value: unknown,
   label: string,
 ): Record<string, string> {
   const source = record(value, label);
-  const result = Object.create(null) as Record<string, string>;
-  for (const [key, entry] of Object.entries(source)) {
+  const entries: [string, string][] = [];
+  for (const key of Object.keys(source)) {
+    const entry = Reflect.get(source, key);
     if (typeof entry !== 'string') {
       throw new IcebergError(
         'INVALID_ARGUMENT', `Expected string value for ${label} ${key}`,
       );
     }
-    result[key] = entry;
+    entries.push([key, entry]);
   }
-  return result;
+  return Object.fromEntries(entries);
 }
 
 export function namespace(value: unknown, separator: string): Namespace {
+  const parts = stringArray(value, 'namespace');
   if (
-    !Array.isArray(value) ||
-    value.length === 0 ||
-    value.some((part) =>
-      typeof part !== 'string' || !part || part.includes(separator),
-    )
+    parts.length === 0 ||
+    parts.some((part) => !part || part.includes(separator))
   ) {
     throw new IcebergError(
       'INVALID_ARGUMENT', 'Expected a non-empty namespace',
     );
   }
-  return value as string[];
+  return parts;
 }
 
 export function identifier(
@@ -344,8 +367,11 @@ export function locationString(location: string | URL): string {
   return location instanceof URL ? location.href : location;
 }
 
-export function tableResponse(
-  metadata: import('../../metadata/types.js').TableMetadata,
+export function tableResponse<Metadata extends {
+  'format-version': FormatVersion;
+  location: string;
+}>(
+  metadata: Metadata,
   metadataLocation?: string | URL,
   storageCredentials: readonly StorageCredential[] = [],
 ) {
@@ -470,34 +496,6 @@ export function createOptions(
       ...(typeof input.location === 'string' && { location: input.location }),
     },
   };
-}
-
-function parsePartitionSpec(value: unknown): PartitionSpec {
-  const source = record(value, 'partition spec');
-  if (
-    !Number.isSafeInteger(source['spec-id']) ||
-    !Array.isArray(source.fields)
-  ) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid partition spec');
-  }
-  for (const field of source.fields) {
-    record(field, 'partition field');
-  }
-  return source as unknown as PartitionSpec;
-}
-
-function parseSortOrder(value: unknown): SortOrder {
-  const source = record(value, 'sort order');
-  if (
-    !Number.isSafeInteger(source['order-id']) ||
-    !Array.isArray(source.fields)
-  ) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid sort order');
-  }
-  for (const field of source.fields) {
-    record(field, 'sort field');
-  }
-  return source as unknown as SortOrder;
 }
 
 export function readNamespacePath(value: string, separator: string): Namespace {

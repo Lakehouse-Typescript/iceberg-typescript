@@ -1,7 +1,18 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Application } from 'typedoc';
+import { Minimatch } from 'minimatch';
+
+if (typeof Minimatch.prototype.matchOne !== 'function') {
+  Object.defineProperty(Minimatch.prototype, 'matchOne', {
+    configurable: true,
+    value(file, _pattern, partial) {
+      return this.match(file.join('/'), partial);
+    },
+  });
+}
+
+const { Application } = await import('typedoc');
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const { exports } = JSON.parse(await readFile(

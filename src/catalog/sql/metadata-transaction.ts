@@ -143,14 +143,18 @@ export async function commitMetastoreMetadataTransaction(
       'A table cannot be declared twice in a ' + catalog.name + ' transaction',
     );
   }
-  const existing = changes.flatMap((change, index) =>
-    change.expectedMetadataLocation === undefined
-      ? []
-      : [{
-          key: keys[index]!,
-          store: catalog.store(keys[index]!),
-        }],
-  );
+  const existing = changes.flatMap((change, index) => {
+    if (change.expectedMetadataLocation === undefined) {
+      return [];
+    }
+    const key = keys[index];
+    if (key === undefined) {
+      throw new IcebergError(
+        'INTERNAL_ERROR', 'Missing catalog key for metadata change',
+      );
+    }
+    return [{ key, store: catalog.store(key) }];
+  });
   const tables = await awaitWithSignal(
     catalog.load(existing.map(({ key, store }) => ({ key, store }))),
     control.signal,

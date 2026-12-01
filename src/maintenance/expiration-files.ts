@@ -1,24 +1,9 @@
-import { mayHaveAddedOrExistingFiles } from '../manifests/model.js';
 import { IcebergError } from '../errors.js';
 import type { EncryptionOptions } from '../encryption/index.js';
 import type { FileIO } from '../io/file-io.js';
-import { isMissingFile } from '../io/local/path.js';
-import {
-  EntryStatus,
-  loadManifest,
-  manifestKey,
-  readManifest,
-} from '../manifests/index.js';
-import type { ManifestEntry } from '../manifests/index.js';
-import { partitionSpecsById } from '../metadata/index.js';
-import {
-  isStatisticsPath, statisticsSnapshotId, tableStatisticsEntries,
-} from '../metadata/statistics.js';
+import { isMissingFile } from '../io/file-error.js';
+import type { ManifestEntry } from '../manifests/model.js';
 import type { Snapshot, TableMetadata } from '../metadata/index.js';
-import {
-  inlineManifestFile,
-  loadSnapshotManifests,
-} from '../manifests/snapshot-manifests.js';
 
 export type SnapshotCleanupLevel = 'none' | 'metadata-only' | 'all';
 
@@ -54,6 +39,8 @@ async function* cleanupManifests(
   encryption?: EncryptionOptions,
   referencedFiles?: Set<string>,
 ) {
+  const { inlineManifestFile, loadSnapshotManifests } =
+    await import('../manifests/snapshot-manifests.js');
   if (
     !snapshot['root-manifest'] &&
     !snapshot['manifest-list'] &&
@@ -94,9 +81,10 @@ async function* cleanupManifests(
 function retainManifestFileLocations(
   files: Set<string>,
   rows: Iterable<ManifestEntry, unknown, unknown>,
+  deleted: ManifestEntry['status'],
 ): void {
   for (const { status, file } of rows) {
-    if (status === EntryStatus.Deleted) {
+    if (status === deleted) {
       continue;
     }
     files.add(file.path);
@@ -118,6 +106,21 @@ async function snapshotFiles(
   allowMissing = false,
   readManifests = new Set<string>(),
 ): Promise<Set<string>> {
+  const [
+    { EntryStatus },
+    { isStatisticsPath, statisticsSnapshotId, tableStatisticsEntries },
+    { manifestKey, mayHaveAddedOrExistingFiles },
+    { loadManifest },
+    { partitionSpecsById },
+    { readManifest },
+  ] = await Promise.all([
+    import('../manifests/wire.js'),
+    import('../metadata/statistics.js'),
+    import('../manifests/model.js'),
+    import('../manifests/read-manifest.js'),
+    import('../metadata/layout.js'),
+    import('../manifests/avro/read-entries.js'),
+  ]);
   const files = new Set<string>();
   const specs = partitionSpecsById(table);
   const ids = new Set(snapshots.map((snapshot) => snapshot['snapshot-id']));
@@ -180,7 +183,7 @@ async function snapshotFiles(
             )
           )?.entries;
       if (rows) {
-        retainManifestFileLocations(files, rows);
+        retainManifestFileLocations(files, rows, EntryStatus.Deleted);
       }
     }
     for (const path of referencedFiles) {
@@ -234,6 +237,8 @@ export async function retainedSnapshotFiles(
   encryption?: EncryptionOptions,
   readManifests?: Set<string>,
 ): Promise<Set<string>> {
+  const { isStatisticsPath, tableStatisticsEntries } =
+    await import('../metadata/statistics.js');
   const retained = await snapshotFiles(
     io,
     metadata,

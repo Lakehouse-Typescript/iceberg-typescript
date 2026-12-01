@@ -1,6 +1,10 @@
 import { IcebergError } from '../../errors.js';
-import type { Schema } from '../../metadata/types.js';
 import { validateSchema } from '../../metadata/schema.js';
+import {
+  isSqlViewRepresentation,
+  parseViewVersion,
+  viewRepresentations,
+} from '../view.js';
 import type { ViewDefinition } from '../view.js';
 import type {
   Namespace,
@@ -20,6 +24,7 @@ import {
   readJson,
   record,
   string,
+  stringArray,
   stringMap,
 } from './rest-protocol.js';
 import { runIdempotentMutation } from './rest-idempotency.js';
@@ -57,15 +62,8 @@ function response(
   });
 }
 
-function stringArray(value: unknown, label: string): string[] {
-  if (!Array.isArray(value) || value.some((part) => typeof part !== 'string')) {
-    throw new IcebergError('INVALID_ARGUMENT', `Expected ${label}`);
-  }
-  return value as string[];
-}
-
 function viewDefinition(input: Record<string, unknown>): ViewDefinition {
-  const schema = record(input.schema, 'view schema') as unknown as Schema;
+  const schema = record(input.schema, 'view schema');
   validateSchema(schema);
   if (schema.type !== 'struct') {
     throw new IcebergError('INVALID_ARGUMENT', 'View schema must be a struct');
@@ -86,13 +84,13 @@ function viewDefinition(input: Record<string, unknown>): ViewDefinition {
   }
   return {
     schema,
-    representations: version.representations as
-      ViewDefinition['representations'],
+    representations: viewRepresentations(version.representations, true)
+      .filter(isSqlViewRepresentation),
     defaultNamespace: stringArray(
       version['default-namespace'], 'default namespace',
     ),
     ...(defaultCatalog !== undefined && {
-      defaultCatalog: defaultCatalog as string | null,
+      defaultCatalog,
     }),
     summary: version.summary === undefined
       ? {}
@@ -110,7 +108,8 @@ function viewRequirements(value: unknown): ViewRequirement[] {
   if (!Array.isArray(value)) {
     throw new IcebergError('INVALID_ARGUMENT', 'Expected view requirements');
   }
-  return value.map((item) => {
+  const requirements: unknown[] = value;
+  return requirements.map((item) => {
     const requirement = record(item, 'view requirement');
     if (requirement.type !== 'assert-view-uuid') {
       throw new IcebergError(
@@ -129,7 +128,8 @@ function viewUpdates(value: unknown): ViewUpdate[] {
   if (!Array.isArray(value)) {
     throw new IcebergError('INVALID_ARGUMENT', 'Expected view updates');
   }
-  return value.map((item) => {
+  const updates: unknown[] = value;
+  return updates.map((item) => {
     const update = record(item, 'view update');
     switch (update.action) {
       case 'assign-uuid':
@@ -138,20 +138,23 @@ function viewUpdates(value: unknown): ViewUpdate[] {
           uuid: string(update.uuid, 'view UUID'),
         };
       case 'upgrade-format-version':
-        if (typeof update['format-version'] !== 'number') {
+        if (update['format-version'] !== 1) {
           throw new IcebergError(
             'INVALID_ARGUMENT', 'Expected view format version',
           );
         }
         return {
           action: 'upgrade-format-version',
-          'format-version': update['format-version'] as 1,
+          'format-version': 1,
         };
-      case 'add-schema':
+      case 'add-schema': {
+        const schema = record(update.schema, 'view schema');
+        validateSchema(schema);
         return {
           action: 'add-schema',
-          schema: record(update.schema, 'view schema') as unknown as Schema,
+          schema,
         };
+      }
       case 'set-location':
         return {
           action: 'set-location',
@@ -170,12 +173,7 @@ function viewUpdates(value: unknown): ViewUpdate[] {
       case 'add-view-version':
         return {
           action: 'add-view-version',
-          'view-version': record(
-            update['view-version'], 'view version',
-          ) as unknown as Extract<
-            ViewUpdate,
-            { action: 'add-view-version' }
-          >['view-version'],
+          'view-version': parseViewVersion(update['view-version']),
         };
       case 'set-current-view-version':
         if (typeof update['view-version-id'] !== 'number') {

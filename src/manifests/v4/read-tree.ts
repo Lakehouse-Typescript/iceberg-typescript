@@ -5,7 +5,7 @@ import type { EncryptionOptions } from '../../encryption/index.js';
 import type { FileIO } from '../../io/file-io.js';
 import type { ReadLimits } from '../../io/read-limits.js';
 import { fieldPath } from '../../metadata/fields.js';
-import { readMetadataArtifact } from '../../io/local/file-io.js';
+import { readWholeFile } from '../../io/file-io.js';
 import { decodeAvroManifest, manifestPartitionSpecId }
   from '../avro/read-entries.js';
 import { EntryStatus } from '../model.js';
@@ -61,7 +61,7 @@ export async function readV4Root(
   const keyId = snapshot['key-id'];
   const bytes =
     keyId === undefined
-      ? await readMetadataArtifact(io, path)
+      ? await readWholeFile(io, path)
       : await readEncrypted(
           io,
           path,
@@ -304,7 +304,7 @@ export async function loadV4LegacyManifest(
   if (specId === undefined) {
     bytes = file.keyMetadata
       ? await readEncrypted(io, path, file.keyMetadata, file.fileSize)
-      : await readMetadataArtifact(io, path, file.fileSize);
+      : await readWholeFile(io, path, file.fileSize);
     specId = manifestPartitionSpecId(bytes, path, table);
   }
   const descriptor = trackedManifestDescriptor(table, file, specId);

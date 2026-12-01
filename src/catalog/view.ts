@@ -129,7 +129,7 @@ export function viewRepresentations(
   return representations;
 }
 
-function parseVersion(value: unknown): ViewVersion {
+export function parseViewVersion(value: unknown): ViewVersion {
   const raw = object(value, 'view version');
   return {
     'version-id': viewId(raw['version-id'], 'view version ID'),
@@ -186,7 +186,7 @@ function readViewMetadata(value: unknown): ViewMetadata {
   });
   const ids = new Set<number>();
   const versions = array(raw.versions, 'view versions').map((item) => {
-    const version = parseVersion(item);
+    const version = parseViewVersion(item);
     const id = version['version-id'];
     if (ids.has(id)) {
       throw new IcebergError(

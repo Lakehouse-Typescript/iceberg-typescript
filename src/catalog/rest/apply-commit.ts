@@ -8,7 +8,11 @@ import {
   specsFor,
   stringifyIcebergJson,
 } from '../../metadata/index.js';
-import type { Snapshot, TableMetadata } from '../../metadata/index.js';
+import type {
+  DeepReadonly,
+  Snapshot,
+  TableMetadata,
+} from '../../metadata/index.js';
 import {
   isArray,
   isRecord,
@@ -464,12 +468,18 @@ function applyUpdate(
 }
 
 export function applyTableCommit(
-  base: TableMetadata,
+  base: DeepReadonly<TableMetadata>,
   requirements: readonly CommitRequirement[],
   updates: readonly TableUpdate[],
 ): TableMetadata {
   validateTableCommitRequirements(base, requirements);
-  return applyTableCommitUpdates(base, updates);
+  const mutableBase = parseMetadata(
+    stringifyIcebergJson(base),
+    base['table-uuid'] === undefined
+      ? undefined
+      : { expectedUuid: base['table-uuid'] },
+  );
+  return applyTableCommitUpdates(mutableBase, updates);
 }
 
 export function applyTableCommitUpdates(

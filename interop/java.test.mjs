@@ -6515,6 +6515,7 @@ test(
         batchSize: 113,
         fileConcurrency: 3,
         columns: ['id', 'message', 'score'],
+        arrowStringEncoding: 'utf8',
       };
       const sizes = Array.from(
         { length: Math.ceil(expected.length / options.batchSize) },

@@ -159,7 +159,7 @@ export interface IcebergRestServerOptions {
   loadStorageCredentials?: (context: {
     request: Request;
     identifier: TableIdentifier;
-    metadata: TableMetadata;
+    metadata: DeepReadonly<TableMetadata>;
     planId?: string;
   }) => Promise<readonly StorageCredential[]>;
   /**

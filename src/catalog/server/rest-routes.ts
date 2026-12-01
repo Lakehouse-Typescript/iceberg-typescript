@@ -1,5 +1,4 @@
 import { IcebergError } from '../../errors.js';
-import type { TableMetadata } from '../../metadata/types.js';
 import type {
   Namespace,
   TableIdentifier,
@@ -22,6 +21,7 @@ import {
   readJson,
   readNamespacePath,
   string,
+  stringArray,
   stringMap,
 } from './rest-protocol.js';
 import {
@@ -291,20 +291,12 @@ async function updateNamespaceProperties(
     const updates = input.updates === undefined
       ? undefined
       : stringMap(input.updates, 'namespace property updates');
-    if (
-      input.removals !== undefined &&
-      (!Array.isArray(input.removals) ||
-        input.removals.some((item) => typeof item !== 'string'))
-    ) {
-      throw new IcebergError(
-        'INVALID_ARGUMENT', 'Expected namespace property removals',
-      );
-    }
+    const removals = input.removals === undefined
+      ? undefined
+      : stringArray(input.removals, 'namespace property removals');
     const result = await context.catalog.updateNamespaceProperties(target, {
       ...(updates && { updates }),
-      ...(input.removals !== undefined && {
-        removals: input.removals as string[],
-      }),
+      ...(removals !== undefined && { removals }),
     });
     return jsonResponse(result);
   });
@@ -387,7 +379,7 @@ async function createTable(
       context,
       request,
       id,
-      table.metadata as TableMetadata,
+      table.metadata,
       table.metadataLocation,
     );
   });
@@ -418,7 +410,7 @@ async function registerTable(
       context,
       request,
       id,
-      table.metadata as TableMetadata,
+      table.metadata,
       table.metadataLocation,
     );
   });

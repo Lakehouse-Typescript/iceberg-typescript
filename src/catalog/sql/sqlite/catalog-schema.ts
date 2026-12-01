@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { string } from '../../../metadata/values.js';
 import {
   catalogIcebergTypeVarcharLength,
   catalogIdentifierVarcharLength,
@@ -143,8 +144,11 @@ function upgradeLocationPrefixIndex(
         'iceberg_catalog_table_location_prefix_versions ' +
         'WHERE catalog_name = ?',
     )
-    .get(name) as { version: number } | undefined;
-  if ((version?.version ?? 0) >= 3) {
+    .get(name)?.version;
+  if (
+    (typeof version === 'number' || typeof version === 'bigint') &&
+    version >= 3
+  ) {
     return;
   }
   backfillExistingLocationPrefixes(db, name);
@@ -166,23 +170,22 @@ function backfillExistingLocationPrefixes(
         'iceberg_catalog_table_locations WHERE catalog_name = ? ' +
         'AND table_location IS NOT NULL',
     )
-    .all(name) as {
-    table_namespace: string;
-    table_name: string;
-    table_location: string;
-  }[];
+    .all(name);
   const insert = db.prepare(
     'INSERT INTO iceberg_catalog_table_location_prefixes (' +
       'catalog_name, table_namespace, table_name, prefix_hash, ' +
       'is_table_root) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
   );
   for (const row of rows) {
-    const prefixes = tableLocationPrefixHashes(row.table_location);
+    const tableNamespace = string(row.table_namespace, 'table namespace');
+    const tableName = string(row.table_name, 'table name');
+    const tableLocation = string(row.table_location, 'table location');
+    const prefixes = tableLocationPrefixHashes(tableLocation);
     for (const prefix of prefixes ?? []) {
       insert.run(
         name,
-        row.table_namespace,
-        row.table_name,
+        tableNamespace,
+        tableName,
         prefix.hash,
         prefix.isRoot ? 1 : 0,
       );
@@ -209,16 +212,17 @@ function markMissingTableLocations(
         'OR locations.metadata_location IS NOT t.metadata_location)' +
         typeFilter,
     )
-    .all(name) as {
-    table_namespace: string;
-    table_name: string;
-  }[];
+    .all(name);
   const markDirty = db.prepare(
     'INSERT INTO iceberg_catalog_table_location_dirty (' +
       'catalog_name, table_namespace, table_name) VALUES (?, ?, ?) ' +
       'ON CONFLICT DO NOTHING',
   );
   for (const row of missing) {
-    markDirty.run(name, row.table_namespace, row.table_name);
+    markDirty.run(
+      name,
+      string(row.table_namespace, 'table namespace'),
+      string(row.table_name, 'table name'),
+    );
   }
 }

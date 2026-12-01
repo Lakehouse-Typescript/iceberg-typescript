@@ -1,4 +1,5 @@
 import type { Field, Schema } from '../../../metadata/index.js';
+import { IcebergError } from '../../../errors.js';
 import { combineReadSignals } from '../../../io/file-io.js';
 import type { BufferRangeFile } from '../../../io/file-io.js';
 import { readAheadBufferBudget, readAheadDemand }
@@ -14,7 +15,9 @@ import { parquetChunkRows } from '../chunk-rows.js';
 import { parquetChunkColumn } from '../column-page-values.js';
 import { decodeFlatParquetRun } from '../pages.js';
 import type { FlatParquetRange } from '../pages.js';
-import { readParquetRanges } from '../ranges.js';
+import {
+  coalesceParquetPageReads, readParquetRanges,
+} from '../ranges.js';
 import { parquetCompressors, parquetPrimitiveReader } from '../values.js';
 import { smallFlatRanges } from './flat-ranges.js';
 import { bytesPerMebibyteBigInt } from '../../../units/bytes.js';
@@ -167,40 +170,79 @@ export async function readProjectedFlatParquet(
   ) {
     return;
   }
+  const pageRanges = plan.ranges.map(({ offset, end }) => ({
+    start: offset, end,
+  }));
+  const coalesced = coalesceParquetPageReads(pageRanges);
+  let readRanges = coalesced?.every(({ start, end }) =>
+    end - start <= readLimit
+  ) ? coalesced : pageRanges;
   const budget = projection[readAheadBufferBudget];
   const release = budget?.tryReserve(
-    plan.ranges.reduce((sum, { offset, end }) => sum + end - offset, 0),
+    readRanges.reduce((sum, { start, end }) => sum + end - start, 0),
   );
   if (budget && !release) {
     return;
   }
   const controller = new AbortController();
   const signal = combineReadSignals(parent, controller.signal);
-  const reads: FlatRead[] = [];
-  let failure: { error: unknown } | undefined;
-  try {
+  async function fetchRanges(ranges: readonly { start: number; end: number }[],
+    abortOnFailure: boolean) {
+    const buffers = new Array<Uint8Array | undefined>(ranges.length);
+    let failure: { error: unknown } | undefined;
     await readParquetRanges(
       (start, end) => file.read(start, end - start, signal),
-      plan.ranges.map((range) => ({
-        start: range.offset,
-        end: range.end,
+      ranges.map(({ start, end }, index) => ({
+        start,
+        end,
         resolve(bytes) {
-          reads.push({ start: range.offset, bytes, ranges: [range] });
+          buffers[index] = bytes;
         },
         reject(error) {
           failure ??= { error };
-          controller.abort(error);
+          if (abortOnFailure) {
+            controller.abort(error);
+          }
         },
       })),
       readLimit,
       4,
       signal,
     );
-    if (failure) {
-      throw failure.error;
+    return { buffers, failure };
+  }
+  try {
+    let fetched = await fetchRanges(readRanges, readRanges === pageRanges);
+    if (fetched.failure && readRanges !== pageRanges) {
+      signal?.throwIfAborted();
+      readRanges = pageRanges;
+      fetched = await fetchRanges(readRanges, true);
+    }
+    if (fetched.failure) {
+      throw fetched.failure.error;
     }
     await projection[readAheadDemand]?.wait();
     signal?.throwIfAborted();
+    const reads = plan.ranges.map((range) => {
+      const sourceIndex = readRanges.findIndex(({ start, end }) =>
+        start <= range.offset && end >= range.end);
+      const source = readRanges[sourceIndex];
+      const buffer = fetched.buffers[sourceIndex];
+      if (!source || !buffer) {
+        throw new IcebergError(
+          'INTERNAL_ERROR', 'Missing coalesced Parquet page range',
+        );
+      }
+      const bytes = buffer.subarray(
+        range.offset - source.start, range.end - source.start,
+      );
+      if (bytes.byteLength !== range.end - range.offset) {
+        throw new IcebergError(
+          'INVALID_RESPONSE', 'Unexpected Parquet byte count',
+        );
+      }
+      return { start: range.offset, bytes, ranges: [range] };
+    });
     return flatParquetBatch(plan, schema, projection, reads);
   } finally {
     release?.();

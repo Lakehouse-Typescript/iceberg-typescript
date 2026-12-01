@@ -11,6 +11,11 @@ import type { Field, IcebergType, Schema } from '../../metadata/index.js';
 import { decimalValue, primitiveValue, uuidBytes } from '../../values/index.js';
 import { primitiveValueForWrite } from '../../values/primitive.js';
 import { variantForWrite } from '../../variant/decode.js';
+import {
+  directFlatRecordColumns, isDirectFlatField, mergeDirectColumns,
+  unpackInt32Columns,
+} from './flat-record-writer.js';
+import type { DirectColumn } from './flat-record-writer.js';
 
 interface RecordShape {
   names: ReadonlySet<string>;
@@ -107,13 +112,12 @@ function encodeValue(
   return primitiveValueForWrite(type, value);
 }
 
-function knownRecord(
-  value: unknown,
+function knownRecordKeys(
+  row: Row,
+  keys: readonly string[],
   names: ReadonlySet<string>,
   order: readonly string[],
 ): Row {
-  const row = object(value, 'row');
-  const keys = Object.keys(row);
   if (keys.length === order.length) {
     let index = 0;
     while (index < keys.length && keys[index] === order[index]) {
@@ -129,6 +133,15 @@ function knownRecord(
     }
   }
   return row;
+}
+
+function knownRecord(
+  value: unknown,
+  names: ReadonlySet<string>,
+  order: readonly string[],
+): Row {
+  const row = object(value, 'row');
+  return knownRecordKeys(row, Object.keys(row), names, order);
 }
 
 function readField(row: Row, field: Field): unknown {
@@ -218,20 +231,7 @@ function encodeRecord(
   return record;
 }
 
-type Int32Column = { field: Field; data: Int32Array | unknown[] };
-
-function unpackInt32Columns(
-  columns: Int32Column[], capacity: number, used: number,
-): void {
-  for (const column of columns) {
-    const { data } = column;
-    const values = new Array<unknown>(capacity);
-    for (let row = 0; row < used; row++) {
-      values[row] = data[row];
-    }
-    column.data = values;
-  }
-}
+type Int32Column = DirectColumn;
 
 function requiredInt32Columns(
   fields: Field[], input: unknown[],
@@ -263,6 +263,49 @@ function requiredInt32Columns(
     }
   }
   return columns;
+}
+
+function physicalRecordColumns(
+  schema: Schema,
+  input: unknown[],
+  from: number,
+  resume?: { row: Row; keys: string[] },
+): { field: Field; data: unknown[] }[] {
+  const { fields } = schema;
+  const columns = fields.map((field) => ({
+    field,
+    data: field.type === 'unknown'
+      ? null
+      : new Array<unknown>(input.length - from),
+  }));
+  const physical = columns.flatMap(({ field, data }) =>
+    data === null ? [] : [{ field, data }],
+  );
+  if (!physical.length) {
+    throw new IcebergError(
+      'UNSUPPORTED_FEATURE',
+      'Parquet requires at least one physical column. Use Avro or ORC.',
+    );
+  }
+  const order = fields.map(({ name }) => name);
+  const names = new Set(order);
+  const shapes: RecordShapes = new WeakMap();
+  for (let index = from; index < input.length; index++) {
+    if (!(index in input)) {
+      continue;
+    }
+    const row = index === from && resume
+      ? knownRecordKeys(resume.row, resume.keys, names, order)
+      : knownRecord(input[index], names, order);
+    for (const { field, data } of columns) {
+      if (data !== null) {
+        data[index - from] = encodeField(row, field, shapes);
+      } else {
+        encodeField(row, field, shapes);
+      }
+    }
+  }
+  return physical;
 }
 
 type FlatScalar = 'string' | 'int' | 'float' | 'double' | 'long' | 'binary';
@@ -345,38 +388,27 @@ export function physicalParquetColumns(
     return [{ field: first, data: flatScalarColumn(first, first.type, input) }];
   }
   if (
+    schema.fields.length > 1 &&
+    schema.fields.every(isDirectFlatField)
+  ) {
+    const prefix = directFlatRecordColumns(schema.fields, input);
+    if (prefix) {
+      if (prefix.next === input.length) {
+        return prefix.columns;
+      }
+      const suffix = physicalRecordColumns(
+        schema, input, prefix.next, prefix.resume,
+      );
+      return prefix.next === 0
+        ? suffix
+        : mergeDirectColumns(prefix.columns, suffix, prefix.next, input);
+    }
+  }
+  if (
     input.length >= 512 && first &&
     schema.fields.every(({ type, required }) => type === 'int' && required)
   ) {
     return requiredInt32Columns(schema.fields, input);
   }
-  const columns = schema.fields.map((field) => ({
-    field,
-    data: field.type === 'unknown' ? null : new Array<unknown>(input.length),
-  }));
-  const physical = columns.flatMap(({ field, data }) =>
-    data === null ? [] : [{ field, data }],
-  );
-  if (!physical.length) {
-    throw new IcebergError(
-      'UNSUPPORTED_FEATURE',
-      'Parquet requires at least one physical column. Use Avro or ORC.',
-    );
-  }
-  const order = schema.fields.map(({ name }) => name);
-  const names = new Set(order);
-  const shapes: RecordShapes = new WeakMap();
-  for (let index = 0; index < input.length; index++) {
-    if (!(index in input)) {
-      continue;
-    }
-    const row = knownRecord(input[index], names, order);
-    for (const { field, data } of columns) {
-      const value = encodeField(row, field, shapes);
-      if (data !== null) {
-        data[index] = value;
-      }
-    }
-  }
-  return physical;
+  return physicalRecordColumns(schema, input, 0);
 }

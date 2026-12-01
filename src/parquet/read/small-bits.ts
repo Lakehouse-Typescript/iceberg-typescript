@@ -80,6 +80,25 @@ export function gatherParquetTenBitDictionary(
   const size = dictionary.length;
   let index = 0;
   let byte = 0;
+  if (size === 1024) {
+    for (; index + 4 <= count; index += 4, byte += 5) {
+      const word = view.getUint32(byte, true);
+      const first = word & 1023;
+      const second = (word >>> 10) & 1023;
+      const third = (word >>> 20) & 1023;
+      const fourth = (word >>> 30) | (view.getUint8(byte + 4) << 2);
+      values[index] = dictionary[first]!;
+      values[index + 1] = dictionary[second]!;
+      values[index + 2] = dictionary[third]!;
+      values[index + 3] = dictionary[fourth]!;
+    }
+    for (let bit = 0; index < count; index++, bit += 10) {
+      const word = view.getUint16(byte + (bit >>> 3), true);
+      const entry = (word >>> (bit & 7)) & 1023;
+      values[index] = dictionary[entry]!;
+    }
+    return values;
+  }
   for (; index + 4 <= count; index += 4, byte += 5) {
     const word = view.getUint32(byte, true);
     const first = word & 1023;
@@ -91,10 +110,10 @@ export function gatherParquetTenBitDictionary(
         'CORRUPT_DATA', 'Invalid Parquet dictionary index',
       );
     }
-    values[index] = dictionary[first] ?? 0;
-    values[index + 1] = dictionary[second] ?? 0;
-    values[index + 2] = dictionary[third] ?? 0;
-    values[index + 3] = dictionary[fourth] ?? 0;
+    values[index] = dictionary[first]!;
+    values[index + 1] = dictionary[second]!;
+    values[index + 2] = dictionary[third]!;
+    values[index + 3] = dictionary[fourth]!;
   }
   for (let bit = 0; index < count; index++, bit += 10) {
     const word = view.getUint16(byte + (bit >>> 3), true);
@@ -104,7 +123,7 @@ export function gatherParquetTenBitDictionary(
         'CORRUPT_DATA', 'Invalid Parquet dictionary index',
       );
     }
-    values[index] = dictionary[entry] ?? 0;
+    values[index] = dictionary[entry]!;
   }
   return values;
 }

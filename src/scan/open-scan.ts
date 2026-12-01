@@ -82,8 +82,12 @@ function scanReadAhead(
   remaining: () => number,
   options: ScanOptions<object>,
   limitByRows: boolean,
+  smallFileConcurrency?: number,
 ) {
-  if (Math.min(fileConcurrency, remaining(), taskCount) <= 1) {
+  if (
+    Math.min(Math.max(fileConcurrency, smallFileConcurrency ?? 1),
+      remaining(), taskCount) <= 1
+  ) {
     return;
   }
   const controller = new AbortController();
@@ -92,9 +96,30 @@ function scanReadAhead(
     signal: combineReadSignals(options.signal, controller.signal) ??
       controller.signal,
     limit: () => Math.min(fileConcurrency, remaining()),
+    ...(smallFileConcurrency !== undefined && { smallFileConcurrency }),
     ...(limitByRows && { remaining }),
     trackDemand: options.readLimits?.readAheadBufferBytes !== undefined,
   };
+}
+
+function localStreamReadAhead(
+  io: FileIO,
+  options: ScanOptions<object>,
+  nativeColumns: boolean,
+  streaming: boolean,
+  manifestTasks: boolean,
+  limited: boolean,
+  restrictions: ScanReadRestrictions | undefined,
+): number | undefined {
+  if (
+    nativeColumns && streaming && manifestTasks && !limited && !restrictions &&
+    options.fileConcurrency === undefined &&
+    options.rowGroupConcurrency === undefined && !options.readLimits &&
+    !options.where && !options.filter && !options.dataFileObserver &&
+    isBuiltInLocalRangeRead(io)
+  ) {
+    return 8;
+  }
 }
 
 function startFileTasks<Task>(
@@ -288,14 +313,19 @@ export async function openScan<T, Task extends ScanSourceTask>(
   const localConcurrency =
     output.nativeColumns && !limited && !restrictions && source.manifestTasks
       ? localParquetReadAhead(fileIO, options, materialized) : undefined;
+  const smallFileConcurrency = localStreamReadAhead(
+    fileIO, options, output.nativeColumns === true, streaming,
+    source.manifestTasks === true, limited, restrictions,
+  );
   const scheduling = scanReadAhead(
     localConcurrency ?? fileConcurrency,
     streaming ? Infinity : materialized.length,
-    remaining, options, limitByRows,
+    remaining, options, limitByRows, smallFileConcurrency,
   );
   const readAhead = scheduling && {
     ...scheduling,
-    smallFileIO: smallFilesAhead ? fileIO : undefined,
+    smallFileIO: smallFilesAhead || smallFileConcurrency !== undefined
+      ? fileIO : undefined,
   };
   const signal = readAhead?.signal ?? options.signal;
   const scanIO = readAhead

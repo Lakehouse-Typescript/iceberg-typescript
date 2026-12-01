@@ -4,11 +4,12 @@ import type { PreparedTask, ScanTaskPlan } from './task-types.js';
 import { ReadAheadDemand } from '../io/read-ahead-budget.js';
 import type { FileIO } from '../io/file-io.js';
 import { smallParquetRangeBytes } from '../io/read-projection.js';
+import { isBuiltInLocalRangeRead } from '../io/local/file-io.js';
 import { FileContent } from '../manifests/wire.js';
 import { prefersRangeReadAhead } from './options.js';
 
 // A full window holds at most 512 KiB of encoded small files.
-const smallFileConcurrency = 32;
+const defaultSmallFileConcurrency = 32;
 
 type PrepareTask<T, Task extends ScanSourceTask> = (
   task: Task, demand?: ReadAheadDemand,
@@ -18,6 +19,7 @@ interface TaskReadAhead {
   controller: AbortController;
   signal: AbortSignal;
   limit(): number;
+  smallFileConcurrency?: number;
   remaining?(): number;
   trackDemand: boolean;
   smallFileIO: FileIO | undefined;
@@ -89,10 +91,11 @@ async function* prefetchTasks<T, Task extends ScanSourceTask>(
   let barrier: Task | undefined;
   let done = false;
   let coveredRows = 0n;
-  const { limit, remaining, smallFileIO } = readAhead;
+  const { limit, remaining, smallFileIO, smallFileConcurrency } = readAhead;
   function needsMore(): boolean {
     const capacity = smallFileIO && pending.every(({ small }) => small)
-      ? smallFileConcurrency : limit();
+      ? smallFileConcurrency ?? defaultSmallFileConcurrency
+      : limit();
     return pending.length < capacity &&
       (!remaining || coveredRows < BigInt(remaining()));
   }
@@ -184,7 +187,7 @@ function smallParquetTask(io: FileIO, task: ScanSourceTask): boolean {
     !file.columnFiles?.length &&
     file.keyMetadata == null && file.fileSize >= 12n &&
     file.fileSize <= smallParquetRangeBytes &&
-    prefersRangeReadAhead(io, file.path);
+    (prefersRangeReadAhead(io, file.path) || isBuiltInLocalRangeRead(io));
 }
 
 function knownTaskSize(task: ScanSourceTask): boolean {

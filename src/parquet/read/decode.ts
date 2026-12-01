@@ -115,17 +115,24 @@ export async function decodeParquetFileRows(
   options: ParquetFileReadOptions = {},
 ): Promise<Row[]> {
   let prepared: AsyncIterable<RowBatch, void, unknown> | undefined;
-  const { limit } = options;
-  if (typeof limit === 'number' && Number.isSafeInteger(limit) &&
-    limit > 0 && limit <= 8192 && Reflect.ownKeys(options).length === 1 &&
-    Object.hasOwn(options, 'limit') &&
+  const { limit, ...projection } = options;
+  const keys = Reflect.ownKeys(options);
+  const nameMapping = Object.getOwnPropertyDescriptor(options, 'nameMapping');
+  const simplePrefixRead =
     Object.getPrototypeOf(options) === Object.prototype &&
-    options.parquetReadSignal === undefined) {
+    options.parquetReadSignal === undefined &&
+    options.identity === undefined &&
+    Object.hasOwn(options, 'limit') &&
+    (keys.length === 1 ||
+      (keys.length === 2 && nameMapping?.enumerable === true &&
+        Object.hasOwn(nameMapping, 'value')));
+  if (typeof limit === 'number' && Number.isSafeInteger(limit) &&
+    limit > 0 && limit <= 8192 && simplePrefixRead) {
     const { openParquetPrefixRows, parquetPrefixFooterWindow } =
       await readPlaintext();
     if (ranges.size > parquetPrefixFooterWindow) {
       const result = await openParquetPrefixRows(
-        bufferRangeFile(ranges), schema, limit,
+        bufferRangeFile(ranges), schema, limit, projection,
       );
       if (Array.isArray(result)) {
         return result;

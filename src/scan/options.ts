@@ -44,10 +44,14 @@ export interface ScanBatchOptions {
   batchSize?: number;
 }
 
+export type ArrowStringEncoding = 'utf8' | 'dictionary';
+
 export interface ColumnScanOptions<TRow extends object = Row>
   extends ScanOptions<TRow>, ScanBatchOptions {
   /** Use unscaled bigints for eligible Parquet decimal columns. */
   decimalRepresentation?: 'coefficient';
+  /** Arrow encoding for top-level string fields. Defaults to dictionary. */
+  arrowStringEncoding?: ArrowStringEncoding;
 }
 
 export interface ColumnPartitionObservers extends Pick<

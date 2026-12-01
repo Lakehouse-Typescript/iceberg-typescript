@@ -1,5 +1,6 @@
 import { getIcebergErrorCode, IcebergError } from '../../../errors.js';
 import type { BufferRangeFile } from '../../../io/file-io.js';
+import type { NameMappingField } from '../../../metadata/name-mapping.js';
 import type { Schema } from '../../../metadata/index.js';
 import { wideRowFactory } from '../../../rows/wide-row-factory.js';
 import type { Row } from '../../../rows/index.js';
@@ -8,8 +9,10 @@ import type { IndexRead } from '../../page-index/reader.js';
 import type { PageLocation } from '../../page-index.js';
 import { parquetChildById, parquetSchema } from '../../schema.js';
 import { readCompactStruct } from '../../thrift.js';
+import { coalesceParquetPageReads } from '../ranges.js';
 import type { FileMetaData, ColumnMetaData, SchemaElement, RowGroup }
   from '../../types.js';
+import { applyParquetNameMapping } from '../name-mapping.js';
 import { simpleParquetField } from './simple-field.js';
 import { flatParquetColumnDecoder } from '../pages.js';
 import { parquetCompressors } from '../values.js';
@@ -47,9 +50,15 @@ function prefetchedPageLocations(
 function prefixColumns(
   file: BufferRangeFile, footerOffset: number, metadata: FileMetaData,
   group: RowGroup, schema: Schema, prefix: number,
-  tailOffset: number, tail: Buffer,
+  tailOffset: number, tail: Buffer, nameMapping?: NameMappingField[],
 ): PrefixColumn[] | undefined {
   const tree = parquetSchema(metadata);
+  if (nameMapping) {
+    const storedIds = new Set(metadata.schema.slice(1).flatMap(
+      ({ field_id: id }) => id === undefined ? [] : [id],
+    ));
+    applyParquetNameMapping(tree, nameMapping, new Set(storedIds));
+  }
   if (tree.children.length !== metadata.schema.length - 1 ||
       group.columns.length !== tree.children.length ||
       !group.columns.every(({ meta_data: column }, index) =>
@@ -65,7 +74,7 @@ function prefixColumns(
   const columns: PrefixColumn[] = [];
   for (const field of schema.fields) {
     const node = parquetChildById(tree, field.id);
-    if (!node || node.element.name !== field.name ||
+    if (!node || (!nameMapping && node.element.name !== field.name) ||
       !simpleParquetField(field, node.element) ||
       (field.required && node.element.repetition_type !== 'REQUIRED')) {
       return;
@@ -98,7 +107,7 @@ function prefixColumns(
 export async function readFlatParquetPrefix(
   file: BufferRangeFile, footerOffset: number, metadata: FileMetaData,
   schema: Schema, prefix: number, signal: AbortSignal,
-  tailOffset: number, tail: Buffer,
+  tailOffset: number, tail: Buffer, nameMapping?: NameMappingField[],
 ): Promise<Row[] | undefined> {
   const fields = schema.fields;
   if (!fields.length || fields.length > 8 || prefix > 8192) {
@@ -119,14 +128,41 @@ export async function readFlatParquetPrefix(
   }
   try {
     const plan = prefixColumns(file, footerOffset, metadata, first.group,
-      schema, prefix, tailOffset, tail);
+      schema, prefix, tailOffset, tail, nameMapping);
     if (!plan) {
       return;
     }
-    const results = await Promise.allSettled(plan.map(async ({
-      column, element, start, end, rows,
+    const readRanges = coalesceParquetPageReads(
+      plan.map(({ start, end }) => ({ start, end })),
+    ) ?? plan.map(({ start, end }) => ({ start, end }));
+    const reads = await Promise.allSettled(readRanges.map(async ({
+      start, end,
     }) => {
-      const bytes = await file.read(start, end - start);
+      const bytes = await file.read(start, end - start, signal);
+      if (bytes.byteLength !== end - start) {
+        throw new IcebergError(
+          'INVALID_RESPONSE', 'Unexpected Parquet byte count',
+        );
+      }
+      return bytes;
+    }));
+    const buffers = reads.map((result) => {
+      if (result.status === 'rejected') {
+        throw result.reason;
+      }
+      return result.value;
+    });
+    const columns = plan.map(({ column, element, start, end, rows }) => {
+      const rangeIndex = readRanges.findIndex((range) =>
+        range.start <= start && range.end >= end);
+      const range = readRanges[rangeIndex];
+      const buffer = buffers[rangeIndex];
+      if (rangeIndex < 0 || !range || !buffer) {
+        throw new IcebergError(
+          'INTERNAL_ERROR', 'Missing coalesced Parquet page range',
+        );
+      }
+      const bytes = buffer.subarray(start - range.start, end - range.start);
       if (bytes.byteLength !== end - start) {
         throw new IcebergError(
           'INVALID_RESPONSE', 'Unexpected Parquet byte count',
@@ -140,12 +176,6 @@ export async function readFlatParquetPrefix(
         page.rowEnd >= prefix) {
         return page.columnData;
       }
-    }));
-    const columns = results.map((result) => {
-      if (result.status === 'rejected') {
-        throw result.reason;
-      }
-      return result.value;
     });
     if (columns.some((values) => values === undefined)) {
       return;

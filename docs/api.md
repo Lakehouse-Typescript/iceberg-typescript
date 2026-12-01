@@ -20,6 +20,7 @@ On this page
 - Local tables and table operations use `iceberg-typescript/table`.
 - SQLite and PostgreSQL catalogs use `iceberg-typescript/sql`.
 - REST requests, transactions, and options use `iceberg-typescript/rest`.
+  REST handlers use `iceberg-typescript/server`.
 - AWS Glue and Basin Catalog use `iceberg-typescript/glue` and
   `iceberg-typescript/basin`.
 - Scan functions and types use `iceberg-typescript/scan`. Predicate helpers
@@ -342,11 +343,15 @@ Install `apache-arrow` in your application to select Arrow output from a
 local, SQL, or REST table. Import from `iceberg-typescript/arrow` in Node.js
 or through a browser or Worker bundler.
 
-- **`scanArrow(table, options?)`**. Apache Arrow record batches, including
+- **`scanArrow(table, options?)`**. Arrow record batches, including
   one zero-row batch for an empty result
 - **`scanArrowIPC(table, options?)`**. Byte chunks from one Arrow IPC stream
 - **`scanRestArrow(catalog, id, options?)`** and
   **`scanRestArrowIPC(catalog, id, options?)`**. Scan a REST table by identifier
+
+Top-level string fields use Arrow dictionary arrays by default, keeping repeated
+values compact within each batch. Set `arrowStringEncoding: "utf8"` to request
+plain UTF-8 arrays.
 
 Pass planned file tasks as the third argument to `scanArrow` or
 `scanArrowIPC` when scanning an `IcebergTable` with an existing plan.

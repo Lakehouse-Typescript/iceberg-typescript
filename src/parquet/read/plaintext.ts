@@ -9,7 +9,9 @@ import {
 import type { Schema } from '../../metadata/index.js';
 import type { ParquetReadProjection } from '../../io/read-projection.js';
 import { smallParquetRangeBytes } from '../../io/read-projection.js';
-import { readAheadDemand } from '../../io/read-ahead-budget.js';
+import {
+  readAheadBufferBudget, readAheadDemand,
+} from '../../io/read-ahead-budget.js';
 import { rowsFromBatches, type RowBatch } from '../../rows/batches.js';
 import type { Row, RowStream } from '../../rows/index.js';
 import type { FileMetaData } from '../types.js';
@@ -22,7 +24,6 @@ import {
   parquetRangeBuffer,
 } from './scan/buffer.js';
 import {
-  checkParquetHeader,
   parquetFooterLength,
   parseParquetScanFooter,
   readParquetFooter,
@@ -35,7 +36,9 @@ import {
   checkReadLimit, hasParquetPageLimits, parquetFooterLimit,
 } from '../../io/read-limits.js';
 import { localParquetScanCache } from './scan-cache.js';
-import { parquetLeadingRange } from './leading-marker.js';
+import { openLeadingParquet } from './leading.js';
+import type { LeadingParquet } from './leading.js';
+import { decodeMergedLeadingParquet } from './leading-batches.js';
 import { parquetFooterOpening } from './opening-range.js';
 import {
   canDecodeReadAheadCapture,
@@ -46,7 +49,8 @@ import { bytesPerKibibyte } from '../../units/bytes.js';
 
 export { canReadSmallLocalParquet } from './plaintext-capture.js';
 
-const flatParquetFileBytes = 256 * bytesPerKibibyte;
+export const flatParquetFileBytes = 256 * bytesPerKibibyte;
+const localFlatCaptureBytes = 1024 * bytesPerKibibyte;
 
 let batchReader: Promise<typeof readParquetBatches> | undefined;
 let readCapturedFlat:
@@ -55,7 +59,9 @@ let findCachedIntegerBatches:
   typeof import('./scan/projection-cache.js').tryCachedIntegerBatches |
   undefined;
 
-function loadBatchReader(reading = false): Promise<typeof readParquetBatches> {
+export function loadBatchReader(
+  reading = false,
+): Promise<typeof readParquetBatches> {
   if (!batchReader) {
     const load = () => import('./scan/batches.js');
     const module = reading ? yieldToIO().then(load) : load();
@@ -282,7 +288,7 @@ async function* readCapturedParquet(
   );
 }
 
-async function readFlatCapture(
+export async function readFlatCapture(
   bytes: Uint8Array, metadata: FileMetaData, schema: Schema,
   projection: ParquetReadProjection, footerOffset: number,
   signal: AbortSignal | undefined,
@@ -308,7 +314,7 @@ export async function openParquetFileReader(
   };
   const cached = cachedFile?.cache.get(cachedFile.key);
   const readSmallFile = !cached && local?.readSmallFile &&
-    ranges.size >= 12 && ranges.size <= flatParquetFileBytes;
+    ranges.size >= 12 && ranges.size <= localFlatCaptureBytes;
   const preloading = readSmallFile ? undefined : loadBatchReader(true);
   const captured = readSmallFile
     ? await ranges.read(0, ranges.size)
@@ -350,29 +356,11 @@ export async function openParquetFileReader(
 
 export const parquetPrefixFooterWindow = smallParquetRangeBytes;
 
-async function openLeadingParquet(
-  ranges: BufferRangeFile,
-  window: number,
-  signal?: AbortSignal,
-  maxFooterBytes?: number,
-) {
-  const file = withRangeReadSignal(ranges, signal);
-  const entry = await readParquetFooter(
-    file, undefined, window, false, false, maxFooterBytes,
-  ).catch(
-    async (error: unknown) => {
-      signal?.throwIfAborted();
-      checkParquetHeader(await file.read(0, 4));
-      throw error;
-    },
-  );
-  return { entry, leading: parquetLeadingRange(ranges, signal) };
-}
-
-type LeadingParquet = Awaited<ReturnType<typeof openLeadingParquet>>;
-
 export async function openParquetPrefixRows(
-  ranges: BufferRangeFile, schema: Schema, prefix: number,
+  ranges: BufferRangeFile,
+  schema: Schema,
+  prefix: number,
+  projection: Pick<ParquetReadProjection, 'nameMapping'> = {},
 ): Promise<
   Row[] | AsyncGenerator<RowBatch, void, unknown>
 > {
@@ -381,18 +369,18 @@ export async function openParquetPrefixRows(
   const { readFlatParquetPrefix } = await import('./scan/flat-prefix.js');
   const rows = await readFlatParquetPrefix(
     leading.file, entry.start, entry.metadata, schema, prefix, leading.signal,
-    entry.suffixOffset, entry.suffix,
+    entry.suffixOffset, entry.suffix, projection.nameMapping,
   );
   if (rows) {
     await leading.ensure();
     return rows;
   }
   return decodeOpenedLeadingParquet(
-    opened, schema, { parquetFilePrefix: prefix }, true,
+    opened, schema, { ...projection, parquetFilePrefix: prefix }, true,
   );
 }
 
-async function* decodeOpenedLeadingParquet(
+export async function* decodeOpenedLeadingParquet(
   { leading, entry }: LeadingParquet,
   schema: Schema,
   options: ParquetReadProjection,
@@ -440,6 +428,38 @@ export async function* decodeParquetFileBatches(
   options.parquetReadSignal?.throwIfAborted();
   const demand = options[readAheadDemand];
   const file = withRangeReadSignal(ranges, options.parquetReadSignal);
+  const limits = options.readLimits;
+  const flatCaptureLimits = !limits ||
+    Object.keys(limits).every((key) => key === 'readAheadBufferBytes');
+  if (
+    ranges.size <= flatParquetFileBytes &&
+    schema.fields.length >= 3 &&
+    flatCaptureLimits && !options.parquetPruning &&
+    !demand?.decodeOnDemand &&
+    canReadFlatCapture(schema, options)
+  ) {
+    const budget = options[readAheadBufferBudget];
+    const release = budget?.tryReserve(ranges.size);
+    if (budget ? release : !limits?.readAheadBufferBytes) {
+      try {
+        const captured = await file.read(0, ranges.size);
+        const entry = await readParquetFooter(file, captured);
+        await demand?.wait();
+        const batch = await readFlatCapture(
+          captured, entry.metadata, schema, options, entry.start,
+          options.parquetReadSignal,
+        );
+        if (batch) {
+          yield batch;
+          return;
+        }
+        yield* decodeParquetBatches(captured, schema, options);
+        return;
+      } finally {
+        release?.();
+      }
+    }
+  }
   if (demand?.decodeOnDemand && ranges.size <= smallParquetRangeBytes) {
     const bytes = await file.read(0, ranges.size);
     await demand.wait();
@@ -448,45 +468,12 @@ export async function* decodeParquetFileBatches(
   }
   const { window, mergeLeading } = parquetFooterOpening(ranges.size, options);
   if (mergeLeading) {
-    const opening = openLeadingParquet(
-      ranges, window, options.parquetReadSignal,
-      options.readLimits?.parquetFooterBytes,
-    );
-    if (
-      ranges.size <= flatParquetFileBytes && schema.fields.length <= 4 &&
-      canReadFlatCapture(schema, options) &&
-      !hasParquetPageLimits(options.readLimits)
-    ) {
-      const [
-        { entry, leading }, { readProjectedFlatParquet },
-      ] = await Promise.all([
-        opening, yieldToIO().then(() => import('./scan/captured-flat.js')),
-      ]);
-      const source = parquetRangeCache(
-        leading.file, entry.suffixOffset, entry.suffix,
-      );
-      let batch: RowBatch | undefined;
-      try {
-        batch = await readProjectedFlatParquet(
-          source, entry.metadata, schema, options, entry.start, leading.signal,
-        );
-      } catch (error) {
-        await leading.ensure();
-        throw error;
-      }
-      if (batch) {
-        await leading.ensure();
-        yield batch;
-        return;
-      }
-      yield* decodeOpenedLeadingParquet(
-        { entry, leading }, schema, options, bufferSmallGroups,
-      );
-      return;
-    }
-    const readBatches = loadBatchReader(true);
-    yield* decodeOpenedLeadingParquet(
-      await opening, schema, options, bufferSmallGroups, await readBatches,
+    yield* decodeMergedLeadingParquet(
+      ranges,
+      schema,
+      options,
+      bufferSmallGroups,
+      window,
     );
     return;
   }

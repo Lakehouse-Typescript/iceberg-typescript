@@ -5,6 +5,7 @@ import type { ContentFile } from '../../../manifests/index.js';
 import type { Predicate } from '../../../predicate/index.js';
 import type { RestLoadOptions, StorageCredential } from '../types.js';
 import type {
+  ArrowStringEncoding,
   ScanBatchOptions,
   ScanFilter,
   ScanOptions,
@@ -34,7 +35,9 @@ export type RestCountRowsOptions<TRow extends object = Row> = Omit<
 >;
 
 export interface RestBatchScanOptions<TRow extends object = Row>
-  extends RestScanOptions<TRow>, ScanBatchOptions {}
+  extends RestScanOptions<TRow>, ScanBatchOptions {
+  arrowStringEncoding?: ArrowStringEncoding;
+}
 
 export interface RestIncrementalAppendOptions<TRow extends object = Row>
   extends IncrementalAppendScanOptions<TRow>, RestPlanningOptions {

@@ -7,6 +7,7 @@ import {
   Bool,
   DateDay,
   Decimal,
+  Dictionary,
   FixedSizeBinary,
   Float32,
   Float64,
@@ -19,6 +20,7 @@ import {
   TimeMicrosecond,
   TimestampMicrosecond,
   TimestampNanosecond,
+  Uint32,
   Utf8,
 } from 'apache-arrow/type';
 import type { DataType, TypeMap } from 'apache-arrow/type';
@@ -238,9 +240,24 @@ export function scanArrowLayout(
         schema.fields.filter((field) => !isLineageMetadataId(field.id)),
       ).filter((field) => !projection.some((item) => item.id === field.id))
     : [];
+  let dictionaryId = 0;
   const fields = (
     additional.length ? [...projection, ...additional] : projection
-  ).map((field) => arrowField(field, true));
+  ).map((field) => {
+    const output = arrowField(field, true);
+    if (
+      options.arrowStringEncoding !== 'utf8' &&
+      field.type === 'string'
+    ) {
+      return new Field(
+        output.name,
+        new Dictionary(new Utf8(), new Uint32(), dictionaryId++, false),
+        output.nullable,
+        output.metadata,
+      ) as Field<ArrowValueType>;
+    }
+    return output;
+  });
   const metadata = new Map([
     ['iceberg.schema-id', String(schema['schema-id'])],
   ]);

@@ -1,9 +1,17 @@
 import { Data, makeData } from 'apache-arrow/data';
 import type { Field } from 'apache-arrow/schema';
-import { Int32, Int64, List, Struct, Utf8 } from 'apache-arrow/type';
+import {
+  Dictionary, Int32, Int64, List, Struct, Utf8,
+} from 'apache-arrow/type';
+import { Vector } from 'apache-arrow/vector';
 import { IcebergError } from '../errors.js';
 import { asLong, isArray } from '../metadata/values.js';
-import { copyUtf8Spans, packUtf8, validity } from '../rows/packed-utf8.js';
+import {
+  copyUtf8Spans,
+  deferredUtf8Backing,
+  packUtf8,
+  validity,
+} from '../rows/packed-utf8.js';
 import { clearBit, validBitmap } from '../rows/validity-bitmap.js';
 import type { Utf8Span } from '../rows/packed-utf8.js';
 import type { NativeColumnPart } from '../rows/batches.js';
@@ -19,7 +27,7 @@ import { arrowScalarData } from './scalars.js';
 import type { ArrowValueType } from './schema.js';
 
 function arrowUtf8Parts(
-  type: Utf8,
+  type: Utf8 | Dictionary,
   parts: readonly NativeColumnPart[],
   length: number,
   name: string,
@@ -47,7 +55,118 @@ function arrowUtf8Parts(
     }
     spans.push({ packed: packUtf8(part, name), start: 0, end: part.length });
   }
+  if (type instanceof Dictionary) {
+    return arrowUtf8Dictionary(type, spans, length);
+  }
   return makeData({ type, ...copyUtf8Spans(spans, length) });
+}
+
+function copyPackedUtf8(packed: ReturnType<typeof copyUtf8Spans>) {
+  return {
+    length: packed.length,
+    nullCount: packed.nullCount,
+    valueOffsets: new Int32Array(packed.valueOffsets),
+    data: new Uint8Array(packed.data),
+    ...(packed.nullBitmap && {
+      nullBitmap: new Uint8Array(packed.nullBitmap),
+    }),
+  };
+}
+
+function dictionaryData(
+  type: Dictionary,
+  dictionary: ReturnType<typeof copyUtf8Spans>,
+  indexes: Uint32Array,
+  nullCount: number,
+  nullBitmap?: Uint8Array,
+): Data<ArrowValueType> {
+  const values = new Vector([
+    makeData({ type: new Utf8(), ...copyPackedUtf8(dictionary) }),
+  ]);
+  return new Data(
+    type,
+    0,
+    indexes.length,
+    nullCount,
+    [undefined, indexes, nullBitmap ?? new Uint8Array(0)],
+    [],
+    values,
+  ) as Data<ArrowValueType>;
+}
+
+function encodePackedUtf8Dictionary(
+  type: Dictionary,
+  packed: ReturnType<typeof copyUtf8Spans>,
+): Data<ArrowValueType> {
+  const bytes = Buffer.from(
+    packed.data.buffer, packed.data.byteOffset, packed.data.byteLength,
+  );
+  const values: string[] = [];
+  const entries = new Map<string, number>();
+  const indexes = new Uint32Array(packed.length);
+  for (let row = 0; row < packed.length; row++) {
+    if (
+      packed.nullBitmap &&
+      !((packed.nullBitmap[row >>> 3] ?? 0) & (1 << (row & 7)))
+    ) {
+      continue;
+    }
+    const value = bytes.toString(
+      'utf8', packed.valueOffsets[row], packed.valueOffsets[row + 1],
+    );
+    let index = entries.get(value);
+    if (index === undefined) {
+      index = values.length;
+      entries.set(value, index);
+      values.push(value);
+    }
+    indexes[row] = index;
+  }
+  const dictionary = packUtf8(values, 'Arrow string dictionary');
+  return dictionaryData(
+    type,
+    dictionary,
+    indexes,
+    packed.nullCount,
+    packed.nullBitmap && new Uint8Array(packed.nullBitmap),
+  );
+}
+
+function arrowUtf8Dictionary(
+  type: Dictionary,
+  spans: readonly Utf8Span[],
+  length: number,
+): Data<ArrowValueType> {
+  const span = spans.length === 1 ? spans[0] : undefined;
+  if (
+    span && span.start === 0 && span.end === length &&
+    span.packed.length === length
+  ) {
+    const backing = deferredUtf8Backing(span.packed);
+    if (backing) {
+      const { packed } = span;
+      const indexes = new Uint32Array(length);
+      if (packed.nullBitmap) {
+        let source = 0;
+        const bitmap = packed.nullBitmap;
+        for (let row = 0; row < length; row++) {
+          const valid = ((bitmap[row >>> 3] ?? 0) >>> (row & 7)) & 1;
+          indexes[row] = (backing.indexes[source] ?? 0) * valid;
+          source += valid;
+        }
+      } else {
+        indexes.set(backing.indexes);
+      }
+      return dictionaryData(
+        type,
+        backing.dictionary,
+        indexes,
+        packed.nullCount,
+        packed.nullBitmap && new Uint8Array(packed.nullBitmap),
+      );
+    }
+  }
+  return encodePackedUtf8Dictionary(type, copyUtf8Spans(spans, length));
 }
 
 function arrowLongParts(
@@ -96,6 +215,9 @@ function arrowParts(
   if (type instanceof Utf8) {
     return arrowUtf8Parts(type, parts, length, name);
   }
+  if (type instanceof Dictionary && type.dictionary instanceof Utf8) {
+    return arrowUtf8Parts(type, parts, length, name);
+  }
   if (type instanceof Int32) {
     return arrowIntParts(type, parts, length, name);
   }
@@ -131,6 +253,9 @@ export function arrowData(
     return arrowIntData(field, values);
   }
   if ('spans' in values) {
+    if (type instanceof Dictionary && type.dictionary instanceof Utf8) {
+      return arrowUtf8Dictionary(type, values.spans, values.length);
+    }
     if (!(type instanceof Utf8)) {
       throw new IcebergError(
         'CORRUPT_DATA',
@@ -150,6 +275,13 @@ export function arrowData(
   }
   if (type instanceof Utf8) {
     return makeData({ type, ...packUtf8(values, name) });
+  }
+  if (type instanceof Dictionary && type.dictionary instanceof Utf8) {
+    const packed = packUtf8(values, name);
+    return encodePackedUtf8Dictionary(
+      type,
+      packed as ReturnType<typeof copyUtf8Spans>,
+    );
   }
   const shape = validity(values);
   const data = arrowScalarData(field, values, shape)

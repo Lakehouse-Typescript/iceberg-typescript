@@ -40,6 +40,7 @@ export type {
   PlannedFile,
 } from './planning.js';
 export type {
+  ArrowStringEncoding,
   ColumnScanOptions,
   CountRowsOptions,
   RowBatchScanOptions,

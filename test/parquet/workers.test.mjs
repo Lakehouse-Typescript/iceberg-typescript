@@ -2,6 +2,7 @@ import { scanArrow } from 'iceberg-typescript/arrow';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -68,7 +69,9 @@ test(
     const rows = Array.from({ length: 20_011 }, (_, id) => ({
       id,
       score: id % 9 ? 30 - (id % 68) : null,
-      label: id % 7 ? 'λ-' + (id % 130) : null,
+      label: id % 7
+        ? 'λ-' + createHash('sha256').update(String(id)).digest('hex')
+        : null,
     }));
     let written = await LocalTable.create(directory, schema, {
       properties: {
@@ -130,7 +133,12 @@ test(
       Worker.prototype.unref = unref;
     });
     const scan = (options) =>
-      Array.fromAsync(scanArrow(table, { batchSize: 719, ...options }));
+      Array.fromAsync(scanArrow(table, {
+        batchSize: 719,
+        fileConcurrency: 2,
+        arrowStringEncoding: 'utf8',
+        ...options,
+      }));
     const values = (batches) =>
       batches.flatMap((batch) =>
         Array.from(batch.getChild('id'), (id, i) => ({

@@ -292,7 +292,10 @@ test(
         await initial.describeDataFile(path),
       ]);
       for (const batchSize of [256, 259, 256]) {
-        const batches = await Array.fromAsync(scanArrow(table, { batchSize }));
+        const batches = await Array.fromAsync(scanArrow(table, {
+          batchSize,
+          arrowStringEncoding: 'utf8',
+        }));
         assert.deepEqual(
           batches.flatMap((batch) => Array.from(batch.getChild('text'))),
           indexes.map((index) =>

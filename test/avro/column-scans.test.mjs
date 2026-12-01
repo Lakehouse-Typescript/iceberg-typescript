@@ -79,7 +79,11 @@ test(
     }));
     const created = await LocalTable.create(directory, { ...schema, fields });
     const table = await created.append(rows, { format: 'avro' });
-    const options = { batchSize: 97, columns: ['rank', 'text', 'id'] };
+    const options = {
+      batchSize: 97,
+      columns: ['rank', 'text', 'id'],
+      arrowStringEncoding: 'utf8',
+    };
     for (let scan = 0; scan < 3; scan++) {
       const batches = await Array.fromAsync(scanArrow(table, options));
       assert.deepEqual(

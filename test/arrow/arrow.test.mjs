@@ -333,7 +333,10 @@ test(
       const table = await created.append(rows);
       for (let pass = 0; pass < 2; pass++) {
         const batches = await Array.fromAsync(
-          scanArrow(table, { batchSize: 4 }),
+          scanArrow(table, {
+            batchSize: 4,
+            arrowStringEncoding: 'utf8',
+          }),
         );
         assert.deepEqual(
           batches.flatMap((batch) => strings(batch.getChild('label'))),

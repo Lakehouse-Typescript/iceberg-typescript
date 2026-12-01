@@ -264,7 +264,10 @@ test(
     ).append(rows);
     for (let pass = 0; pass < 3; pass++) {
       const batches = await Array.fromAsync(
-        scanArrow(table, { batchSize: 65 }),
+        scanArrow(table, {
+          batchSize: 65,
+          arrowStringEncoding: 'utf8',
+        }),
       );
       assert.deepEqual(
         batches.flatMap((batch) => Array.from(batch.getChild('text'))),

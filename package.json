@@ -1,6 +1,6 @@
 {
   "name": "iceberg-typescript",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Iceberg on Node, Bun, Deno, browsers & Cloudflare Workers",
   "bin": {
     "iceberg-ts": "./dist/cli.js",
@@ -80,6 +80,13 @@
       "worker": "./dist/web/rest.js",
       "browser": "./dist/web/rest.js",
       "default": "./dist/entrypoints/rest.js"
+    },
+    "./server": {
+      "types": "./dist/entrypoints/server.d.ts",
+      "workerd": null,
+      "worker": null,
+      "browser": null,
+      "default": "./dist/entrypoints/server.js"
     },
     "./sql": {
       "types": "./dist/entrypoints/sql.d.ts",
@@ -234,5 +241,14 @@
     "terser": "5.44.1",
     "typedoc": "0.28.20",
     "typescript": "5.9.3"
+  },
+  "overrides": {
+    "typedoc": {
+      "minimatch": "11.0.10"
+    },
+    "miniflare": {
+      "sharp": "0.35.6",
+      "undici": "7.30.1"
+    }
   }
 }

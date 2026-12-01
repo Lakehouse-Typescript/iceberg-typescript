@@ -42,6 +42,8 @@ struct Case {
     verify: bool,
     #[serde(default)]
     consume_plan_metrics: bool,
+    #[serde(default)]
+    count_rows_only: bool,
 }
 
 #[derive(Deserialize)]
@@ -299,10 +301,12 @@ async fn main() -> Result<()> {
                     .as_any()
                     .downcast_ref::<arrow_array::Int32Array>()
                     .context("expected int IDs")?;
-                current_sum += ids.values()[..count]
-                    .iter()
-                    .map(|&value| i64::from(value))
-                    .sum::<i64>();
+                if !case.count_rows_only || case.verify {
+                    current_sum += ids.values()[..count]
+                        .iter()
+                        .map(|&value| i64::from(value))
+                        .sum::<i64>();
+                }
                 if let Some(columns) = &verify_columns {
                     ensure!(batch.schema().fields().iter().map(|f| f.name())
                         .eq(columns));

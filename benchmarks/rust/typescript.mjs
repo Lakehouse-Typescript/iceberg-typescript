@@ -147,6 +147,7 @@ for (let round = 0; round < (job.repetitions ?? 1); round++) {
     const settings = {
       ...options, columns: job.columns, limit: job.limit,
       batchSize: job.batchSize ?? 16_384, fileConcurrency: job.concurrency,
+      arrowStringEncoding: job.arrowStringEncoding,
     };
     const batches = arrow.scanArrow(table, settings);
     for await (const batch of batches) {
@@ -158,8 +159,10 @@ for (let round = 0; round < (job.repetitions ?? 1); round++) {
       rows += batch.numRows;
       const ids = batch.getChildAt(0).data[0]?.values;
       assert(ids instanceof Int32Array && ids.length === batch.numRows);
-      for (const value of ids) {
-        sum += value;
+      if (!job.countRowsOnly || job.verify) {
+        for (const value of ids) {
+          sum += value;
+        }
       }
       if (fingerprint) {
         for (let index = 0; index < fingerprint.length; index++) {

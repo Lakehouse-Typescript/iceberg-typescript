@@ -108,15 +108,27 @@ export function createBench(ours, peer, compressors, Buffer) {
     const limit = workload.rows ?? fixture.rowCount;
     const codec = fixture.codec === 'snappy' || fixture.codec === 'none'
       ? undefined : compressors;
+    const rangeFile = () => {
+      const range = createRange(url, size);
+      const file = { size, async read(start, length, signal) {
+        return Buffer.from(await range.slice(start, start + length, signal));
+      } };
+      return { file, range };
+    };
     const readOurs = async () => {
       if (array) {
         return { rows: await ours.decodeParquet(array, schema, options) };
       }
-      const range = createRange(url, size);
+      const { file, range } = rangeFile();
+      const rows = await ours.decodeParquetFileRows(file, schema, {
+        ...options,
+        limit,
+      });
+      return { rows, ...range.metrics() };
+    };
+    const readStream = async () => {
+      const { file, range } = rangeFile();
       const rows = [];
-      const file = { size, async read(start, length, signal) {
-        return Buffer.from(await range.slice(start, start + length, signal));
-      } };
       const iterator = ours.decodeParquetFile(file, schema, {
         ...options,
         limit,
@@ -143,9 +155,14 @@ export function createBench(ours, peer, compressors, Buffer) {
       const a = await readOurs();
       const b = await readPeer();
       compareRows(a.rows, b.rows, workload.id, limit);
+      if (workload.rangeRead) {
+        const stream = await readStream();
+        compareRows(stream.rows, b.rows, workload.id + ' stream', limit);
+      }
     }
     const reads = [readOurs, readPeer];
-    const stats = [[], []];
+    if (workload.rangeRead) {reads.push(readStream);}
+    const stats = reads.map(() => []);
     for (let trial = -warmups; trial < samples; trial++) {
       for (let i = 0; i < reads.length; i++) {
         const side = (Math.abs(trial) + i) % reads.length;
@@ -157,11 +174,15 @@ export function createBench(ours, peer, compressors, Buffer) {
         if (trial >= 0) {stats[side].push({ elapsed, ...transferred });}
       }
     }
-    return {
+    const result = {
       id: workload.id,
       rows: limit,
       ours: summarize(stats[0], workload.rangeRead),
       hyparquet: summarize(stats[1], workload.rangeRead),
     };
+    if (workload.rangeRead) {
+      result.streaming = summarize(stats[2], true);
+    }
+    return result;
   };
 }

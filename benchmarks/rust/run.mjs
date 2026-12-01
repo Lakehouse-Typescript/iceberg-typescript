@@ -25,6 +25,7 @@ const { values } = parseArgs({
     'require-wins': { type: 'boolean', default: false },
     'require-cold-wins': { type: 'boolean', default: false },
     'consume-plan-metrics': { type: 'boolean', default: false },
+    'count-rows-only': { type: 'boolean', default: false },
     'batch-size': { type: 'string' },
     samples: { type: 'string', default: '5' },
     cases: { type: 'string' },
@@ -154,6 +155,7 @@ async function sample(engine, job, origin, verify = false) {
     ...(batchSize !== undefined && { batchSize }),
     verify,
     consumePlanMetrics: values['consume-plan-metrics'],
+    countRowsOnly: values['count-rows-only'],
     ...(job.delay !== undefined && { origin }),
   }));
   const timeout = setTimeout(() => {
@@ -170,6 +172,9 @@ async function sample(engine, job, origin, verify = false) {
   assert.equal(code, 0, Buffer.concat(stderr).toString() || 'Sample timed out');
   const result = JSON.parse(Buffer.concat(stdout).toString());
   for (const [key, expected] of Object.entries(job.expected)) {
+    if (key === 'sum' && values['count-rows-only'] && !verify) {
+      continue;
+    }
     assert.equal(result[key], expected, `${engine} ${job.id} ${key}`);
   }
   const peakRssKiB = Number((await readFile(timeOutput, 'utf8')).trim());
@@ -266,6 +271,7 @@ const report = {
     ...(baselineEntry && { baselineTypeScript: baselineEntry }),
     rustBinary: binary,
     consumePlanMetrics: values['consume-plan-metrics'],
+    countRowsOnly: values['count-rows-only'],
   },
   workloads: [],
 };

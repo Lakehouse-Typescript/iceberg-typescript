@@ -161,9 +161,9 @@ Use SQLite or PostgreSQL to share JDBC table registrations with Java.
 ## Interoperability
 
 Choose a suite that matches your format, catalog, and storage to check Java
-compatibility. The Java suite exchanges tables with Apache Iceberg Java 1.12.0.
+compatibility. The Java suite exchanges tables with Iceberg Java 1.12.0.
 It checks metadata, data files, row deletes, schema changes, encryption, and
-selected catalog operations. Apache Iceberg Verification fixtures check
+selected catalog operations. Iceberg Verification fixtures check
 snapshots, types, and transforms.
 [Verification commands]
 
@@ -267,7 +267,7 @@ filesystem scheme and authority.
 
 - **Java 1.12.0** exchanges the preview layout, including Avro manifest lists,
   plaintext Parquet manifests, and Puffin deletion vectors.
-- **[Apache Java revision `cfc80db`][Native v4 Java]** exchanges native root
+- **[Iceberg Java revision `cfc80db`][Native v4 Java]** exchanges native root
   and leaf manifests, Parquet rows, and colocated deletion vectors in both
   directions. For an upgrade with inherited data manifests only, commit a
   native v4 snapshot and then run

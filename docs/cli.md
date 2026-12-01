@@ -166,7 +166,14 @@ and merge keys. Commands that accept options can also use
 transforms, and other runtime callbacks.
 
 Use `transaction TABLE --input steps.json` to publish ordered operations in
-one commit. Each step names a transaction method and its arguments.
+one commit. Each step names a supported transaction method, and its `args`
+array supplies that method's positional arguments. Supported methods are
+`append`, `appendFiles`, `appendManifests`, `replacePartitions`, `deleteWhere`,
+`deletePositions`, `deleteEqual`, `updateWhere`, `mergeInto`, `overwriteFiles`,
+`rowDelta`, `rewriteFiles`, `removeFiles`, `removeDanglingDeletes`,
+`updateSchema`, `updateProperties`, `updatePartitionSpec`, `updateSortOrder`,
+`upgrade`, `compact`, `rewritePositionDeleteFiles`, `rewriteManifests`, and
+`convertEqualityDeletes`.
 
 ```json
 [

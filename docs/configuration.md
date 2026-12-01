@@ -127,8 +127,8 @@ Pass `warehouse` if your server expects a warehouse identifier. Pass `token`
 for bearer authentication, or set `oauth2` with `tokenUrl`, `clientId`, and
 `clientSecret` for a managed session. You can also use OAuth2 token exchange.
 
-Use the [REST catalog quickstarts](rest-catalogs.md) for Apache Polaris,
-Project Nessie, Apache Gravitino, and Lakekeeper.
+Use the [REST catalog quickstarts](rest-catalogs.md) for Polaris, Project
+Nessie, Gravitino, and Lakekeeper.
 For managed catalogs, use the [cloud quickstarts](cloud-catalogs.md).
 
 Use `connectGlueCatalog()` from `iceberg-typescript/glue` for an AWS Glue

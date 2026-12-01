@@ -170,7 +170,7 @@ Node.js, Bun, and Deno find the feature suites under the test directory.
   server build. [Browser test setup](#web-checks)
 - **`npm run test:verification`**. Reference tables, types, and transforms from
   the pinned
-  [Apache Iceberg Verification fixtures].
+  [Iceberg Verification fixtures].
   Set `ICEBERG_VERIFICATION_DIR` to use a local checkout.
 - **`npm run test:catalogs`**. REST scans and appends against Polaris,
   Lakekeeper, Nessie, and Gravitino.
@@ -186,7 +186,7 @@ Node.js, Bun, and Deno find the feature suites under the test directory.
 - **`npm run test:java`**. Check table exchange with Iceberg Java using Maven
   and JDK 17 or 21.
 - **`npm run build && bash scripts/test-native-v4.sh`**. Check native v4 table
-  exchange with a pinned Apache Iceberg Java revision using JDK 21. Pass a
+  exchange with a pinned Iceberg Java revision using JDK 21. Pass a
   checkout at the pinned revision to reuse it locally.
 
 Run `npm run lint:lines` to check the 80-character line limit in code, docs,
@@ -365,7 +365,7 @@ and requests purge during cleanup.
   `id BIGINT` column and enable Iceberg reads. The Delta case uses the seeded
   table for its read check.
 
-[Apache Iceberg Verification fixtures]:
+[Iceberg Verification fixtures]:
 https://github.com/apache/iceberg-verification/tree/583c0c1cc29e
 
 [Java 1.12.0 source tag]:

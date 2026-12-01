@@ -1,6 +1,6 @@
 # iceberg-typescript
 
-Read and write Apache Iceberg v1–v3 tables from TypeScript or JavaScript. You
+Read and write Iceberg v1–v3 tables from TypeScript or JavaScript. You
 can also opt in to use the pinned v4 draft. See the
 [feature guide](docs/feature-status.md) for coverage details.
 
@@ -122,9 +122,9 @@ see `benchmarks/README.md` in the source checkout.
 [API reference]: docs/development.md#api-reference
 [Configuration]: docs/configuration.md
 [Troubleshooting]: docs/api.md#troubleshoot-common-failures
-[Polaris]: docs/rest-catalogs.md#apache-polaris
+[Polaris]: docs/rest-catalogs.md#polaris
 [Nessie]: docs/rest-catalogs.md#project-nessie
-[Gravitino]: docs/rest-catalogs.md#apache-gravitino
+[Gravitino]: docs/rest-catalogs.md#gravitino
 [Lakekeeper]: docs/rest-catalogs.md#lakekeeper
 [AWS Glue]: docs/cloud-catalogs.md#aws-glue
 [Google BigLake]: docs/cloud-catalogs.md#google-biglake

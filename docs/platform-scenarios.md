@@ -138,7 +138,7 @@ Scenarios:
 ## Azure (Z1–Z5)
 
 Uses ADLS Gen2 directly through a local SQLite catalog. A REST catalog hosted
-on Azure is optional, for example Apache Polaris, Lakekeeper or another
+on Azure is optional, for example Polaris, Lakekeeper or another
 catalog that vends ADLS SAS tokens.
 
 - `ICEBERG_AZURE_TEST_ACCOUNT`. The storage account name. Opens the suite.
@@ -163,7 +163,7 @@ Scenarios:
 ## Emulated cloud scenarios
 
 `emulated.test.mjs` runs A1–A5, D1–D5 and G1–G5 without cloud accounts. An
-Apache Iceberg Java 1.12 REST catalog stands in for Glue, Unity Catalog and
+Iceberg Java 1.12 REST catalog stands in for Glue, Unity Catalog and
 BigLake. Iceberg Java makes the inserts, merge-on-read deletes, updates,
 schema changes and reads that Athena, Databricks SQL and BigQuery would make.
 A4 checks that a Glue-style federated warehouse negotiates its own catalog

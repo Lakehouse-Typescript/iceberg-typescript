@@ -122,6 +122,7 @@ function help(name?: string): string {
     '  --output text|json|ndjson  Select output format (default: text)',
     '                             --json selects JSON',
     '  --lossless                 Tag 64-bit integers in JSON and NDJSON',
+    '  -h, --help                 Show command help',
     '  --version                  Print the package version',
     '',
     'Commands',

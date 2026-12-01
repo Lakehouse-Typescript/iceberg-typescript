@@ -1,0 +1,350 @@
+import { IcebergError } from '../../errors.js';
+import type { Schema } from '../../metadata/types.js';
+import { validateSchema } from '../../metadata/schema.js';
+import type { ViewDefinition } from '../view.js';
+import type {
+  Namespace,
+  TableIdentifier,
+} from '../types.js';
+import { applyViewCommit } from '../rest/apply-view-commit.js';
+import type { ViewRequirement, ViewUpdate } from '../rest/view.js';
+import { catalogCreationProperties } from '../rest/transport/paths.js';
+import type { MetastoreViewResponse } from '../sql/types.js';
+import type { RestActionState, RestServerContext } from './types.js';
+import {
+  identifier,
+  jsonResponse,
+  locationString,
+  noContent,
+  page,
+  readJson,
+  record,
+  string,
+  stringMap,
+} from './rest-protocol.js';
+import { runIdempotentMutation } from './rest-idempotency.js';
+
+interface ViewResource {
+  namespace?: Namespace;
+  identifier?: TableIdentifier;
+}
+
+async function authorize(
+  context: RestServerContext,
+  request: Request,
+  actionState: RestActionState,
+  action: string,
+  resource: ViewResource = {},
+): Promise<void> {
+  actionState.value = action;
+  const result = await context.options.authorize?.({
+    request,
+    action,
+    ...resource,
+  });
+  if (result === false) {
+    throw new IcebergError('ACCESS_DENIED', 'Catalog access denied');
+  }
+}
+
+function response(
+  view: MetastoreViewResponse,
+): Response {
+  return jsonResponse({
+    metadata: view.metadata,
+    'metadata-location': locationString(view.metadataLocation),
+    config: {},
+  });
+}
+
+function stringArray(value: unknown, label: string): string[] {
+  if (!Array.isArray(value) || value.some((part) => typeof part !== 'string')) {
+    throw new IcebergError('INVALID_ARGUMENT', `Expected ${label}`);
+  }
+  return value as string[];
+}
+
+function viewDefinition(input: Record<string, unknown>): ViewDefinition {
+  const schema = record(input.schema, 'view schema') as unknown as Schema;
+  validateSchema(schema);
+  if (schema.type !== 'struct') {
+    throw new IcebergError('INVALID_ARGUMENT', 'View schema must be a struct');
+  }
+  const version = record(input['view-version'], 'view version');
+  if (!Array.isArray(version.representations)) {
+    throw new IcebergError(
+      'INVALID_ARGUMENT', 'Expected view representations',
+    );
+  }
+  const defaultCatalog = version['default-catalog'];
+  if (
+    defaultCatalog !== undefined &&
+    defaultCatalog !== null &&
+    typeof defaultCatalog !== 'string'
+  ) {
+    throw new IcebergError('INVALID_ARGUMENT', 'Expected default catalog');
+  }
+  return {
+    schema,
+    representations: version.representations as
+      ViewDefinition['representations'],
+    defaultNamespace: stringArray(
+      version['default-namespace'], 'default namespace',
+    ),
+    ...(defaultCatalog !== undefined && {
+      defaultCatalog: defaultCatalog as string | null,
+    }),
+    summary: version.summary === undefined
+      ? {}
+      : stringMap(version.summary, 'view summary'),
+    properties: input.properties === undefined
+      ? {}
+      : stringMap(input.properties, 'view properties'),
+    ...(input.location !== undefined && {
+      location: string(input.location, 'view location'),
+    }),
+  };
+}
+
+function viewRequirements(value: unknown): ViewRequirement[] {
+  if (!Array.isArray(value)) {
+    throw new IcebergError('INVALID_ARGUMENT', 'Expected view requirements');
+  }
+  return value.map((item) => {
+    const requirement = record(item, 'view requirement');
+    if (requirement.type !== 'assert-view-uuid') {
+      throw new IcebergError(
+        'UNSUPPORTED_FEATURE',
+        `Unsupported view requirement ${String(requirement.type)}`,
+      );
+    }
+    return {
+      type: 'assert-view-uuid',
+      uuid: string(requirement.uuid, 'view UUID'),
+    };
+  });
+}
+
+function viewUpdates(value: unknown): ViewUpdate[] {
+  if (!Array.isArray(value)) {
+    throw new IcebergError('INVALID_ARGUMENT', 'Expected view updates');
+  }
+  return value.map((item) => {
+    const update = record(item, 'view update');
+    switch (update.action) {
+      case 'assign-uuid':
+        return {
+          action: 'assign-uuid',
+          uuid: string(update.uuid, 'view UUID'),
+        };
+      case 'upgrade-format-version':
+        if (typeof update['format-version'] !== 'number') {
+          throw new IcebergError(
+            'INVALID_ARGUMENT', 'Expected view format version',
+          );
+        }
+        return {
+          action: 'upgrade-format-version',
+          'format-version': update['format-version'] as 1,
+        };
+      case 'add-schema':
+        return {
+          action: 'add-schema',
+          schema: record(update.schema, 'view schema') as unknown as Schema,
+        };
+      case 'set-location':
+        return {
+          action: 'set-location',
+          location: string(update.location, 'view location'),
+        };
+      case 'set-properties':
+        return {
+          action: 'set-properties',
+          updates: stringMap(update.updates, 'view property updates'),
+        };
+      case 'remove-properties':
+        return {
+          action: 'remove-properties',
+          removals: stringArray(update.removals, 'view property removals'),
+        };
+      case 'add-view-version':
+        return {
+          action: 'add-view-version',
+          'view-version': record(
+            update['view-version'], 'view version',
+          ) as unknown as Extract<
+            ViewUpdate,
+            { action: 'add-view-version' }
+          >['view-version'],
+        };
+      case 'set-current-view-version':
+        if (typeof update['view-version-id'] !== 'number') {
+          throw new IcebergError(
+            'INVALID_ARGUMENT', 'Expected view version ID',
+          );
+        }
+        return {
+          action: 'set-current-view-version',
+          'view-version-id': update['view-version-id'],
+        };
+      default:
+        throw new IcebergError(
+          'UNSUPPORTED_FEATURE',
+          `Unsupported view update ${String(update.action)}`,
+        );
+    }
+  });
+}
+
+export async function routeViewNamespace(
+  context: RestServerContext,
+  request: Request,
+  url: URL,
+  method: string,
+  namespace: Namespace,
+  segments: string[],
+  actionState: RestActionState,
+): Promise<Response> {
+  if (segments.length === 1) {
+    if (method === 'GET') {
+      await authorize(
+        context, request, actionState, 'view.list', { namespace },
+      );
+      const listed = await context.catalog.listViews(namespace);
+      const result = page(listed, url, context.pageSize);
+      return jsonResponse({
+        identifiers: result.values.map(({ namespace: ns, name }) => ({
+          namespace: ns,
+          name,
+        })),
+        ...(result.nextPageToken !== undefined && {
+          'next-page-token': result.nextPageToken,
+        }),
+      });
+    }
+    if (method === 'POST') {
+      const input = await readJson(request, context.maxRequestBytes);
+      const id = { namespace, name: string(input.name, 'view name') };
+      await authorize(context, request, actionState, 'view.create', {
+        namespace,
+        identifier: id,
+      });
+      return runIdempotentMutation(context, actionState, async () => {
+        await context.catalog.loadNamespace(namespace);
+        const definition = viewDefinition(input);
+        definition.properties = catalogCreationProperties(
+          context.defaults,
+          'view',
+          definition.properties ?? {},
+        );
+        return response(await context.catalog.createView(id, definition));
+      });
+    }
+    throw new IcebergError('CATALOG_NOT_FOUND', 'No REST endpoint');
+  }
+
+  if (segments.length !== 2 || !segments[1]) {
+    throw new IcebergError('CATALOG_NOT_FOUND', 'No REST endpoint');
+  }
+  const id = { namespace, name: segments[1] };
+  if (method === 'HEAD') {
+    await authorize(context, request, actionState, 'view.read', {
+      namespace,
+      identifier: id,
+    });
+    await context.catalog.loadView(id);
+    return noContent();
+  }
+  if (method === 'GET') {
+    await authorize(context, request, actionState, 'view.read', {
+      namespace,
+      identifier: id,
+    });
+    return response(await context.catalog.loadView(id));
+  }
+  if (method === 'POST') {
+    await authorize(context, request, actionState, 'view.commit', {
+      namespace,
+      identifier: id,
+    });
+    return runIdempotentMutation(context, actionState, async () => {
+      const input = await readJson(request, context.maxRequestBytes);
+      const requirements = viewRequirements(input.requirements);
+      const updates = viewUpdates(input.updates);
+      const base = await context.catalog.loadView(id);
+      const metadata = applyViewCommit(base.metadata, requirements, updates);
+      if (metadata === base.metadata) {
+        return response(base);
+      }
+      request.signal.throwIfAborted();
+      const committed = await context.catalog.commitViewMetadata({
+        identifier: id,
+        expectedMetadataLocation: locationString(base.metadataLocation),
+        metadata,
+      });
+      return response(committed);
+    });
+  }
+  if (method === 'DELETE') {
+    await authorize(context, request, actionState, 'view.drop', {
+      namespace,
+      identifier: id,
+    });
+    return runIdempotentMutation(context, actionState, async () => {
+      if (!(await context.catalog.dropView(id))) {
+        throw new IcebergError('CATALOG_NOT_FOUND', 'No such catalog view');
+      }
+      return noContent();
+    });
+  }
+  throw new IcebergError('CATALOG_NOT_FOUND', 'No REST endpoint');
+}
+
+export async function registerView(
+  context: RestServerContext,
+  request: Request,
+  namespace: Namespace,
+  actionState: RestActionState,
+): Promise<Response> {
+  const input = await readJson(request, context.maxRequestBytes);
+  const id = { namespace, name: string(input.name, 'view name') };
+  await authorize(context, request, actionState, 'view.create', {
+    namespace,
+    identifier: id,
+  });
+  return runIdempotentMutation(context, actionState, async () => {
+    await context.catalog.loadNamespace(namespace);
+    const metadataLocation = string(
+      input['metadata-location'], 'metadata location',
+    );
+    return response(await context.catalog.registerView(id, metadataLocation));
+  });
+}
+
+export async function renameView(
+  context: RestServerContext,
+  request: Request,
+  actionState: RestActionState,
+): Promise<Response> {
+  const input = await readJson(request, context.maxRequestBytes);
+  const from = identifier(input.source, context.separator);
+  const to = identifier(input.destination, context.separator);
+  await authorize(context, request, actionState, 'view.rename', {
+    namespace: from.namespace,
+    identifier: from,
+  });
+  if (
+    from.name !== to.name ||
+    from.namespace.length !== to.namespace.length ||
+    from.namespace.some((part, index) => part !== to.namespace[index])
+  ) {
+    await authorize(context, request, actionState, 'view.rename', {
+      namespace: to.namespace,
+      identifier: to,
+    });
+  }
+  return runIdempotentMutation(context, actionState, async () => {
+    await context.catalog.renameView(from, to);
+    return noContent();
+  });
+}

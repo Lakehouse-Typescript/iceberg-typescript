@@ -469,6 +469,13 @@ export function applyTableCommit(
   updates: readonly TableUpdate[],
 ): TableMetadata {
   validateTableCommitRequirements(base, requirements);
+  return applyTableCommitUpdates(base, updates);
+}
+
+export function applyTableCommitUpdates(
+  base: TableMetadata,
+  updates: readonly TableUpdate[],
+): TableMetadata {
   const candidate = structuredClone(base);
   let metadata = candidate;
   const context: CommitUpdateContext = {

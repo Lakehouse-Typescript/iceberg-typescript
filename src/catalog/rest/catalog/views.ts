@@ -149,7 +149,13 @@ export abstract class CatalogViews extends CatalogPublication {
     const { planViewReplacement } = await import('../view.js');
     const plan = planViewReplacement(identifier, base.metadata, settings);
     signal?.throwIfAborted();
-    return this.updateView(identifier, base, plan.updates, plan.matches);
+    return this.updateView(
+      identifier,
+      base,
+      plan.updates,
+      plan.matches,
+      signal,
+    );
   }
 
   async rollbackView(
@@ -176,6 +182,7 @@ export abstract class CatalogViews extends CatalogPublication {
             },
           ],
       matches,
+      signal,
     );
   }
 
@@ -184,6 +191,7 @@ export abstract class CatalogViews extends CatalogPublication {
     base: RestViewResponse,
     updates: ViewUpdate[],
     matches: (metadata: ViewMetadata) => boolean,
+    signal?: AbortSignal,
   ): Promise<RestViewResponse> {
     if (!updates.length) {
       return base;
@@ -199,11 +207,12 @@ export abstract class CatalogViews extends CatalogPublication {
         this.writeView(
           this.view(id),
           change,
-          { authConfig: base.config },
+          { authConfig: base.config, signal },
           uuid,
         ),
       {
         policy: commitStatusPolicy(base.metadata),
+        signal,
         refresh: (signal) => this.loadView(id, { expectedUuid: uuid, signal }),
         matches: (result) => matches(result.metadata),
         message: 'REST catalog did not confirm the requested view version',

@@ -65,31 +65,52 @@ export function parseRemoteSigningConfig(
   };
 }
 
+export function parseStorageSignRequest(
+  value: unknown,
+): RestStorageSignRequest {
+  const request = object(value, 'remote signing request');
+  const method = string(request.method, 'storage signing method');
+  if (!methods.includes(method as StorageSignMethod)) {
+    throw new IcebergError(
+      'INVALID_ARGUMENT', 'Unsupported storage signing method',
+    );
+  }
+  return {
+    uri: storageUri(request.uri),
+    region: string(request.region, 'storage signing region'),
+    method: method as StorageSignMethod,
+    headers: headerMap(request.headers),
+    ...(request.properties !== undefined && {
+      properties: properties(request.properties),
+    }),
+    ...(request.provider !== undefined && {
+      provider: string(request.provider, 'storage signing provider'),
+    }),
+    ...(request.body !== undefined && {
+      body: string(request.body, 'storage signing body'),
+    }),
+  };
+}
+
 export function storageSignBody(
   request: RestStorageSignRequest,
   config?: RestRemoteSigningConfig,
 ): RestStorageSignRequest {
-  if (!methods.includes(request.method)) {
-    throw new IcebergError(
-      'UNSUPPORTED_FEATURE',
-      'Unsupported storage signing method',
-    );
-  }
-  const options = { ...properties(request.properties), ...config?.properties };
-  const body =
-    request.body === undefined
-      ? undefined
-      : string(request.body, 'storage signing body');
+  const normalized = parseStorageSignRequest(request);
+  const options = {
+    ...properties(normalized.properties),
+    ...config?.properties,
+  };
   return {
-    uri: storageUri(request.uri),
-    region: string(request.region, 'storage signing region'),
-    method: request.method,
-    headers: headerMap(request.headers),
+    uri: normalized.uri,
+    region: normalized.region,
+    method: normalized.method,
+    headers: normalized.headers,
     ...(Object.keys(options).length > 0 && { properties: options }),
-    ...(request.provider !== undefined && {
-      provider: string(request.provider, 'storage signing provider'),
+    ...(normalized.provider !== undefined && {
+      provider: normalized.provider,
     }),
-    ...(body && { body }),
+    ...(normalized.body !== undefined && { body: normalized.body }),
   };
 }
 

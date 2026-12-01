@@ -13,11 +13,12 @@ storage that works with the S3 API.
 On this page
 
 - [Start your script](#start-your-script)
-- [Apache Polaris](#apache-polaris)
+- [Polaris](#polaris)
 - [Project Nessie](#project-nessie)
-- [Apache Gravitino](#apache-gravitino)
+- [Gravitino](#gravitino)
 - [Lakekeeper](#lakekeeper)
 - [List and scan](#list-and-scan)
+- [Run a REST catalog](#run-a-rest-catalog)
 
 ## Start your script
 
@@ -41,7 +42,7 @@ For custom S3 storage, set `ICEBERG_S3_ENDPOINT` to the endpoint advertised by
 the catalog and reachable from your app. Set `ICEBERG_S3_REGION` if your
 deployment needs a region override.
 
-## Apache Polaris
+## Polaris
 
 Use the endpoint ending in `/api/catalog` and the Polaris catalog name as the
 warehouse. The example uses a realm-scoped service principal and requests
@@ -88,7 +89,7 @@ Set `ICEBERG_TOKEN` when your Nessie service authenticates with a bearer
 token. Choose `vended-credentials` if your warehouse supplies S3 session
 credentials. [Nessie REST setup]
 
-## Apache Gravitino
+## Gravitino
 
 Use the Gravitino Iceberg REST service URL ending in `/iceberg` and set
 `ICEBERG_WAREHOUSE` to the Gravitino Iceberg catalog name. The client uses the
@@ -164,6 +165,50 @@ for await (const row of catalog.scan(id, { limit: 5 })) {
 To write to a test table with a `long` column named `id`, use
 `await catalog.append(id, [{ id: 1n }])` with an identity that has write access.
 Run the script again to see the committed row. [Table API guide]
+
+## Run a REST catalog
+
+Use `iceberg-typescript/server` to expose a catalog through the Iceberg REST
+API. The handler accepts an `IcebergRestServerCatalog` and an authorization
+callback, with optional storage credential vending.
+
+```ts
+import { createIcebergRestHandler } from 'iceberg-typescript/server';
+
+const handler = createIcebergRestHandler(catalog, {
+  authorize: authorizeCatalogRequest,
+  loadStorageCredentials,
+  signStorageRequest: signObjectStorageRequest,
+  idempotency: {
+    store: idempotencyStore,
+    keyLifetime: 'PT30M',
+    scope: 'analytics-warehouse',
+  },
+});
+```
+
+Function metadata is available through the Iceberg REST list and load
+endpoints. Function listings support `pageSize` and `pageToken`, and loads
+return the function metadata with its metadata location.
+
+Provide `signStorageRequest` to enable table-scoped remote storage signing.
+The callback receives the table location and request details so it can limit
+signatures to that table's files. The server advertises the sign endpoint and
+enables remote signing in catalog defaults when no explicit value is supplied.
+
+The idempotency store implements `IcebergRestIdempotencyStore`. Its `run`
+method atomically executes a mutation once, then replays its response for the
+same key and request fingerprint. It rejects a key paired with different
+request content using `IdempotencyKeyReused`, retains successful and
+deterministic client-error responses for at least the advertised lifetime,
+and leaves transient and server errors retryable. Authorization runs on every
+request before the store can replay a response.
+
+When the store is configured, `GET /v1/config` includes
+`idempotency-key-lifetime`, so compatible clients attach UUIDv7 keys to
+mutations and reuse them for retries. Share a durable store across server
+replicas, and give each catalog a stable `scope` when the store serves more
+than one catalog. The default lifetime is `PT30M`.
 
 ## Tested releases
 

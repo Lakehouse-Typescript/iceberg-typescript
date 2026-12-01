@@ -52,6 +52,7 @@ async function* cleanupManifests(
   allowMissing: boolean,
   readManifests: ReadonlySet<string>,
   encryption?: EncryptionOptions,
+  referencedFiles?: Set<string>,
 ) {
   if (
     !snapshot['root-manifest'] &&
@@ -81,7 +82,9 @@ async function* cleanupManifests(
     return;
   }
   for (const manifest of (await readForCleanup(
-    () => loadSnapshotManifests(io, snapshot, table, encryption),
+    () => loadSnapshotManifests(
+      io, snapshot, table, encryption, undefined, referencedFiles,
+    ),
     allowMissing,
   )) ?? []) {
     yield { path: manifest.path, manifest };
@@ -129,6 +132,7 @@ async function snapshotFiles(
   }
 
   for (const snapshot of snapshots) {
+    const referencedFiles = new Set<string>();
     if (snapshot['manifest-list']) {
       files.add(snapshot['manifest-list']);
     }
@@ -142,6 +146,7 @@ async function snapshotFiles(
       allowMissing,
       readManifests,
       encryption,
+      referencedFiles,
     )) {
       files.add(path);
       for (const location of manifest?.columnFilePaths ?? []) {
@@ -177,6 +182,9 @@ async function snapshotFiles(
       if (rows) {
         retainManifestFileLocations(files, rows);
       }
+    }
+    for (const path of referencedFiles) {
+      files.add(path);
     }
   }
   return files;

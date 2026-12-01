@@ -168,6 +168,7 @@ export async function loadSnapshotManifests(
   metadata?: TableMetadata,
   encryption?: EncryptionOptions,
   readLimits?: ReadLimits,
+  referencedFiles?: Set<string>,
 ): Promise<ManifestReadDescriptor[]> {
   if (snapshot['root-manifest'] !== undefined) {
     if (!metadata) {
@@ -177,7 +178,13 @@ export async function loadSnapshotManifests(
       );
     }
     return readRootManifest(
-      io, metadata, snapshot, encryption, undefined, readLimits,
+      io,
+      metadata,
+      snapshot,
+      encryption,
+      undefined,
+      readLimits,
+      referencedFiles,
     );
   }
   if (snapshot['manifest-list'] || snapshot['key-id'] !== undefined) {

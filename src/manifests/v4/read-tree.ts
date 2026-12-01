@@ -16,6 +16,7 @@ import type {
 } from '../model.js';
 import { readManifestBytes } from '../read-manifest.js';
 import { readManifestBatches, type ManifestRead } from '../read-batches.js';
+import { decodeMumblingBitmap } from '../../deletes/mumbling-bitmap.js';
 import {
   schemaFor,
   specsFor,
@@ -28,21 +29,18 @@ import type {
 } from '../../metadata/index.js';
 import { legacyPathPrefix, resolveMetadataPath }
   from '../../metadata/location.js';
-import { decodeMumblingBitmap } from '../../deletes/mumbling-bitmap.js';
 import type { PredicateMetrics } from '../../predicate/index.js';
 import { isKnownTransform, transformType } from '../../values/index.js';
 import { readRows } from '../../io/read-data-file.js';
 import { columnFileDescriptor, columnFileProjection }
   from '../../io/column-file.js';
-import {
-  v4LeafBounds,
-  V4FileStatistics,
-} from './file-statistics.js';
+import { V4FileStatistics } from './file-statistics.js';
 import { v4Field } from './stats-schema.js';
 import { dataManifests, entryCounts } from './groups.js';
 import { liveTracking } from './data-files.js';
 import { decodeV4Manifest } from './codec.js';
 import type { V4ColumnFile, V4TrackedFile, V4Tracking } from './codec.js';
+import { matchesV4Leaf } from './leaf-predicate.js';
 
 export { liveTracking, v4DataEntry, v4DataSpec } from './data-files.js';
 
@@ -361,28 +359,6 @@ export interface V4ManifestPlanning {
   skippedLeaf?: ((files?: number) => void) | undefined;
 }
 
-function hasLiveLeafFiles(file: V4TrackedFile): boolean {
-  const info = file.manifestInfo;
-  if (!info) {
-    return true;
-  }
-  if (
-    info.addedFilesCount + info.existingFilesCount +
-    info.modifiedFilesCount === 0
-  ) {
-    return false;
-  }
-  // Counts describe the contents of the leaf. A root bitmap can mask all
-  // those entries without rewriting the leaf.
-  if (info.dv) {
-    const mask = decodeMumblingBitmap(info.dv);
-    if (BigInt(mask.cardinality) === file.recordCount) {
-      return false;
-    }
-  }
-  return true;
-}
-
 export async function readV4SnapshotManifests(
   ...args: Parameters<typeof readV4SnapshotManifestReads>
 ): Promise<ManifestReadDescriptor[]> {
@@ -407,6 +383,7 @@ export async function readV4SnapshotManifestReads(
   encryption?: EncryptionOptions,
   planning?: V4ManifestPlanning,
   readLimits?: ReadLimits,
+  referencedFiles?: Set<string>,
 ): Promise<V4ManifestRead[]> {
   const { files, path, length, schemaId, partitionFields } = await readV4Root(
     io,
@@ -416,6 +393,17 @@ export async function readV4SnapshotManifestReads(
     readLimits,
     planning?.statsFields,
   );
+  for (const file of files) {
+    if (file.contentType === TrackedContent.Data || !liveTracking(file)) {
+      continue;
+    }
+    referencedFiles?.add(resolveMetadataPath(table.location, file.location));
+    for (const column of file.columnFiles ?? []) {
+      referencedFiles?.add(
+        resolveMetadataPath(table.location, column.location),
+      );
+    }
+  }
   const snapshotId = snapshot['snapshot-id'];
   const sequence = snapshot['sequence-number'];
   if (sequence === undefined) {
@@ -476,7 +464,7 @@ function v4ManifestRead(
   }
   if (
     planning && !planning.verifyManifests &&
-    !matchesLeaf(file, planning.mayReadLeaf)
+    !matchesV4Leaf(file, planning.mayReadLeaf)
   ) {
     const info = file.manifestInfo;
     planning.skippedLeaf?.(info && (
@@ -500,15 +488,4 @@ function v4ManifestRead(
       );
     },
   };
-}
-
-function matchesLeaf(
-  file: V4TrackedFile,
-  predicate: V4ManifestPlanning['mayReadLeaf'],
-): boolean {
-  if (!hasLiveLeafFiles(file)) {
-    return false;
-  }
-  const bounds = predicate && v4LeafBounds(file);
-  return !bounds || !predicate || predicate(bounds);
 }

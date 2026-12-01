@@ -18,6 +18,7 @@ export type { LocalTable as LocalTableInstance }
   from '../table/local-table.js';
 
 export { planSnapshotExpiration } from '../maintenance/expiration-plan.js';
+export { retainedSnapshotFiles } from '../maintenance/expiration-files.js';
 export type {
   RefRetentionOptions,
   SnapshotExpirationOptions,

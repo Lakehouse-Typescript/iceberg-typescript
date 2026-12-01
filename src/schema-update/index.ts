@@ -192,6 +192,85 @@ function unionFields(
   ];
 }
 
+function samePathPart(
+  left: string | undefined,
+  right: string,
+  caseSensitive: boolean,
+): boolean {
+  return left !== undefined && (caseSensitive
+    ? left === right
+    : left.toLowerCase() === right.toLowerCase());
+}
+
+function promoteFieldType(
+  field: Field,
+  path: readonly string[],
+  type: Primitive,
+  caseSensitive: boolean,
+): Field {
+  const nextType = promoteTypeAtPath(
+    field.type, path, type, caseSensitive,
+  );
+  const result: Field = { ...field, type: nextType };
+  for (const key of fieldDefaultKeys) {
+    if (field[key] !== undefined) {
+      result[key] = rekeyDefault(field.type, nextType, field[key]);
+    }
+  }
+  return result;
+}
+
+function promoteTypeAtPath(
+  before: IcebergType,
+  path: readonly string[],
+  type: Primitive,
+  caseSensitive: boolean,
+): IcebergType {
+  if (typeof before === 'string') {
+    return type;
+  }
+  if (before.type === 'struct') {
+    const name = path[0];
+    const field = name === undefined
+      ? undefined
+      : namedField(before.fields, name, caseSensitive);
+    if (!field) {
+      throw new IcebergError(
+        'INVALID_ARGUMENT', `Unknown column ${path.join('.')}`,
+      );
+    }
+    return {
+      ...before,
+      fields: before.fields.map((child) =>
+        child === field
+          ? promoteFieldType(child, path.slice(1), type, caseSensitive)
+          : child,
+      ),
+    };
+  }
+  if (before.type === 'list') {
+    const elementPath = samePathPart(path[0], 'element', caseSensitive)
+      ? path.slice(1)
+      : path;
+    return {
+      ...before,
+      element: promoteTypeAtPath(
+        before.element, elementPath, type, caseSensitive,
+      ),
+    };
+  }
+  if (samePathPart(path[0], 'key', caseSensitive)) {
+    throw new IcebergError('INVALID_OPERATION', 'Cannot edit map keys');
+  }
+  const valuePath = samePathPart(path[0], 'value', caseSensitive)
+    ? path.slice(1)
+    : path;
+  return {
+    ...before,
+    value: promoteTypeAtPath(before.value, valuePath, type, caseSensitive),
+  };
+}
+
 export class SchemaUpdate {
   readonly #schema: Schema;
   #lastId: number;
@@ -281,19 +360,23 @@ export class SchemaUpdate {
         'INVALID_ARGUMENT', `Cannot promote column ${String(ref)} to ${type}`,
       );
     }
-    if ('field' in column) {
-      const { field } = column;
-      for (const key of fieldDefaultKeys) {
-        if (field[key] !== undefined) {
-          field[key] = rekeyDefault(before, type, field[key]);
-        }
-      }
-      field.type = type;
-    } else if (column.type === 'list') {
-      column.element = type;
-    } else {
-      column.value = type;
+    const [name, ...path] = pathParts(
+      this.#schema.fields, ref, this.#caseSensitive,
+    );
+    const field = name === undefined
+      ? undefined
+      : namedField(this.#schema.fields, name, this.#caseSensitive);
+    if (!field) {
+      throw new IcebergError(
+        'INVALID_ARGUMENT', `Unknown column ${String(ref)}`,
+      );
     }
+    const promoted = promoteFieldType(
+      field, path, type, this.#caseSensitive,
+    );
+    this.#schema.fields = this.#schema.fields.map((current) =>
+      current === field ? promoted : current,
+    );
     return this;
   }
 

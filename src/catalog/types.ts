@@ -4,8 +4,18 @@ export interface TableIdentifier {
   name: string;
 }
 
+export interface CatalogTableLocation {
+  readonly identifier: TableIdentifier;
+  readonly metadataLocation: string | undefined;
+  readonly location: string | undefined;
+}
+
 export interface ListTablesOptions {
   signal?: AbortSignal | undefined;
+}
+
+export interface ListTableLocationsOptions extends ListTablesOptions {
+  overlappingLocation?: string | undefined;
 }
 
 export interface NamespacePropertyUpdate {

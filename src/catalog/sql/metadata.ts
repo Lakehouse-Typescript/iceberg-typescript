@@ -5,7 +5,8 @@ import {
   encodeMetadataFile, metadataCodec,
 } from '../../table/local/metadata-files.js';
 import { stringifyIcebergJson } from '../../metadata/index.js';
-import { IcebergError, hasErrorCode } from '../../errors.js';
+import { IcebergError } from '../../errors.js';
+import { isMissingFile } from '../../io/file-error.js';
 import { awaitWithSignal } from '../../runtime/abort.js';
 import type {
   LocalTable,
@@ -47,7 +48,7 @@ export async function readMetastorePointer<T>(
     try {
       return { metadata: await read(location), metadataLocation: location };
     } catch (error) {
-      if (!hasErrorCode(error, 'ENOENT')) {
+      if (!isMissingFile(error)) {
         throw error;
       }
       const newer = await pointer();

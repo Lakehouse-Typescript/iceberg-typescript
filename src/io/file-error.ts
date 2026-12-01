@@ -1,5 +1,7 @@
+import { getIcebergErrorCode } from '../errors.js';
+
 export function isMissingFile(error: unknown): boolean {
-  return (
+  return getIcebergErrorCode(error) === 'FILE_NOT_FOUND' || (
     error !== null &&
     typeof error === 'object' &&
     'code' in error &&

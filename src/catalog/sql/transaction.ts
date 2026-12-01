@@ -43,7 +43,6 @@ import type { WriteOptions } from '../../write/control.js';
 export interface MetastoreTransaction {
   table(identifier: TableIdentifier): LocalTable;
 }
-
 export interface TransactionTable {
   key: TableKey;
   store: LocalTableCommitStore;
@@ -51,20 +50,24 @@ export interface TransactionTable {
 
 export interface TransactionPointer {
   key: TableKey;
-  location: string;
+  location: string | undefined;
 }
 
 export interface TransactionPointerUpdate extends TransactionPointer {
-  expected: string;
-  change: MetadataHistoryChange;
+  location: string;
+  tableLocation?: string;
+  metadata?: TableMetadata;
+  expected: string | undefined;
+  change?: MetadataHistoryChange;
   properties?: Readonly<Record<string, string>> | undefined;
 }
 
-interface MetastoreTransactionCatalog {
+export interface MetastoreTransactionCatalog {
   name: string;
   io: WritableFileIO;
   key(id: TableIdentifier): TableKey;
   store(key: TableKey): LocalTableCommitStore;
+  exists(key: TableKey): boolean | Promise<boolean>;
   load(
     tables: readonly TransactionTable[],
   ): Promise<(TransactionTable & { table: LocalTable })[]>;
@@ -277,6 +280,7 @@ async function stageTransactionChanges(
         key,
         expected: table.metadataLocation,
         location,
+        metadata: commit.state,
         change: {
           before: table[metadataState],
           after: commit.state,

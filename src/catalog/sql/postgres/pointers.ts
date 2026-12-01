@@ -1,13 +1,11 @@
-import { IcebergError, hasErrorCode } from '../../../errors.js';
+import { IcebergError } from '../../../errors.js';
 import {
   CommitConflictError,
   LocalCommitUnknownError,
-  type metadataCodec,
 } from '../../../table/local/metadata.js';
 import { readTableMetadata } from '../../../table/local/metadata-cache.js';
 import {
   checkCommitStatus,
-  commitStatusPolicy,
 } from '../../../commit/status.js';
 import type { CommitStatusPolicy } from '../../../commit/status.js';
 import { parseMetadata, string } from '../../../metadata/index.js';
@@ -15,18 +13,9 @@ import type { TableMetadata } from '../../../metadata/index.js';
 import {
   readMetastorePointer,
   metastoreMetadataVersion,
-  encodeMetastoreObject,
-  stageMetastoreMetadata,
 } from '../metadata.js';
-import { initializeFunctionRelation } from '../function.js';
+
 import {
-  assertLocalMetadataPresent,
-  canCleanRemoteMetadata,
-  deleteUnreferencedMetadata,
-  deleteUnreferencedRemoteMetadata,
-  planMetadataRemovals,
-  addMetadataPointerPaths,
-  retainedMetadataPaths,
   metadataCleanupCandidates,
   metadataReferences,
 } from '../retention.js';
@@ -36,26 +25,20 @@ import type {
   MetadataHistoryChange,
 } from '../retention.js';
 import type { FileIO } from '../../../io/file-io.js';
-import {
-  isRemoteMetastorePath,
-} from '../location.js';
+
+import { tableLocationPrefixHashes } from '../location.js';
 import type {
-  LocalTableCommitStore,
   LocalTableVersion,
 } from '../../../table/local-table.js';
-import { commitTableMetadata as commitMetadata } from '../commit-metadata.js';
+
 import type {
   TableIdentifier,
-  TableMetadataCommitOptions,
-  TableMetadataCommitResult,
 } from '../../types.js';
-import { cleanupFiles } from '../../../io/file-io.js';
+
 import {
   tableKey,
   objectRelation,
-  transaction,
   assertPostgresCleanupClaims,
-  postgresCleanupExists,
   postgresCleanupQueue,
   queuePostgresMetadataCleanup,
 } from './common.js';
@@ -207,7 +190,7 @@ export class PostgreSQLCatalogPointers extends PostgreSQLCatalogNamespaces {
     );
   }
 
-  private async loadVersion(key: TableKey): Promise<LocalTableVersion> {
+  protected async loadVersion(key: TableKey): Promise<LocalTableVersion> {
     const { metadata: state, metadataLocation: location } =
       await this.readMetadata(key, 'table', readTableMetadata);
     return { state, location, version: metastoreMetadataVersion(location) };
@@ -219,6 +202,7 @@ export class PostgreSQLCatalogPointers extends PostgreSQLCatalogNamespaces {
     expected: string,
     location: string,
     client: PostgreSQLQueries = this.pool,
+    tableLocation?: string,
   ): Promise<void> {
     let changed: number | null;
     try {
@@ -252,264 +236,94 @@ export class PostgreSQLCatalogPointers extends PostgreSQLCatalogNamespaces {
         ),
       );
     }
+    if (kind === 'table' && tableLocation !== undefined) {
+      await this.writeTableLocation(client, key, location, tableLocation);
+    }
   }
 
-  protected store(key: TableKey): LocalTableCommitStore {
-    return {
-      ...(this.storage && { io: this.storage }),
-      load: () => this.loadVersion(key),
-      commit: async (
-        expected,
-        version,
-        contents,
-        codec,
-        state,
-        previous,
-        beforeCommit,
-      ) => {
-        const policy = commitStatusPolicy(previous ?? state);
-        const location = await this.publishMetadata(
-          version,
-          contents,
-          codec,
-          state,
-          async (location) => {
-            await beforeCommit?.();
-            await this.confirmPublication(key, 'table', location, policy, () =>
-              this.publishTablePointer(
-                key, expected, location, state, previous,
-              ),
-            );
-          },
-        );
-        if (previous) {
-          await this.cleanupMetadataHistory(
-            [{ before: previous, after: state }],
-            [state],
-          );
-        }
-        return location;
-      },
-    };
-  }
-
-  commitTableMetadata(
-    id: TableIdentifier,
-    expectedMetadataLocation: string,
-    metadata: TableMetadata,
-    options?: TableMetadataCommitOptions,
-  ): Promise<TableMetadataCommitResult> {
-    return commitMetadata(
-      this.store(this.key(id)),
-      expectedMetadataLocation,
-      metadata,
-      options,
-    );
-  }
-
-  private async publishTablePointer(
+  protected async writeTableLocation(
+    client: PostgreSQLQueries,
     key: TableKey,
-    expected: string,
-    location: string,
-    state: TableMetadata,
-    previous?: TableMetadata,
+    metadataLocation: string,
+    tableLocation: string,
   ): Promise<void> {
-    if (!this.managesMetadataCleanup) {
-      return this.swapPointer(key, 'table', expected, location);
-    }
-    await transaction(
-      this.pool,
-      async (client) => {
-        await client.query('LOCK TABLE iceberg_tables IN ROW EXCLUSIVE MODE');
-        await this.assertCleanupReferences(client, [location, expected], state);
-        await this.swapPointer(key, 'table', expected, location, client);
-        if (previous) {
-          await this.enqueueMetadataCleanup(client, [
-            { before: previous, after: state },
-          ]);
-        }
-      },
-      (cause) => new LocalCommitUnknownError(location, cause),
+    const { rows: current } = await client.query(
+      'SELECT table_location FROM iceberg_catalog_table_locations WHERE ' +
+        tableKey + ' FOR UPDATE',
+      key,
     );
-  }
-
-  protected async publishMetadata(
-    version: number,
-    contents: string,
-    codec: ReturnType<typeof metadataCodec>,
-    state: Parameters<typeof stageMetastoreMetadata>[3],
-    publish: (location: string) => Promise<void>,
-  ): Promise<string> {
-    const location = await stageMetastoreMetadata(
-      version,
-      contents,
-      codec,
-      state,
-      this.io,
-    );
-    try {
-      await publish(location);
-    } catch (error) {
-      if (!(error instanceof LocalCommitUnknownError)) {
-        await cleanupFiles(this.io, [location]);
-      }
-      throw error;
-    }
-    return location;
-  }
-
-  protected async cleanupMetadataHistory(
-    changes: readonly MetadataHistoryChange[],
-    states: readonly TableMetadata[],
-  ): Promise<void> {
-    if (!changes.length) {
-      return;
-    }
-    try {
-      const retained = retainedMetadataPaths(states);
-      const { local, remote } = await planMetadataRemovals(
-        changes, retained, this.io, !this.managesMetadataCleanup,
+    const locationChanged = current[0]?.table_location !== tableLocation;
+    if (locationChanged) {
+      await client.query(
+        'DELETE FROM iceberg_catalog_table_location_prefixes WHERE ' +
+          tableKey,
+        key,
       );
-      if (!local.length && !remote.length) {
-        return;
-      }
-      await transaction(this.pool, async (client) => {
-        await client.query('LOCK TABLE iceberg_tables IN SHARE MODE');
-        const { rows } = await client.query(
-          'SELECT metadata_location, previous_metadata_location FROM ' +
-            'iceberg_tables',
-        );
-        addMetadataPointerPaths(retained, rows);
-        deleteUnreferencedMetadata(local, retained);
-        await deleteUnreferencedRemoteMetadata(this.io, remote, retained);
-      });
-    } catch {
-      // Publication has already committed.
     }
+    await client.query(
+      'INSERT INTO iceberg_catalog_table_locations (' +
+        'catalog_name, table_namespace, table_name, metadata_location, ' +
+        'table_location) VALUES ($1, $2, $3, $4, $5) ' +
+        'ON CONFLICT (catalog_name, table_namespace, table_name) DO UPDATE ' +
+        'SET metadata_location = EXCLUDED.metadata_location, ' +
+        'table_location = EXCLUDED.table_location',
+      [...key, metadataLocation, tableLocation],
+    );
+    const prefixes = locationChanged
+      ? tableLocationPrefixHashes(tableLocation)
+      : undefined;
+    if (prefixes) {
+      for (const prefix of prefixes) {
+        await client.query(
+          'INSERT INTO iceberg_catalog_table_location_prefixes (' +
+            'catalog_name, table_namespace, table_name, prefix_hash, ' +
+            'is_table_root) VALUES ($1, $2, $3, $4, $5) ON CONFLICT ' +
+            'DO NOTHING',
+          [...key, prefix.hash, prefix.isRoot],
+        );
+      }
+    }
+    await client.query(
+      'DELETE FROM iceberg_catalog_table_location_dirty WHERE ' + tableKey,
+      key,
+    );
   }
 
-  protected async insert(
+  protected async deleteTableLocation(
+    client: PostgreSQLQueries,
     key: TableKey,
-    kind: CatalogObjectKind,
-    location: string,
-    policy: CommitStatusPolicy,
-    registering = false,
-    state?: TableMetadata,
   ): Promise<void> {
-    await this.confirmPublication(key, kind, location, policy, () =>
-      this.changeNamespace(async (client) => {
-        if (this.strictNamespaces) {
-          await this.requireNamespace(client, key[1]);
-        }
-        if (registering) {
-          await client.query('LOCK TABLE iceberg_tables IN ROW EXCLUSIVE MODE');
-          const managed =
-            this.managesMetadataCleanup || await postgresCleanupExists(client);
-          if (managed) {
-            await this.assertCleanupReferences(client, [location], state);
-          } else if (isRemoteMetastorePath(location)) {
-            if (canCleanRemoteMetadata(this.io)) {
-              await readTableMetadata(this.io, location);
-            }
-          } else if (!this.storage) {
-            assertLocalMetadataPresent(location);
-          }
-        }
-        if (kind === 'function' && !(await this.hasFunctionRelation(client))) {
-          await client.query(
-            "SELECT pg_advisory_xact_lock(hashtext('Iceberg function " +
-              "catalog'), hashtext(current_schema()))",
-          );
-          await client.query(initializeFunctionRelation);
-        }
-        const typed = this.typedRecords && kind !== 'function';
-        const { rowCount } = await client.query(
-          `INSERT INTO ${objectRelation(
-            kind)
-            } (catalog_name, table_namespace, table_name, metadata_location` +
-            (typed
-              ? ', iceberg_type) VALUES ($1, $2, $3, $4, $5)'
-              : ') VALUES ($1, $2, $3, $4)') +
-            (' ON CONFLICT (catalog_name, table_namespace, table_name) DO ' +
-              'NOTHING'),
-          typed ? [...key, location, kind.toUpperCase()] : [...key, location],
-        );
-        if (!rowCount) {
-          throw new CommitConflictError(
-            'PostgreSQL ' +
-              (kind === 'function' ? 'function' : 'table or view') +
-              ' already exists ' +
-              key.slice(1).join('.'),
-            'CATALOG_ALREADY_EXISTS',
-          );
-        }
-      }, location),
+    await client.query(
+      'DELETE FROM iceberg_catalog_table_location_prefixes WHERE ' +
+        tableKey,
+      key,
+    );
+    await client.query(
+      'DELETE FROM iceberg_catalog_table_locations WHERE ' +
+        tableKey,
+      key,
+    );
+    await client.query(
+      'DELETE FROM iceberg_catalog_table_location_dirty WHERE ' + tableKey,
+      key,
     );
   }
 
-  protected async renameObject(
-    from: TableIdentifier,
-    to: TableIdentifier,
-    kind: CatalogObjectKind,
-  ): Promise<void> {
-    const source = this.key(from);
-    const destination = this.key(to);
-    await this.changeNamespace(async (client) => {
-      if (this.strictNamespaces) {
-        await this.requireNamespace(client, destination[1]);
-      }
-      try {
-        const { rowCount } = await client.query(
-          'UPDATE iceberg_tables SET table_namespace = $4, table_name = ' +
-            '$5 WHERE ' +
-            tableKey +
-            this.objectFilter(kind),
-          [...source, destination[1], destination[2]],
-        );
-        if (!rowCount) {
-          throw new IcebergError(
-            'CATALOG_NOT_FOUND',
-            'No such PostgreSQL ' + kind + ' ' + source.slice(1).join('.'),
-          );
-        }
-      } catch (error) {
-        if (hasErrorCode(error, '23505')) {
-          throw new CommitConflictError(
-            'PostgreSQL table or view already exists ' +
-              destination.slice(1).join('.'),
-            'CATALOG_ALREADY_EXISTS',
-          );
-        }
-        throw error;
-      }
-    });
-  }
 
-  protected async dropObject(
-    id: TableIdentifier,
-    kind: CatalogObjectKind,
-  ): Promise<boolean> {
-    const { rowCount } = await this.pool.query(
-      'DELETE FROM iceberg_tables WHERE ' + tableKey + this.objectFilter(kind),
-      this.key(id),
-    );
-    return !!rowCount;
-  }
 
-  protected writeObjectMetadata(
-    version: number,
-    metadata: Parameters<typeof stageMetastoreMetadata>[3],
-    publish: (location: string) => Promise<void>,
-  ): Promise<string> {
-    const { contents, codec } = encodeMetastoreObject(
-      metadata, this.storage !== undefined,
-    );
-    return this.publishMetadata(
-      version,
-      contents,
-      codec,
-      metadata,
-      publish,
-    );
-  }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 }

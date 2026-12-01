@@ -1,11 +1,5 @@
 import { IcebergError } from '../../../errors.js';
-import {
-  catalogIcebergTypeVarcharLength,
-  catalogIdentifierVarcharLength,
-  catalogMetadataLocationVarcharLength,
-  catalogPropertyKeyVarcharLength,
-  catalogPropertyValueVarcharLength,
-} from '../constants.js';
+
 import { fileURLToPath } from 'node:url';
 import {
   replaceFunctionDefinition,
@@ -31,12 +25,17 @@ import { createMetastoreFunctionMetadata } from '../function.js';
 import type { TableIdentifier } from '../../types.js';
 import {
   createMetastoreViewMetadata,
+  retainMetastoreViewVersions,
   replaceMetastoreViewMetadata,
   rollbackMetastoreViewMetadata,
 } from '../view.js';
-import { metastoreDirectory, metastoreLocation } from '../location.js';
+import {
+  metastoreDirectory,
+  metastoreLocation,
+} from '../location.js';
 import { viewId } from '../../view.js';
 import type { ViewDefinition, ViewMetadata } from '../../view.js';
+import type { MetastoreViewMetadataChange } from '../types.js';
 import { storageTransactionKey } from './common.js';
 import type {
   CatalogObjectKey,
@@ -45,6 +44,7 @@ import type {
   SQLiteViewCommitOptions,
 } from './common.js';
 import { SQLiteCatalogTables } from './tables.js';
+import { initializeSQLiteCatalogSchema } from './catalog-schema.js';
 import { createCleanupTable } from '../retention.js';
 
 export { SQLiteTransactionUnknownError } from './common.js';
@@ -97,27 +97,10 @@ export class SQLiteCatalog extends SQLiteCatalogTables {
         await catalog.storageTransaction.catch(() => {});
       }
       catalog.withTransaction(() =>
-        db.exec(
-          'CREATE TABLE IF NOT EXISTS iceberg_tables (' +
-            (`catalog_name VARCHAR(${catalogIdentifierVarcharLength}) ` +
-              'NOT NULL, table_namespace ' +
-              `VARCHAR(${catalogIdentifierVarcharLength}) NOT NULL, ` +
-              `table_name VARCHAR(${catalogIdentifierVarcharLength}) ` +
-              'NOT NULL, ') +
-            (`metadata_location ` +
-              `VARCHAR(${catalogMetadataLocationVarcharLength}), ` +
-              'previous_metadata_location ' +
-              `VARCHAR(${catalogMetadataLocationVarcharLength}), ` +
-              `iceberg_type VARCHAR(${catalogIcebergTypeVarcharLength}), `) +
-            'PRIMARY KEY (catalog_name, table_namespace, table_name));' +
-            'CREATE TABLE IF NOT EXISTS iceberg_namespace_properties (' +
-            (`catalog_name VARCHAR(${catalogIdentifierVarcharLength}) ` +
-              `NOT NULL, namespace ` +
-              `VARCHAR(${catalogIdentifierVarcharLength}) ` +
-              'NOT NULL, ') +
-            (`property_key VARCHAR(${catalogPropertyKeyVarcharLength}), ` +
-              `property_value VARCHAR(${catalogPropertyValueVarcharLength}), ` +
-              'PRIMARY KEY (catalog_name, namespace, property_key));'),
+        initializeSQLiteCatalogSchema(
+          db,
+          name,
+          () => catalog.hasRecordType(),
         ),
       );
       if (options.remoteMetadataCleanup === 'managed') {
@@ -200,6 +183,19 @@ export class SQLiteCatalog extends SQLiteCatalogTables {
     const definition = structuredClone(options);
     return this.updateView(this.objectKey(id), commit, (metadata) =>
       replaceMetastoreViewMetadata(namespace, metadata, definition),
+    );
+  }
+
+  async commitViewMetadata(
+    change: MetastoreViewMetadataChange,
+  ): Promise<SQLiteViewResponse> {
+    const metadata = retainMetastoreViewVersions(
+      structuredClone(change.metadata),
+    );
+    return this.updateView(
+      this.objectKey(change.identifier),
+      { expectedMetadataLocation: change.expectedMetadataLocation },
+      () => metadata,
     );
   }
 

@@ -1,0 +1,199 @@
+import { readTableMetadata } from '../../../table/local/metadata-cache.js';
+import type {
+  CatalogTableLocation,
+  ListTableLocationsOptions,
+  TableIdentifier,
+} from '../../types.js';
+import { tableLocationPrefixHashes } from '../location.js';
+import { SQLiteCatalogCommitPointers } from './commit-pointers.js';
+
+interface TableLocationRow {
+  table_namespace: string;
+  table_name: string;
+  metadata_location: string | null;
+  indexed_metadata_location: string | null;
+  indexed_table_location: string | null;
+}
+
+interface TableLocationIndexEntry {
+  identifier: TableIdentifier;
+  metadataLocation: string;
+  location: string;
+}
+
+interface TableLocationCleanupEntry {
+  identifier: TableIdentifier;
+  metadataLocation: string;
+}
+
+interface ResolvedTableLocation {
+  result: CatalogTableLocation;
+  toIndex?: TableLocationIndexEntry;
+  toClean?: TableLocationCleanupEntry;
+}
+
+export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {
+  async listTableLocations(
+    options: ListTableLocationsOptions = {},
+  ): Promise<readonly CatalogTableLocation[]> {
+    options.signal?.throwIfAborted();
+    const rows = this.tableLocationRows(options);
+    const resolved: CatalogTableLocation[] = [];
+    const toIndex: TableLocationIndexEntry[] = [];
+    const toClean: TableLocationCleanupEntry[] = [];
+    for (const row of rows) {
+      const item = await this.resolveTableLocation(row, options);
+      resolved.push(item.result);
+      if (item.toIndex) {
+        toIndex.push(item.toIndex);
+      }
+      if (item.toClean) {
+        toClean.push(item.toClean);
+      }
+    }
+    this.updateTableLocationIndex(toIndex, toClean);
+    return resolved;
+  }
+
+  private tableLocationRows(
+    options: ListTableLocationsOptions,
+  ): TableLocationRow[] {
+    const prefixes =
+      options.overlappingLocation === undefined
+        ? undefined
+        : tableLocationPrefixHashes(options.overlappingLocation);
+    const rootHash = prefixes?.find((prefix) => prefix.isRoot)?.hash;
+    let query =
+      'SELECT t.table_namespace, t.table_name, t.metadata_location, ' +
+      'locations.metadata_location AS indexed_metadata_location, ' +
+      'locations.table_location AS indexed_table_location ' +
+      'FROM iceberg_tables AS t LEFT JOIN ' +
+      'iceberg_catalog_table_locations AS locations ON ' +
+      'locations.catalog_name = t.catalog_name AND ' +
+      'locations.table_namespace = t.table_namespace AND ' +
+      'locations.table_name = t.table_name WHERE t.catalog_name = ?';
+    const parameters: (string | number)[] = [this.name];
+    if (prefixes && rootHash) {
+      const placeholders = prefixes.map(() => '?').join(', ');
+      query =
+        'WITH candidate_keys AS (' +
+        'SELECT catalog_name, table_namespace, table_name FROM ' +
+        'iceberg_catalog_table_location_prefixes WHERE catalog_name = ? ' +
+        'AND ((is_table_root = 1 AND prefix_hash IN (' +
+        placeholders +
+        ')) ' +
+        'OR prefix_hash = ?) UNION SELECT catalog_name, table_namespace, ' +
+        'table_name FROM iceberg_catalog_table_location_dirty ' +
+        'WHERE catalog_name = ?) ' +
+        'SELECT t.table_namespace, t.table_name, t.metadata_location, ' +
+        'locations.metadata_location AS indexed_metadata_location, ' +
+        'locations.table_location AS indexed_table_location ' +
+        'FROM candidate_keys AS candidates JOIN iceberg_tables AS t ON ' +
+        't.catalog_name = candidates.catalog_name AND ' +
+        't.table_namespace = candidates.table_namespace AND ' +
+        't.table_name = candidates.table_name LEFT JOIN ' +
+        'iceberg_catalog_table_locations AS locations ON ' +
+        'locations.catalog_name = t.catalog_name AND ' +
+        'locations.table_namespace = t.table_namespace AND ' +
+        'locations.table_name = t.table_name WHERE t.catalog_name = ?';
+      parameters.splice(
+        0,
+        parameters.length,
+        this.name,
+        ...prefixes.map((prefix) => prefix.hash),
+        rootHash,
+        this.name,
+        this.name,
+      );
+    }
+    const typeFilter = this.hasRecordType()
+      ? " AND (t.iceberg_type = 'TABLE' OR t.iceberg_type IS NULL)"
+      : '';
+    return this.db
+      .prepare(query + typeFilter)
+      .all(...parameters) as unknown as TableLocationRow[];
+  }
+
+  private async resolveTableLocation(
+    row: TableLocationRow,
+    options: ListTableLocationsOptions,
+  ): Promise<ResolvedTableLocation> {
+    options.signal?.throwIfAborted();
+    const identifier: TableIdentifier = {
+      namespace: row.table_namespace ? row.table_namespace.split('.') : [],
+      name: row.table_name,
+    };
+    const metadataLocation =
+      typeof row.metadata_location === 'string'
+        ? row.metadata_location
+        : undefined;
+    if (!metadataLocation) {
+      return {
+        result: { identifier, metadataLocation, location: undefined },
+      };
+    }
+    let location =
+      row.indexed_metadata_location === metadataLocation &&
+      typeof row.indexed_table_location === 'string'
+        ? row.indexed_table_location
+        : undefined;
+    const toClean =
+      location !== undefined && options.overlappingLocation !== undefined
+        ? { identifier, metadataLocation }
+        : undefined;
+    let toIndex: TableLocationIndexEntry | undefined;
+    if (location === undefined) {
+      try {
+        const metadata = await readTableMetadata(this.io, metadataLocation);
+        location =
+          typeof metadata.location === 'string' && metadata.location
+            ? metadata.location
+            : undefined;
+        if (location !== undefined) {
+          toIndex = { identifier, metadataLocation, location };
+        }
+      } catch (error) {
+        if (options.signal?.aborted) {
+          throw options.signal.reason ?? error;
+        }
+      }
+    }
+    return {
+      result: { identifier, metadataLocation, location },
+      ...(toIndex && { toIndex }),
+      ...(toClean && { toClean }),
+    };
+  }
+
+  private updateTableLocationIndex(
+    toIndex: readonly TableLocationIndexEntry[],
+    toClean: readonly TableLocationCleanupEntry[],
+  ): void {
+    if (!toIndex.length && !toClean.length) {
+      return;
+    }
+    this.withTransaction(() => {
+      for (const table of toClean) {
+        this.db
+          .prepare(
+            'DELETE FROM iceberg_catalog_table_location_dirty WHERE ' +
+              'catalog_name = ? AND table_namespace = ? AND table_name = ? ' +
+              'AND EXISTS (SELECT 1 FROM iceberg_tables WHERE ' +
+              'catalog_name = ? AND table_namespace = ? AND table_name = ? ' +
+              'AND metadata_location = ?)',
+          )
+          .run(
+            ...this.objectKey(table.identifier),
+            ...this.objectKey(table.identifier),
+            table.metadataLocation,
+          );
+      }
+      for (const table of toIndex) {
+        const key = this.objectKey(table.identifier);
+        if (this.readPointer(key, 'table') === table.metadataLocation) {
+          this.writeTableLocation(key, table.metadataLocation, table.location);
+        }
+      }
+    });
+  }
+}

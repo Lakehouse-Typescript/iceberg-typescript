@@ -1,10 +1,11 @@
 import { GC_ENABLED } from '../../table/properties.js';
 import { IcebergError } from '../../errors.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
+import { withReadSignal } from '../../io/file-io.js';
 import {
   fileIdentityKey, remoteObjectIdentity, remoteObjectKey,
 } from '../../io/file-identity.js';
-import type { WritableFileIO } from '../../io/file-io.js';
+import type { FileIO, WritableFileIO } from '../../io/file-io.js';
 import { isLocalFileIO } from '../../io/local/file-io.js';
 import { isMissingFile, localFileIdentities } from '../../io/local/path.js';
 import { isRecord } from '../../metadata/values.js';
@@ -16,6 +17,11 @@ import type { MetadataPointerRow } from './retention.js';
 export interface TablePurgeOptions {
   purge: true;
   encryption?: EncryptionOptions;
+  /** Storage access scoped by the caller to this table's location. */
+  fileIO?: WritableFileIO;
+  /** Check planned paths before removing the catalog entry. */
+  validateFiles?: (files: readonly string[]) => void | Promise<void>;
+  signal?: AbortSignal;
 }
 
 export type TableDropOptions = boolean | TablePurgeOptions | { purge: false };
@@ -52,7 +58,7 @@ export class TablePurgeError extends AggregateError {
 }
 
 async function planMetastorePurge(
-  io: WritableFileIO,
+  io: FileIO,
   metadata: TableMetadata,
   location: string,
   options: true | TablePurgeOptions,
@@ -126,10 +132,12 @@ async function purgeMetastoreFiles(
   io: WritableFileIO,
   files: string[],
   metadataLocation: string,
+  signal?: AbortSignal,
 ): Promise<void> {
   const errors: unknown[] = [];
   const pending: string[] = [];
   for (const path of files) {
+    signal?.throwIfAborted();
     try {
       await io.delete(path);
     } catch (error) {
@@ -153,14 +161,25 @@ export async function purgeMetastoreTable(
     references: (() => ReturnType<typeof purgeMetadataReferences>) | undefined,
   ) => boolean | Promise<boolean>,
 ): Promise<boolean> {
-  const metadata = parseMetadata(await io.read(location));
-  const files = await planMetastorePurge(io, metadata, location, options);
+  const signal = typeof options === 'object' ? options.signal : undefined;
+  signal?.throwIfAborted();
+  const purgeIO = typeof options === 'object'
+    ? options.fileIO ?? io
+    : io;
+  const readIO = withReadSignal(purgeIO, signal);
+  const metadata = parseMetadata(await readIO.read(location));
+  signal?.throwIfAborted();
+  const files = await planMetastorePurge(readIO, metadata, location, options);
+  if (typeof options === 'object') {
+    await options.validateFiles?.(Object.freeze([...files]));
+  }
+  signal?.throwIfAborted();
   const references = files.length
     ? () => purgeMetadataReferences(io, metadata, location)
     : undefined;
   const shared = await drop(references);
   if (!shared) {
-    await purgeMetastoreFiles(io, files, location);
+    await purgeMetastoreFiles(purgeIO, files, location, signal);
   }
   return true;
 }

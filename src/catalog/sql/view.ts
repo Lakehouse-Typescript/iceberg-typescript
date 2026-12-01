@@ -13,7 +13,9 @@ import {
 } from '../view.js';
 import type { ViewDefinition, ViewMetadata, ViewVersion } from '../view.js';
 
-function keepVersions(metadata: ViewMetadata): ViewMetadata {
+export function retainMetastoreViewVersions(
+  metadata: ViewMetadata,
+): ViewMetadata {
   const property = metadata.properties?.['version.history.num-entries'] ?? '10';
   const limit = Number(property);
   if (!/^\+?\d+$/.test(property) || limit < 1 || limit > 0x7fffffff) {
@@ -57,7 +59,7 @@ function activateVersion(
 ): ViewMetadata {
   const id = version['version-id'];
   if (metadata['current-version-id'] === id) {
-    return keepVersions(metadata);
+    return retainMetastoreViewVersions(metadata);
   }
   if (
     metadata.properties?.['replace.drop-dialect.allowed']?.toLowerCase() !==
@@ -75,7 +77,7 @@ function activateVersion(
       );
     }
   }
-  return keepVersions({
+  return retainMetastoreViewVersions({
     ...metadata,
     'current-version-id': id,
     'version-log': [
@@ -93,7 +95,7 @@ export function createMetastoreViewMetadata(
   const plan = prepareViewCreation(namespace, options);
   const schema = { ...plan.schema, 'schema-id': 0 };
   const version = { ...plan.version, 'schema-id': 0 };
-  return keepVersions({
+  return retainMetastoreViewVersions({
     'view-uuid': randomUUID(),
     'format-version': 1,
     location: plan.location ?? defaultLocation,

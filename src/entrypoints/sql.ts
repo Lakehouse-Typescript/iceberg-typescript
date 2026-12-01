@@ -9,6 +9,8 @@ export {
   SQLiteTransactionUnknownError,
 } from '../catalog/sql/sqlite/catalog.js';
 export type {
+  CatalogTableLocation,
+  ListTableLocationsOptions,
   ListTablesOptions,
   Namespace,
   NamespacePropertyResult,
@@ -42,6 +44,10 @@ export type {
   MetadataCleanupOptions,
   MetadataCleanupResult,
 } from '../catalog/sql/retention.js';
+export type {
+  MetastoreTableMetadataChange,
+  MetastoreViewMetadataChange,
+} from '../catalog/sql/types.js';
 
 export type { LocalTable as LocalTableInstance }
   from '../table/local-table.js';

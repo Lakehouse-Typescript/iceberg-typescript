@@ -18,7 +18,7 @@ import type {
 } from '../../server/types.js';
 
 const eventsTable = 'iceberg_rest_authorization_audit';
-const defaultBusyTimeoutMs = 5000;
+const defaultBusyTimeoutMs = 0;
 
 export interface SQLiteRestAuthorizationAuditStoreOptions {
   busyTimeoutMs?: number;

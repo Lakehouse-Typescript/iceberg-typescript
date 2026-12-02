@@ -6,6 +6,7 @@ import {
   parseIcebergJson,
   stringifyIcebergJson,
 } from '../../dist/index.js';
+import { applyTableCommit } from '../../dist/entrypoints/rest.js';
 
 const identifier = { namespace: ['test'], name: 'events' };
 const location = 'file:///warehouse/events';
@@ -105,3 +106,71 @@ test('REST expiration without a guard allows only a no-op', async () => {
     message: 'REST snapshot expiration requires a metadata location guard',
   });
 });
+
+test('REST snapshot reference methods publish changes and preserve no-ops',
+  async () => {
+    let metadata = table();
+    let revision = 1;
+    const commits = [];
+    const catalog = await RestCatalog.connect('https://catalog.invalid', {
+      allowLocalFileIO: true,
+      async fetch(url, request) {
+        if (url.pathname === '/v1/config') {
+          return Response.json({});
+        }
+        if (request.method === 'GET') {
+          return response(metadata, revision);
+        }
+        const commit = parseIcebergJson(request.body);
+        commits.push(commit);
+        metadata = applyTableCommit(
+          metadata,
+          commit.requirements,
+          commit.updates,
+        );
+        return response(metadata, ++revision);
+      },
+    });
+
+    const created = await catalog.createRef(
+      identifier,
+      'audit',
+      1n,
+      'branch',
+    );
+    assert.equal(created.metadata.refs.audit['snapshot-id'], 1n);
+    const commitCount = commits.length;
+    await catalog.createRef(identifier, 'audit', 1n, 'branch', true);
+    assert.equal(commits.length, commitCount);
+
+    await catalog.setRef(
+      identifier,
+      'release',
+      2n,
+      'tag',
+      { maxRefAgeMs: 500n },
+    );
+    const fastForwarded = await catalog.fastForwardBranch(
+      identifier,
+      'audit',
+      'main',
+    );
+    assert.equal(fastForwarded.metadata.refs.audit['snapshot-id'], 3n);
+
+    const renamed = await catalog.renameBranch(identifier, 'audit', 'review');
+    assert.equal(renamed.metadata.refs.audit, undefined);
+    assert.equal(renamed.metadata.refs.review['snapshot-id'], 3n);
+
+    const rolledBack = await catalog.rollbackToTime(identifier, 3);
+    assert.equal(rolledBack.metadata['current-snapshot-id'], 2n);
+    const restored = await catalog.setCurrentSnapshot(identifier, 3n);
+    assert.equal(restored.metadata['current-snapshot-id'], 3n);
+    const earlier = await catalog.rollback(identifier, 1n);
+    assert.equal(earlier.metadata['current-snapshot-id'], 1n);
+
+    const withoutTag = await catalog.removeRef(identifier, 'release');
+    assert.equal(withoutTag.metadata.refs.release, undefined);
+    const withoutBranch = await catalog.removeRef(identifier, 'review');
+    assert.equal(withoutBranch.metadata.refs.review, undefined);
+    assert.ok(commits.length >= 8);
+  });

@@ -5,7 +5,7 @@ import type { IcebergRestScanPlanStore } from '../../server/types.js';
 
 const plansTable = 'iceberg_rest_scan_plans';
 const tasksTable = 'iceberg_rest_scan_plan_tasks';
-const defaultBusyTimeoutMs = 5000;
+const defaultBusyTimeoutMs = 0;
 
 export interface SQLiteRestScanPlanStoreOptions {
   busyTimeoutMs?: number;

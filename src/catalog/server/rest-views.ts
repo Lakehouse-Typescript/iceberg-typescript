@@ -322,11 +322,19 @@ async function dropView(
       if (!(await softDelete.call(context.catalog, id, 'view', expiresAt))) {
         throw catalogError('CATALOG_NOT_FOUND', 'No such catalog view');
       }
+      await context.options.authorize?.removeResourceGrants?.({
+        type: 'view',
+        identifier: id,
+      });
       return noContent();
     }
     if (!(await context.catalog.dropView(id))) {
       throw catalogError('CATALOG_NOT_FOUND', 'No such catalog view');
     }
+    await context.options.authorize?.removeResourceGrants?.({
+      type: 'view',
+      identifier: id,
+    });
     return noContent();
   });
 }
@@ -376,6 +384,10 @@ export async function renameView(
   }
   return runIdempotentMutation(context, actionState, async () => {
     await context.catalog.renameView(from, to);
+    await context.options.authorize?.renameResourceGrants?.(
+      { type: 'view', identifier: from },
+      { type: 'view', identifier: to },
+    );
     return noContent();
   });
 }

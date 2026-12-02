@@ -116,6 +116,51 @@ export class PostgreSQLRestAuthorizationStore
     return (result.rowCount ?? 0) > 0;
   }
 
+  async renameResourceGrants(
+    catalogId: string,
+    from: IcebergRestGrant['resource'],
+    to: IcebergRestGrant['resource'],
+  ): Promise<void> {
+    validateAuthorizationCatalogId(catalogId);
+    const fromKey = authorizationResourceKey(from);
+    const toKey = authorizationResourceKey(to);
+    if (fromKey === toKey) {
+      return;
+    }
+    await transaction(this.pool, async (client) => {
+      await client.query(
+        `DELETE FROM ${grantsTable} WHERE catalog_id = $1 AND ` +
+          'resource_key = $2',
+        [catalogId, toKey],
+      );
+      await client.query(
+        `INSERT INTO ${grantsTable} ` +
+          '(catalog_id, subject_key, resource_key, action) ' +
+          `SELECT catalog_id, subject_key, $1, action FROM ${grantsTable} ` +
+          'WHERE catalog_id = $2 AND resource_key = $3 ' +
+          'ON CONFLICT DO NOTHING',
+        [toKey, catalogId, fromKey],
+      );
+      await client.query(
+        `DELETE FROM ${grantsTable} WHERE catalog_id = $1 AND ` +
+          'resource_key = $2',
+        [catalogId, fromKey],
+      );
+    });
+  }
+
+  async removeResourceGrants(
+    catalogId: string,
+    resource: IcebergRestGrant['resource'],
+  ): Promise<void> {
+    validateAuthorizationCatalogId(catalogId);
+    await this.pool.query(
+      `DELETE FROM ${grantsTable} WHERE catalog_id = $1 AND ` +
+        'resource_key = $2',
+      [catalogId, authorizationResourceKey(resource)],
+    );
+  }
+
   async apply(changes: IcebergRestAuthorizationGrantChanges): Promise<void> {
     const normalized = normalizeGrantChanges(changes);
     await transaction(this.pool, async (client) => {
@@ -325,5 +370,11 @@ function readGrantRow(
     resource: decodeAuthorizationResourceKey(row.resource_key),
     action: row.action,
   };
+}
+
+function validateAuthorizationCatalogId(catalogId: string): void {
+  if (typeof catalogId !== 'string' || !catalogId.trim()) {
+    throw catalogError('INVALID_ARGUMENT', 'Invalid authorization catalog');
+  }
 }
 

@@ -14,6 +14,7 @@ export function tableResponse<Metadata extends {
   metadataLocation?: string | URL,
   storageCredentials: readonly StorageCredential[] = [],
   enrichment: IcebergRestTableEnrichment = {},
+  options: { includeEmptyStorageCredentials?: boolean } = {},
 ) {
   return {
     metadata,
@@ -21,7 +22,10 @@ export function tableResponse<Metadata extends {
       'metadata-location': locationString(metadataLocation),
     }),
     config: enrichment.config ?? {},
-    'storage-credentials': storageCredentials,
+    ...((storageCredentials.length > 0 ||
+        options.includeEmptyStorageCredentials !== false) && {
+      'storage-credentials': storageCredentials,
+    }),
     ...(enrichment.readRestrictions !== undefined && {
       'read-restrictions': enrichment.readRestrictions,
     }),

@@ -155,7 +155,7 @@ export function identifier(
 
 export function decodePathPart(value: string): string {
   try {
-    return decodeURIComponent(value);
+    return decodeURIComponent(value.replaceAll('+', '%20'));
   } catch (cause) {
     throw catalogError(
       'INVALID_ARGUMENT', 'Invalid encoded REST path component', { cause },

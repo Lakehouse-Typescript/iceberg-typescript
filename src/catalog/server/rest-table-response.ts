@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto';
 import { catalogError, hasErrorCode } from '../errors.js';
 import { stringifyIcebergJson } from '../../metadata/json.js';
 import type { DeepReadonly, TableMetadata } from '../../metadata/types.js';
+import { parseStorageCredentials } from '../../io/credentials.js';
 import type { TableIdentifier } from '../types.js';
 import type { StorageCredential } from '../rest/types.js';
 import type {
   IcebergRestTableEnrichment,
   IcebergRestStorageAccess,
+  IcebergRestStorageCredentialContext,
   RestActionState,
   RestServerContext,
 } from './types.js';
@@ -27,16 +29,19 @@ function compareString(left: string, right: string): number {
   return 0;
 }
 
-function tableEtag(
+export function tableEtag(
   metadataLocation: string | URL,
   url: URL,
-  enrichment: string,
+  enrichment: IcebergRestTableEnrichment,
 ): string {
-  const params = [...url.searchParams];
+  const params = [...url.searchParams].sort((left, right) => {
+    const keyOrder = compareString(left[0], right[0]);
+    return keyOrder === 0 ? compareString(left[1], right[1]) : keyOrder;
+  });
   const value = stringifyIcebergJson([
     locationString(metadataLocation),
     params,
-    enrichment,
+    stringifyIcebergJson(canonicalJson(enrichment)),
   ]);
   return `"${createHash('sha256').update(value).digest('base64url')}"`;
 }
@@ -55,12 +60,31 @@ function canonicalJson(value: unknown): unknown {
   );
 }
 
-function matchesIfNoneMatch(header: string | null, etag: string): boolean {
-  return header?.split(',').some((value) => {
-    const candidate = value.trim();
-    return candidate === '*' ||
-      (candidate.startsWith('W/') ? candidate.slice(2) : candidate) === etag;
-  }) ?? false;
+export function matchesIfNoneMatch(
+  header: string | null | undefined,
+  etag: string,
+): boolean {
+  if (header === null || header === undefined) {
+    return false;
+  }
+  let start = 0;
+  let quoted = false;
+  for (let index = 0; index <= header.length; index += 1) {
+    if (index < header.length && header[index] === '"') {
+      quoted = !quoted;
+    }
+    if (index === header.length || (header[index] === ',' && !quoted)) {
+      const candidate = header.slice(start, index).trim();
+      const comparable = candidate.startsWith('W/')
+        ? candidate.slice(2).trim()
+        : candidate;
+      if (candidate === '*' || comparable === etag) {
+        return true;
+      }
+      start = index + 1;
+    }
+  }
+  return false;
 }
 
 export async function tableJsonResponse(
@@ -82,10 +106,9 @@ export async function tableJsonResponse(
     context, request, actionState, identifier, metadata, undefined,
     authorizedAccess,
   );
-  const value = stringifyIcebergJson(canonicalJson(enrichment));
   const etag = metadataLocation === undefined
     ? undefined
-    : tableEtag(metadataLocation, new URL(request.url), value);
+    : tableEtag(metadataLocation, new URL(request.url), enrichment);
   if (etag && storageCredentials.length === 0 && request.method === 'GET') {
     if (matchesIfNoneMatch(request.headers.get('if-none-match'), etag)) {
       return new Response(null, {
@@ -110,37 +133,84 @@ export async function tableJsonResponse(
   );
 }
 
-function withCredentialsRefreshEndpoint(
-  context: RestServerContext,
+export function storageCredentialRefreshEndpoint(
   identifier: TableIdentifier,
-  credentials: readonly StorageCredential[],
-  enrichment: IcebergRestTableEnrichment,
-) {
+  options: {
+    basePath?: string;
+    prefix?: string;
+    prefixSegments?: readonly string[];
+    namespaceSeparator?: string;
+  } = {},
+): string {
+  const basePath = (options.basePath ?? '/v1').replace(/^\/+|\/+$/gu, '');
+  const prefix = (options.prefix ?? '').replace(/^\/+|\/+$/gu, '');
+  const baseSegments = basePath.split('/');
+  const prefixSegments = options.prefixSegments ?? (prefix ? [prefix] : []);
+  const separator = options.namespaceSeparator ?? '\x1f';
+  if (
+    !basePath ||
+    [...baseSegments, ...prefixSegments].some((part) =>
+      !part || part === '.' || part === '..'
+    ) ||
+    Array.from(separator).length !== 1 || separator === '/'
+  ) {
+    throw catalogError('INVALID_ARGUMENT', 'Invalid credential endpoint path');
+  }
   const namespacePath = identifier.namespace
     .map(encodeURIComponent)
-    .join(encodeURIComponent(context.separator));
-  const basePath = context.basePath.replace(/^\/+|\/+$/gu, '');
-  const prefixPath = context.prefixSegments.map(encodeURIComponent).join('/');
-  const endpoint = [
+    .join(encodeURIComponent(separator));
+  return '/' + [
     basePath,
-    prefixPath,
+    ...prefixSegments.map(encodeURIComponent),
     'namespaces',
     namespacePath,
     'tables',
     encodeURIComponent(identifier.name),
     'credentials',
-  ].filter(Boolean).join('/');
+  ].join('/');
+}
+
+export interface StorageDelegationMechanisms {
+  readonly none: boolean;
+  readonly vended: boolean;
+  readonly remoteSigning: boolean;
+}
+
+export function parseStorageDelegationHeader(
+  header: string | readonly string[] | null | undefined,
+): StorageDelegationMechanisms {
+  const value = typeof header === 'string' ? header : header?.join(',') ?? '';
+  const mechanisms = value.split(',').map((mechanism) =>
+    mechanism.trim().toLowerCase()
+  );
+  return {
+    none: mechanisms.includes('none'),
+    vended: mechanisms.includes('vended-credentials'),
+    remoteSigning: mechanisms.includes('remote-signing'),
+  };
+}
+
+export function withStorageCredentialRefreshEndpoint(
+  enrichment: IcebergRestTableEnrichment,
+  credentials: readonly StorageCredential[],
+  endpoint: string,
+  defaults: Readonly<Record<string, string>> = {},
+  advertiseWithoutCredentials = false,
+): IcebergRestTableEnrichment {
   const properties: Record<string, string> = {};
   const advertise = (property: string, applies: boolean) => {
     if (
       applies &&
-      context.defaults[property] === undefined &&
+      defaults[property] === undefined &&
       !Object.hasOwn(enrichment.config ?? {}, property)
     ) {
       properties[property] = endpoint;
     }
   };
-  advertise('client.refresh-credentials-endpoint', credentials.length > 0);
+  advertise(
+    'client.refresh-credentials-endpoint',
+    credentials.length > 0 || advertiseWithoutCredentials,
+  );
   advertise(
     's3.client.refresh-credentials-endpoint',
     credentials.some((credential) =>
@@ -173,6 +243,43 @@ function withCredentialsRefreshEndpoint(
   };
 }
 
+export async function loadTableStorageCredentials(
+  vendor: ((
+    context: IcebergRestStorageCredentialContext,
+  ) => Promise<readonly StorageCredential[]>) | undefined,
+  context: IcebergRestStorageCredentialContext,
+): Promise<readonly StorageCredential[]> {
+  if (!vendor) {
+    return [];
+  }
+  return parseStorageCredentials(await vendor(context));
+}
+
+function credentialsRefreshEndpoint(
+  context: RestServerContext,
+  identifier: TableIdentifier,
+): string {
+  return storageCredentialRefreshEndpoint(identifier, {
+    basePath: context.basePath,
+    prefixSegments: context.prefixSegments,
+    namespaceSeparator: context.separator,
+  });
+}
+
+function withCredentialsRefreshEndpoint(
+  context: RestServerContext,
+  identifier: TableIdentifier,
+  credentials: readonly StorageCredential[],
+  enrichment: IcebergRestTableEnrichment,
+): IcebergRestTableEnrichment {
+  return withStorageCredentialRefreshEndpoint(
+    enrichment,
+    credentials,
+    credentialsRefreshEndpoint(context, identifier),
+    context.defaults,
+  );
+}
+
 export async function loadVendedCredentials(
   context: RestServerContext,
   request: Request,
@@ -198,7 +305,7 @@ export async function loadVendedCredentials(
   if (!vendor || access === undefined) {
     return [];
   }
-  const credentials = await vendor({
+  const credentials = await loadTableStorageCredentials(vendor, {
     request,
     identifier,
     metadata,
@@ -252,20 +359,12 @@ export async function authorizeVendedCredentialAccess(
   }
 }
 
-function storageDelegation(request: Request): {
-  none: boolean;
-  vended: boolean;
-  remoteSigning: boolean;
-} {
-  const mechanisms = request.headers.get('x-iceberg-access-delegation') ?? '';
-  const values = mechanisms.split(',').map((value) =>
-    value.trim().toLowerCase()
+function storageDelegation(
+  request: Request,
+): StorageDelegationMechanisms {
+  return parseStorageDelegationHeader(
+    request.headers.get('x-iceberg-access-delegation'),
   );
-  return {
-    none: values.includes('none'),
-    vended: values.includes('vended-credentials'),
-    remoteSigning: values.includes('remote-signing'),
-  };
 }
 
 function credentialRefreshRequest(request: Request): boolean {

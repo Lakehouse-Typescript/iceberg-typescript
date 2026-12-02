@@ -152,6 +152,10 @@ Use `table.drop` to remove a table from the catalog. Add `table.purge` when a
 request should also delete the table files. This lets you grant those actions
 separately.
 
+With the RBAC authorizer, table and view grants follow a resource when it is
+renamed. Grants are removed when it is dropped, unregistered, or recoverably
+deleted. Apply grants again after restoring a recoverable deletion.
+
 Set `filterUnauthorizedListings: true` to apply item-level visibility to
 namespace, table, view, and function listings. A successful parent list check
 returns all of its children. When the parent list check is denied, the server
@@ -172,8 +176,7 @@ const handler = createIcebergRestHandler(catalog, {
 Use `createIcebergRestOidcPrincipalResolver` to verify access tokens from an
 OpenID provider, then pass the resulting identity resolver to RBAC or Cedar.
 The resolver checks the issuer, audience, signature, and expiration, and reads
-the subject and role IDs from verified claims. Install its optional dependency
-with `bun add jose`.
+the subject and role IDs from verified claims using Node.js crypto.
 
 ```ts
 import {
@@ -501,6 +504,10 @@ one clear path to scope to each table.
 For REST `stage-create`, the catalog assigns a unique location beneath the
 namespace before returning staged metadata. Regular table creation can set
 `location` when it needs a custom root.
+
+Staged location reservations expire after six hours. A new create request for
+the same table claims a fresh reservation, and only the matching staged commit
+can publish it.
 
 ### Vendor temporary S3 credentials
 

@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { gzipSync } from 'node:zlib';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { setImmediate as nextTick } from 'node:timers/promises';
 import { parquetMetadata } from '../parquet/parquet-fixtures.mjs';
@@ -19,7 +20,14 @@ import {
   stringifyIcebergJson,
 } from '../../dist/index.js';
 import { encodeRows } from '../../dist/entrypoints/avro.js';
+import {
+  encodeManifest,
+  EntryStatus,
+  FileContent,
+  ManifestContent,
+} from '../../dist/entrypoints/manifests.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
+import { applyTableCommit } from '../../dist/entrypoints/rest.js';
 import { RestTransport } from '../../dist/catalog/rest/transport/transport.js';
 import {
   fixtureEncryption,
@@ -2886,6 +2894,120 @@ test('REST table-property updates retry conflicts by default', async () => {
   }
 });
 
+test('REST metadata edits validate and publish table locations and specs',
+  async () => {
+    let current = createMetadata('s3://warehouse/ns/table', schema, {
+      formatVersion: 2,
+    });
+    let revision = 1;
+    const commits = [];
+    const currentResponse = () => response({
+      metadata: current,
+      'metadata-location': `${current.location}/metadata/v${revision}.json`,
+    });
+    const catalog = await RestCatalog.connect('https://catalog.invalid', {
+      fileIO: () => assert.fail('opened storage for metadata edits'),
+      async fetch(url, request) {
+        if (url.pathname === '/v1/config') {
+          return response({});
+        }
+        if (request.method === 'GET') {
+          return currentResponse();
+        }
+        const commit = parseIcebergJson(request.body);
+        commits.push(commit);
+        current = applyTableCommit(
+          current,
+          commit.requirements,
+          commit.updates,
+        );
+        revision++;
+        return currentResponse();
+      },
+    });
+    const nextLocation = 's3://warehouse/ns/renamed';
+    await assert.rejects(
+      catalog.updateLocation(identifier, 'relative/table'),
+      { icebergCode: 'INVALID_ARGUMENT' },
+    );
+    const relocated = await catalog.updateLocation(identifier, nextLocation);
+    assert.equal(relocated.metadata.location, nextLocation);
+    assert.deepEqual(commits[0].updates, [
+      { action: 'set-location', location: nextLocation },
+    ]);
+    await catalog.updateLocation(identifier, nextLocation);
+    assert.equal(commits.length, 1);
+
+    await assert.rejects(
+      catalog.updatePartitionSpec(identifier, [{
+        'source-id': 1,
+        name: 'by_id',
+        transform: 'identity',
+      }], { expectedSpecId: 10 }),
+      { icebergCode: 'COMMIT_CONFLICT' },
+    );
+    const fields = [{
+      'source-id': 1,
+      name: 'by_id',
+      transform: 'identity',
+    }];
+    const updated = await catalog.updatePartitionSpec(identifier, fields, {
+      expectedSpecId: 0,
+    });
+    assert.equal(updated.metadata['default-spec-id'], 1);
+    assert.deepEqual(commits[1].updates.map(({ action }) => action), [
+      'add-spec', 'set-default-spec',
+    ]);
+    await catalog.updatePartitionSpec(identifier, fields, {
+      expectedSpecId: 1,
+    });
+    assert.equal(commits.length, 2);
+  });
+
+test('REST populated v4 location changes require an atomic rebase guard',
+  async () => {
+    const current = {
+      ...createMetadata('s3://warehouse/ns/table', schema, {
+        formatVersion: 4,
+      }),
+      'current-snapshot-id': 1n,
+      'last-sequence-number': 1n,
+      snapshots: [{
+        'snapshot-id': 1n,
+        'sequence-number': 1n,
+        'timestamp-ms': 1,
+        'schema-id': 0,
+        'first-row-id': 0n,
+        'added-rows': 0n,
+        'root-manifest': 'metadata/root.parquet',
+        summary: { operation: 'append' },
+      }],
+    };
+    const options = {
+      async fetch(url) {
+        return response(url.pathname === '/v1/config' ? {} : {
+          metadata: current,
+          'metadata-location': current.location + '/metadata/v1.json',
+        });
+      },
+    };
+    const unguarded = await RestCatalog.connect(
+      'https://catalog.invalid', options,
+    );
+    await assert.rejects(
+      unguarded.updateLocation(identifier, 's3://warehouse/ns/new'),
+      { icebergCode: 'UNSUPPORTED_FEATURE' },
+    );
+    await assert.rejects(
+      unguarded.updateLocation(
+        identifier,
+        's3://warehouse/ns/new',
+        { relativePaths: 'rebase' },
+      ),
+      { icebergCode: 'UNSUPPORTED_FEATURE' },
+    );
+  });
+
 test('REST batch validates declarations before preparing writes', async () => {
   async function connect(endpoints) {
     return RestCatalog.connect('http://catalog.invalid', {
@@ -3123,6 +3245,81 @@ for (const encryption of [undefined, fixtureEncryption]) {
     },
   );
 }
+
+test('REST imports external data files and keeps empty appends unchanged',
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'iceberg-rest-file-append-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const local = await LocalTable.create(join(root, 'table'), schema, {
+      formatVersion: 2,
+    });
+    const source = join(root, 'source.avro');
+    await writeFile(source, encodeRows(schema, [{ id: 42n }]));
+    const file = await local.describeDataFile(source);
+    let metadata = local.metadata;
+    let revision = 1;
+    let commits = 0;
+    const current = () => response({
+      metadata,
+      'metadata-location': `${metadata.location}/metadata/v${revision}.json`,
+    });
+    const catalog = await RestCatalog.connect('http://catalog.invalid', {
+      allowLocalFileIO: true,
+      fileIO: () => localFileIO,
+      async fetch(url, request) {
+        if (url.pathname === '/v1/config') {
+          return response({});
+        }
+        if (request.method === 'GET') {
+          return current();
+        }
+        const commit = parseIcebergJson(request.body);
+        metadata = applyTableCommit(
+          metadata, commit.requirements, commit.updates,
+        );
+        revision++;
+        commits++;
+        return current();
+      },
+    });
+    const id = { namespace: ['sales'], name: 'external-files' };
+    const before = await catalog.openTable(id);
+    const unchanged = await catalog.appendFiles(id, []);
+    assert.equal(unchanged.metadataLocation, before.metadataLocation);
+    assert.equal(commits, 0);
+
+    const appended = await catalog.appendFiles(id, [file]);
+    assert.equal(commits, 1);
+    assert.equal(appended.metadata.snapshots.length, 1);
+
+    const manifestSource = join(root, 'manifest-source.avro');
+    await writeFile(manifestSource, encodeRows(schema, [{ id: 43n }]));
+    const manifestFile = await local.describeDataFile(manifestSource);
+    const manifestPath = join(root, 'incoming.manifest.avro');
+    const manifest = encodeManifest({
+      version: 2,
+      schema,
+      spec: { 'spec-id': 0, fields: [] },
+      content: ManifestContent.Data,
+    }, [{
+      status: EntryStatus.Added,
+      snapshotId: null,
+      dataSequenceNumber: null,
+      fileSequenceNumber: null,
+      file: { ...manifestFile, content: FileContent.Data },
+    }]);
+    await writeFile(manifestPath, manifest);
+    const manifested = await catalog.appendManifests(id, [
+      pathToFileURL(manifestPath).href,
+    ]);
+    assert.equal(commits, 2);
+    assert.equal(manifested.metadata.snapshots.length, 2);
+    const imported = await catalog.openTable(id);
+    const rows = await Array.fromAsync(imported.scan());
+    assert.deepEqual(rows.map(({ id: value }) => value).sort((a, b) =>
+      a < b ? -1 : 1), [42n, 43n]);
+  },
+);
 
 async function verifyAppendRecovery(encryption) {
   const files = new Map();

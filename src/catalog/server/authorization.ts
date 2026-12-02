@@ -105,9 +105,73 @@ export function createIcebergRestRBACAuthorizer(
     );
     return allowed;
   };
+  const renameResourceGrants = (
+    from: IcebergRestGrantResource,
+    to: IcebergRestGrantResource,
+  ) => renameAuthorizationResourceGrants(
+    options.store, options.catalogId, from, to,
+  );
+  const removeResourceGrants = (resource: IcebergRestGrantResource) =>
+    removeAuthorizationResourceGrants(
+      options.store, options.catalogId, resource,
+    );
   return Object.assign(authorize, {
     resolvePrincipal: options.resolvePrincipal,
+    renameResourceGrants,
+    removeResourceGrants,
   });
+}
+
+export async function renameAuthorizationResourceGrants(
+  store: IcebergRestAuthorizationStore,
+  catalogId: string,
+  from: IcebergRestGrantResource,
+  to: IcebergRestGrantResource,
+): Promise<void> {
+  validateAuthorizationCatalogId(catalogId);
+  const fromKey = authorizationResourceKey(from);
+  const toKey = authorizationResourceKey(to);
+  if (fromKey === toKey) {
+    return;
+  }
+  if (store.renameResourceGrants) {
+    await store.renameResourceGrants(catalogId, from, to);
+    return;
+  }
+
+  const grants = (await store.list(catalogId)).filter((grant) =>
+    authorizationResourceKey(grant.resource) === fromKey
+  );
+  await removeAuthorizationResourceGrants(store, catalogId, to);
+  await removeAuthorizationResourceGrants(store, catalogId, from);
+  for (const grant of grants) {
+    await store.grant({ ...grant, resource: copyAuthorizationResource(to) });
+  }
+}
+
+export async function removeAuthorizationResourceGrants(
+  store: IcebergRestAuthorizationStore,
+  catalogId: string,
+  resource: IcebergRestGrantResource,
+): Promise<void> {
+  validateAuthorizationCatalogId(catalogId);
+  const resourceKey = authorizationResourceKey(resource);
+  if (store.removeResourceGrants) {
+    await store.removeResourceGrants(catalogId, resource);
+    return;
+  }
+  const grants = (await store.list(catalogId)).filter((grant) =>
+    authorizationResourceKey(grant.resource) === resourceKey
+  );
+  for (const grant of grants) {
+    await store.revoke(grant);
+  }
+}
+
+function validateAuthorizationCatalogId(catalogId: string): void {
+  if (typeof catalogId !== 'string' || !catalogId.trim()) {
+    throw catalogError('INVALID_ARGUMENT', 'Invalid authorization catalog');
+  }
 }
 
 async function recordAuthorizationDecision(

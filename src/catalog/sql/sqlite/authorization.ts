@@ -33,7 +33,7 @@ import {
 } from './catalog-roles.js';
 
 const grantsTable = 'iceberg_catalog_authorization_grants';
-const defaultBusyTimeoutMs = 5000;
+const defaultBusyTimeoutMs = 0;
 
 export interface SQLiteRestAuthorizationStoreOptions {
   busyTimeoutMs?: number;
@@ -128,6 +128,47 @@ export class SQLiteRestAuthorizationStore
       grant.action,
     );
     return result.changes > 0;
+  }
+
+  async renameResourceGrants(
+    catalogId: string,
+    from: IcebergRestGrant['resource'],
+    to: IcebergRestGrant['resource'],
+  ): Promise<void> {
+    validateAuthorizationCatalogId(catalogId);
+    const fromKey = authorizationResourceKey(from);
+    const toKey = authorizationResourceKey(to);
+    if (fromKey === toKey) {
+      return;
+    }
+    this.withTransaction(() => {
+      this.db.prepare(
+        `DELETE FROM ${grantsTable} WHERE catalog_id = ? AND ` +
+          'resource_key = ?',
+      ).run(catalogId, toKey);
+      this.db.prepare(
+        `INSERT INTO ${grantsTable} ` +
+          '(catalog_id, subject_key, resource_key, action) ' +
+          `SELECT catalog_id, subject_key, ?, action FROM ${grantsTable} ` +
+          'WHERE catalog_id = ? AND resource_key = ? ' +
+          'ON CONFLICT DO NOTHING',
+      ).run(toKey, catalogId, fromKey);
+      this.db.prepare(
+        `DELETE FROM ${grantsTable} WHERE catalog_id = ? AND ` +
+          'resource_key = ?',
+      ).run(catalogId, fromKey);
+    });
+  }
+
+  async removeResourceGrants(
+    catalogId: string,
+    resource: IcebergRestGrant['resource'],
+  ): Promise<void> {
+    validateAuthorizationCatalogId(catalogId);
+    this.db.prepare(
+      `DELETE FROM ${grantsTable} WHERE catalog_id = ? AND ` +
+        'resource_key = ?',
+    ).run(catalogId, authorizationResourceKey(resource));
   }
 
   async apply(changes: IcebergRestAuthorizationGrantChanges): Promise<void> {
@@ -369,5 +410,11 @@ function readGrantRow(row: unknown, catalogId: string): IcebergRestGrant {
     resource: decodeAuthorizationResourceKey(row.resource_key),
     action: row.action,
   };
+}
+
+function validateAuthorizationCatalogId(catalogId: string): void {
+  if (typeof catalogId !== 'string' || !catalogId.trim()) {
+    throw catalogError('INVALID_ARGUMENT', 'Invalid authorization catalog');
+  }
 }
 

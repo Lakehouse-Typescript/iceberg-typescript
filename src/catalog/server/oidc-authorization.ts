@@ -1,25 +1,17 @@
-import { catalogError, IcebergError, missingDependency } from '../errors.js';
+import { catalogError, IcebergError } from '../errors.js';
 import { isArray, isRecord } from '../../metadata/values.js';
 import type { IcebergRestAuthorizationPrincipal } from './types.js';
-
-type JoseModule = typeof import('jose');
+import {
+  createOidcJwtVerifier,
+  getSupportedOidcJwtAlgorithms,
+  isSupportedOidcJwtAlgorithm,
+  OidcJwksAmbiguous,
+  OidcJwksUnavailable,
+} from './oidc-jwt-crypto.js';
 
 const maxTokenBytes = 16 * 1024;
 const maxRoles = 256;
 const maxRoleIdLength = 1024;
-const publicKeyAlgorithms = new Set([
-  'RS256',
-  'RS384',
-  'RS512',
-  'PS256',
-  'PS384',
-  'PS512',
-  'ES256',
-  'ES384',
-  'ES512',
-  'EdDSA',
-]);
-
 export interface IcebergRestOidcPrincipalResolverOptions {
   issuer: string;
   audience: string | readonly string[];
@@ -30,14 +22,6 @@ export interface IcebergRestOidcPrincipalResolverOptions {
   clockToleranceSeconds?: number;
   jwksCacheMaxAgeMs?: number;
   jwksTimeoutMs?: number;
-}
-
-async function loadJose(): Promise<JoseModule> {
-  try {
-    return await import('jose');
-  } catch (error) {
-    throw missingDependency(error, 'jose');
-  }
 }
 
 function secureUrl(value: string | URL, label: string): URL {
@@ -87,12 +71,13 @@ function configuredClaimPath(value: unknown, defaultValue: string): string {
 
 function configuredAlgorithms(value: unknown): string[] {
   if (value === undefined) {
-    return [...publicKeyAlgorithms];
+    return getSupportedOidcJwtAlgorithms();
   }
   const algorithms = stringArray(value);
   if (
     !algorithms?.length ||
-    algorithms.some((algorithm) => !publicKeyAlgorithms.has(algorithm))
+    algorithms.some((algorithm) =>
+      !isSupportedOidcJwtAlgorithm(algorithm))
   ) {
     throw catalogError(
       'INVALID_ARGUMENT', 'OIDC algorithms must use public signing keys',
@@ -235,15 +220,10 @@ function bearerToken(request: Request): string {
   return token;
 }
 
-function unavailableKeySource(error: unknown, jose: JoseModule): boolean {
-  if (error instanceof jose.errors.JWKSTimeout || error instanceof TypeError) {
-    return true;
-  }
-  if (error && typeof error === 'object' && 'code' in error) {
-    return error.code === 'ERR_JWKS_INVALID' ||
-      error.code === 'ERR_JWKS_MULTIPLE_MATCHING_KEYS';
-  }
-  return false;
+function unavailableKeySource(error: unknown): boolean {
+  return error instanceof TypeError ||
+    error instanceof OidcJwksAmbiguous ||
+    error instanceof OidcJwksUnavailable;
 }
 
 function principalFromClaims(
@@ -287,21 +267,17 @@ export async function createIcebergRestOidcPrincipalResolver(
   input: IcebergRestOidcPrincipalResolverOptions,
 ): Promise<(request: Request) => Promise<IcebergRestAuthorizationPrincipal>> {
   const options = configuredResolver(input);
-  const jose = await loadJose();
-  const remoteJwks = jose.createRemoteJWKSet(options.jwksUrl, {
-    cacheMaxAge: options.jwksCacheMaxAgeMs,
-    timeoutDuration: options.jwksTimeoutMs,
-  });
+  const verifyToken = createOidcJwtVerifier(options.jwksUrl, options);
   return async (request) => {
     const token = bearerToken(request);
     let claims: Record<string, unknown>;
     try {
-      const result = await jose.jwtVerify(token, remoteJwks, {
-        issuer: options.issuer,
-        audience: options.audience,
-        algorithms: options.algorithms,
-        clockTolerance: options.clockToleranceSeconds,
-      });
+      const result = await verifyToken(token);
+      if (!result) {
+        throw catalogError(
+          'AUTHENTICATION_FAILED', 'OIDC bearer token verification failed',
+        );
+      }
       claims = result.payload;
       if (
         typeof claims.exp !== 'number' || !Number.isFinite(claims.exp)
@@ -314,7 +290,7 @@ export async function createIcebergRestOidcPrincipalResolver(
       if (error instanceof IcebergError) {
         throw error;
       }
-      if (unavailableKeySource(error, jose)) {
+      if (unavailableKeySource(error)) {
         throw catalogError(
           'SERVICE_UNAVAILABLE', 'OIDC signing keys are unavailable',
           { cause: error },

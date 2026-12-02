@@ -204,6 +204,13 @@ export type IcebergRestAuthorizer = (
 export type IcebergRestPrincipalAwareAuthorizer =
   IcebergRestAuthorizer & {
     resolvePrincipal?: IcebergRestPrincipalResolver;
+    renameResourceGrants?: (
+      from: IcebergRestGrantResource,
+      to: IcebergRestGrantResource,
+    ) => Promise<void>;
+    removeResourceGrants?: (
+      resource: IcebergRestGrantResource,
+    ) => Promise<void>;
   };
 
 export type IcebergRestStorageAccess = 'read-only' | 'read-write';
@@ -318,6 +325,15 @@ export interface IcebergRestAuthorizationStore {
   revoke(grant: IcebergRestGrant): Promise<boolean>;
   list(catalogId: string): Promise<IcebergRestGrant[]>;
   isAllowed(check: IcebergRestAuthorizationCheck): Promise<boolean>;
+  renameResourceGrants?(
+    catalogId: string,
+    from: IcebergRestGrantResource,
+    to: IcebergRestGrantResource,
+  ): Promise<void>;
+  removeResourceGrants?(
+    catalogId: string,
+    resource: IcebergRestGrantResource,
+  ): Promise<void>;
   isAllowedWithCatalogRoles?(
     check: IcebergRestAuthorizationCheck,
     identityRoleIds: readonly string[],

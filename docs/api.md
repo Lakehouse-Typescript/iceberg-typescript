@@ -508,6 +508,10 @@ the rewrite checks the branch history back to its first snapshot. Set
 `dataSequenceNumber` on the rewrite options for replacement data files, and on
 each replacement delete descriptor to assign its sequence explicitly.
 
+After snapshot expiration, use a retained planning snapshot as
+`validateFromSnapshot`, or set `expectedSnapshotId` to pin the rewrite to a
+specific branch head.
+
 In v2 and v3, `rewriteFiles()` verifies that the replacement preserves visible
 rows after applying deletes. In v3, it also verifies assigned row lineage. For
 a trusted rewrite job that already checks row equivalence, pass

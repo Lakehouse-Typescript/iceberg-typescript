@@ -33,6 +33,10 @@ export async function renameTable(
   }
   return runIdempotentMutation(context, actionState, async () => {
     await context.catalog.renameTable(from, to);
+    await context.options.authorize?.renameResourceGrants?.(
+      { type: 'table', identifier: from },
+      { type: 'table', identifier: to },
+    );
     return noContent();
   });
 }

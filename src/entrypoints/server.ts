@@ -12,6 +12,31 @@ export {
   createIcebergRestCedarAuthorizer,
   createIcebergRestOidcPrincipalResolver,
 } from '../catalog/server/rest-handler.js';
+export { decodePathPart } from '../catalog/server/rest-protocol.js';
+export { tableResponse } from '../catalog/server/rest-response-shapes.js';
+export {
+  loadTableStorageCredentials,
+  matchesIfNoneMatch,
+  parseStorageDelegationHeader,
+  storageCredentialRefreshEndpoint,
+  tableEtag,
+  withStorageCredentialRefreshEndpoint,
+} from '../catalog/server/rest-table-response.js';
+export type {
+  StorageDelegationMechanisms,
+} from '../catalog/server/rest-table-response.js';
+export {
+  isStorageLocationWithin,
+  normalizeStorageLocation,
+  storageLocationIdentity,
+  storageLocationLookupKeys,
+  storageLocationPrefixEntries,
+  storageLocationsOverlap,
+} from '../io/storage-location.js';
+export type {
+  NormalizedStorageLocation,
+  StorageLocationPrefix,
+} from '../io/storage-location.js';
 export type {
   IcebergRestAuthorizer,
   IcebergRestPrincipalAwareAuthorizer,

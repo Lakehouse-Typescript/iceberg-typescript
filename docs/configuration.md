@@ -46,6 +46,10 @@ const catalog = await SQLiteCatalog.open('catalog.db', {
 
 Call `catalog.close()` when you're done with the SQLite catalog.
 
+File-backed catalogs use WAL journal mode. The default `busyTimeoutMs` is `0`,
+so a competing writer returns promptly; set a positive timeout when an
+application should wait for another writer before reporting a conflict.
+
 ### PostgreSQL
 
 For PostgreSQL, install `pg` alongside `iceberg-typescript`. Set

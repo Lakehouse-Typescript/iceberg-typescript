@@ -148,11 +148,19 @@ export async function dropTable(
       if (!(await softDelete.call(context.catalog, id, 'table', expiresAt))) {
         throw catalogError('CATALOG_NOT_FOUND', 'No such catalog table');
       }
+      await context.options.authorize?.removeResourceGrants?.({
+        type: 'table',
+        identifier: id,
+      });
       return noContent();
     }
     if (!(await context.catalog.dropTable(id, purgeValue === 'true'))) {
       throw catalogError('CATALOG_NOT_FOUND', 'No such catalog table');
     }
+    await context.options.authorize?.removeResourceGrants?.({
+      type: 'table',
+      identifier: id,
+    });
     return noContent();
   });
 }
@@ -170,6 +178,10 @@ export async function unregisterTable(
   });
   return runIdempotentMutation(context, actionState, async () => {
     const result = await context.catalog.unregisterTable(id);
+    await context.options.authorize?.removeResourceGrants?.({
+      type: 'table',
+      identifier: id,
+    });
     return jsonResponse({
       metadata: result.metadata,
       'metadata-location': result.metadataLocation,

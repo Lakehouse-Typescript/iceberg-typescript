@@ -1,4 +1,4 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import type { FileIO } from '../../../io/file-io.js';
 import { parseMetadataObject } from '../../../metadata/index.js';
 import {
@@ -80,19 +80,19 @@ export async function finalizeRestV4Upgrade(
   options: DeleteOptions,
 ): Promise<void> {
   if (!draft.writable || !draft.io) {
-    throw new IcebergError(
+    throw catalogError(
       'UNSUPPORTED_FEATURE',
       'REST v4 finalization requires writable file I/O',
     );
   }
   let base = cloneMetadata(draft);
   if (!usesV4RootManifests(base)) {
-    throw new IcebergError(
+    throw catalogError(
       'UNSUPPORTED_FEATURE', 'Finalization requires native Iceberg v4',
     );
   }
   if (!draft.guarded) {
-    throw new IcebergError(
+    throw catalogError(
       'UNSUPPORTED_FEATURE',
       'REST v4 finalization requires a metadata location guard',
     );

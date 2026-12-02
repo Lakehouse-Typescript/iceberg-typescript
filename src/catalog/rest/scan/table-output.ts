@@ -26,7 +26,7 @@ import type {
 } from '../../../scan/planning.js';
 import type { ScanTaskPlan } from '../../../scan/task-types.js';
 import type {
-  RestAppendRange, RestScanOptions, RestScanPlan,
+  DeferredRestScanPlan, RestAppendRange, RestFileScanTask, RestScanOptions,
 } from './types.js';
 
 export interface CatalogScan<Options extends RestScanOptions> {
@@ -76,60 +76,95 @@ export async function readServerScan<Options extends RestScanOptions, T>(
     tables, route, table, schema, settings, planning, source, scope, selected,
     restrictions, makeOutput,
   }: TableScanOutput<Options, T>,
-  plan: RestScanPlan,
+  plan: DeferredRestScanPlan,
   allowLineage: boolean,
   rowLimit?: ScanRowLimit,
 ): Promise<AsyncGenerator<T, void, unknown>> {
   const range = source.server?.range;
-  const output = makeOutput(selected);
-  const authorized = plan.storageCredentials.length
-    ? { ...table, storageCredentials: plan.storageCredentials }
-    : table;
-  const io = withReadBudget(
-    await tables.fileIO(route.path, authorized, scope, plan.planId),
-    settings.readLimits?.inFlightReadBytes,
-  );
   const readLineage = settings.lineage || selected?.lineageFields.length;
-  const recoverFirstRowId = !!readLineage && (range
-    ? source.partitionSnapshots?.some((snapshot) =>
-        snapshot.summary?.operation === 'append' &&
-        snapshot['first-row-id'] !== undefined
-      ) === true
-    : source.snapshot['first-row-id'] !== undefined);
-  let lookup: ReturnType<typeof restFileLineage> | undefined;
-  if (readLineage && allowLineage && !restrictions) {
-    const scoped = withReadSignal(io, settings.signal);
-    lookup = restFileLineage(
-      scoped,
-      table.metadata,
-      source.snapshot,
-      settings,
-      plan.tasks,
-      recoverFirstRowId,
-      range &&
-        (() => {
-          const unfiltered = { ...planning };
-          delete unfiltered.where;
-          return source.client(scoped, table.metadata, unfiltered);
-        }),
+  try {
+    if (readLineage && plan.deferredTasks) {
+      for await (const task of plan.deferredTasks) {
+        plan.tasks.push(task);
+      }
+    }
+    const recoverFirstRowId = !!readLineage && (range
+      ? source.partitionSnapshots?.some((snapshot) =>
+          snapshot.summary?.operation === 'append' &&
+          snapshot['first-row-id'] !== undefined
+        ) === true
+      : source.snapshot['first-row-id'] !== undefined);
+    let lookup: ReturnType<typeof restFileLineage> | undefined;
+    const output = makeOutput(selected);
+    if (plan.deferredTasks) {
+      plan.storageCredentials.unshift(...table.storageCredentials);
+    }
+    const authorized = plan.deferredTasks || plan.storageCredentials.length
+      ? { ...table, storageCredentials: plan.storageCredentials }
+      : table;
+    const io = withReadBudget(
+      await tables.fileIO(route.path, authorized, scope, plan.planId),
+      settings.readLimits?.inFlightReadBytes,
     );
+    if (readLineage && allowLineage && !restrictions) {
+      const scoped = withReadSignal(io, settings.signal);
+      lookup = restFileLineage(
+        scoped,
+        table.metadata,
+        source.snapshot,
+        settings,
+        plan.tasks,
+        recoverFirstRowId,
+        range &&
+          (() => {
+            const unfiltered = { ...planning };
+            delete unfiltered.where;
+            return source.client(scoped, table.metadata, unfiltered);
+          }),
+      );
+    }
+    async function* taskStream(): AsyncGenerator<
+      RestFileScanTask, void, unknown
+    > {
+      yield* plan.tasks;
+      if (plan.deferredTasks) {
+        yield* plan.deferredTasks;
+      }
+    }
+    const rows = scanRestOutput(
+      io,
+      table.metadata,
+      schema,
+      storageScanOptions(settings, authorized),
+      output,
+      () => recoverFirstRowId
+        ? restoreRestFirstRowIds(plan.tasks, lookup)
+        : taskStream(),
+      restrictions,
+      lookup && (async (task) =>
+        (await lookup(task))?.dataSequenceNumber ?? undefined
+      ),
+      { metadataColumns: selected, rowLimit },
+    );
+    return (async function* (): AsyncGenerator<T, void, unknown> {
+      const iterator = rows[Symbol.asyncIterator]();
+      try {
+        for (;;) {
+          const next = await iterator.next();
+          if (next.done) {
+            return;
+          }
+          yield next.value;
+        }
+      } finally {
+        await plan.close?.();
+        await iterator.return?.(undefined);
+      }
+    })();
+  } catch (error) {
+    await plan.close?.();
+    throw error;
   }
-  const { tasks } = plan;
-  return scanRestOutput(
-    io,
-    table.metadata,
-    schema,
-    storageScanOptions(settings, authorized),
-    output,
-    () => recoverFirstRowId
-      ? restoreRestFirstRowIds(tasks, lookup)
-      : tasks,
-    restrictions,
-    lookup && (async (task) =>
-      (await lookup(task))?.dataSequenceNumber ?? undefined
-    ),
-    { metadataColumns: selected, rowLimit },
-  );
 }
 
 export async function readClientScan<Options extends RestScanOptions, T>(

@@ -1,4 +1,4 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import {
   asLong,
   indexSchema,
@@ -25,6 +25,7 @@ import { upgradeTableMetadata } from '../../table-evolution/index.js';
 import type { CommitRequirement, TableUpdate } from './commit-types.js';
 import { conflict, sameLong, validateTableCommitRequirements }
   from './commit-validation.js';
+import { validateCommitLayoutUpdate } from './commit-layout-validation.js';
 
 export { validateTableCommitRequirements } from './commit-validation.js';
 
@@ -52,7 +53,7 @@ function applyTableSettings(
       return metadata;
     case 'upgrade-format-version':
       if (!isUpgradeFormatVersion(update['format-version'])) {
-        throw new IcebergError(
+        throw catalogError(
           'UNSUPPORTED_FEATURE',
           `Unsupported format version ${update['format-version']}`,
         );
@@ -125,16 +126,13 @@ function applyPartitioningAndSort(
       if (specs.some((spec) => spec['spec-id'] === update.spec['spec-id'])) {
         conflict(`Partition spec ID already exists: ${update.spec['spec-id']}`);
       }
+      validateCommitLayoutUpdate(metadata, update);
       metadata['last-partition-id'] = Math.max(
         metadata['last-partition-id'] ??
           initialLastAssignedPartitionFieldId,
         ...update.spec.fields.map((field) => field['field-id']),
       );
-      if (metadata['format-version'] === 1) {
-        metadata['partition-spec'] = structuredClone(update.spec.fields);
-      } else {
-        metadata['partition-specs'] = [...specs, structuredClone(update.spec)];
-      }
+      metadata['partition-specs'] = [...specs, structuredClone(update.spec)];
       context.lastAddedSpec = update.spec['spec-id'];
       return metadata;
     }
@@ -144,7 +142,16 @@ function applyPartitioningAndSort(
       if (specId === undefined) {
         conflict('Cannot set the last added spec: no spec was added');
       }
+      const spec = specsFor(metadata).find(
+        (candidate) => candidate['spec-id'] === specId,
+      );
+      if (!spec) {
+        conflict(`Partition spec does not exist: ${specId}`);
+      }
       metadata['default-spec-id'] = specId;
+      if (metadata['format-version'] === 1) {
+        metadata['partition-spec'] = structuredClone(spec.fields);
+      }
       return metadata;
     }
     case 'remove-partition-specs': {
@@ -165,6 +172,7 @@ function applyPartitioningAndSort(
           `Sort order ID already exists: ${update['sort-order']['order-id']}`,
         );
       }
+      validateCommitLayoutUpdate(metadata, update);
       metadata['sort-orders'] = [
         ...orders,
         structuredClone(update['sort-order']),
@@ -316,7 +324,7 @@ function applySnapshots(
         const firstRowId = snapshot['first-row-id'];
         const addedRows = snapshot['added-rows'];
         if (firstRowId === undefined || addedRows === undefined) {
-          throw new IcebergError(
+          throw catalogError(
             'INVALID_METADATA',
             'Snapshot row lineage is missing first-row-id or added-rows',
           );
@@ -459,7 +467,7 @@ function applyUpdate(
     ?? applySnapshots(metadata, update, context)
     ?? applyStatisticsAndKeys(metadata, update);
   if (!result) {
-    throw new IcebergError(
+    throw catalogError(
       'UNSUPPORTED_FEATURE',
       `Unsupported table update action ${String(update.action)}`,
     );

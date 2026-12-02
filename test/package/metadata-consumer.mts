@@ -39,7 +39,8 @@ try {
   parseMetadata('{');
   throw new Error('Expected malformed metadata to fail');
 } catch (error) {
-  if (!(error instanceof SyntaxError) ||
+  if (!(error instanceof Error) ||
+      error.message !== 'Malformed table metadata' ||
       getIcebergErrorCode(error) !== 'INVALID_METADATA') {
     throw error;
   }

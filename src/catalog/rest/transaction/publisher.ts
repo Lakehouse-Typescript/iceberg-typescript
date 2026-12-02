@@ -1,6 +1,5 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogCommitConflictError, catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
-import { CommitConflictError } from '../../../commit/errors.js';
 import { commitRetryPolicy, noCommitRetry, retryCommit }
   from '../../../commit/retry.js';
 import type { WaitForCommitRetry } from '../../../commit/retry.js';
@@ -12,6 +11,7 @@ import { isWritableFileIO } from '../../../io/file-io.js';
 import type { TableMetadata } from '../../../metadata/index.js';
 import type { RestCatalog } from '../catalog.js';
 import {
+  restCommitUnknownError,
   confirmRestCommit,
   isRestCommitConflict,
   RestCommitUnknownError,
@@ -66,7 +66,7 @@ export class RestTransactionPublisher {
     assertClientPlanning(table);
     const { metadataLocation } = table;
     if (!metadataLocation) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Missing committed metadata location',
       );
@@ -152,7 +152,7 @@ export class RestTransactionPublisher {
       retry,
       async (current) => {
         if (current.metadata['table-uuid'] !== uuid) {
-          throw new IcebergError(
+          throw catalogError(
             'COMMIT_BASE_REPLACED',
             'Table UUID changed during metadata update',
           );
@@ -214,7 +214,7 @@ export class RestTransactionPublisher {
         signal: control?.signal,
       });
       if (current.metadataLocation !== base.metadataLocation) {
-        throw new CommitConflictError(
+        throw catalogCommitConflictError(
           'Table metadata changed while staging the REST replacement',
         );
       }
@@ -261,13 +261,13 @@ export class RestTransactionPublisher {
     retries?: number,
   ): Promise<RestTableResponse[]> {
     if (!ids.length) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'Choose at least one table for the REST transaction',
       );
     }
     if (!this.supportsMultiTableCommit) {
-      throw new IcebergError(
+      throw catalogError(
         'UNSUPPORTED_FEATURE',
         'The REST catalog does not advertise multi-table commits',
       );
@@ -277,7 +277,7 @@ export class RestTransactionPublisher {
       return { identifier, path: this.tablePath(identifier) };
     });
     if (new Set(targets.map(({ path }) => path)).size !== targets.length) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'A table cannot be declared twice in a REST transaction',
       );
@@ -301,14 +301,14 @@ export class RestTransactionPublisher {
         work({
           table: (identifier) => {
             if (!open) {
-              throw new IcebergError(
+              throw catalogError(
                 'INVALID_OPERATION',
                 'REST transaction is closed',
               );
             }
             const draft = drafts.get(this.tablePath(identifier));
             if (!draft) {
-              throw new IcebergError(
+              throw catalogError(
                 'INVALID_ARGUMENT',
                 'Table was not declared in the REST transaction',
               );
@@ -415,7 +415,7 @@ export class RestTransactionPublisher {
         ) {
           return checked.map((result) => result.table);
         }
-        throw new RestCommitUnknownError(
+        throw restCommitUnknownError(
           'REST catalog did not confirm the outcome of the multi-table ' +
             'commit',
           error,
@@ -453,7 +453,7 @@ export class RestTransactionPublisher {
       }
       throw (
         unknown ??
-        new RestCommitUnknownError(
+        restCommitUnknownError(
           'REST catalog acknowledged the multi-table commit but could ' +
             'not verify the updated table metadata',
           result.cause,

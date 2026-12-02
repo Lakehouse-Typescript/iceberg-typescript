@@ -1,11 +1,33 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import { hasLegacySpecs } from '../../../manifests/legacy-specs.js';
 import {
   hasAvroRowIdAllocations,
 } from '../../../scan/planning/verify-row-ids.js';
 import type { Snapshot } from '../../../metadata/index.js';
 import type { RestTableResponse } from '../types.js';
-import type { RestAppendRange } from './types.js';
+import type {
+  RestAppendRange,
+  RestIncrementalAppendOptions,
+} from './types.js';
+
+const incrementalStartConvention =
+  'rest-scan-planning.start-snapshot-inclusive';
+
+export function serverStartConvention(
+  options: RestIncrementalAppendOptions,
+  tableConfig: Readonly<Record<string, string>>,
+  properties: Readonly<Record<string, string>>,
+): 'exclusive' | 'inclusive' {
+  if (options.serverStart !== undefined) {
+    return options.serverStart;
+  }
+  return (
+    tableConfig[incrementalStartConvention] ??
+      properties[incrementalStartConvention]
+  ) === 'true'
+    ? 'inclusive'
+    : 'exclusive';
+}
 
 export function hasVerifiableManifests(snapshot: Snapshot): boolean {
   return snapshot['root-manifest'] !== undefined ||
@@ -37,7 +59,7 @@ export function appendScanRange(
   serverStart = 'exclusive',
 ): RestAppendRange | undefined {
   if (serverStart !== 'exclusive' && serverStart !== 'inclusive') {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       'Invalid REST incremental start convention',
     );
@@ -79,7 +101,7 @@ export function splitAppendLineageRange(
     const snapshot = part.at(-1);
     const range = appendScanRange(part, convention);
     if (!snapshot || !range) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_OPERATION',
         'The REST incremental range has no start boundary for this server',
       );

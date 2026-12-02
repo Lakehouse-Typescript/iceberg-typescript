@@ -1,4 +1,4 @@
-import { IcebergError, missingDependency } from '../../../errors.js';
+import { catalogError, missingDependency } from '../../errors.js';
 import type { SignatureV4 } from '@smithy/signature-v4';
 import { nullPrototypeRecord } from '../../../metadata/index.js';
 import type { RestCatalogOptions } from '../types.js';
@@ -60,10 +60,10 @@ export function glueConnection({
   sign: GlueRequestSigner;
 } {
   if (!/^[a-z]{2}(?:-[a-z0-9]+)+-\d+$/.test(region)) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid AWS region');
+    throw catalogError('INVALID_ARGUMENT', 'Invalid AWS region');
   }
   if (!warehouse.trim()) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       'An AWS Glue catalog ID is required',
     );

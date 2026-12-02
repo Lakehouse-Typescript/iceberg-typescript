@@ -1,6 +1,6 @@
 import type { MetadataDocumentUpdate } from './commit-types.js';
 import { stringMap } from '../../metadata/values.js';
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import { isDeepStrictEqual } from 'node:util';
 import { array, string, validateSchema } from '../../metadata/index.js';
 import type { Schema } from '../../metadata/index.js';
@@ -47,7 +47,7 @@ function definitionSchema(schema: Schema): Schema {
     validateSchema(schema);
   } catch (error) {
     if (schema.type !== 'struct') {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT', 'View schema must be a struct',
       );
     }
@@ -71,7 +71,7 @@ function newVersion(
   ).map((part) => {
     const value = string(part, 'namespace component');
     if (!value.trim()) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'Empty default namespace component',
       );
@@ -87,7 +87,7 @@ function newVersion(
     defaultCatalog !== null &&
     !string(defaultCatalog, 'default catalog').trim()
   ) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Empty default catalog');
+    throw catalogError('INVALID_ARGUMENT', 'Empty default catalog');
   }
   return {
     'version-id': id,
@@ -108,7 +108,7 @@ function viewLocation(options: RestViewDefinition): string | undefined {
     options.location !== undefined &&
     !string(options.location, 'view location').trim()
   ) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Empty view location');
+    throw catalogError('INVALID_ARGUMENT', 'Empty view location');
   }
   return options.location;
 }

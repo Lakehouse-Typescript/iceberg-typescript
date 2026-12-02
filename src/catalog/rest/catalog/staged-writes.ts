@@ -1,5 +1,5 @@
 import { mainBranch } from '../../../metadata/values.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
 import type {
   AppendFilesOptions,
@@ -99,7 +99,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
       async (current) => {
         const base = current.metadata;
         if (base['table-uuid'] !== uuid) {
-          throw new IcebergError(
+          throw catalogError(
             'COMMIT_BASE_REPLACED',
             'Table UUID changed during file append',
           );
@@ -279,7 +279,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
     const initial = table.metadata;
     const uuid = initial['table-uuid'];
     if (!uuid) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         `REST ${operation} requires a table UUID`,
       );
@@ -323,7 +323,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
         async (current, attempt) => {
           const base = current.metadata;
           if (base['table-uuid'] !== uuid) {
-            throw new IcebergError(
+            throw catalogError(
               'COMMIT_BASE_REPLACED',
               `Table UUID changed during ${operation}`,
             );

@@ -385,7 +385,7 @@ test(
           },
         });
         assert.deepEqual(
-          (await Array.fromAsync(paged.listNamespaces())).sort(),
+          (await paged.listNamespaces()).sort(),
           [target, namespace],
         );
         assert.deepEqual(
@@ -395,7 +395,7 @@ test(
           ['table_first', 'table_second'],
         );
         assert.deepEqual(
-          (await Array.fromAsync(paged.listViews(target)))
+          (await paged.listViews(target))
             .map((item) => item.name)
             .sort(),
           ['view_first', 'view_second'],
@@ -656,7 +656,7 @@ test(
         );
         assert.equal(await catalog.viewExists(original), true);
         assert.deepEqual(
-          await Array.fromAsync(catalog.listViews(namespace, 1)),
+          await catalog.listViews(namespace, 1),
           [original],
         );
         assert.deepEqual(
@@ -737,7 +737,7 @@ test(
         );
         assert.deepEqual(imported.metadata, copy);
         assert.deepEqual(
-          (await Array.fromAsync(catalog.listViews(namespace, 1)))
+          (await catalog.listViews(namespace, 1))
             .map((item) => item.name)
             .sort(),
           [renamed.name, registered.name].sort(),
@@ -745,7 +745,7 @@ test(
         await catalog.dropView(registered);
         await catalog.dropView(renamed);
         assert.deepEqual(
-          await Array.fromAsync(catalog.listViews(namespace)),
+          await catalog.listViews(namespace),
           [],
         );
       },
@@ -4821,6 +4821,6 @@ test(
     );
     await catalog.dropNamespace(namespace);
     assert.equal(await catalog.namespaceExists(namespace), false);
-    assert.deepEqual(await Array.fromAsync(catalog.listNamespaces()), []);
+    assert.deepEqual(await catalog.listNamespaces(), []);
   },
 );

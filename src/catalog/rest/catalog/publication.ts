@@ -1,6 +1,6 @@
 import { assertNoReadRestrictions } from './restriction-shape.js';
 import { hrtime } from 'node:process';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
 import { retryCommit } from '../../../commit/retry.js';
 import { commitStatusPolicy } from '../../../commit/status.js';
@@ -18,6 +18,7 @@ import { wireSchema } from '../../../metadata/wire-schema.js';
 import type { SnapshotChanges, SnapshotWriteContext }
   from '../transaction/stage-snapshot.js';
 import {
+  restCommitUnknownError,
   confirmRestCommit,
   RestCatalogError,
   RestCommitUnknownError,
@@ -44,7 +45,7 @@ export function writableRestStorage(
   message: string,
 ): WritableFileIO {
   if (!isWritableFileIO(io)) {
-    throw new IcebergError('UNSUPPORTED_FEATURE', message);
+    throw catalogError('UNSUPPORTED_FEATURE', message);
   }
   return io;
 }
@@ -57,7 +58,7 @@ export function snapshotWriteAttempt(
 ): { parent: Snapshot | undefined; write: SnapshotWriteContext } {
   assertNoReadRestrictions(table);
   if (!table.metadataLocation) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_RESPONSE',
       'Missing committed metadata location',
     );
@@ -149,7 +150,7 @@ export abstract class CatalogPublication extends CatalogTables {
     const base = table.metadata;
     const uuid = base['table-uuid'];
     if (!uuid) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         'REST snapshot commits require a table UUID',
       );
@@ -162,7 +163,7 @@ export abstract class CatalogPublication extends CatalogTables {
       ? table.metadataLocation
       : undefined;
     if (guarded && !expectedMetadataLocation) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Missing committed metadata location',
       );
@@ -254,13 +255,13 @@ export abstract class CatalogPublication extends CatalogTables {
     if (expectedMetadataLocation !== undefined) {
       const guard = this.metadataLocationGuard;
       if (!guard) {
-        throw new IcebergError(
+        throw catalogError(
           'UNSUPPORTED_FEATURE',
           'The REST catalog requires a metadata location guard adapter',
         );
       }
       if (!expectedMetadataLocation.trim()) {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_ARGUMENT',
           'Missing expected metadata location',
         );
@@ -270,7 +271,7 @@ export abstract class CatalogPublication extends CatalogTables {
         'metadata location guard',
       );
       if (!string(requirement.type, 'metadata location guard type').trim()) {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_ARGUMENT',
           'Missing metadata location guard type',
         );
@@ -282,7 +283,14 @@ export abstract class CatalogPublication extends CatalogTables {
         ? { ...update, schema: wireSchema(update.schema, true) }
         : update,
     );
-    return { ...commit, requirements, updates: [...updates, ...extensions] };
+    return {
+      ...commit,
+      ...(expectedMetadataLocation !== undefined && {
+        'expected-metadata-location': expectedMetadataLocation,
+      }),
+      requirements,
+      updates: [...updates, ...extensions],
+    };
   }
 
   protected commit(
@@ -320,7 +328,7 @@ export abstract class CatalogPublication extends CatalogTables {
     try {
       committed = this.tables.parse(change.identifier, response);
     } catch (error) {
-      throw new RestCommitUnknownError(
+      throw restCommitUnknownError(
         'REST catalog returned an invalid commit response',
         error,
       );
@@ -338,7 +346,7 @@ export abstract class CatalogPublication extends CatalogTables {
 
   async commitTransaction(changes: TableCommit[]): Promise<void> {
     if (!changes.length) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'Choose at least one table change',
       );

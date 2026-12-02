@@ -1,6 +1,6 @@
 import { mayHaveAddedOrExistingFiles } from '../../../manifests/model.js';
 import { ManifestContent } from '../../../manifests/wire.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import type { FileIO } from '../../../io/file-io.js';
 import { EntryStatus, loadManifest } from '../../../manifests/index.js';
 import type { ContentFileDescriptor } from '../../../manifests/index.js';
@@ -138,7 +138,7 @@ export function restFileLineage(
         }
         const spec = specs.get(manifest.partitionSpecId);
         if (!spec) {
-          throw new IcebergError(
+          throw catalogError(
             'INVALID_METADATA',
             'Unknown partition spec ' +
               manifest.partitionSpecId +
@@ -185,7 +185,7 @@ export async function restoreRestFirstRowIds(
     }
     const lineage = await lookup?.(task);
     if (!lineage) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         `Remote scan plan omitted the first row ID needed for row lineage in ${
           file.path}`,

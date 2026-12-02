@@ -1,5 +1,5 @@
 import type { ColumnPredicate } from '../../../predicate/types.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import {
   encodeCurrentPredicate,
   wireColumnName,
@@ -12,6 +12,7 @@ import {
 import { columnPath } from '../../../metadata/fields.js';
 import type { Field, Primitive, Schema } from '../../../metadata/index.js';
 import {
+  bindScanPredicate,
   isOutsideFiniteFloatRange,
   type Predicate,
 } from '../../../predicate/index.js';
@@ -98,7 +99,7 @@ function legacyColumnPredicate(
   const path = columnPath(schema.fields, predicate.column, caseSensitive);
   const field = path?.at(-1);
   if (!path || !field) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       `Unknown filter column ${String(predicate.column)}`,
     );
@@ -161,7 +162,7 @@ function legacyLiteralPredicate(
     return false;
   }
   if (!('value' in predicate)) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Missing scan filter literal');
+    throw catalogError('INVALID_ARGUMENT', 'Missing scan filter literal');
   }
   const value = encode(predicate.value);
   const wireType = isComparison(op) ? comparisons[op] : op;
@@ -204,11 +205,15 @@ export function wirePredicate(
   encoding?: RestPlanningOptions['predicateEncoding'],
   caseSensitive = true,
 ): WirePredicate | undefined {
+  bindScanPredicate(schema, predicate, false, caseSensitive);
+  if (hasRuntimePredicate(predicate)) {
+    return;
+  }
   if (encoding === undefined || encoding === 'legacy') {
     return legacyPredicate(schema, predicate, redact, caseSensitive);
   }
   if (encoding !== 'current') {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       'Invalid REST predicate encoding',
     );
@@ -237,4 +242,16 @@ export function wirePredicate(
       throw error;
     }
   }
+}
+
+function hasRuntimePredicate(predicate: Predicate): boolean {
+  if (predicate.op === 'runtime') {
+    return true;
+  }
+  if (predicate.op === 'not') {
+    return hasRuntimePredicate(predicate.predicate);
+  }
+  return (predicate.op === 'and' || predicate.op === 'or') &&
+    Array.isArray(predicate.predicates) &&
+    predicate.predicates.some(hasRuntimePredicate);
 }

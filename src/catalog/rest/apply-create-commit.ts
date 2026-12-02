@@ -1,4 +1,4 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import { createMetadata } from '../../metadata/schema-json.js';
 import { defaultFormatVersion, isRecord } from '../../metadata/values.js';
 import type { TableMetadata, Schema } from '../../metadata/index.js';
@@ -17,7 +17,7 @@ export function applyTableCreateCommit(
       !isRecord(requirement) || requirement.type !== 'assert-create',
     )
   ) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       'Table creation only supports assert-create requirements',
     );

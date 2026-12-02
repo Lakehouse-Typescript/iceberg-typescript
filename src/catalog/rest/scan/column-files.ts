@@ -1,7 +1,7 @@
 import { INT_MAX } from '../../../metadata/values.js';
 import { isDataFormat } from '../../../io/formats.js';
 import { rowIdField } from '../../../metadata/columns.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import { array, integer, object, string } from '../../../metadata/index.js';
 import { resolveMetadataPath } from '../../../metadata/location.js';
 import type { V4ColumnFile } from '../../../manifests/v4/types.js';
@@ -12,7 +12,7 @@ export function scanColumnFiles(
   tableLocation: string,
 ): V4ColumnFile[] {
   if (value == null) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_RESPONSE',
       'Draft v4 server scan tasks must specify column-files',
     );
@@ -25,14 +25,14 @@ export function scanColumnFiles(
       'scan column file format',
     ).toUpperCase();
     if (!isDataFormat(fileFormat)) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Invalid scan column file format',
       );
     }
     const path = string(column.location, 'scan column file location');
     if (!path.length) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Missing scan column file location',
       );
@@ -43,7 +43,7 @@ export function scanColumnFiles(
     ).map((value) => {
       const id = integer(value, 'scan column file field ID');
       if (id < 1 || id > INT_MAX || id === rowIdField.id || ids.has(id)) {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_RESPONSE',
           'Invalid scan column file field ID',
         );
@@ -52,7 +52,7 @@ export function scanColumnFiles(
       return id;
     });
     if (!fieldIds.length) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Missing scan column file field IDs',
       );

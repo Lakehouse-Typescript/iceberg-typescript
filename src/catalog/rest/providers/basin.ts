@@ -1,4 +1,4 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import { r2Settings } from '../../../io/r2/file-io.js';
 import type { R2EndpointOptions } from '../../../io/r2/file-io.js';
 import type { RestCatalogOptions } from '../types.js';
@@ -26,7 +26,7 @@ export function basinConnection(input: BasinCatalogOptions): {
     ...options
   } = input;
   if (typeof warehouse !== 'string' || !warehouse.trim()) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       'A Basin Catalog warehouse is required',
     );
@@ -35,7 +35,7 @@ export function basinConnection(input: BasinCatalogOptions): {
     typeof token !== 'function' &&
     (typeof token !== 'string' || !token.trim())
   ) {
-    throw new IcebergError(
+    throw catalogError(
       'AUTHENTICATION_FAILED',
       'A Basin Catalog API token is required',
     );

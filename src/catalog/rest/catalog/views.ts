@@ -1,11 +1,13 @@
-import { IcebergError } from '../../../errors.js';
-import type { Namespace, TableIdentifier } from '../../types.js';
+import { catalogError } from '../../errors.js';
+import type {
+  CatalogListOptions,
+  Namespace,
+  TableIdentifier,
+} from '../../types.js';
+import { collectCatalogItems } from '../../listing.js';
 import { commitStatusPolicy } from '../../../commit/status.js';
 import { object, string } from '../../../metadata/index.js';
-import {
-  confirmRestCommit,
-  RestCommitUnknownError,
-} from '../errors.js';
+import { restCommitUnknownError, confirmRestCommit } from '../errors.js';
 import { parseRestLabels } from '../table-access.js';
 import { restPathSegment, restStringMap } from '../transport/transport.js';
 import type { RequestScope, RestResponse } from '../transport/transport.js';
@@ -24,18 +26,24 @@ import { CatalogPublication } from './publication.js';
 import { namespaceParts } from './connection.js';
 
 export abstract class CatalogViews extends CatalogPublication {
-  async *listViews(
+  async listViews(
     namespace: Namespace,
-    pageSize?: number,
-    options: RestLoadOptions = {},
+    options: CatalogListOptions = {},
+  ): Promise<TableIdentifier[]> {
+    return collectCatalogItems(this.iterateViews(namespace, options));
+  }
+
+  async *iterateViews(
+    namespace: Namespace,
+    options: CatalogListOptions = {},
   ): AsyncGenerator<TableIdentifier, void, unknown> {
     for await (const item of this.pages(
       this.namespace(namespace) + '/views',
       'identifiers',
       {},
-      pageSize,
       options,
     )) {
+      options.signal?.throwIfAborted();
       const row = object(item, 'view identifier');
       yield {
         namespace: namespaceParts(row.namespace),
@@ -54,7 +62,7 @@ export abstract class CatalogViews extends CatalogPublication {
       expectedUuid !== undefined &&
       metadata['view-uuid'].toLowerCase() !== expectedUuid.toLowerCase()
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'COMMIT_BASE_REPLACED',
         'View UUID changed while refreshing metadata',
       );
@@ -64,7 +72,7 @@ export abstract class CatalogViews extends CatalogPublication {
       'view metadata location',
     );
     if (!metadataLocation.trim()) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Missing view metadata location',
       );
@@ -122,7 +130,7 @@ export abstract class CatalogViews extends CatalogPublication {
   ): Promise<RestViewResponse> {
     restPathSegment(id.name);
     if (!string(metadataLocation, 'view metadata location').trim()) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'Missing view metadata location',
       );
@@ -246,7 +254,7 @@ export abstract class CatalogViews extends CatalogPublication {
     try {
       return this.parseView(response, expectedUuid);
     } catch (error) {
-      throw new RestCommitUnknownError(
+      throw restCommitUnknownError(
         'REST catalog returned an invalid view mutation response',
         error,
       );

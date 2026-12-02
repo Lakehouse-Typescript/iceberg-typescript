@@ -1,5 +1,5 @@
 import { isRecord } from '../../../metadata/values.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import type { RestTableResponse } from '../types.js';
 
 export const rowFilter = 'required-row-filter';
@@ -7,7 +7,7 @@ export const projections = 'required-column-projections';
 
 export function assertNoReadRestrictions(table: RestTableResponse): void {
   if (table.readRestrictions !== undefined) {
-    throw new IcebergError(
+    throw catalogError(
       'UNSUPPORTED_FEATURE',
       'The table requires server-defined read restrictions',
     );

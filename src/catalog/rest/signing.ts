@@ -1,4 +1,4 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import { array, object, string } from '../../metadata/index.js';
 import { stringValues } from '../../metadata/values.js';
 
@@ -50,7 +50,7 @@ function properties(value: unknown): Record<string, string> {
 function storageUri(value: unknown): string {
   const uri = string(value, 'storage signing URI');
   if (!URL.canParse(uri)) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid storage signing URI');
+    throw catalogError('INVALID_ARGUMENT', 'Invalid storage signing URI');
   }
   return uri;
 }
@@ -72,7 +72,7 @@ export function parseStorageSignRequest(
   const methodValue = string(request.method, 'storage signing method');
   const method = methods.find((candidate) => candidate === methodValue);
   if (method === undefined) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT', 'Unsupported storage signing method',
     );
   }

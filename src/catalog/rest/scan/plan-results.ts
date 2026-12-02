@@ -1,4 +1,4 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import { array, string } from '../../../metadata/index.js';
 import type { HttpMethod } from '../transport/transport.js';
 import type { StorageCredential } from '../types.js';
@@ -19,8 +19,7 @@ async function readDeferredBatch(
   names: readonly string[],
   fetchTask: (task: string, signal: AbortSignal) => Promise<ScanResult>,
   signal: AbortSignal,
-  collect: (result: ScanResult) => void,
-): Promise<void> {
+): Promise<ScanResult[]> {
   const controller = new AbortController();
   const batchSignal = AbortSignal.any([signal, controller.signal]);
   const fetches = names.map((task) =>
@@ -30,13 +29,15 @@ async function readDeferredBatch(
     ),
   );
   try {
+    const results: ScanResult[] = [];
     for (const fetch of fetches) {
       const response = await fetch;
       if ('error' in response) {
         throw response.error;
       }
-      collect(response.value);
+      results.push(response.value);
     }
+    return results;
   } finally {
     controller.abort();
   }
@@ -48,21 +49,32 @@ interface PlanResultReader {
   requireTaskEndpoint(): void;
   fetchTask(task: string, signal: AbortSignal): Promise<ScanResult>;
   signal: AbortSignal;
+  deferTasks?: boolean;
 }
 
 export async function readPlanResults({
-  result, parse, requireTaskEndpoint, fetchTask, signal,
+  result, parse, requireTaskEndpoint, fetchTask, signal, deferTasks = false,
 }: PlanResultReader): Promise<{
   tasks: RestFileScanTask[];
   storageCredentials: StorageCredential[];
+  deferredTasks?: AsyncIterable<RestFileScanTask, void, unknown>;
+  close(): Promise<void>;
 }> {
   const tasks: RestFileScanTask[] = [];
   const storageCredentials: StorageCredential[] = [];
   const pending: string[] = [];
   const seen = new Set<string>();
-  function collect(result: ScanResult): void {
-    for (const task of parse(result)) {
-      tasks.push(task);
+  const controller = new AbortController();
+  const deferredSignal = AbortSignal.any([signal, controller.signal]);
+  function collect(
+    result: ScanResult,
+    includeTasks: boolean,
+  ): RestFileScanTask[] {
+    const parsed = parse(result);
+    if (includeTasks) {
+      for (const task of parsed) {
+        tasks.push(task);
+      }
     }
     for (const credential of parseStorageCredentials(
       result['storage-credentials'] ?? [],
@@ -75,7 +87,7 @@ export async function readPlanResults({
     )) {
       const task = string(value, 'deferred scan task');
       if (seen.has(task)) {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_RESPONSE',
           'Repeated deferred scan task',
         );
@@ -83,21 +95,58 @@ export async function readPlanResults({
       seen.add(task);
       pending.push(task);
     }
+    return parsed;
   }
-  collect(result);
-  for (
+  collect(result, true);
+
+  async function* readDeferredTasks(): AsyncGenerator<
+    RestFileScanTask, void, unknown
+  > {
     let start = 0;
-    start < pending.length;
-    start += deferredTaskConcurrency
-  ) {
-    requireTaskEndpoint();
-    await readDeferredBatch(
-      pending.slice(start, start + deferredTaskConcurrency),
-      fetchTask,
-      signal,
-      collect,
-    );
+    const batchSize = deferTasks ? 1 : deferredTaskConcurrency;
+    try {
+      while (start < pending.length) {
+        requireTaskEndpoint();
+        const names = pending.slice(start, start + batchSize);
+        start += names.length;
+        const results = await readDeferredBatch(
+          names, fetchTask, deferredSignal,
+        );
+        for (const result of results) {
+          deferredSignal.throwIfAborted();
+          for (const task of collect(result, false)) {
+            yield task;
+          }
+        }
+      }
+      deferredSignal.throwIfAborted();
+    } finally {
+      controller.abort();
+    }
+  }
+
+  const deferred = readDeferredTasks();
+  if (deferTasks) {
+    return {
+      tasks,
+      storageCredentials,
+      deferredTasks: deferred,
+      close: async () => {
+        controller.abort();
+        await deferred.return(undefined).catch(() => {});
+      },
+    };
+  }
+  for await (const task of deferred) {
+    tasks.push(task);
   }
   signal.throwIfAborted();
-  return { tasks, storageCredentials };
+  return {
+    tasks,
+    storageCredentials,
+    close: async () => {
+      controller.abort();
+      await deferred.return(undefined).catch(() => {});
+    },
+  };
 }

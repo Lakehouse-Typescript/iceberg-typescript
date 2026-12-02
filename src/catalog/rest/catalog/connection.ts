@@ -1,6 +1,16 @@
-import { IcebergError } from '../../../errors.js';
-import type { ListTablesOptions, Namespace, TableIdentifier }
+import { catalogError } from '../../errors.js';
+import type {
+  CatalogListOptions,
+  ListTablesOptions,
+  Namespace,
+  TableIdentifier,
+}
   from '../../types.js';
+import {
+  collectCatalogItems,
+  maxCatalogPageSize,
+  validateCatalogListOptions,
+} from '../../listing.js';
 import { array, object, string } from '../../../metadata/index.js';
 import { RestMetricsReporter } from '../metrics.js';
 import type { RestOAuth2Session } from '../oauth2-session.js';
@@ -72,6 +82,11 @@ export abstract class CatalogConnection {
 
   /** Whether the catalog can atomically guard snapshot expiration. */
   get supportsSnapshotExpiration(): boolean {
+    return true;
+  }
+
+  /** Whether the catalog supports the metadata-location guard extension. */
+  get supportsMetadataLocationGuard(): boolean {
     return this.#metadataLocationGuard !== undefined;
   }
 
@@ -121,7 +136,7 @@ export abstract class CatalogConnection {
         advertisesTableEndpoint(this.endpoints, 'POST', 'metrics'));
     const endpoint = properties.uri ? restEndpoint(properties.uri) : base;
     if (endpoint.origin !== base.origin) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'REST catalog config changed the configured origin',
       );
@@ -163,7 +178,7 @@ export abstract class CatalogConnection {
       !namespace.length ||
       namespace.some((part) => part.includes(this.separator))
     ) {
-      throw new IcebergError('INVALID_ARGUMENT', 'Invalid namespace');
+      throw catalogError('INVALID_ARGUMENT', 'Invalid namespace');
     }
     return namespace.map(restPathSegment).join(encodeComponent(this.separator));
   }
@@ -189,7 +204,7 @@ export abstract class CatalogConnection {
     const referencedBy = options.referencedBy
       ?.map((view) => {
         if (view.name.includes(this.separator)) {
-          throw new IcebergError(
+          throw catalogError(
             'INVALID_ARGUMENT',
             'Invalid referencing view name',
           );
@@ -208,29 +223,42 @@ export abstract class CatalogConnection {
     path: string,
     field: string,
     query: Query,
-    pageSize?: number,
-    { signal }: RestLoadOptions = {},
+    options: CatalogListOptions = {},
   ): AsyncGenerator<unknown, void, unknown> {
     const configured = this.properties['rest-page-size'];
-    const size =
-      pageSize ?? (configured === undefined ? undefined : Number(configured));
-    if (size !== undefined && (!Number.isSafeInteger(size) || size < 1)) {
-      throw new IcebergError('INVALID_ARGUMENT', 'Invalid page size');
+    const listing = validateCatalogListOptions(
+      options,
+      configured === undefined ? undefined : Number(configured),
+    );
+    if (listing.limit === 0) {
+      return;
     }
     const seen = new Set(['']);
     let token: string | undefined = '';
+    let count = 0;
     do {
-      signal?.throwIfAborted();
+      listing.signal?.throwIfAborted();
+      const remaining = listing.limit - count;
+      let pageSize: number | undefined;
+      if (listing.pageSize === undefined) {
+        pageSize = listing.limit === Infinity
+          ? undefined
+          : Math.min(maxCatalogPageSize, remaining);
+      } else {
+        pageSize = listing.limit === Infinity
+          ? listing.pageSize
+          : Math.min(listing.pageSize, remaining);
+      }
       const { body } = await this.#transport.request(
         'GET',
         path,
         {
           ...query,
           pageToken: token,
-          pageSize: size === undefined ? undefined : String(size),
+          pageSize: pageSize === undefined ? undefined : String(pageSize),
         },
         undefined,
-        { errorOperation: 'catalog', signal },
+        { errorOperation: 'catalog', signal: listing.signal },
       );
       const page = object(body, 'REST page');
       token =
@@ -239,7 +267,7 @@ export abstract class CatalogConnection {
           : string(page['next-page-token'], 'next page token');
       if (token !== undefined) {
         if (seen.has(token)) {
-          throw new IcebergError(
+          throw catalogError(
             'INVALID_RESPONSE',
             'REST catalog repeated a page token',
           );
@@ -247,22 +275,37 @@ export abstract class CatalogConnection {
         seen.add(token);
       }
       if (Object.hasOwn(page, field)) {
-        yield* array(page[field], field);
+        for (const value of array(page[field], field)) {
+          listing.signal?.throwIfAborted();
+          if (count === listing.limit) {
+            return;
+          }
+          count++;
+          yield value;
+          if (count === listing.limit) {
+            return;
+          }
+        }
       }
     } while (token !== undefined);
   }
 
-  async *listNamespaces(
+  async listNamespaces(
     parent: Namespace = [],
-    pageSize?: number,
-    options?: RestLoadOptions,
-  ): AsyncGenerator<string[], void, unknown> {
+    options: CatalogListOptions = {},
+  ): Promise<Namespace[]> {
+    return collectCatalogItems(this.iterateNamespaces(parent, options));
+  }
+
+  async *iterateNamespaces(
+    parent: Namespace = [],
+    options: CatalogListOptions = {},
+  ): AsyncGenerator<Namespace, void, unknown> {
     const query = parent.length ? { parent: parent.join(this.separator) } : {};
     for await (const item of this.pages(
       this.namespaces(),
       'namespaces',
       query,
-      pageSize,
       options,
     )) {
       yield namespaceParts(item);
@@ -271,27 +314,22 @@ export abstract class CatalogConnection {
 
   async listTables(
     namespace: Namespace,
-    options: ListTablesOptions & { pageSize?: number } = {},
+    options: ListTablesOptions = {},
   ): Promise<TableIdentifier[]> {
-    const tables: TableIdentifier[] = [];
-    for await (const table of this.iterateTables(namespace, options)) {
-      tables.push(table);
-    }
-    return tables;
+    return collectCatalogItems(this.iterateTables(namespace, options));
   }
 
   async *iterateTables(
     namespace: Namespace,
-    { pageSize, signal }: ListTablesOptions & { pageSize?: number } = {},
+    options: ListTablesOptions = {},
   ): AsyncGenerator<TableIdentifier, void, unknown> {
     for await (const item of this.pages(
       this.namespace(namespace) + '/tables',
       'identifiers',
       {},
-      pageSize,
-      { signal },
+      options,
     )) {
-      signal?.throwIfAborted();
+      options.signal?.throwIfAborted();
       const row = object(item, 'table identifier');
       yield {
         namespace: namespaceParts(row.namespace),
@@ -414,27 +452,34 @@ export abstract class CatalogConnection {
     );
   }
 
-  async *listFunctions(
+  async listFunctions(
     namespace: Namespace,
-    pageSize?: number,
-    options: RestLoadOptions = {},
+    options: CatalogListOptions = {},
+  ): Promise<FunctionIdentifier[]> {
+    return collectCatalogItems(this.iterateFunctions(namespace, options));
+  }
+
+  async *iterateFunctions(
+    namespace: Namespace,
+    options: CatalogListOptions = {},
   ): AsyncGenerator<FunctionIdentifier, void, unknown> {
     const path = this.namespace(namespace) + '/functions';
     for await (const item of this.pages(
-      path, 'identifiers', {}, pageSize, options,
+      path, 'identifiers', {}, options,
     )) {
+      options.signal?.throwIfAborted();
       const components = array(item, 'function identifier').map((part) =>
         string(part, 'function identifier component'),
       );
       if (components.length < 2) {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_RESPONSE',
           'A function identifier requires a namespace and name',
         );
       }
       const name = components.pop();
       if (name === undefined) {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_RESPONSE',
           'A function identifier requires a name',
         );

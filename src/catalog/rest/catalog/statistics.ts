@@ -2,7 +2,7 @@ import { assertNoReadRestrictions } from './restriction-shape.js';
 import type { StatisticsUpdate } from '../commit-types.js';
 import { writableRestStorage } from './publication.js';
 import { mainBranch } from '../../../metadata/values.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
 import {
   commitRetryPolicy,
@@ -185,7 +185,7 @@ export abstract class CatalogStatistics extends CatalogMaintenance {
       metadataCommitRetryPolicy(base.metadata, control.signal),
       async ({ metadata }) => {
         if (metadata['table-uuid'] !== uuid) {
-          throw new IcebergError(
+          throw catalogError(
             'COMMIT_BASE_REPLACED',
             'Table UUID changed during statistics removal',
           );
@@ -198,7 +198,7 @@ export abstract class CatalogStatistics extends CatalogMaintenance {
           return current;
         }
         if (!uuid) {
-          throw new IcebergError(
+          throw catalogError(
             'INVALID_METADATA',
             'REST statistics removal requires a table UUID',
           );
@@ -292,7 +292,7 @@ export abstract class CatalogStatistics extends CatalogMaintenance {
       assertClientPlanning(table);
     }
     if (!table.metadataLocation) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Missing committed metadata location',
       );
@@ -300,7 +300,7 @@ export abstract class CatalogStatistics extends CatalogMaintenance {
     const { metadata } = table;
     const uuid = metadata['table-uuid'];
     if (!uuid) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         'REST statistics require a table UUID',
       );
@@ -347,7 +347,7 @@ export abstract class CatalogStatistics extends CatalogMaintenance {
     const { metadata } = table;
     const uuid = metadata['table-uuid'];
     if (!uuid) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         'REST statistics require a table UUID',
       );
@@ -372,7 +372,7 @@ export abstract class CatalogStatistics extends CatalogMaintenance {
       async (current, attempt) => {
         options.signal?.throwIfAborted();
         if (current.metadata['table-uuid'] !== uuid) {
-          throw new IcebergError(
+          throw catalogError(
             'COMMIT_BASE_REPLACED',
             'Table UUID changed during statistics registration',
           );
@@ -409,7 +409,7 @@ export abstract class CatalogStatistics extends CatalogMaintenance {
           this.metadataLocationGuard &&
           !expectedMetadataLocation
         ) {
-          throw new IcebergError(
+          throw catalogError(
             'INVALID_RESPONSE',
             'Missing committed metadata location',
           );

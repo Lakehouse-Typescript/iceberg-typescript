@@ -1,4 +1,4 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import { wireColumnName } from '../../../expression-json/encode.js';
 import { projectionPath } from '../../../metadata/fields.js';
 import { string, type Schema } from '../../../metadata/index.js';
@@ -38,14 +38,18 @@ export function scanRequest(
         )
       : undefined;
   const limit = scanLimit(options.limit);
+  const requestedRows = options.minRowsRequested === undefined
+    ? undefined
+    : scanLimit(options.minRowsRequested);
   const canHint =
     limit !== undefined &&
     !options.filter &&
     (!options.where || filter !== undefined);
+  const minRowsRequested = requestedRows ?? (canHint ? limit : undefined);
   const names = options.columns?.map((column) => {
     const path = projectionPath(schema.fields, column, caseSensitive);
     if (!path) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         `Unknown scan column ${String(column)}`,
       );
@@ -58,7 +62,7 @@ export function scanRequest(
       : undefined;
   const statsFields = options.statsFields?.map((field) => {
     if (!string(field, 'scan statistics field').trim()) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'Empty scan statistics field name',
       );
@@ -71,7 +75,9 @@ export function scanRequest(
     'case-sensitive': caseSensitive,
     ...(filter === undefined ? {} : { filter }),
     ...(select === undefined ? {} : { select }),
-    ...(canHint && { 'min-rows-requested': limit }),
+    ...(minRowsRequested !== undefined && {
+      'min-rows-requested': minRowsRequested,
+    }),
     ...(statsFields !== undefined && { 'stats-fields': statsFields }),
   };
 }

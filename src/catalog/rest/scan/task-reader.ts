@@ -1,4 +1,4 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import { parseRestPredicate } from '../../../expression-json/decode.js';
 import {
   FileContent, referencedPositionDeletePath,
@@ -28,7 +28,7 @@ function setTaskSequence(
   );
   const { file, dataSequenceNumber } = data;
   if (dataSequenceNumber !== undefined && dataSequenceNumber !== sequence) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_RESPONSE',
       `Conflicting data sequence numbers for scan file ${file.path}`,
     );
@@ -48,20 +48,20 @@ function referencedDeletes(
   ).map((index) => {
     const deletion = deletes[integer(index, 'scan delete reference')];
     if (!deletion) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Invalid scan delete reference',
       );
     }
     if (deletion.file.format === 'PUFFIN') {
       if (deletion.file.referencedDataFile !== data.file.path) {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_RESPONSE',
           'Scan deletion vector references a different data file',
         );
       }
       if (hasVector) {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_RESPONSE',
           `Multiple deletion vectors for ${data.file.path}`,
         );
@@ -71,7 +71,7 @@ function referencedDeletes(
         deletion.dataSequenceNumber !== undefined &&
         deletion.dataSequenceNumber < data.dataSequenceNumber
       ) {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_RESPONSE',
           `Deletion vector predates data file ${data.file.path}`,
         );
@@ -127,14 +127,14 @@ export function scanTaskReader(
           (task.length !== undefined &&
             asLong(task.length, 'scan length') !== data.file.fileSize)
         ) {
-          throw new IcebergError(
+          throw catalogError(
             'UNSUPPORTED_FEATURE',
             'Server returned an unsupported partial file scan task',
           );
         }
         if (!appends) {
           if (locations.has(data.file.path)) {
-            throw new IcebergError(
+            throw catalogError(
               'INVALID_RESPONSE',
               'Server returned a duplicate file scan task',
             );
@@ -158,7 +158,7 @@ export function scanTaskReader(
         if (appends && selected.some(({ file }) =>
           !relativePaths || file.format !== 'PUFFIN'
         )) {
-          throw new IcebergError(
+          throw catalogError(
             'INVALID_RESPONSE',
             'Server returned delete files for an incremental append scan',
           );

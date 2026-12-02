@@ -1,6 +1,6 @@
 import { mainBranch } from '../../../metadata/values.js';
 import { isDeepStrictEqual } from 'node:util';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import {
   partitionSpecKey,
   schemaFor,
@@ -45,7 +45,7 @@ function requireMetadataLocation(
   }
   const location = table.metadataLocation;
   if (!location) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_RESPONSE',
       'Missing committed metadata location',
     );

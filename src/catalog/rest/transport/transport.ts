@@ -1,10 +1,13 @@
 import packageInfo from '#package-metadata' with { type: 'json' };
 import { stringifyIcebergJson } from '../../../metadata/index.js';
-import { IcebergError } from '../../../errors.js';
+import {
+  catalogError,
+  getIcebergErrorCode,
+  restOAuth2Error,
+} from '../../errors.js';
 import type { RestErrorOperation } from '../errors.js';
 import type { GlueRequestSigner } from '../providers/glue.js';
 import {
-  RestOAuth2Error,
   RestOAuth2Session,
   scopedOAuth2Subject,
 } from '../oauth2-session.js';
@@ -12,9 +15,10 @@ import {
   runRestRequest, type RequestDispatch,
 } from './dispatch.js';
 import { uuidV7 } from './idempotency.js';
-import { restReadTimeout } from './read-timeout.js';
+import { restReadTimeout, restRequestTimeout } from './read-timeout.js';
 import { requestUrl } from './paths.js';
 import type { RestCatalogOptions, RestSignerOptions } from '../types.js';
+import { awaitWithSignal } from '../../../runtime/abort.js';
 
 export { idempotencyLifetimeMs } from './idempotency.js';
 export { encodeComponent } from '../../../io/uri-component.js';
@@ -45,6 +49,26 @@ export interface RequestScope {
 const accessDelegationHeader = 'x-iceberg-access-delegation';
 const clientProduct = `${packageInfo.name}/${packageInfo.version}`;
 
+function requestAbortReason(
+  signal: AbortSignal,
+  timeout: { signal: AbortSignal },
+  callerSignal?: AbortSignal,
+): unknown {
+  const reason: unknown = signal.reason;
+  if (callerSignal?.aborted && Object.is(reason, callerSignal.reason)) {
+    return reason;
+  }
+  if (timeout.signal.aborted && Object.is(reason, timeout.signal.reason)) {
+    if (getIcebergErrorCode(reason) === 'TIMEOUT') {
+      return reason;
+    }
+    return catalogError('TIMEOUT', 'REST request timed out', {
+      cause: reason,
+    });
+  }
+  return reason;
+}
+
 function clientUserAgent(configured: string): string {
   const commentStart = configured.indexOf('(');
   const beforeComment = commentStart < 0
@@ -60,6 +84,37 @@ function clientUserAgent(configured: string): string {
   return products.join(' ');
 }
 
+async function configuredRequestToken(
+  tokenSource: RestSignerOptions['token'],
+  scopedToken: string | undefined,
+  session: RestOAuth2Session | undefined,
+  sign: GlueRequestSigner | undefined,
+  signal: AbortSignal,
+  timeout: { signal: AbortSignal },
+  callerSignal?: AbortSignal,
+): Promise<string | undefined> {
+  if (sign) {
+    return;
+  }
+  if (scopedToken != null) {
+    return scopedToken;
+  }
+  if (session) {
+    return;
+  }
+  if (typeof tokenSource !== 'function') {
+    return tokenSource;
+  }
+  try {
+    return await awaitWithSignal(tokenSource(), signal);
+  } catch (error) {
+    if (signal.aborted) {
+      throw requestAbortReason(signal, timeout, callerSignal);
+    }
+    throw error;
+  }
+}
+
 function explicitAccessDelegation(
   options: RestCatalogOptions,
 ): string | false | undefined {
@@ -68,7 +123,7 @@ function explicitAccessDelegation(
     return;
   }
   if (new Headers(options.headers).has(accessDelegationHeader)) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       'Set accessDelegation or X-Iceberg-Access-Delegation',
     );
@@ -85,7 +140,7 @@ function explicitAccessDelegation(
       (mode) => mode !== 'vended-credentials' && mode !== 'remote-signing',
     )
   ) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid accessDelegation');
+    throw catalogError('INVALID_ARGUMENT', 'Invalid accessDelegation');
   }
   return [...new Set(modes)].join(',');
 }
@@ -164,7 +219,7 @@ export class RestTransport {
       resource,
     } = this.options.properties ?? {};
     if (!tokenUrl?.trim()) {
-      throw new RestOAuth2Error(0, 'missing_scoped_token_endpoint');
+      throw restOAuth2Error(0, 'missing_scoped_token_endpoint');
     }
     const headerToken = /^Bearer (.+)$/i.exec(
       new Headers(this.options.headers).get('authorization') ?? '',
@@ -187,7 +242,7 @@ export class RestTransport {
         this.options.timeoutMs,
       );
     } catch {
-      throw new RestOAuth2Error(0, 'invalid_scoped_token_endpoint');
+      throw restOAuth2Error(0, 'invalid_scoped_token_endpoint');
     }
   }
 
@@ -259,18 +314,25 @@ export class RestTransport {
       scopedToken === undefined && !scope.signerAuth && sameOrigin && !sign
         ? this.session(scope.authConfig)
         : undefined;
-    let configured: string | undefined;
-    if (!sign) {
-      if (scopedToken != null) {
-        configured = scopedToken;
-      } else if (!session) {
-        configured =
-          typeof auth.token === 'function' ? await auth.token() : auth.token;
-      }
-    }
     const signal = scope.signal
       ? AbortSignal.any([timeout.signal, scope.signal])
       : timeout.signal;
+    const throwIfAborted = () => {
+      if (signal.aborted) {
+        throw requestAbortReason(signal, timeout, scope.signal);
+      }
+    };
+    throwIfAborted();
+    const configured = await configuredRequestToken(
+      auth.token,
+      scopedToken,
+      session,
+      sign,
+      signal,
+      timeout,
+      scope.signal,
+    );
+    throwIfAborted();
     const ticket = session && (await session.token(signal));
     const token = ticket?.value ?? configured;
     if (token) {
@@ -324,10 +386,7 @@ export class RestTransport {
       !scope.commit
       ? restReadTimeout(timeoutMs)
       : undefined;
-    const timeout = readTimeout ?? {
-      signal: AbortSignal.timeout(timeoutMs),
-      deadline: performance.now() + timeoutMs,
-    };
+    const timeout = readTimeout ?? restRequestTimeout(timeoutMs);
     try {
       const request = await this.prepareRequest(
         method, url, body, scope, timeout,
@@ -337,7 +396,7 @@ export class RestTransport {
         readTimeout?.progress,
       );
     } finally {
-      readTimeout?.clear();
+      timeout.clear();
     }
   }
 }

@@ -18,7 +18,7 @@ import type {
 import {
   prepareEqualityDelete, type EqualityDeleteOptions,
 } from '../../../write/delete/equality.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import type { ColumnReference } from '../../../metadata/fields.js';
 import { prepareFileDelta } from '../../../write/file-delta/prepare.js';
 import type {
@@ -98,7 +98,7 @@ export class RestTransactionDraft<
     }
     const uuid = base.metadata['table-uuid'];
     if (!uuid) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         'REST transactions require a table UUID',
       );
@@ -114,7 +114,7 @@ export class RestTransactionDraft<
   get table(): IcebergTable<Location> {
     this.assertOpen();
     if (!this.io) {
-      throw new IcebergError(
+      throw catalogError(
         'UNSUPPORTED_FEATURE',
         'This transaction only supports catalog metadata changes',
       );
@@ -128,14 +128,14 @@ export class RestTransactionDraft<
 
   private assertOpen(): void {
     if (!this.open) {
-      throw new IcebergError('INVALID_OPERATION', 'REST transaction is closed');
+      throw catalogError('INVALID_OPERATION', 'REST transaction is closed');
     }
   }
 
   private assertReady(): void {
     this.assertOpen();
     if (this.writing) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_OPERATION',
         'Await the pending transaction operation before starting another',
       );
@@ -371,7 +371,7 @@ export class RestTransactionDraft<
 
   async compact(options: CompactOptions = {}): Promise<void> {
     if (options.partialProgress !== undefined) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_OPERATION',
         'Partial compaction requires a committed table outside a transaction',
       );
@@ -441,7 +441,7 @@ export class RestTransactionDraft<
     this.assertReady();
     options.signal?.throwIfAborted();
     if (!this.files) {
-      throw new IcebergError(
+      throw catalogError(
         'UNSUPPORTED_FEATURE',
         'REST transaction row changes require writable file I/O',
       );

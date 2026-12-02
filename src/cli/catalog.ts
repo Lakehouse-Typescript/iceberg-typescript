@@ -106,7 +106,7 @@ const listArgs: CatalogArguments = (context, [namespace]) => {
   }
   return [
     parts,
-    ...(rest ? [undefined, { signal: context.signal }] : []),
+    ...(rest ? [{ signal: context.signal }] : []),
   ];
 };
 const readIdentifierArgs: CatalogArguments = (context, [name]) => [
@@ -153,9 +153,7 @@ export const catalogCommands: Commands = {
       const [parent] = args.positions(0, 1);
       const catalog = connection.requireCatalog();
       const namespace = parent === undefined ? [] : nameParts(parent);
-      const entries = isRestCatalog(catalog)
-        ? catalog.listNamespaces(namespace, undefined, { signal })
-        : await catalog.listNamespaces(namespace);
+      const entries = await catalog.listNamespaces(namespace, { signal });
       await output.rows(entries);
     },
   },

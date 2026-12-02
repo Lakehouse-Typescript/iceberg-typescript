@@ -1,4 +1,4 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   array,
@@ -100,7 +100,7 @@ function fixedValue(type: IcebergType): unknown {
   if (width !== undefined) {
     return new Uint8Array(width);
   }
-  throw new IcebergError(
+  throw catalogError(
     'UNSUPPORTED_FEATURE',
     `No fixed mask value for ${type}`,
   );
@@ -115,7 +115,7 @@ function compileMask(
   switch (action) {
     case 'replace-with-null':
       if (required) {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_RESPONSE',
           'Cannot replace a required field with null',
         );
@@ -162,7 +162,7 @@ function compileMask(
         const year = parts?.[1];
         const month = parts?.[2];
         if (year === undefined || month === undefined) {
-          throw new IcebergError(
+          throw catalogError(
             'INVALID_RESPONSE',
             'Invalid date for temporal mask',
           );
@@ -210,7 +210,7 @@ function compileMask(
       };
     }
   }
-  throw new IcebergError(
+  throw catalogError(
     'INVALID_RESPONSE',
     `Mask ${action} is incompatible with ${typeof type === 'string' ? type
       : type.type}`,
@@ -232,13 +232,13 @@ function buildProjection(
   ): Mask | undefined => {
     const action = id === undefined ? undefined : rules.get(id);
     if (action && insideKey) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'A read restriction cannot mask a map key',
       );
     }
     if (action && ancestorMasked) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'A read restriction cannot mask both a field and its descendant',
       );
@@ -306,7 +306,7 @@ function buildProjection(
               }
               const entries = mapEntries(value);
               if (!entries) {
-                throw new IcebergError(
+                throw catalogError(
                   'CORRUPT_DATA',
                   'Expected map for masked field',
                 );
@@ -340,7 +340,7 @@ export function bindReadRestrictions(
         (key) => key !== rowFilter && key !== projections,
       )
     ) {
-      throw new IcebergError('INVALID_RESPONSE', 'Unknown read restriction');
+      throw catalogError('INVALID_RESPONSE', 'Unknown read restriction');
     }
     const rules = new Map<number, Action>();
     const columns = restrictions[projections];
@@ -350,14 +350,14 @@ export function bindReadRestrictions(
       const item = object(raw, 'required column projection');
       const id = integer(item['field-id'], 'restricted field ID');
       if (id < 1 || id > MAX_USER_FIELD_ID || rules.has(id)) {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_RESPONSE',
           `Invalid or duplicate restricted field ID ${id}`,
         );
       }
       const action = string(item.action, 'read restriction action');
       if (!isAction(action)) {
-        throw new IcebergError(
+        throw catalogError(
           'UNSUPPORTED_FEATURE',
           `Unsupported read restriction action ${action}`,
         );
@@ -390,7 +390,7 @@ export function bindReadRestrictions(
         transform ? object(transform(row), 'masked row') : row,
     };
   } catch (cause) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_RESPONSE',
       'Cannot apply server-defined read restrictions', { cause },
     );

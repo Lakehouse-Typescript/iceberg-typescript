@@ -55,9 +55,8 @@ async function expirationPreview(
   );
   const { catalog } = connection;
   const needsGuard = isRestCatalog(catalog) &&
-    !catalog.supportsSnapshotExpiration &&
-    (options.cleanExpiredMetadata || plan.snapshotIds.length ||
-      plan.refNames.length);
+    options.cleanExpiredMetadata === true &&
+    !catalog.supportsMetadataLocationGuard;
   return {
     ...plan,
     cleanupLevel: level,

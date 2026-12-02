@@ -48,6 +48,41 @@ test('applies signed-zero filters locally for REST plans', () => {
   assert.equal(plan.filter, undefined);
 });
 
+test(
+  'parses whole-number JSON tokens as typed float and double literals',
+  () => {
+  const floatBoundary = (1n << 54n) + (1n << 30n) + 1n;
+  const cases = [
+    { type: 'float', value: 0, expected: 0 },
+    { type: 'double', value: 0, expected: 0 },
+    {
+      type: 'float',
+      value: floatBoundary,
+      expected: Number((1n << 54n) + (1n << 31n)),
+    },
+    {
+      type: 'double',
+      value: 9007199254740993n,
+      expected: 9007199254740992,
+    },
+  ];
+  for (const { type, value, expected } of cases) {
+    const numericSchema = {
+      ...schema,
+      fields: schema.fields.map((item) =>
+        item.id === 6 ? { ...item, type } : item),
+    };
+    const source = stringifyIcebergJson(
+      eq(ref(6), literal(value, type)),
+    );
+    const wire = parseIcebergJson(source);
+    const residual = parseRestPredicate(numericSchema, wire);
+    const bound = bindPredicate(numericSchema, residual, true);
+    assert.equal(bound.evaluate({ score: expected }), true);
+  }
+  },
+);
+
 test('keeps promoted int and float predicates local to REST scans', () => {
   const mixedSchema = {
     ...schema,

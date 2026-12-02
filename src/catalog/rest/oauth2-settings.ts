@@ -1,4 +1,4 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import { secureAuthUrl } from './transport/paths.js';
 export type TokenSource = string | (() => string | Promise<string>);
 type ClientAuth = 'client_secret_basic' | 'client_secret_post';
@@ -56,7 +56,7 @@ export function scopedOAuth2Subject(
 
 export function tokenEndpoint(origin: URL, input: string | URL): URL {
   if (typeof input === 'string' && !input.trim()) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       'OAuth2 needs an explicit token URL',
     );
@@ -69,7 +69,7 @@ export function tokenEndpoint(origin: URL, input: string | URL): URL {
     url.password ||
     url.hash
   ) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       'OAuth2 requires HTTPS or loopback HTTP URLs without embedded ' +
         'credentials or fragments',
@@ -80,7 +80,7 @@ export function tokenEndpoint(origin: URL, input: string | URL): URL {
     !URL.canParse(input) &&
     url.origin !== origin.origin
   ) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       'A relative OAuth2 token URL must use the catalog origin',
     );
@@ -99,7 +99,7 @@ export function oauth2Properties(
   }
   const split = credential.indexOf(':');
   if (!credential || split === 0 || split === credential.length - 1) {
-    throw new IcebergError(
+    throw catalogError(
       'AUTHENTICATION_FAILED',
       'OAuth2 credential must contain a client secret',
     );
@@ -107,7 +107,7 @@ export function oauth2Properties(
   const lifetime = properties['token-expires-in-ms'];
   const refresh = properties['token-refresh-enabled'];
   if (refresh !== undefined && !/^(true|false)$/i.test(refresh)) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       'Invalid OAuth2 refresh setting',
     );

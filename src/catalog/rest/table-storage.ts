@@ -1,6 +1,6 @@
 import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import type { CoreWritableFileIO, FileIO } from '../../io/file-io.js';
 import { localFileIO } from '../../io/local/file-io.js';
 import type {
@@ -16,7 +16,7 @@ export type RestTableStorage = (
 ) => FileIO | Promise<FileIO>;
 
 function unavailable(): never {
-  throw new IcebergError(
+  throw catalogError(
     'ACCESS_DENIED',
     'No configured REST FileIO accepts this location',
   );

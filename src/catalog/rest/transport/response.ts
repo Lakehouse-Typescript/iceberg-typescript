@@ -1,11 +1,15 @@
 import { isRecord, parseIcebergJson } from '../../../metadata/index.js';
 import {
-  RestCatalogError, RestCommitUnknownError, RestInvalidJsonError,
+  restInvalidJsonError,
+  restCommitUnknownError,
+  restCatalogError,
+  RestCatalogError,
+  RestCommitUnknownError,
 } from '../errors.js';
 import type { RequestScope, RestResponse } from './transport.js';
 import { RestOAuth2Error } from '../oauth2-session.js';
 import { awaitWithSignal } from '../../../runtime/abort.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import { bytesPerMebibyte } from '../../../units/bytes.js';
 
 const maxRestResponseBytes = 64 * bytesPerMebibyte;
@@ -36,7 +40,7 @@ async function readBody(response: Response, timeout?: BodyTimeout) {
       if (value.byteLength) {
         bytes += value.byteLength;
         if (bytes > maxRestResponseBytes) {
-          throw new IcebergError(
+          throw catalogError(
             'INVALID_RESPONSE', 'REST catalog response exceeds 64 MiB',
           );
         }
@@ -66,7 +70,7 @@ export function failRequest(
         (error.status < 500 || error.status >= 600) &&
         error.type !== 'CommitStateUnknownException');
     if (priorOutcomeUnknown || !classified) {
-      throw new RestCommitUnknownError(
+      throw restCommitUnknownError(
         'REST catalog did not confirm the outcome of the commit',
         error,
       );
@@ -93,7 +97,7 @@ export async function readRestResponse(
     }
     // The status is already definitive even when the error body is truncated
     // or the caller cancels while it is being read.
-    return fail(new RestCatalogError(
+    return fail(restCatalogError(
       response.status,
       response.statusText,
       `REST catalog returned HTTP ${response.status}`,
@@ -106,7 +110,7 @@ export async function readRestResponse(
       decoded = parseIcebergJson(raw);
     } catch (error) {
       if (response.ok) {
-        return fail(new RestInvalidJsonError(error));
+        return fail(restInvalidJsonError(error));
       }
     }
   }
@@ -114,7 +118,7 @@ export async function readRestResponse(
     const nested = isRecord(decoded) ? decoded.error : undefined;
     const error = isRecord(nested) ? nested : undefined;
     return fail(
-      new RestCatalogError(
+      restCatalogError(
         response.status,
         typeof error?.type === 'string' ? error.type : response.statusText,
         typeof error?.message === 'string'

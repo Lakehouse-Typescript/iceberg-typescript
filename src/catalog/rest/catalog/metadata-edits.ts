@@ -1,6 +1,6 @@
 import type { TableLayoutUpdate } from '../commit-types.js';
 import type { UpgradeFormatVersion } from '../../../metadata/values.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
 import {
   commitRetryPolicy,
@@ -70,7 +70,7 @@ export abstract class CatalogMetadataEdits extends CatalogTransactions {
       // oxlint-disable-next-line eslint/no-control-regex
       (/[\x01-\x20?#]/.test(next) && !/^file:\/(?!\/)/i.test(next))
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'A REST table location must be an absolute URI',
       );
@@ -95,13 +95,13 @@ export abstract class CatalogMetadataEdits extends CatalogTransactions {
       );
     if (populatedV4) {
       if (options.relativePaths !== 'rebase') {
-        throw new IcebergError(
+        throw catalogError(
           'UNSUPPORTED_FEATURE',
           'REST location updates cannot preserve existing relative v4 paths',
         );
       }
       if (!this.metadataLocationGuard || !base.metadataLocation) {
-        throw new IcebergError(
+        throw catalogError(
           'UNSUPPORTED_FEATURE',
           'A populated v4 location rebase requires an atomic metadata ' +
             'location guard',
@@ -110,7 +110,7 @@ export abstract class CatalogMetadataEdits extends CatalogTransactions {
     }
     const uuid = metadata['table-uuid'];
     if (!uuid) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         'REST location updates require a table UUID',
       );
@@ -185,7 +185,7 @@ export abstract class CatalogMetadataEdits extends CatalogTransactions {
     const before = defaultPartitionSpec(metadata)['spec-id'];
     if (settings.expectedSpecId !== undefined &&
         settings.expectedSpecId !== before) {
-      throw new IcebergError(
+      throw catalogError(
         'COMMIT_CONFLICT', 'The current partition spec changed',
       );
     }
@@ -206,7 +206,7 @@ export abstract class CatalogMetadataEdits extends CatalogTransactions {
 
     const uuid = metadata['table-uuid'];
     if (!uuid) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         'REST partition spec changes require a table UUID',
       );

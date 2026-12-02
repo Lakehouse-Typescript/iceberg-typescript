@@ -1,4 +1,4 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import {
   checkedRangeReader, checksRangeSize, type CoreWritableFileIO,
 } from '../../io/file-io.js';
@@ -75,7 +75,7 @@ export function restStorageFileIO<
         );
       }
       if (!local.deleteFileIfUnchanged) {
-        throw new IcebergError(
+        throw catalogError(
           'UNSUPPORTED_FEATURE',
           'Local File I/O does not support conditional deletion',
         );

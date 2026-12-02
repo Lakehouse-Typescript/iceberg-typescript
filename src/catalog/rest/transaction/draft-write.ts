@@ -1,4 +1,4 @@
-import { CommitConflictError } from '../../../commit/errors.js';
+import { catalogCommitConflictError } from '../../errors.js';
 import type { TransactionFiles } from '../../../commit/transaction-files.js';
 import type { WritableFileIO } from '../../../io/file-io.js';
 import { assertWritableConstraints } from '../../../metadata/constraints.js';
@@ -96,7 +96,7 @@ export function replayDraftWrite(
       (planned.imported?.length &&
         from?.['snapshot-id'] !== head?.['snapshot-id'])
     ) {
-      throw new CommitConflictError('The transaction snapshot changed');
+      throw catalogCommitConflictError('The transaction snapshot changed');
     }
     const { rebaseRowChange } =
       await import('../../../write/row-change-rebase.js');

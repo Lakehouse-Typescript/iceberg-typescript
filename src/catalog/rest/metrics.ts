@@ -1,5 +1,5 @@
 import { hrtime } from 'node:process';
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import type { TableIdentifier } from '../types.js';
 import { resolveMetadataPath } from '../../metadata/location.js';
 import {
@@ -62,7 +62,7 @@ export interface RestMetricsReportOptions extends RestTableCommitOptions {
   signal?: AbortSignal | undefined;
 }
 
-export function metricsRequest(report: RestMetricsReport): RestMetricsReport {
+export function metricsRequest(report: unknown): RestMetricsReport {
   const input = object(report, 'metrics report');
   const entries = Object.entries(object(input.metrics, 'report metrics'));
   const metrics = Object.fromEntries(
@@ -131,7 +131,7 @@ export function metricsRequest(report: RestMetricsReport): RestMetricsReport {
         operation: string(input.operation, 'report operation'),
       };
     default:
-      throw new IcebergError(
+      throw catalogError(
         'UNSUPPORTED_FEATURE',
         'Unsupported metrics report type',
       );

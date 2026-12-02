@@ -2,7 +2,11 @@ import {
   isTransientHttpStatus, jitteredBackoff, maxTimerDelay,
 } from '../../../runtime/retry-timing.js';
 import { setTimeout as delay } from 'node:timers/promises';
-import { IcebergError, withIcebergErrorCode } from '../../../errors.js';
+import {
+  catalogTypeError,
+  catalogError,
+  withIcebergErrorCode,
+} from '../../errors.js';
 import { preventRedirects } from '../../../io/http/fetch-redirect.js';
 import { isRecord } from '../../../metadata/index.js';
 import type { GlueRequestSigner } from '../providers/glue.js';
@@ -125,7 +129,7 @@ function dispatchWindow(
       !secureAuth &&
       /(?:^|,\s*)Bearer(?:[ \t]|$)/i.test(signed.get('authorization') ?? '')
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT', 'REST bearer tokens require HTTPS or loopback HTTP',
       );
     }
@@ -147,7 +151,7 @@ function dispatchWindow(
       if (response.redirected || response.type === 'opaqueredirect') {
         discardResponse({ response });
         throw withIcebergErrorCode(
-          new TypeError('REST catalog redirects are disabled'),
+          catalogTypeError('REST catalog redirects are disabled'),
           'INVALID_RESPONSE',
         );
       }

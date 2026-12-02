@@ -1,8 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import { object, schemaFor, string, type Schema, type Snapshot }
   from '../../../metadata/index.js';
-import { RestCatalogError } from '../errors.js';
+import { restCatalogError } from '../errors.js';
 import {
   restPathSegment, type HttpMethod, type RestTransport,
 } from '../transport/transport.js';
@@ -13,7 +13,7 @@ import { readPlanResults, type PlanningRequest } from './plan-results.js';
 import { scanRequest } from './request.js';
 import { scanTaskReader } from './task-reader.js';
 import type {
-  RestAppendRange, RestScanOptions, RestScanPlan,
+  DeferredRestScanPlan, RestAppendRange, RestScanOptions, RestScanPlan,
 } from './types.js';
 import {
   millisecondsPerMinute, millisecondsPerSecond,
@@ -32,6 +32,23 @@ interface RemoteScanPlanning {
   snapshot: Snapshot;
   options: RestScanOptions;
   range: RestAppendRange | undefined;
+}
+
+async function cleanupRemoteScanPlan(
+  transport: RestTransport,
+  supports: RemoteScanPlanning['supports'],
+  activePlan: string | undefined,
+  authConfig: Readonly<Record<string, string>> | undefined,
+): Promise<void> {
+  if (!activePlan || !supports('DELETE', 'plan/{plan-id}')) {
+    return;
+  }
+  await transport
+    .request('DELETE', activePlan, {}, undefined, {
+      authConfig,
+      signal: AbortSignal.timeout(millisecondsPerSecond),
+    })
+    .catch(() => {});
 }
 
 function pollingOptions(
@@ -58,7 +75,7 @@ function pollingOptions(
     !Number.isSafeInteger(retries) ||
     retries < 0
   ) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       'Invalid REST scan planning timeout or retry limit',
     );
@@ -80,14 +97,14 @@ async function pollScanPlan(
 ): Promise<Record<string, unknown>> {
   for (let polls = 0; result.status === 'submitted'; polls++) {
     if (!activePlan) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Missing ID for submitted scan plan',
       );
     }
     follow('GET', 'plan/{plan-id}');
     if (polls > retries) {
-      throw new IcebergError(
+      throw catalogError(
         'TIMEOUT',
         'REST scan planning exceeded its poll retry limit',
       );
@@ -111,20 +128,20 @@ async function pollScanPlan(
 function requireCompletedPlan(result: Record<string, unknown>): void {
   if (result.status === 'failed') {
     const error = object(result.error, 'scan planning error');
-    throw new RestCatalogError(
+    throw restCatalogError(
       typeof error.code === 'number' ? error.code : 500,
       string(error.type, 'scan planning error type'),
       string(error.message, 'scan planning error message'),
     );
   }
   if (result.status === 'cancelled') {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_OPERATION',
       'REST catalog cancelled scan planning',
     );
   }
   if (result.status !== 'completed') {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_RESPONSE',
       'Invalid REST scan planning status',
     );
@@ -145,7 +162,7 @@ function usesHistoricalSchema(
   );
 }
 
-export async function planRemoteScan({
+async function planRemoteScanInternal({
   transport,
   supports,
   properties,
@@ -154,10 +171,14 @@ export async function planRemoteScan({
   snapshot,
   options,
   range,
-}: RemoteScanPlanning): Promise<{ plan: RestScanPlan; schema: Schema }> {
+  deferTasks,
+}: RemoteScanPlanning & { deferTasks: boolean }): Promise<{
+  plan: DeferredRestScanPlan;
+  schema: Schema;
+}> {
   const follow = (method: HttpMethod, suffix: string): void => {
     if (!supports(method, suffix)) {
-      throw new IcebergError(
+      throw catalogError(
         'UNSUPPORTED_FEATURE',
         `REST catalog does not advertise ${method} ${suffix}`,
       );
@@ -216,31 +237,60 @@ export async function planRemoteScan({
       caseSensitive: options.caseSensitive ?? true,
       functions: options.functions,
     });
-    const { tasks, storageCredentials } = await readPlanResults({
+    const resultReader = await readPlanResults({
       result,
       parse,
       requireTaskEndpoint: () => follow('POST', 'tasks'),
       fetchTask: (task, batchSignal) => request(
         'POST', tablePath + '/tasks', { 'plan-task': task }, batchSignal,
       ),
-      signal,
+      signal: deferTasks
+        ? options.signal ?? new AbortController().signal
+        : signal,
+      deferTasks,
     });
-    const plan = {
+    let closed = false;
+    const close = async (): Promise<void> => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      await resultReader.close();
+      await cleanupRemoteScanPlan(
+        transport, supports, activePlan, scope.authConfig,
+      );
+    };
+    const plan: DeferredRestScanPlan = {
       snapshotId,
-      tasks,
-      storageCredentials,
+      tasks: resultReader.tasks,
+      storageCredentials: resultReader.storageCredentials,
+      ...(resultReader.deferredTasks !== undefined && {
+        deferredTasks: resultReader.deferredTasks,
+      }),
+      ...(deferTasks && { close }),
       ...(planId !== undefined && { planId }),
     };
     return { plan, schema };
   } catch (error) {
-    if (activePlan && supports('DELETE', 'plan/{plan-id}')) {
-      await transport
-        .request('DELETE', activePlan, {}, undefined, {
-          authConfig: scope.authConfig,
-          signal: AbortSignal.timeout(millisecondsPerSecond),
-        })
-        .catch(() => {});
-    }
+    await cleanupRemoteScanPlan(
+      transport, supports, activePlan, scope.authConfig,
+    );
     throw error;
   }
+}
+
+export async function planRemoteScan(
+  options: RemoteScanPlanning,
+): Promise<{ plan: RestScanPlan; schema: Schema }> {
+  const { plan, schema } = await planRemoteScanInternal({
+    ...options,
+    deferTasks: false,
+  });
+  return { plan, schema };
+}
+
+export async function planRemoteScanForScan(
+  options: RemoteScanPlanning & { deferTasks: boolean },
+): Promise<{ plan: DeferredRestScanPlan; schema: Schema }> {
+  return planRemoteScanInternal(options);
 }

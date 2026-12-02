@@ -149,7 +149,7 @@ test(
         return Response.json({ properties: { owner: 'TS' } });
       },
     });
-    assert.deepEqual(await Array.fromAsync(catalog.listNamespaces()), [
+    assert.deepEqual(await catalog.listNamespaces(), [
       ['first'],
       ['second'],
     ]);

@@ -1,12 +1,12 @@
 import { INT_MAX } from '../../../metadata/values.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import { array, asLong, integer, object, string }
   from '../../../metadata/index.js';
 
 export function positiveLong(value: unknown, label: string, min = 0n): bigint {
   const number = asLong(value, label);
   if (number < min) {
-    throw new IcebergError('INVALID_RESPONSE', `Invalid ${label}`);
+    throw catalogError('INVALID_RESPONSE', `Invalid ${label}`);
   }
   return number;
 }
@@ -14,7 +14,7 @@ export function positiveLong(value: unknown, label: string, min = 0n): bigint {
 export function bytes(value: unknown, label: string): Uint8Array {
   const hex = string(value, label);
   if (!/^(?:[0-9a-f]{2})*$/i.test(hex)) {
-    throw new IcebergError('INVALID_RESPONSE', `Invalid ${label} hex`);
+    throw catalogError('INVALID_RESPONSE', `Invalid ${label} hex`);
   }
   return Buffer.from(hex, 'hex');
 }
@@ -33,7 +33,7 @@ export function metric<T>(
   );
   const values = array(map.values, key + ' values');
   if (keys.length !== values.length || new Set(keys).size !== keys.length) {
-    throw new IcebergError('INVALID_RESPONSE', `Invalid ${key}`);
+    throw catalogError('INVALID_RESPONSE', `Invalid ${key}`);
   }
   return new Map(keys.map((id, i) => [id, parse(values[i], key)]));
 }
@@ -55,7 +55,7 @@ export function averageValueSizes(
       id > INT_MAX ||
       String(id) !== key
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Invalid scan content statistics field ID',
       );
@@ -68,7 +68,7 @@ export function averageValueSizes(
     }
     const bytes = integer(size, 'average scan value size');
     if (bytes < 0 || bytes > INT_MAX) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Invalid average scan value size',
       );

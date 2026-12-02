@@ -1,5 +1,5 @@
 import { stringMap } from '../../metadata/values.js';
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import type { TableIdentifier } from '../types.js';
 import type { FileIO } from '../../io/file-io.js';
 import {
@@ -261,7 +261,7 @@ export class RestTableAccess {
       url.password ||
       url.hash
     ) {
-      throw new IcebergError('INVALID_RESPONSE', 'Invalid remote signer URL');
+      throw catalogError('INVALID_RESPONSE', 'Invalid remote signer URL');
     }
     const scope: RequestScope = {
       signal,
@@ -277,7 +277,7 @@ export class RestTableAccess {
         allowed?.pathname !== '/' ||
         allowed.origin !== url.origin
       ) {
-        throw new IcebergError(
+        throw catalogError(
           'ACCESS_DENIED',
           'Remote signer origin requires explicit configuration',
         );
@@ -300,7 +300,7 @@ export class RestTableAccess {
       !this.options.fileIO &&
       (!/^[a-z][a-z\d+.-]*:\/\//i.test(location) || /^file:/i.test(location))
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'ACCESS_DENIED',
         'Local file I/O is disabled for this REST catalog',
       );

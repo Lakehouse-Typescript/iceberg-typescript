@@ -1,5 +1,5 @@
 import { assertNoReadRestrictions } from './restriction-shape.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
 import { validateTableConstraints } from '../../../metadata/constraints.js';
 import type { TableDefinitionOptions } from '../../../metadata/create.js';
@@ -107,7 +107,7 @@ async function replacementMetadata(
       // oxlint-disable-next-line eslint/no-control-regex
       (/[\x01-\x20?#]/.test(location) && !/^file:\/(?!\/)/i.test(location))
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'REST replacement requires an absolute table location',
       );
@@ -119,7 +119,7 @@ async function replacementMetadata(
         base['partition-statistics']?.length ||
         base['metadata-log']?.length)
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'UNSUPPORTED_FEATURE',
         'REST table replacement cannot rebase retained v4 paths',
       );
@@ -224,7 +224,7 @@ export abstract class CatalogTransactions extends CatalogViews {
     }
     if (resolve) {
       if (requestedVersion !== undefined && requestedVersion < 3) {
-        throw new IcebergError(
+        throw catalogError(
           'UNSUPPORTED_FEATURE',
           'Runtime transforms require Iceberg v3 or later',
         );
@@ -275,7 +275,7 @@ export abstract class CatalogTransactions extends CatalogViews {
     ) {
       const mismatch = `REST catalog returned format-version ${actualVersion
         } for requested format-version ${requestedVersion}`;
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         stageCreate
           ? mismatch
@@ -304,7 +304,7 @@ export abstract class CatalogTransactions extends CatalogViews {
       base.metadata.snapshots?.length ||
       selectSnapshot(base.metadata)
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'The catalog did not return uncommitted metadata for a new table',
       );
@@ -392,7 +392,7 @@ export abstract class CatalogTransactions extends CatalogViews {
     assertClientPlanning(base);
     assertNoReadRestrictions(base);
     if (!base.metadataLocation) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Missing committed metadata location',
       );

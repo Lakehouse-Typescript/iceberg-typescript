@@ -1,5 +1,5 @@
 import { encodeComponent } from '../../../io/uri-component.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import { object, string } from '../../../metadata/index.js';
 import { httpBaseEndpoint } from '../../../metadata/location.js';
 import type { HttpMethod, Query } from './transport.js';
@@ -60,7 +60,7 @@ export function catalogCreationProperties<
 
 export function restPathSegment(value: string): string {
   if (!value || value === '.' || value === '..') {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       'Empty or relative REST path segment',
     );

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import { object } from '../../metadata/index.js';
 import { oauth2Properties, RestOAuth2Session } from './oauth2-session.js';
 import { legacyOAuth2TokenPath } from './oauth2-settings.js';
@@ -8,7 +8,8 @@ import { restEndpoint, restStringMap } from './transport/transport.js';
 import type { RestCatalogOptions } from './types.js';
 import { CatalogStatistics } from './catalog/statistics.js';
 
-export type { Namespace, TableIdentifier } from '../types.js';
+export type { CatalogListOptions, Namespace, TableIdentifier }
+  from '../types.js';
 export { RestCatalogError, RestCommitUnknownError } from './errors.js';
 export type {
   CommitRequirement,
@@ -52,7 +53,7 @@ function bootstrapOAuth(
     return explicit ?? oauth2Properties(properties);
   }
   if (explicit) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       'Choose a REST bearer token or OAuth2 configuration',
     );
@@ -109,7 +110,7 @@ export class RestCatalog extends CatalogStatistics {
         token !== undefined ||
         new Headers(options.headers).has('authorization'))
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'AUTHENTICATION_FAILED',
         'AWS Glue SigV4 authentication requires AWS credentials',
       );

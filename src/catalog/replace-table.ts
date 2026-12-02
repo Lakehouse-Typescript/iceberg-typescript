@@ -1,7 +1,7 @@
 import { formatVersionProperty, mainBranch, tableCreationVersion }
   from '../metadata/values.js';
 import { ENCRYPTION_KEY_ID } from '../table/properties.js';
-import { IcebergError } from '../errors.js';
+import { catalogError } from './errors.js';
 import { isDeepStrictEqual } from 'node:util';
 import { planColumnPropertyChanges } from '../metadata/column-properties.js';
 import {
@@ -79,7 +79,7 @@ class ReplacementFields {
       return this.field(field, undefined);
     }
     if (!previous && start >= MAX_USER_FIELD_ID) {
-      throw new IcebergError(
+      throw catalogError(
         'DATA_SIZE_LIMIT',
         'Table has no available field IDs',
       );
@@ -88,7 +88,7 @@ class ReplacementFields {
     if (newFile) {
       this.lastId += fileChildCount;
       if (this.lastId > MAX_USER_FIELD_ID) {
-        throw new IcebergError(
+        throw catalogError(
           'DATA_SIZE_LIMIT',
           'Table has no available file field IDs',
         );
@@ -230,7 +230,7 @@ export function planTableReplacement(
     options.formatVersion, options.properties?.[formatVersionProperty],
   ) ?? base['format-version'];
   if (version < base['format-version']) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_OPERATION',
       'Cannot downgrade Iceberg during table replacement',
     );
@@ -253,7 +253,7 @@ export function planTableReplacement(
   const remapId = (id: number): number => {
     const mapped = ids.get(id);
     if (mapped === undefined) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'Unknown replacement schema field ID ' + id,
       );
@@ -291,7 +291,7 @@ export function planTableReplacement(
   if (
     properties[ENCRYPTION_KEY_ID] !== table.properties?.[ENCRYPTION_KEY_ID]
   ) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_OPERATION',
       'The table encryption key ID is immutable',
     );

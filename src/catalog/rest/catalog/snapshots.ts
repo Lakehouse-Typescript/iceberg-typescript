@@ -1,6 +1,6 @@
 import { assertNoReadRestrictions } from './restriction-shape.js';
 import { mainBranch } from '../../../metadata/values.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
 import type { CherryPickOptions } from '../../../table/cherry-pick/index.js';
 import {
@@ -12,6 +12,7 @@ import type {
   cleanExpiredMetadata,
   planSnapshotExpiration,
   RefRetentionOptions,
+  SnapshotExpirationPlan,
 } from '../../../maintenance/expiration.js';
 import { asLong } from '../../../metadata/index.js';
 import {
@@ -105,7 +106,7 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
       waitForRetry,
       async (current) => {
         if (current.metadata['table-uuid'] !== uuid) {
-          throw new IcebergError(
+          throw catalogError(
             'COMMIT_BASE_REPLACED',
             'Table UUID changed during cherry-pick',
           );
@@ -219,7 +220,7 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
     const settings = { ...options, now: options.now ?? Date.now() };
     const control = new WriteControl(settings);
     if (settings.cleanExpiredMetadata && !this.metadataLocationGuard) {
-      throw new IcebergError(
+      throw catalogError(
         'UNSUPPORTED_FEATURE',
         'REST historical metadata cleanup requires a metadata location guard',
       );
@@ -230,14 +231,13 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
     });
     const uuid = base.metadata['table-uuid'];
     if (!uuid) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         'REST snapshot expiration requires a table UUID',
       );
     }
     const { cleanExpiredMetadata, planSnapshotExpiration } =
       await import('../../../maintenance/expiration.js');
-    const { snapshotRef } = await import('../../../table/snapshot-refs.js');
     return this.retrySnapshotPublication(
       id,
       base,
@@ -246,86 +246,9 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
         current, id, uuid, settings, cleanExpiredMetadata,
         planSnapshotExpiration,
       ),
-      async (current, { snapshotIds, refNames, schemaIds, specIds }) => {
-        await control.committing();
-        if (
-          snapshotIds.length === 0 &&
-          refNames.length === 0 &&
-          schemaIds.length === 0 &&
-          specIds.length === 0
-        ) {
-          return Promise.resolve(current);
-        }
-        if (!this.metadataLocationGuard) {
-          throw new IcebergError(
-            'UNSUPPORTED_FEATURE',
-            'REST snapshot expiration requires a metadata location guard',
-          );
-        }
-        if (!current.metadataLocation) {
-          throw new IcebergError(
-            'INVALID_RESPONSE',
-            'Missing committed metadata location',
-          );
-        }
-        const updates = refNames.map<TableUpdate>((name) => ({
-          action: 'remove-snapshot-ref',
-          'ref-name': name,
-        }));
-        if (snapshotIds.length) {
-          updates.push({
-            action: 'remove-snapshots',
-            'snapshot-ids': snapshotIds,
-          });
-        }
-        if (schemaIds.length) {
-          updates.push({ action: 'remove-schemas', 'schema-ids': schemaIds });
-        }
-        if (specIds.length) {
-          updates.push({
-            action: 'remove-partition-specs',
-            'spec-ids': specIds,
-          });
-        }
-        const expired = new Set(snapshotIds);
-        const removedSchemas = new Set(schemaIds);
-        const removedSpecs = new Set(specIds);
-        const stillRegistered = (file: unknown) => {
-          const id = statisticsSnapshotId(file);
-          return id !== undefined && expired.has(id);
-        };
-        const matches = ({ metadata }: RestTableResponse): boolean =>
-          metadata['table-uuid'] === uuid &&
-          !metadata.snapshots?.some((snapshot) =>
-            expired.has(snapshot['snapshot-id']),
-          ) &&
-          !tableStatisticsEntries(metadata).some(stillRegistered) &&
-          !metadata['partition-statistics']?.some(stillRegistered) &&
-          !metadata.schemas?.some((schema) =>
-            removedSchemas.has(schema['schema-id']),
-          ) &&
-          !metadata['partition-specs']?.some((spec) =>
-            removedSpecs.has(spec['spec-id']),
-          ) &&
-          refNames.every((name) => snapshotRef(metadata, name) === undefined);
-        const change: TableCommit = {
-          identifier: id,
-          requirements: [{ type: 'assert-table-uuid', uuid }],
-          expectedMetadataLocation: current.metadataLocation,
-          updates,
-        };
-        return confirmRestCommit(
-          () => this.commitTable(change, { authConfig: current.config }),
-          {
-            policy: commitStatusPolicy(current.metadata),
-            refresh: (signal) =>
-              this.loadTableMetadata(id, { signal, snapshots: 'all' }),
-            matches,
-            message:
-              'REST catalog response retained metadata selected for expiration',
-          },
-        );
-      },
+      (current, plan) => this.commitExpiration(
+        id, uuid, control, current, plan,
+      ),
       control,
       undefined,
       { allSnapshots: true },
@@ -342,7 +265,7 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
   ) {
     const { metadata } = current;
     if (metadata['table-uuid'] !== uuid) {
-      throw new IcebergError(
+      throw catalogError(
         'COMMIT_BASE_REPLACED',
         'Table UUID changed during snapshot expiration',
       );
@@ -354,7 +277,7 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
       assertNoReadRestrictions(current);
       assertClientPlanning(current);
       if (!current.metadataLocation) {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_RESPONSE',
           'Missing committed metadata location',
         );
@@ -385,6 +308,98 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
     return { ...plan, schemaIds, specIds };
   }
 
+  private async commitExpiration(
+    id: TableIdentifier,
+    uuid: string,
+    control: WriteControl,
+    current: RestTableResponse,
+    plan: SnapshotExpirationPlan & {
+      schemaIds: number[];
+      specIds: number[];
+    },
+  ): Promise<RestTableResponse> {
+    const { snapshotIds, refNames, schemaIds, specIds } = plan;
+    const { snapshotRef } = await import('../../../table/snapshot-refs.js');
+    await control.committing();
+    if (
+      snapshotIds.length === 0 && refNames.length === 0 &&
+      schemaIds.length === 0 && specIds.length === 0
+    ) {
+      return current;
+    }
+    if (!this.metadataLocationGuard) {
+      throw catalogError(
+        'UNSUPPORTED_FEATURE',
+        'REST snapshot expiration requires a metadata location guard',
+      );
+    }
+    if (!current.metadataLocation) {
+      throw catalogError(
+        'INVALID_RESPONSE',
+        'Missing committed metadata location',
+      );
+    }
+    const updates = refNames.map<TableUpdate>((name) => ({
+      action: 'remove-snapshot-ref',
+      'ref-name': name,
+    }));
+    if (snapshotIds.length) {
+      updates.push({
+        action: 'remove-snapshots',
+        'snapshot-ids': snapshotIds,
+      });
+    }
+    if (schemaIds.length) {
+      updates.push({ action: 'remove-schemas', 'schema-ids': schemaIds });
+    }
+    if (specIds.length) {
+      updates.push({
+        action: 'remove-partition-specs',
+        'spec-ids': specIds,
+      });
+    }
+    const expired = new Set(snapshotIds);
+    const removedSchemas = new Set(schemaIds);
+    const removedSpecs = new Set(specIds);
+    const stillRegistered = (file: unknown) => {
+      const id = statisticsSnapshotId(file);
+      return id !== undefined && expired.has(id);
+    };
+    const matches = ({ metadata }: RestTableResponse): boolean =>
+      metadata['table-uuid'] === uuid &&
+      !metadata.snapshots?.some((snapshot) =>
+        expired.has(snapshot['snapshot-id']),
+      ) &&
+      !tableStatisticsEntries(metadata).some(stillRegistered) &&
+      !metadata['partition-statistics']?.some(stillRegistered) &&
+      !metadata.schemas?.some((schema) =>
+        removedSchemas.has(schema['schema-id']),
+      ) &&
+      !metadata['partition-specs']?.some((spec) =>
+        removedSpecs.has(spec['spec-id']),
+      ) &&
+      refNames.every((name) => snapshotRef(metadata, name) === undefined);
+    const change: TableCommit = {
+      identifier: id,
+      requirements: [
+        { type: 'assert-table-uuid', uuid },
+      ],
+      expectedMetadataLocation: current.metadataLocation,
+      updates,
+    };
+    return confirmRestCommit(
+      () => this.commitTable(change, { authConfig: current.config }),
+      {
+        policy: commitStatusPolicy(current.metadata),
+        refresh: (signal) =>
+          this.loadTableMetadata(id, { signal, snapshots: 'all' }),
+        matches,
+        message:
+          'REST catalog response retained metadata selected for expiration',
+      },
+    );
+  }
+
   private async updateRefs(
     id: TableIdentifier,
     plan: (metadata: TableMetadata) => SnapshotRefChanges | undefined,
@@ -399,7 +414,7 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
       metadataCommitRetryPolicy(base.metadata, control.signal),
       async ({ metadata }) => {
         if (metadata['table-uuid'] !== uuid) {
-          throw new IcebergError(
+          throw catalogError(
             'COMMIT_BASE_REPLACED',
             'Table UUID changed during reference update',
           );
@@ -425,7 +440,7 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
   ): Promise<RestTableResponse> {
     const uuid = base.metadata['table-uuid'];
     if (!uuid) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         'REST reference changes require a table UUID',
       );

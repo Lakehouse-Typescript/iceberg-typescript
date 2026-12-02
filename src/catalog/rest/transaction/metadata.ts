@@ -11,8 +11,7 @@ import {
 } from '../../../metadata/column-properties.js';
 import type { ConstraintFunctionResolver }
   from '../../../write/constraint-validation.js';
-import { IcebergError } from '../../../errors.js';
-import { CommitConflictError } from '../../../commit/errors.js';
+import { catalogCommitConflictError, catalogError } from '../../errors.js';
 import {
   planPartitionSpecChange, upgradeTableMetadata, validateSchemaChange,
 } from '../../../table-evolution/index.js';
@@ -52,7 +51,7 @@ export function verifyReplaySchema(
   if (!isDeepStrictEqual(
     schemaDefinition(schemaFor(before)), schemaDefinition(schemaFor(current)),
   )) {
-    throw new CommitConflictError('The transaction schema changed');
+    throw catalogCommitConflictError('The transaction schema changed');
   }
 }
 
@@ -64,7 +63,7 @@ export async function replayTableOperations<Draft>(
 ): Promise<void> {
   if (before['table-uuid'] !== current['table-uuid'] ||
     before.location !== current.location) {
-    throw new IcebergError(
+    throw catalogError(
       'COMMIT_BASE_REPLACED', 'The table changed during the REST transaction',
     );
   }
@@ -109,7 +108,7 @@ export class RestDraftMetadata {
       (item) => item['order-id'] === sortId,
     ) ?? { 'order-id': 0, fields: [] };
     if (order['order-id'] !== sortId) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         'The staged table is missing its default sort order',
       );
@@ -151,7 +150,7 @@ export class RestDraftMetadata {
       (item) => item['order-id'] === sortId,
     );
     if (!order) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         'The replacement table is missing its default sort order',
       );
@@ -287,13 +286,13 @@ export class RestDraftMetadata {
     const removed = new Set<string>();
     for (const [key, value] of Object.entries(updates)) {
       if (key === 'format-version') {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_ARGUMENT',
           'Use a format upgrade to change the table format version',
         );
       }
       if (typeof value !== 'string') {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_ARGUMENT',
           `Invalid value for property ${key}`,
         );
@@ -317,7 +316,7 @@ export class RestDraftMetadata {
       properties.get(ENCRYPTION_KEY_ID) !==
       this.state.properties?.[ENCRYPTION_KEY_ID]
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_OPERATION',
         'The table encryption key ID is immutable',
       );
@@ -415,7 +414,7 @@ export class RestDraftMetadata {
     if (
       formatVersion > this.state['format-version'] && this.requiresSpecRepair
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'UNSUPPORTED_FEATURE',
         'REST upgrade requires the catalog to publish the legacy spec map',
       );
@@ -455,7 +454,7 @@ export class RestDraftMetadata {
     if (snapshot['first-row-id'] !== undefined) {
       const added = snapshot['added-rows'];
       if (added === undefined) {
-        throw new IcebergError(
+        throw catalogError(
           'INTERNAL_ERROR',
           'Missing added rows for staged snapshot',
         );

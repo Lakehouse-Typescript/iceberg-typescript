@@ -1,4 +1,4 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import type { CoreWritableFileIO } from '../../../io/file-io.js';
 import {
   GcsFileIOError,
@@ -43,14 +43,14 @@ function credentialFrom(
     return;
   }
   if (!token) {
-    throw new IcebergError('INVALID_RESPONSE', 'Incomplete GCS credentials');
+    throw catalogError('INVALID_RESPONSE', 'Incomplete GCS credentials');
   }
   const expiresAt = expires === undefined ? Infinity : Number(expires);
   if (
     expires !== undefined &&
     (!/^\d+$/.test(expires) || !Number.isSafeInteger(expiresAt))
   ) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_RESPONSE',
       'Invalid GCS credential expiration',
     );
@@ -78,7 +78,7 @@ function gcsClientCache(
       advertised !== undefined &&
       gcsEndpoint(advertised).href !== endpoint.href
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'The GCS endpoint advertised by the catalog requires a matching ' +
           'client endpoint',
@@ -151,13 +151,13 @@ export function restGcsFileIO(
       return get(object, false);
     }
     if (expired) {
-      throw new IcebergError(
+      throw catalogError(
         'AUTHENTICATION_FAILED',
         'GCS credentials expired',
       );
     }
     if (missing) {
-      throw new IcebergError(
+      throw catalogError(
         'AUTHENTICATION_FAILED',
         'The catalog did not supply credentials for the GCS object',
       );

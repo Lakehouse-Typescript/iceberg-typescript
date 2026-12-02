@@ -1,7 +1,7 @@
 import { assertNoReadRestrictions } from './restriction-shape.js';
 import type { RestBatchScanOptions, RestCountRowsOptions }
   from '../scan/types.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogCommitConflictError, catalogError } from '../../errors.js';
 import { catalogScanOutput, tableScanOutput }
   from '../../../scan/table-output.js';
 import type { ColumnOutput, LazyColumnOutput }
@@ -9,7 +9,6 @@ import type { ColumnOutput, LazyColumnOutput }
 import { isDeepStrictEqual } from 'node:util';
 import type { TableIdentifier } from '../../types.js';
 import type { ChangelogEntry } from '../../../scan/changelog.js';
-import { CommitConflictError } from '../../../commit/errors.js';
 import type {
   MetadataScanOptions,
   MetadataTableRows,
@@ -133,7 +132,7 @@ export abstract class CatalogTables extends CatalogConnection {
     { referencedBy, snapshots }: RestTableLoadOptions = {},
   ): RestTable {
     if (!table.metadataLocation) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Missing committed metadata location',
       );
@@ -144,7 +143,7 @@ export abstract class CatalogTables extends CatalogConnection {
           settings.referencedBy &&
           !isDeepStrictEqual(settings.referencedBy, referencedBy)
         ) {
-          throw new IcebergError(
+          throw catalogError(
             'INVALID_ARGUMENT',
             'A loaded table uses its original referencing views',
           );
@@ -190,7 +189,7 @@ export abstract class CatalogTables extends CatalogConnection {
     options: RestTableLoadOptions = {},
   ): Promise<RestTableResponse | undefined> {
     if (!string(etag, 'ETag').trim()) {
-      throw new IcebergError('INVALID_RESPONSE', 'Missing table ETag');
+      throw catalogError('INVALID_RESPONSE', 'Missing table ETag');
     }
     const scope = this.loadScope(options);
     const table = await this.tables.loadIfChanged(
@@ -251,7 +250,7 @@ export abstract class CatalogTables extends CatalogConnection {
     assertNoReadRestrictions(response);
     assertClientPlanning(response);
     if (!response.metadataLocation) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Missing committed metadata location',
       );
@@ -276,7 +275,7 @@ export abstract class CatalogTables extends CatalogConnection {
     assertNoReadRestrictions(table);
     assertClientPlanning(table);
     if (!table.metadataLocation) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Missing committed metadata location',
       );
@@ -297,7 +296,7 @@ export abstract class CatalogTables extends CatalogConnection {
           current.readRestrictions !== undefined ||
           planningMode(current) === 'server'
         ) {
-          throw new CommitConflictError(
+          throw catalogCommitConflictError(
             'Table metadata or authorization changed during orphan file ' +
               'cleanup',
           );
@@ -342,7 +341,7 @@ export abstract class CatalogTables extends CatalogConnection {
       options.planning;
     if (mode === 'server') {
       if (!table.metadataLocation) {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_RESPONSE', 'Missing committed metadata location',
         );
       }
@@ -473,7 +472,7 @@ export abstract class CatalogTables extends CatalogConnection {
     { signal }: RestLoadOptions = {},
   ): Promise<void> {
     if (typeof purge !== 'boolean') {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT', 'Expected a boolean purge flag',
       );
     }
@@ -501,7 +500,7 @@ export abstract class CatalogTables extends CatalogConnection {
       ),
     );
     if (!result.metadataLocation?.trim()) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Missing unregistered table metadata location',
       );

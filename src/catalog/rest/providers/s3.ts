@@ -1,4 +1,4 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import type {
   CoreWritableFileIO,
   WritableFileIO,
@@ -56,7 +56,7 @@ function credentialFrom(config: PropertyMap): S3Credentials | undefined {
     return;
   }
   if (!accessKeyId || !secretAccessKey) {
-    throw new IcebergError('INVALID_RESPONSE', 'Incomplete S3 credentials');
+    throw catalogError('INVALID_RESPONSE', 'Incomplete S3 credentials');
   }
   let expiration: Date | undefined;
   if (expiresAt !== undefined) {
@@ -66,7 +66,7 @@ function credentialFrom(config: PropertyMap): S3Credentials | undefined {
       !Number.isSafeInteger(millis) ||
       millis > 8.64e15
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'Invalid S3 credential expiration',
       );
@@ -109,7 +109,7 @@ function s3ClientCache(
       advertised !== undefined &&
       s3Endpoint(advertised).href !== endpoint?.href
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'The S3 endpoint advertised by the catalog requires a matching ' +
           'client endpoint',
@@ -212,12 +212,12 @@ export function restS3FileIO(
       credentials?.expiration &&
       credentials.expiration.valueOf() <= Date.now()
     ) {
-      throw new IcebergError('AUTHENTICATION_FAILED', 'S3 credentials expired');
+      throw catalogError('AUTHENTICATION_FAILED', 'S3 credentials expired');
     }
     const auth =
       credentials ?? (selected === base ? options.credentials : undefined);
     if (auth === undefined) {
-      throw new IcebergError(
+      throw catalogError(
         'AUTHENTICATION_FAILED',
         'The catalog did not supply credentials for the S3 object',
       );

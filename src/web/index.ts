@@ -3,6 +3,8 @@
 export * from '../index.js';
 export { applyTableCommit, validateTableCommitRequirements }
   from '../catalog/rest/apply-commit.js';
+export { applyTableCreateCommit }
+  from '../catalog/rest/apply-create-commit.js';
 export { RestOAuth2Error } from '../catalog/rest/oauth2-session.js';
 export type {
   ListedFile,

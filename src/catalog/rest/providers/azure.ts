@@ -1,4 +1,4 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import {
   AzureFileIOError,
   azureDirectory,
@@ -96,7 +96,7 @@ function credentialFrom(
   const expiry = config[expiryProperty + qualifier] ??
     (isOneLakeStorageHost(file.host) ? config['expiration-time'] : undefined);
   if (!sasToken) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_RESPONSE',
       'Incomplete Azure SAS credentials',
     );
@@ -106,7 +106,7 @@ function credentialFrom(
     expiry !== undefined &&
     (!/^\d+$/.test(expiry) || !Number.isSafeInteger(expiresAt))
   ) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_RESPONSE',
       'Invalid Azure credential expiration',
     );
@@ -141,7 +141,7 @@ function assertAdvertisedEndpoint(
     const advertised = azureEndpoint(configured);
     advertised.hostname = azureServiceHost(advertised.hostname);
     if (advertised.href !== endpoint.href) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         'The Azure endpoint advertised by the catalog requires a ' +
           'matching client endpoint',
@@ -197,13 +197,13 @@ export function restAzureFileIO(
       return get(address, false);
     }
     if (expired) {
-      throw new IcebergError(
+      throw catalogError(
         'AUTHENTICATION_FAILED',
         'Azure storage credentials expired',
       );
     }
     if (missing) {
-      throw new IcebergError(
+      throw catalogError(
         'AUTHENTICATION_FAILED',
         'The catalog did not supply credentials for the Azure object',
       );

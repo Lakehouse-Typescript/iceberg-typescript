@@ -211,7 +211,7 @@ try {
     });
     try {
       catalog.createNamespace(['test']);
-      assert.deepEqual(catalog.listNamespaces(), [['test']]);
+      assert.deepEqual(await catalog.listNamespaces(), [['test']]);
     } finally {
       catalog.close();
     }

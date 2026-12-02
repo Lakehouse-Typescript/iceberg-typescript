@@ -1,6 +1,10 @@
 import { awaitWithSignal } from '../../runtime/abort.js';
 import { preventRedirects } from '../../io/http/fetch-redirect.js';
-import { IcebergError } from '../../errors.js';
+import {
+  catalogError,
+  restOAuth2Error,
+  RestOAuth2Error,
+} from '../errors.js';
 import { isArray, isRecord } from '../../metadata/index.js';
 
 import { tokenEndpoint } from './oauth2-settings.js';
@@ -11,21 +15,7 @@ import {
 
 export { oauth2Properties, scopedOAuth2Subject } from './oauth2-settings.js';
 export type { RestOAuth2Options } from './oauth2-settings.js';
-
-export class RestOAuth2Error
-  extends IcebergError<'AUTHENTICATION_FAILED' | 'TIMEOUT'>
-{
-  constructor(
-    readonly status: number,
-    readonly code: string,
-  ) {
-    super(
-      code === 'timeout' ? 'TIMEOUT' : 'AUTHENTICATION_FAILED',
-      `OAuth2 token request failed (${code})`,
-    );
-    this.name = 'RestOAuth2Error';
-  }
-}
+export { RestOAuth2Error };
 
 const CLIENT_CREDENTIALS = 'client_credentials';
 const TOKEN_EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
@@ -112,7 +102,7 @@ async function suppliedToken(source: TokenSource): Promise<string> {
   } catch {
     // A supplier error may include the source token.
   }
-  throw new RestOAuth2Error(0, 'invalid_source_token');
+  throw restOAuth2Error(0, 'invalid_source_token');
 }
 
 function formEncode(value: string): string {
@@ -156,7 +146,7 @@ export class RestOAuth2Session {
     const resource = options.resource;
     const tokenHeaders = new Headers(options.tokenHeaders);
     if (tokenHeaders.has('authorization')) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'OAuth2 manages the token endpoint Authorization header',
       );
@@ -173,7 +163,7 @@ export class RestOAuth2Session {
     if (
       !positiveLifetime(this.#lifetime, Number.MAX_SAFE_INTEGER - Date.now())
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'Invalid OAuth2 token lifetime',
       );
@@ -183,7 +173,7 @@ export class RestOAuth2Session {
       options.clientAuth !== 'client_secret_basic' &&
       options.clientAuth !== 'client_secret_post'
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'Invalid OAuth2 client authentication method',
       );
@@ -196,7 +186,7 @@ export class RestOAuth2Session {
         (!options.clientId && (options.clientId !== undefined ||
           options.clientAuth !== 'client_secret_post')))
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'AUTHENTICATION_FAILED',
         'OAuth2 client authentication needs an ID and secret',
       );
@@ -206,14 +196,14 @@ export class RestOAuth2Session {
       options.actorTokenType !== undefined &&
       options.actorToken === undefined
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'AUTHENTICATION_FAILED',
         'OAuth2 actor token type requires an actor token',
       );
     }
     if (options.initialToken !== undefined) {
       if (!bearer(options.initialToken)) {
-        throw new IcebergError(
+        throw catalogError(
           'AUTHENTICATION_FAILED',
           'Invalid initial OAuth2 bearer token',
         );
@@ -284,7 +274,7 @@ export class RestOAuth2Session {
         },
         (error: unknown) => {
           if (error instanceof Error && error.name === 'TimeoutError') {
-            throw new RestOAuth2Error(0, 'timeout');
+            throw restOAuth2Error(0, 'timeout');
           }
           throw error;
         },
@@ -364,7 +354,7 @@ export class RestOAuth2Session {
         form.get('actor_token') ??
         (await awaitWithSignal(suppliedToken(settings.actorToken), signal));
       if (!bearer(actor)) {
-        throw new RestOAuth2Error(0, 'invalid_source_token');
+        throw restOAuth2Error(0, 'invalid_source_token');
       }
       headers.set('authorization', 'Bearer ' + actor);
     } else if (settings.clientSecret) {
@@ -412,11 +402,11 @@ export class RestOAuth2Session {
       );
     } catch {
       signal.throwIfAborted();
-      throw new RestOAuth2Error(0, 'request_failed');
+      throw restOAuth2Error(0, 'request_failed');
     }
     if (response.redirected || response.type === 'opaqueredirect') {
       void response.body?.cancel().catch(() => {});
-      throw new RestOAuth2Error(response.status, 'unexpected_redirect');
+      throw restOAuth2Error(response.status, 'unexpected_redirect');
     }
     const data = await responseJson(response, signal);
     return this.#readAccessToken(response, data, issuedAt, previousRefresh);
@@ -433,7 +423,7 @@ export class RestOAuth2Session {
         typeof data.error === 'string' && commonErrors.has(data.error)
           ? data.error
           : 'http_error';
-      throw new RestOAuth2Error(response.status, code);
+      throw restOAuth2Error(response.status, code);
     }
     const token = data.access_token;
     let lifetime: number;
@@ -452,13 +442,13 @@ export class RestOAuth2Session {
       (data.refresh_token !== undefined &&
         (typeof data.refresh_token !== 'string' || !data.refresh_token))
     ) {
-      throw new RestOAuth2Error(response.status, 'invalid_response');
+      throw restOAuth2Error(response.status, 'invalid_response');
     }
     if (
       Math.min(jwtExpiration(token) ?? Infinity, issuedAt + lifetime) <=
       Date.now()
     ) {
-      throw new RestOAuth2Error(response.status, 'expired_response');
+      throw restOAuth2Error(response.status, 'expired_response');
     }
     return cachedToken(
       token,

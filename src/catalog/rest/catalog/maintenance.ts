@@ -1,6 +1,6 @@
 import { assertNoReadRestrictions } from './restriction-shape.js';
 import { mainBranch, nextMetadataTimestamp } from '../../../metadata/values.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { TableIdentifier } from '../../types.js';
 import {
@@ -56,7 +56,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
   ): Promise<RestTableResponse> {
     const encode = this.constraintUpdates;
     if (!encode || !this.metadataLocationGuard) {
-      throw new IcebergError(
+      throw catalogError(
         'UNSUPPORTED_FEATURE',
         'REST constraint edits require a constraint update adapter and ' +
           'metadata location guard',
@@ -66,7 +66,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
     const initial = await this.loadTableMetadata(id);
     const uuid = initial.metadata['table-uuid'];
     if (!uuid) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         'REST constraint edits require a table UUID',
       );
@@ -86,7 +86,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
       async (current) => {
         const { metadata } = current;
         if (metadata['table-uuid'] !== uuid) {
-          throw new IcebergError(
+          throw catalogError(
             'COMMIT_BASE_REPLACED',
             'Table UUID changed during constraint edits',
           );
@@ -100,7 +100,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
           return;
         }
         if (!current.metadataLocation) {
-          throw new IcebergError(
+          throw catalogError(
             'INVALID_RESPONSE',
             'Missing committed metadata location',
           );
@@ -118,7 +118,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
         ).map((value) => {
           const update = object(value, 'constraint update action');
           if (!string(update.action, 'constraint update action name').trim()) {
-            throw new IcebergError(
+            throw catalogError(
               'INVALID_ARGUMENT',
               'Missing constraint update action name',
             );
@@ -126,7 +126,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
           return update;
         });
         if (!wire.length) {
-          throw new IcebergError(
+          throw catalogError(
             'INVALID_ARGUMENT',
             'The REST constraint update adapter did not encode any changes',
           );
@@ -181,7 +181,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
     };
     const control = new WriteControl(settings);
     if (!this.metadataLocationGuard) {
-      throw new IcebergError(
+      throw catalogError(
         'UNSUPPORTED_FEATURE',
         'REST constraint validation requires a metadata location guard',
       );
@@ -201,7 +201,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
       waitForRetry,
       async (current) => {
         if (current.metadata['table-uuid'] !== uuid) {
-          throw new IcebergError(
+          throw catalogError(
             'COMMIT_BASE_REPLACED',
             'Table UUID changed during constraint validation',
           );
@@ -346,7 +346,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
       return plan.change;
     }, settings.retries);
     if (!report) {
-      throw new IcebergError(
+      throw catalogError(
         'INTERNAL_ERROR', 'Missing file metrics repair report',
       );
     }
@@ -372,7 +372,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
       async (current) => {
         const { metadata } = current;
         if (metadata['table-uuid'] !== uuid) {
-          throw new IcebergError(
+          throw catalogError(
             'COMMIT_BASE_REPLACED',
             'Table UUID changed during manifest rewrite',
           );
@@ -427,7 +427,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
   ): Promise<RestTableResponse> {
     const settings = { ...options };
     if (!this.metadataLocationGuard) {
-      throw new IcebergError(
+      throw catalogError(
         'UNSUPPORTED_FEATURE',
         'REST v4 finalization requires a metadata location guard',
       );

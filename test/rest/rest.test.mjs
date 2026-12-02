@@ -2325,7 +2325,7 @@ test(
       },
     });
     assert.deepEqual(
-      await Array.fromAsync(catalog.listNamespaces(identifier.namespace)),
+      await catalog.listNamespaces(identifier.namespace),
       [['first'], ['second']],
     );
     assert.deepEqual(
@@ -2334,7 +2334,7 @@ test(
     );
     requested.length = 0;
     assert.deepEqual(
-      await Array.fromAsync(catalog.listNamespaces(identifier.namespace, 1)),
+      await catalog.listNamespaces(identifier.namespace, { pageSize: 1 }),
       [['first'], ['second']],
     );
     assert.deepEqual(
@@ -2362,11 +2362,11 @@ test(
       [],
     );
     assert.deepEqual(
-      await Array.fromAsync(catalog.listViews(identifier.namespace)),
+      await catalog.listViews(identifier.namespace),
       [],
     );
     assert.deepEqual(
-      await Array.fromAsync(catalog.listFunctions(identifier.namespace)),
+      await catalog.listFunctions(identifier.namespace),
       [],
     );
     assert.deepEqual(
@@ -2393,12 +2393,12 @@ test(
     });
     for (const size of [0, -1, 1.5, Infinity]) {
       await assert.rejects(
-        Array.fromAsync(catalog.listNamespaces([], size)),
+        catalog.listNamespaces([], { pageSize: size }),
         /Invalid page size/,
       );
     }
     assert.equal(requests, 0);
-    const listing = catalog.listNamespaces();
+    const listing = catalog.iterateNamespaces();
     assert.deepEqual(await listing.next(), { value: ['first'], done: false });
     await assert.rejects(listing.next(), /repeated a page token/);
     assert.equal(requests, 2);
@@ -2591,7 +2591,7 @@ test(
         },
       },
     );
-    assert.deepEqual(await Array.fromAsync(catalog.listNamespaces()), [
+    assert.deepEqual(await catalog.listNamespaces(), [
       ['events'],
     ]);
     await assert.rejects(

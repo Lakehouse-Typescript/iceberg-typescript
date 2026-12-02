@@ -1,5 +1,5 @@
 import { isDataFormat } from '../../../io/formats.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import {
   FileContent,
   validateManifestContentFile,
@@ -41,13 +41,13 @@ function scanFileEncoding(
     content = undefined;
   }
   if (content === undefined || data !== (content === FileContent.Data)) {
-    throw new IcebergError('INVALID_RESPONSE', 'Invalid scan file content');
+    throw catalogError('INVALID_RESPONSE', 'Invalid scan file content');
   }
   if (
     !isDataFormat(format) &&
     !(format === 'PUFFIN' && content === FileContent.PositionDeletes)
   ) {
-    throw new IcebergError('INVALID_RESPONSE', 'Invalid scan file format');
+    throw catalogError('INVALID_RESPONSE', 'Invalid scan file format');
   }
   return { format, content };
 }

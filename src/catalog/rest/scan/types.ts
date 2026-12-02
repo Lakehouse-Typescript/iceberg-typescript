@@ -68,3 +68,8 @@ export interface RestScanPlan {
   storageCredentials: StorageCredential[];
   planId?: string;
 }
+
+export interface DeferredRestScanPlan extends RestScanPlan {
+  deferredTasks?: AsyncIterable<RestFileScanTask, void, unknown>;
+  close?: () => Promise<void>;
+}

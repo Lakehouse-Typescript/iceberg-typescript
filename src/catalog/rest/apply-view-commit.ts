@@ -1,4 +1,4 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import { asLong, validateSchema } from '../../metadata/index.js';
 import { stringMap } from '../../metadata/values.js';
 import type { ViewMetadata, ViewVersion } from '../view.js';
@@ -11,11 +11,12 @@ import {
 import type { ViewRequirement, ViewUpdate } from './view.js';
 
 interface ViewCommitState {
+  lastAddedSchema?: number;
   lastAddedVersion?: number;
 }
 
 function conflict(message: string): never {
-  throw new IcebergError('COMMIT_CONFLICT', message);
+  throw catalogError('COMMIT_CONFLICT', message);
 }
 
 function checkRequirements(
@@ -24,7 +25,7 @@ function checkRequirements(
 ): void {
   for (const requirement of requirements) {
     if (requirement.type !== 'assert-view-uuid') {
-      throw new IcebergError(
+      throw catalogError(
         'UNSUPPORTED_FEATURE',
         `Unsupported view requirement ${requirement.type}`,
       );
@@ -32,7 +33,7 @@ function checkRequirements(
     if (
       requirement.uuid.toLowerCase() !== metadata['view-uuid'].toLowerCase()
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'COMMIT_BASE_REPLACED', 'View UUID changed during the commit',
       );
     }
@@ -71,7 +72,7 @@ function activateVersion(
       .map((representation) => representation.dialect)
       .filter((dialect) => !nextDialects.has(dialect.toLowerCase()));
     if (missing.length) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_OPERATION',
         'Cannot replace view due to loss of SQL dialects: ' +
           [...new Set(missing)].join(', '),
@@ -94,17 +95,21 @@ function activateVersion(
 function addSchema(
   metadata: ViewMetadata,
   schema: Extract<ViewUpdate, { action: 'add-schema' }>['schema'],
+  state: ViewCommitState,
 ): boolean {
   const value = structuredClone(schema);
   validateSchema(value);
   if (value.type !== 'struct') {
-    throw new IcebergError('INVALID_ARGUMENT', 'View schema must be a struct');
+    throw catalogError('INVALID_ARGUMENT', 'View schema must be a struct');
   }
-  const schemaId = viewId(value['schema-id'], 'view schema ID');
-  if (metadata.schemas.some((item) => item['schema-id'] === schemaId)) {
-    conflict(`View schema ID already exists: ${schemaId}`);
-  }
+  const nextSchemaId = metadata.schemas.reduce(
+    (max, item) => Math.max(max, item['schema-id']),
+    -1,
+  ) + 1;
+  const schemaId = viewId(nextSchemaId, 'view schema ID');
+  value['schema-id'] = schemaId;
   metadata.schemas.push(value);
+  state.lastAddedSchema = schemaId;
   return true;
 }
 
@@ -150,7 +155,13 @@ function addVersion(
 ): boolean {
   const version: ViewVersion = structuredClone(update['view-version']);
   const versionId = viewId(version['version-id'], 'view version ID');
-  const schemaId = viewId(version['schema-id'], 'view schema ID');
+  const schemaId = version['schema-id'] === -1
+    ? state.lastAddedSchema
+    : viewId(version['schema-id'], 'view schema ID');
+  if (schemaId === undefined) {
+    conflict('Cannot set the last added schema: no schema was added');
+  }
+  version['schema-id'] = schemaId;
   if (metadata.versions.some((item) => item['version-id'] === versionId)) {
     conflict(`View version ID already exists: ${versionId}`);
   }
@@ -190,14 +201,14 @@ function applyUpdate(
       return false;
     case 'upgrade-format-version':
       if (update['format-version'] !== 1) {
-        throw new IcebergError(
+        throw catalogError(
           'UNSUPPORTED_FEATURE',
           `Unsupported view format version ${update['format-version']}`,
         );
       }
       return false;
     case 'add-schema':
-      return addSchema(metadata, update.schema);
+      return addSchema(metadata, update.schema, state);
     case 'set-location':
       if (metadata.location === update.location) {
         return false;

@@ -1,4 +1,4 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import { jsonDefault } from '../../../metadata/field-values.js';
 import {
   partitionTypes,
@@ -81,7 +81,7 @@ function readPartition(
     positional.length !== spec.fields.length &&
     !(positional.length === 0 && isUnpartitioned(spec))
   ) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_RESPONSE',
       'Invalid scan partition tuple',
     );
@@ -102,7 +102,7 @@ function readPartition(
         raw !== null &&
         !['boolean', 'number', 'bigint', 'string'].includes(typeof raw)
       ) {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_RESPONSE',
           'Invalid scan partition value',
         );
@@ -120,7 +120,7 @@ export function scanPartitionReader(table: TableMetadata) {
     const specId = integer(wire['spec-id'], 'scan spec ID');
     const spec = specs.get(specId);
     if (!spec) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_RESPONSE',
         `Unknown scan partition spec ${specId}`,
       );

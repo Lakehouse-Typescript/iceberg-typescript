@@ -1,12 +1,12 @@
-import { IcebergError } from '../../errors.js';
-import { asLong, schemaFor } from '../../metadata/index.js';
+import { catalogError } from '../errors.js';
+import { asLong, mainBranch, schemaFor } from '../../metadata/index.js';
 import type { DeepReadonly, TableMetadata } from '../../metadata/index.js';
 import { initialLastAssignedPartitionFieldId }
   from '../../partition/field-ids.js';
 import type { CommitRequirement } from './commit-types.js';
 
 export function conflict(message: string): never {
-  throw new IcebergError('COMMIT_CONFLICT', message);
+  throw catalogError('COMMIT_CONFLICT', message);
 }
 
 export function sameLong(first: unknown, second: unknown): boolean {
@@ -22,6 +22,21 @@ export function sameLong(first: unknown, second: unknown): boolean {
   } catch {
     return false;
   }
+}
+
+function currentRefSnapshotId(
+  metadata: DeepReadonly<TableMetadata>,
+  ref: string,
+): unknown {
+  const stored = metadata.refs?.[ref]?.['snapshot-id'];
+  if (stored !== undefined) {
+    return stored;
+  }
+  if (ref === mainBranch) {
+    const current = metadata['current-snapshot-id'];
+    return current == null || sameLong(current, -1n) ? null : current;
+  }
+  return null;
 }
 
 export function validateTableCommitRequirements(
@@ -40,7 +55,7 @@ export function validateTableCommitRequirements(
         break;
       case 'assert-ref-snapshot-id':
         if (!sameLong(
-          metadata.refs?.[requirement.ref]?.['snapshot-id'] ?? null,
+          currentRefSnapshotId(metadata, requirement.ref),
           requirement['snapshot-id'],
         )) {
           conflict(`Snapshot reference changed: ${requirement.ref}`);
@@ -78,7 +93,7 @@ export function validateTableCommitRequirements(
         }
         break;
       default:
-        throw new IcebergError(
+        throw catalogError(
           'UNSUPPORTED_FEATURE',
           `Unsupported commit requirement ${type}`,
         );

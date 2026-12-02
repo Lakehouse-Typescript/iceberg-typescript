@@ -1,10 +1,15 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
 import { scanChanges } from '../../../scan/changelog.js';
 import type { ChangelogEntry } from '../../../scan/changelog.js';
 import { cancellableReadIterator } from '../../../io/file-io.js';
 import {
-  assertClientPlanning, planningMode, requireTablePlanningMode,
+  assertClientPlanning,
+  assertServerPlan,
+  requireTablePlanningMode,
+  snapshotLoadMode,
+  snapshotPlanningMode,
+  type planningMode,
 } from './planning-mode.js';
 import {
   appendSnapshots,
@@ -13,7 +18,7 @@ import {
 } from '../../../scan/incremental.js';
 import { assertTableUuid, schemaFor, selectSnapshot }
   from '../../../metadata/index.js';
-import type { Schema, Snapshot, SnapshotSelection }
+import type { Schema, Snapshot }
   from '../../../metadata/index.js';
 import { bindScanPredicate } from '../../../predicate/index.js';
 import { RestInvalidJsonError } from '../errors.js';
@@ -23,6 +28,7 @@ import {
   appendScanRange,
   hasVerifiableManifests,
   prefersServerSnapshotPlanning,
+  serverStartConvention,
   splitAppendLineageRange,
 } from './selection.js';
 import type {
@@ -31,13 +37,13 @@ import type {
   RestScanOptions,
   RestScanPlan,
 } from './index.js';
+import type { DeferredRestScanPlan } from './types.js';
 import type { RestTableAccess, TableRoute } from '../table-access.js';
 import { advertisesTableEndpoint } from '../transport/transport.js';
 import type { RequestScope, RestTransport } from '../transport/transport.js';
 import type {
   RestChangelogScanOptions,
   RestLoadOptions,
-  SnapshotLoadMode,
   RestTableResponse,
 } from '../types.js';
 import {
@@ -58,50 +64,8 @@ import {
 } from '../../../scan/planning/file-plans.js';
 import { scanSchema } from '../../../scan/planning/manifest-pruning.js';
 
-function assertServerPlan(
-  table: RestTableResponse,
-  options: RestScanOptions,
-): void {
-  if (table.readRestrictions !== undefined) {
-    throw new IcebergError(
-      'INVALID_OPERATION',
-      'The table requires server-defined read restrictions',
-    );
-  }
-  if (planningMode(table) === 'client' || options.planning === 'client') {
-    throw new IcebergError(
-      'UNSUPPORTED_FEATURE',
-      'This scan requires client-side planning',
-    );
-  }
-}
-
-function snapshotPlanningMode(
-  settings: RestScanOptions,
-  source: { snapshot: Snapshot } | undefined,
-): RestScanOptions['planning'] {
-  if (
-    !settings.verifyManifests || !source ||
-    !hasVerifiableManifests(source.snapshot)
-  ) {
-    return settings.planning;
-  }
-  if (settings.planning === 'server') {
-    throw new IcebergError(
-      'UNSUPPORTED_FEATURE', 'Manifest verification requires client planning',
-    );
-  }
-  return 'client';
-}
-
 const missingAppendBoundary =
   'The REST incremental range has no start boundary for this server';
-
-function snapshotLoadMode(options: SnapshotSelection): SnapshotLoadMode {
-  return options.snapshotId !== undefined || options.asOf !== undefined
-    ? 'all'
-    : 'refs';
-}
 
 interface RestScanAccess {
   tables: RestTableAccess;
@@ -161,7 +125,9 @@ export class RestTableScan {
     const snapshots = selectIncrementalSnapshots(table.metadata, settings);
     const appends = appendSnapshots(snapshots);
     const snapshot = snapshots.at(-1);
-    const range = appendScanRange(snapshots, settings.serverStart);
+    const range = appendScanRange(snapshots, serverStartConvention(
+      settings, table.config, this.access.properties,
+    ));
     if (!snapshot || !appends.length) {
       if (settings.where) {
         bindScanPredicate(
@@ -179,7 +145,7 @@ export class RestTableScan {
       };
     }
     if (!range) {
-      throw new IcebergError('INVALID_OPERATION', missingAppendBoundary);
+      throw catalogError('INVALID_OPERATION', missingAppendBoundary);
     }
     return this.remotePlan(route, table, snapshot, settings, range);
   }
@@ -204,7 +170,7 @@ export class RestTableScan {
       const uuid = bound.metadata['table-uuid'];
       assertTableUuid(latest.metadata, uuid);
       if (!uuid && latest.metadataLocation !== bound.metadataLocation) {
-        throw new IcebergError(
+        throw catalogError(
           'COMMIT_BASE_REPLACED',
           'Cannot verify an updated table without a table UUID',
         );
@@ -250,7 +216,7 @@ export class RestTableScan {
     return cancellableReadIterator(options.signal, async function* (signal) {
       const settings = { ...options, signal };
       if (settings.planning !== undefined && settings.planning !== 'client') {
-        throw new IcebergError(
+        throw catalogError(
           'UNSUPPORTED_FEATURE',
           'REST changelog scans require client-side planning',
         );
@@ -283,7 +249,9 @@ export class RestTableScan {
     const snapshots = selectIncrementalSnapshots(table.metadata, settings);
     const appends = appendSnapshots(snapshots);
     const snapshot = snapshots.at(-1);
-    const range = appendScanRange(snapshots, settings.serverStart);
+    const range = appendScanRange(snapshots, serverStartConvention(
+      settings, table.config, this.access.properties,
+    ));
     const schema = schemaFor(table.metadata);
     const hasAppends = snapshot && appends.length;
     yield* this.readScan(
@@ -364,7 +332,7 @@ export class RestTableScan {
     } else if (mode === 'client') {
       rows = await readClientScan(context, missingPartitionTypes);
     } else {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         `Unknown REST scan planning mode ${mode}`,
       );
@@ -397,7 +365,9 @@ export class RestTableScan {
       }
     }
     const plan = await this.tryRemotePlan(
-      route, table, source, settings, planning, required, missingPartitionTypes,
+      route, table, source, settings, planning, required,
+      missingPartitionTypes,
+      !!settings.lineage || !!context.selected?.lineageFields.length,
     );
     yield* plan
       ? await readServerScan(context, plan, !required)
@@ -421,9 +391,10 @@ export class RestTableScan {
       const plan = await this.tryRemotePlan(
         route, table, source, settings, planning, 'server',
         missingPartitionTypes,
+        !!settings.lineage || !!context.selected?.lineageFields.length,
       );
       if (!plan) {
-        throw new IcebergError('INTERNAL_ERROR', 'Missing REST scan plan');
+        throw catalogError('INTERNAL_ERROR', 'Missing REST scan plan');
       }
       yield* await readServerScan(
         { ...context, source }, plan, false, rowLimit,
@@ -442,13 +413,14 @@ export class RestTableScan {
     planning: RestScanOptions,
     required: ReturnType<typeof planningMode>,
     missingPartitionTypes: boolean,
-  ): Promise<RestScanPlan | undefined> {
+    needsLineage: boolean,
+  ): Promise<DeferredRestScanPlan | undefined> {
     const { server } = source;
     if (!server) {
-      throw new IcebergError('INVALID_OPERATION', missingAppendBoundary);
+      throw catalogError('INVALID_OPERATION', missingAppendBoundary);
     }
     if (missingPartitionTypes) {
-      throw new IcebergError(
+      throw catalogError(
         'UNSUPPORTED_FEATURE',
         'Server-side scan planning cannot recover historical ' +
           '_partition field types from manifests',
@@ -461,6 +433,11 @@ export class RestTableScan {
         source.snapshot,
         planning,
         server.range,
+        !needsLineage && (
+          required === 'server' ||
+          settings.planning === 'server' ||
+          table.readRestrictions !== undefined
+        ),
       );
     } catch (error) {
       if (
@@ -481,16 +458,18 @@ export class RestTableScan {
     snapshot: Snapshot,
     options: RestScanOptions,
     range?: RestAppendRange,
-  ): Promise<RestScanPlan> {
+    deferTasks = false,
+  ): Promise<DeferredRestScanPlan> {
     if (options.verifyManifests && hasVerifiableManifests(snapshot)) {
-      throw new IcebergError(
+      throw catalogError(
         'UNSUPPORTED_FEATURE', 'Manifest verification requires client planning',
       );
     }
     const started = this.access.metrics.start();
     const { transport, endpoints, properties } = this.access;
-    const { planRemoteScan } = await import('./planning.js');
-    const { plan, schema } = await planRemoteScan({
+    const { planRemoteScan, planRemoteScanForScan } =
+      await import('./planning.js');
+    const args: Parameters<typeof planRemoteScan>[0] = {
       transport,
       supports: (method, suffix) =>
         !endpoints.length || advertisesTableEndpoint(endpoints, method, suffix),
@@ -500,7 +479,14 @@ export class RestTableScan {
       snapshot,
       options,
       range,
-    });
+    };
+    const defer = deferTasks && started === undefined &&
+      (!endpoints.length || advertisesTableEndpoint(
+        endpoints, 'POST', 'tasks',
+      ));
+    const { plan, schema } = defer
+      ? await planRemoteScanForScan({ ...args, deferTasks: true })
+      : await planRemoteScan(args);
     this.access.metrics.queueScan(
       route,
       table,

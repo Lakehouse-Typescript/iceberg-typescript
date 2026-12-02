@@ -6,6 +6,7 @@ import { isStoredValueExpression } from '../expressions/stored-expression.js';
 import {
   canonicalTemporalLiteral, dateToTimestamp, parseDate,
 } from '../values/index.js';
+import { floatingFromInteger } from '../values/floating.js';
 
 export function widenRetainedFloatDefaults(
   before: Schema, after: Schema,
@@ -18,10 +19,13 @@ export function widenRetainedFloatDefaults(
     }
     const value = field['initial-default'];
     if (
-      typeof value === 'number' &&
-      Object.is(value, previous['initial-default'])
+      (typeof value === 'number' &&
+        Object.is(value, previous['initial-default'])) ||
+      (typeof value === 'bigint' && value === previous['initial-default'])
     ) {
-      field['initial-default'] = Math.fround(value);
+      field['initial-default'] = typeof value === 'bigint'
+        ? floatingFromInteger('float', value)
+        : Math.fround(value);
     }
   }
 }

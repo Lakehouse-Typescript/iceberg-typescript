@@ -35,7 +35,7 @@ import {
   metastoreDirectory,
   metastoreLocation,
   metastoreMetadataRoot,
-} from '../catalog/sql/location.js';
+} from '../catalog/sql/location-base.js';
 import type { LocalTable } from './local-table.js';
 import {
   metadataHistory,

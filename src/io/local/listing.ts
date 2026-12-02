@@ -15,12 +15,13 @@ function fileVersion(stats: BigIntStats): string {
 async function* listDirectory(
   path: string,
   signal?: AbortSignal,
+  skipHidden = true,
 ): AsyncGenerator<ListedFile, void, unknown> {
   signal?.throwIfAborted();
   try {
     for await (const entry of await opendir(path)) {
       signal?.throwIfAborted();
-      if (entry.name.startsWith('.')) {
+      if (skipHidden && entry.name.startsWith('.')) {
         continue;
       }
       const child = join(path, entry.name);
@@ -32,7 +33,7 @@ async function* listDirectory(
             }
           })) === child
         ) {
-          yield* listDirectory(child, signal);
+          yield* listDirectory(child, signal, skipHidden);
         }
       } else if (entry.isFile()) {
         const stats = await lstat(child, { bigint: true }).catch(
@@ -62,6 +63,21 @@ export async function* listLocalFiles(
   location: string,
   signal?: AbortSignal,
 ): AsyncGenerator<ListedFile, void, unknown> {
+  yield* listLocalFilesWithHiddenFilter(location, signal, true);
+}
+
+export async function* listLocalFilesIncludingHidden(
+  location: string,
+  signal?: AbortSignal,
+): AsyncGenerator<ListedFile, void, unknown> {
+  yield* listLocalFilesWithHiddenFilter(location, signal, false);
+}
+
+async function* listLocalFilesWithHiddenFilter(
+  location: string,
+  signal: AbortSignal | undefined,
+  skipHidden: boolean,
+): AsyncGenerator<ListedFile, void, unknown> {
   signal?.throwIfAborted();
   const path = await readLocal(location, (name) => realpath(name)).catch(
     (error: unknown) => {
@@ -71,7 +87,7 @@ export async function* listLocalFiles(
     },
   );
   if (path !== undefined) {
-    yield* listDirectory(path, signal);
+    yield* listDirectory(path, signal, skipHidden);
   }
 }
 

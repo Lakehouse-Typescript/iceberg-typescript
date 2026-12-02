@@ -57,10 +57,11 @@ test('recognizes codes from other copies and accepts other values', () => {
 });
 
 test('distinguishes invalid metadata from unsupported format versions', () => {
-  const parsers = [parseMetadata, parseViewMetadata, parseFunctionMetadata];
+  const parsers = [parseViewMetadata, parseFunctionMetadata];
   for (const parse of parsers) {
     assert.throws(() => parse('{'), (error) =>
-      error instanceof SyntaxError &&
+      error instanceof IcebergError &&
+      error.message === 'Malformed table metadata' &&
       getIcebergErrorCode(error) === 'INVALID_METADATA');
     assert.throws(() => parse('[]'), (error) =>
       getIcebergErrorCode(error) === 'INVALID_METADATA');
@@ -69,4 +70,17 @@ test('distinguishes invalid metadata from unsupported format versions', () => {
     assert.throws(() => parse('{"format-version":999}'), (error) =>
       getIcebergErrorCode(error) === 'UNSUPPORTED_FEATURE');
   }
+  const secret = 'SENSITIVE-METADATA-MARKER';
+  assert.throws(() => parseMetadata(secret + ' { invalid JSON'), (error) =>
+    error instanceof IcebergError &&
+    getIcebergErrorCode(error) === 'INVALID_METADATA' &&
+    error.message === 'Malformed table metadata' &&
+    error.cause instanceof SyntaxError &&
+    !error.message.includes(secret));
+  assert.throws(() => parseMetadata('[]'),
+    { icebergCode: 'INVALID_METADATA' });
+  assert.throws(() => parseMetadata('{}'),
+    { icebergCode: 'INVALID_METADATA' });
+  assert.throws(() => parseMetadata('{"format-version":999}'),
+    { icebergCode: 'UNSUPPORTED_FEATURE' });
 });

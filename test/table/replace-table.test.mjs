@@ -71,7 +71,7 @@ async function catalogs(t, backend) {
       second.close();
       await rm(root, { recursive: true, force: true });
     });
-    return { first, second, root };
+    return { first, second, root, warehouse };
   }
   const admin = new Pool({ connectionString });
   const name = 'replace_' + randomUUID().replaceAll('-', '');
@@ -88,7 +88,7 @@ async function catalogs(t, backend) {
   });
   const first = await PostgreSQLCatalog.open(db, { warehouse });
   const second = await PostgreSQLCatalog.open(db, { warehouse });
-  return { first, second, root };
+  return { first, second, root, warehouse };
 }
 
 for (const backend of ['SQLite', 'PostgreSQL']) {
@@ -98,7 +98,7 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
     backend + ' replacement preserves history, branches, and lineage',
     { skip },
     async (t) => {
-      const { first, second, root } = await catalogs(t, backend);
+      const { first, second, warehouse } = await catalogs(t, backend);
       const options = {
         formatVersion: 3,
         partitionSpec: {
@@ -117,7 +117,7 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
         minSnapshotsToKeep: 2,
       });
       const nextRow = { id: 9n, details: { score: 'okay' }, state: 'new' };
-      const location = join(root, 'replacement');
+      const location = join(warehouse, 'replacement');
       let times = 0;
       let draft;
       const next = await first.replaceTransaction(

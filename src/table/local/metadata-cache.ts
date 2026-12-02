@@ -37,6 +37,21 @@ const recurringCaptures = new LocalReadCache<SmallLocalFile>(
     192 +
     2 * (capture.path.length + capture.fingerprint.length),
 );
+interface RemoteMetadataEntry {
+  state: TableMetadata;
+  weight: number;
+}
+
+interface RemoteMetadataCache {
+  entries: Map<string, RemoteMetadataEntry>;
+  pendingReads: Map<string, Promise<Uint8Array>>;
+  weight: number;
+}
+
+const remoteMetadataCaches = new WeakMap<FileIO, RemoteMetadataCache>();
+const remoteEntryLimit = 128;
+const remoteByteLimit = 8 * bytesPerMebibyte;
+const remoteEntryByteLimit = largeByteLimit;
 
 export function readTableMetadata(
   io: FileIO,
@@ -47,7 +62,7 @@ export function readTableMetadata(
     const read = io.read;
     const load = () => Promise.resolve(read.call(io, location));
     if (!isBuiltInLocalRead(io, read)) {
-      return load().then((bytes) => parseMetadata(bytes, options));
+      return readRemoteTableMetadata(io, location, options, load);
     }
     const cached = entries.get(location);
     // A large entry changes the reader choice. Every open still verifies its
@@ -93,6 +108,113 @@ export function readTableMetadata(
     return request || fallback();
   } catch (error) {
     return Promise.reject(error);
+  }
+}
+
+async function readRemoteTableMetadata(
+  io: FileIO,
+  location: string,
+  options: ParseMetadataOptions | undefined,
+  load: () => Promise<Uint8Array>,
+): Promise<TableMetadata> {
+  // Iceberg commits publish each metadata version at a unique location.
+  if (options?.tableLocation !== undefined || options?.strictSchemaVersion) {
+    return await load().then((bytes) => parseMetadata(bytes, options));
+  }
+
+  const cache = remoteMetadataCache(io);
+  const cached = getRemoteMetadata(cache, location);
+  if (cached) {
+    assertTableUuid(cached, options?.expectedUuid);
+    return { ...cached };
+  }
+
+  let pendingRead = cache.pendingReads.get(location);
+  if (!pendingRead) {
+    pendingRead = load();
+    cache.pendingReads.set(location, pendingRead);
+  }
+
+  const bytes = await pendingRead.finally(() => {
+    if (cache.pendingReads.get(location) === pendingRead) {
+      cache.pendingReads.delete(location);
+    }
+  });
+  const cachedAfterRead = getRemoteMetadata(cache, location);
+  if (cachedAfterRead) {
+    assertTableUuid(cachedAfterRead, options?.expectedUuid);
+    return { ...cachedAfterRead };
+  }
+
+  const uncompressed = gunzipMetadata(bytes);
+  const state = parseMetadata(uncompressed ?? bytes);
+  assertTableUuid(state, options?.expectedUuid);
+  const decodedLength = uncompressed?.byteLength ?? bytes.byteLength;
+  if (
+    bytes.byteLength <= remoteEntryByteLimit &&
+    decodedLength <= remoteEntryByteLimit
+  ) {
+    freezeMetadata(state);
+    rememberRemoteMetadata(
+      cache,
+      location,
+      state,
+      Math.max(1, decodedLength * 4),
+    );
+    return { ...state };
+  }
+  return state;
+}
+
+function remoteMetadataCache(io: FileIO): RemoteMetadataCache {
+  let cache = remoteMetadataCaches.get(io);
+  if (!cache) {
+    cache = { entries: new Map(), pendingReads: new Map(), weight: 0 };
+    remoteMetadataCaches.set(io, cache);
+  }
+  return cache;
+}
+
+function getRemoteMetadata(
+  cache: RemoteMetadataCache,
+  location: string,
+): TableMetadata | undefined {
+  const entry = cache.entries.get(location);
+  if (!entry) {
+    return;
+  }
+  cache.entries.delete(location);
+  cache.entries.set(location, entry);
+  return entry.state;
+}
+
+function rememberRemoteMetadata(
+  cache: RemoteMetadataCache,
+  location: string,
+  state: TableMetadata,
+  weight: number,
+): void {
+  if (weight > remoteByteLimit) {
+    return;
+  }
+  const previous = cache.entries.get(location);
+  if (previous) {
+    cache.weight -= previous.weight;
+    cache.entries.delete(location);
+  }
+  cache.entries.set(location, { state, weight });
+  cache.weight += weight;
+  while (
+    cache.entries.size > remoteEntryLimit ||
+    cache.weight > remoteByteLimit
+  ) {
+    const oldest = cache.entries.keys().next();
+    if (oldest.done) {
+      break;
+    }
+    const removed = cache.entries.get(oldest.value);
+    cache.entries.delete(oldest.value);
+    cache.weight -= removed?.weight ?? 0;
   }
 }
 

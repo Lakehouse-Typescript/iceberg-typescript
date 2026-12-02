@@ -14,6 +14,11 @@ export interface SnapshotFileCleanup {
   encryption: EncryptionOptions | undefined;
 }
 
+interface SnapshotValidationWorkBudget {
+  maximum: number;
+  count: number;
+}
+
 export { LocalSnapshotCleanupError } from '../commit/errors.js';
 
 async function readForCleanup<T>(
@@ -82,8 +87,10 @@ function retainManifestFileLocations(
   files: Set<string>,
   rows: Iterable<ManifestEntry, unknown, unknown>,
   deleted: ManifestEntry['status'],
+  workBudget?: SnapshotValidationWorkBudget,
 ): void {
   for (const { status, file } of rows) {
+    consumeSnapshotValidationWork(workBudget);
     if (status === deleted) {
       continue;
     }
@@ -105,6 +112,7 @@ async function snapshotFiles(
   encryption?: EncryptionOptions,
   allowMissing = false,
   readManifests = new Set<string>(),
+  workBudget?: SnapshotValidationWorkBudget,
 ): Promise<Set<string>> {
   const [
     { EntryStatus },
@@ -151,6 +159,7 @@ async function snapshotFiles(
       encryption,
       referencedFiles,
     )) {
+      consumeSnapshotValidationWork(workBudget);
       files.add(path);
       for (const location of manifest?.columnFilePaths ?? []) {
         files.add(location);
@@ -183,7 +192,12 @@ async function snapshotFiles(
             )
           )?.entries;
       if (rows) {
-        retainManifestFileLocations(files, rows, EntryStatus.Deleted);
+        retainManifestFileLocations(
+          files,
+          rows,
+          EntryStatus.Deleted,
+          workBudget,
+        );
       }
     }
     for (const path of referencedFiles) {
@@ -236,6 +250,7 @@ export async function retainedSnapshotFiles(
   includeContent: boolean,
   encryption?: EncryptionOptions,
   readManifests?: Set<string>,
+  workBudget?: { maximum: number; count: number },
 ): Promise<Set<string>> {
   const { isStatisticsPath, tableStatisticsEntries } =
     await import('../metadata/statistics.js');
@@ -247,17 +262,35 @@ export async function retainedSnapshotFiles(
     encryption,
     false,
     readManifests,
+    workBudget,
   );
   for (const file of [
     ...tableStatisticsEntries(metadata),
     ...(metadata['partition-statistics'] ?? []),
   ]) {
     if (isStatisticsPath(file)) {
+      consumeSnapshotValidationWork(workBudget);
       retained.add(file['statistics-path']);
     }
   }
   for (const entry of metadata['metadata-log'] ?? []) {
+    consumeSnapshotValidationWork(workBudget);
     retained.add(entry['metadata-file']);
   }
   return retained;
+}
+
+function consumeSnapshotValidationWork(
+  workBudget?: SnapshotValidationWorkBudget,
+): void {
+  if (!workBudget) {
+    return;
+  }
+  workBudget.count += 1;
+  if (workBudget.count > workBudget.maximum) {
+    throw new IcebergError(
+      'INVALID_METADATA',
+      'Snapshot validation exceeds the supported file entry limit',
+    );
+  }
 }

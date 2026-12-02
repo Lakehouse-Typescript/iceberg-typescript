@@ -34,9 +34,12 @@ test('validates retention while parsing v2 snapshot references', async (t) => {
   ]) {
     assert.throws(() => parseRef(ref), { icebergCode: 'INVALID_METADATA' });
   }
-  assert.throws(() => parseRef({ 'max-ref-age-ms': 1 }, 'main'), {
+  assert.throws(() => parseRef({ 'max-ref-age-ms': 0 }, 'main'), {
     icebergCode: 'INVALID_METADATA',
   });
+  assert.equal(parseRef({ 'max-ref-age-ms': 1 }, 'main').refs.main[
+    'max-ref-age-ms'
+  ], 1n);
   const tag = parseRef({
     type: 'tag', 'max-ref-age-ms': 9_007_199_254_740_993n,
   });

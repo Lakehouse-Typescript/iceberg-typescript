@@ -10,7 +10,7 @@ import {
   type CreateMetadataOptions, type Schema, type TableMetadata,
 } from '../metadata/index.js';
 import { localFileLocation } from '../metadata/location.js';
-import { metastoreDirectory } from '../catalog/sql/location.js';
+import { metastoreDirectory } from '../catalog/sql/location-base.js';
 import {
   openLocalTableStore, prepareLocalTableMetadata, syncLocalFiles, tablePath,
   type LocalTableCommitStore, type LocalTableOptions, type LocalTableVersion,

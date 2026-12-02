@@ -38,7 +38,7 @@ import { WriteControl } from '../write/control.js';
 import {
   metastoreDirectory,
   metastoreLocation,
-} from '../catalog/sql/location.js';
+} from '../catalog/sql/location-base.js';
 import type { SnapshotWriteOptions, WriteOptions } from '../write/control.js';
 import { rowOrdering } from '../write/sort.js';
 import type { LocalTable } from './local-table.js';

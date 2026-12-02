@@ -10,7 +10,7 @@ import type { TableMetadata } from '../metadata/index.js';
 import { type TransactionFiles } from '../commit/transaction-files.js';
 import { awaitWithSignal } from '../runtime/abort.js';
 import { WriteControl } from '../write/control.js';
-import { metastoreDirectory } from '../catalog/sql/location.js';
+import { metastoreDirectory } from '../catalog/sql/location-base.js';
 import type { WriteOptions } from '../write/control.js';
 import type { LocalTable } from './local-table.js';
 import { metadataState } from './iceberg-table.js';

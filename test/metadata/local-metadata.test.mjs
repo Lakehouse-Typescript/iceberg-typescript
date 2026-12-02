@@ -413,7 +413,10 @@ test(
       140 * 1024,
     );
     await fs.writeFile(path, gzipSync(bytes));
-    await assert.rejects(IcebergTable.fromMetadata(location), SyntaxError);
+    await assert.rejects(
+      IcebergTable.fromMetadata(location),
+      { icebergCode: 'INVALID_METADATA' },
+    );
   },
 );
 

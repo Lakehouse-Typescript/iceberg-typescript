@@ -12,7 +12,7 @@ export function jitteredBackoff(
     return base;
   }
   const jitter = Math.floor(Math.random() * Math.max(1, Math.floor(base / 10)));
-  return Math.min(base + jitter, maxTimerDelay);
+  return Math.min(base + jitter, maxWait, maxTimerDelay);
 }
 
 const transientStatuses = new Set([408, 429, 500, 502, 503, 504]);

@@ -1,19 +1,19 @@
 # Command line
 
-Use Node.js 22.15 or later. Choose the command based on where you installed
-the package.
+Use Node.js 22.15 or later. Install the package in your project, or install
+it once for your whole machine.
 
-- **Project install.** Run `npx iceberg-typescript` or `npx iceberg-ts`.
-- **Global install.** Run `iceberg-typescript` or `iceberg-ts` directly.
+- **In a project:** run `npx iceberg-typescript` or `npx iceberg-ts`.
+- **Installed for your machine:** run `iceberg-typescript` or `iceberg-ts`.
 
-The examples use `iceberg-typescript`. For a project install, prefix it with
-`npx`.
+The examples use `iceberg-typescript`. Add `npx` when you installed it in your
+project.
 
-If you cloned the repository, run `npm ci` and `npm run build` in that
-directory. Run `node dist/cli.js --help`, `bun dist/cli.js --help`, or
-`deno run dist/cli.js --help` to list the commands. For Deno commands that
-access files or a catalog, grant the environment, filesystem, and network
-permissions that the command needs.
+If you work from the repository, run `npm ci` and `npm run build` there. Then
+run `node dist/cli.js --help`, `bun dist/cli.js --help`, or
+`deno run dist/cli.js --help` to see the commands. For Deno, allow the command
+to read environment variables, read and write files, and use the network when
+needed.
 
 ```sh
 iceberg-typescript --help
@@ -25,6 +25,8 @@ iceberg-typescript files ./warehouse/events --snapshot 481376203
 On this page
 
 - [Connect to a table](#connect-to-a-table)
+- [Query with SQL](#query-with-sql)
+- [Run with read access](#run-with-read-access)
 - [Read and write](#read-and-write)
 - [Inspect and maintain](#inspect-and-maintain)
 
@@ -87,6 +89,140 @@ omit it to list objects at the catalog root when supported.
 - **REST catalogs** support table and namespace commands. View, function, and
   multi-table transaction support depends on the server.
 
+## Query with SQL
+
+Use `iceberg-sql` with the SQLite or PostgreSQL catalog from
+`iceberg-typescript/sql`. `icebergLocalCatalog()` connects catalog tables to a
+SQL session, so SQL table creation and writes commit through your catalog.
+Install both packages in your application:
+
+```sh
+npm install iceberg-typescript iceberg-sql
+```
+
+### Use a SQLite or PostgreSQL catalog
+
+Save this as `sql.mjs`. It creates a temporary SQLite catalog and warehouse,
+creates a table, inserts a row, and reads it back.
+
+```js
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { SQLiteCatalog } from 'iceberg-typescript/sql';
+import { icebergLocalCatalog, SqlSession } from 'iceberg-sql';
+
+const directory = await mkdtemp(join(tmpdir(), 'iceberg-sql-catalog-'));
+const catalog = await SQLiteCatalog.open(join(directory, 'catalog.db'), {
+  name: 'iceberg',
+  warehouse: join(directory, 'warehouse'),
+});
+try {
+  const sql = new SqlSession().attachCatalog(
+    'lake', icebergLocalCatalog(catalog), ['analytics'],
+  );
+  await sql.execute('CREATE NAMESPACE IF NOT EXISTS lake.analytics');
+  await sql.execute(
+    'CREATE TABLE lake.analytics.events ' +
+      '(event_id BIGINT, region STRING) USING ICEBERG',
+  );
+  await sql.execute(
+    "INSERT INTO lake.analytics.events VALUES (1, 'eu')",
+  );
+
+  const { rows } = await sql.query(
+    'SELECT event_id, region FROM lake.analytics.events',
+  );
+  console.log(rows);
+} finally {
+  catalog.close();
+  await rm(directory, { recursive: true, force: true });
+}
+```
+
+For PostgreSQL, use `PostgreSQLCatalog.open(pool, options)` with your `pg`
+pool and pass the catalog to `icebergLocalCatalog()` in the same way. See the
+[catalog guide](configuration.md#sqlite-and-postgresql-catalogs) for setup.
+
+### Attach a REST catalog
+
+For a remote REST catalog, connect with `RestCatalog` and adapt it with
+`icebergRestCatalog()`. This also works with a REST server built using
+`iceberg-typescript/server`. Save the example as `sql-rest.mjs`:
+
+```js
+import { env } from 'node:process';
+import { stringifyIcebergJson } from 'iceberg-typescript';
+import { RestCatalog } from 'iceberg-typescript/rest';
+import { icebergRestCatalog, SqlSession } from 'iceberg-sql';
+
+const query = process.argv.slice(2).join(' ');
+const endpoint = env.ICEBERG_REST_URI;
+const token = env.ICEBERG_REST_TOKEN;
+const warehouse = env.ICEBERG_REST_WAREHOUSE;
+if (!query || !endpoint || !token) {
+  throw new Error(
+    'Set ICEBERG_REST_URI and ICEBERG_REST_TOKEN, then pass a SQL query',
+  );
+}
+
+const catalog = await RestCatalog.connect(endpoint, {
+  token,
+  ...(warehouse && { warehouse }),
+});
+try {
+  const session = new SqlSession().attachCatalog(
+    'lake',
+    icebergRestCatalog(catalog),
+    ['analytics'],
+  );
+  const result = await session.query(query, {
+    signal: AbortSignal.timeout(30_000),
+  });
+  console.log(stringifyIcebergJson({
+    columns: result.columns.map(({ name, type }) => ({ name, type })),
+    rows: result.rows,
+  }));
+} finally {
+  await catalog.flushMetrics();
+}
+```
+
+Run a quoted query against `analytics`:
+
+```sh
+node sql-rest.mjs \
+  "SELECT event_id, region FROM lake.analytics.events " \
+  "WHERE region = 'eu' ORDER BY event_id LIMIT 100"
+```
+
+This example calls `query()` and returns named columns with typed rows as JSON.
+Use `execute()` for SQL mutations such as `INSERT`, `UPDATE`, `DELETE`, and
+`MERGE`. For examples and supported write behavior, see the
+[`iceberg-sql` write workflows][iceberg-sql-workflows]. For parameterized SQL,
+pass `parameters` to `session.query()`; see the
+[`iceberg-sql` API guide][iceberg-sql-api].
+
+[iceberg-sql-api]:
+  https://github.com/Lakehouse-Typescript/iceberg-sql/blob/main/docs/api.md
+[iceberg-sql-workflows]:
+  https://github.com/Lakehouse-Typescript/iceberg-sql/tree/main/docs
+
+For a trusted local catalog whose table locations use the shared filesystem,
+add `allowLocalFileIO: true` to the `RestCatalog.connect()` options.
+
+## Run with read access
+
+For REST access, use a token whose catalog policy grants read access to the
+required namespaces and tables. For local tables, run the CLI with filesystem
+permissions that allow reads from the selected warehouse paths. Keep
+`--allow-local-io` for trusted catalogs that share the process's filesystem.
+
+Run `compact`, `expire-snapshots`, and `clean-orphan-files` without `--apply`
+to preview their changes. Use `--apply` for a selected maintenance change;
+catalog removal commands also require `--yes`. CLI operations use the catalog
+and filesystem access available to the process.
+
 ## Read and write
 
 Run this in a scratch directory to create an Iceberg v2 table, append a row,
@@ -113,6 +249,24 @@ iceberg-typescript scan ./events --columns id,message --limit 20 --output ndjson
 ```
 
 The final scan prints `{"id":"42","message":"finished"}`.
+
+The `--where` option accepts an Iceberg predicate as JSON. Use single quotes
+around the JSON argument in a shell:
+
+```sh
+iceberg-typescript scan ./events \
+  --where '{"op":"eq","column":"id","value":42}'
+
+where='{"op":"and","predicates":[
+  {"op":"gte","column":"id","value":40},
+  {"op":"not-null","column":"message"}
+]}'
+iceberg-typescript scan ./events --where "$where"
+```
+
+Combine comparisons such as `eq`, `gte`, and `starts-with` with `and`, `or`,
+and `not`. Use `in` for a list of values and `is-null` or `not-null` for null
+checks.
 
 To try [draft v4 column files](feature-status.md#column-files), use a fresh
 table directory throughout the example. Add `--format-version 4` to

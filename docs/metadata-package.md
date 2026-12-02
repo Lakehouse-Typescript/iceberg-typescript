@@ -1,8 +1,8 @@
 # Read and validate Iceberg metadata
 
-Use `iceberg-typescript/metadata` to read and validate metadata. The metadata
-entry point reads plain JSON and gzip-compressed files. It uses `bigint` to keep
-all digits of a 64-bit integer. You can use it with TypeScript in Node.js,
+Use `iceberg-typescript/metadata` to read and check Iceberg table metadata.
+It reads regular JSON files and gzip-compressed JSON files. It uses JavaScript
+`bigint` so 64-bit integers keep all their digits. You can use it in Node.js,
 Bun, Deno, and modern browsers.
 
 ## Install and parse metadata

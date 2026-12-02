@@ -2,7 +2,6 @@ import { readFile, readdir, rm } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { build } from 'esbuild';
 import ts from 'typescript';
-import { mergeNodeChunks } from './merge-node-chunks.mjs';
 
 const packageImport = '#parquet-runtime/';
 const nodeChunkDirectory = 'node-chunks';
@@ -18,31 +17,6 @@ function importedPath(from, specifier, dist) {
   if (/^\.{1,2}\//u.test(specifier)) {
     return resolve(from, specifier);
   }
-}
-
-function standaloneDependencies(dist, outputs) {
-  const pending = [
-    'entrypoints/maintenance.js',
-    'entrypoints/metadata.js',
-    'entrypoints/parquet.js',
-  ];
-  const modules = new Set();
-  while (pending.length) {
-    const name = pending.pop();
-    const path = resolve(dist, name);
-    if (modules.has(path)) {
-      continue;
-    }
-    modules.add(path);
-    for (const dependency of outputs[name]?.imports ?? []) {
-      const target = dependency.path.startsWith(packageImport)
-        ? dependency.path.slice(packageImport.length) : dependency.path;
-      if (Object.hasOwn(outputs, target)) {
-        pending.push(target);
-      }
-    }
-  }
-  return modules;
 }
 
 async function nodeEntryPoints(dist, modules, exports) {
@@ -142,15 +116,8 @@ export async function packNodeModules(dist, exports, minify) {
   });
   const outputs = new Set(Object.keys(metafile.outputs)
     .map((path) => resolve(dist, path)));
-  const merged = await mergeNodeChunks(
-    dist,
-    [...outputs].filter((path) => !isNodeChunk(relative(dist, path))),
-    nodeChunkDirectory,
-    minify,
-    standaloneDependencies(dist, metafile.outputs),
-  );
   const oldChunks = paths.filter(isNodeChunk).map((path) => join(dist, path));
   await Promise.all([...new Set([...modules, ...oldChunks, ...outputs])]
-    .filter((path) => !merged.has(path))
+    .filter((path) => !outputs.has(path))
     .map((path) => rm(path)));
 }

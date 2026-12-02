@@ -129,7 +129,7 @@ function fixtureValue(type, value) {
     return BigInt(value);
   }
   if (type === 'binary' || fixedSize(type)) {
-    return Buffer.from(value, 'hex');
+    return new Uint8Array(Buffer.from(value, 'hex'));
   }
   if (type === 'date') {
     return Date.parse(value + 'T00:00:00Z') / 86_400_000;

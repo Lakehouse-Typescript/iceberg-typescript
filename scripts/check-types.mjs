@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { relative } from 'node:path';
+import { readFileSync, realpathSync } from 'node:fs';
+import { isAbsolute, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
@@ -11,7 +11,11 @@ const files = ts.sys.readDirectory(
     '**/node_modules/**', '**/.git/**', 'dist/**', 'interop/target/**',
     'release/**', 'benchmarks/rust/target/**',
   ],
-);
+).filter((path) => {
+  const target = relative(root, realpathSync(path));
+  return target !== '..' && !target.startsWith(`..${sep}`) &&
+    !isAbsolute(target);
+});
 let failed = false;
 
 function report(message) {

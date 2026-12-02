@@ -140,8 +140,8 @@ export async function mergeNodeChunks(
       chunkFileNames: `${chunkDirectory}/part-[hash].js`,
       hashCharacters: 'hex',
       hoistTransitiveImports: false,
-      // Larger merges pull unrelated initialization into small entry points.
       experimentalMinChunkSize: 16_000,
+      // Larger merges pull unrelated initialization into small entry points.
       manualChunks(id, { getModuleInfo }) {
         readChunks ??= readPathChunks(dist, chunkDirectory, getModuleInfo);
         const chunk = readChunks.get(id);

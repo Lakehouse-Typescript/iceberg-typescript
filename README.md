@@ -1,17 +1,22 @@
 # iceberg-typescript
 
-Read and write Iceberg v1–v3 tables from TypeScript or JavaScript. You
-can also opt in to use the pinned v4 draft. See the
-[feature guide](docs/feature-status.md) for coverage details.
+Apache Iceberg tracks which data files belong to each table and its history.
+This package supports v1–v3 tables, with opt-in support for the pinned v4 draft.
+`iceberg-typescript` lets you read and write Iceberg tables from TypeScript and
+JavaScript.
 
-- **Node.js, Bun, and Deno.** Open a table on disk or connect to a REST, SQLite,
-  or PostgreSQL catalog.
-- **Browsers and Cloudflare Workers.** Use the same package import to connect
-  to a remote table.
+See the [feature guide](docs/feature-status.md) to check which features are
+covered.
+
+- **Node.js, Bun, and Deno.** Open a table from a local folder, or use a
+  catalog to find tables in REST, SQLite, or PostgreSQL.
+- **Browsers and Cloudflare Workers.** Use the same package to connect to a
+  table on a remote service.
 
 ## Quickstart
 
-Use one of these runtimes. The versions below are the minimum.
+Choose a runtime. The versions below are the oldest versions this package
+supports.
 
 - Node.js 22.15
 - Bun 1.4.5
@@ -24,7 +29,7 @@ npm install iceberg-typescript
 ```
 
 Save the code below as `example.mjs`. It creates a temporary table, adds two
-rows, and reads the message from the row with ID 2.
+rows, then reads the message in the row with ID 2.
 
 ```js
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -56,8 +61,8 @@ try {
 }
 ```
 
-Run the example from your app's directory. You'll see `finished`, and the
-script cleans up the temporary table when it exits.
+Run the example from the folder that contains `example.mjs`. It prints
+`finished`. When the script ends, it deletes the temporary table folder.
 
 - Node.js with `node example.mjs`
 - Bun with `bun example.mjs`
@@ -68,51 +73,58 @@ script cleans up the temporary table when it exits.
     --allow-read="$PWD" --allow-write="$PWD" example.mjs
   ```
 
-Use the table returned by `append()` to read the new rows. To keep the table,
-use a permanent directory and skip the cleanup in `finally`. On your next run,
-open the table with `LocalTable.open(directory)`.
+`append()` returns the updated table. Use it to read the new rows. This
+example deletes its temporary folder when it ends. To keep the table, save it
+to a permanent folder and remove the cleanup code. Later, open it with
+`LocalTable.open(directory)`.
 
 ## Connect an Iceberg catalog
 
-A catalog helps you find tables by name. Choose your REST catalog below for a
-Node.js example. Each guide shows the URL, sign-in details, and storage
-settings you need.
+A catalog stores table names and helps apps find their data. Choose a REST
+catalog below for a Node.js example. Each guide shows the URL, sign-in steps,
+and storage settings.
 
 [Polaris] · [Nessie] · [Gravitino] · [Lakekeeper]
 
-For a managed catalog, choose [AWS Glue], [Google BigLake], or [Fabric OneLake].
+For a cloud catalog, choose [AWS Glue], [Google BigLake], or
+[Fabric OneLake].
 
-Run embedded SQL with `iceberg-sql` by registering an open table with
-`icebergSource(table)`. For other SQL engines, see the [ClickHouse] and
-[DuckDB] guides.
+To run SQL in your app, use `iceberg-sql` with a SQLite or PostgreSQL catalog,
+or register an open table with `icebergSource(table)`. See the
+[catalog SQL example](docs/cli.md#query-with-sql). To use another SQL engine,
+see the [ClickHouse] or [DuckDB] guide.
 
-For a browser query through a REST catalog, follow the
+To query a REST catalog from a browser, follow the
 [browser SQL guide](docs/configuration.md#query-a-browser-table-with-sql).
 
-Follow the [web quickstarts][Web setup] to write from Cloudflare Workers and
-read from a browser.
+Follow the [web quickstarts][Web setup] to write from Cloudflare Workers or
+read tables in a browser.
 
 ## Documentation
 
-- Read, write, and maintain tables. [API guide] · [API reference] ·
-  [CLI guide](docs/cli.md)
-- Connect a catalog or set up storage. [Configuration] · [Web setup]
-- Diagnose scan and write failures. [Troubleshooting]
-- Share a local SQLite catalog between Bun and Node.js. [Bun quickstart]
-- Find the formats and catalog features you can use. [Feature status] ·
-  [Opt-in draft v4]
-- Check which local, cloud, and emulated scenarios have verification coverage.
-  [Platform scenarios](docs/platform-scenarios.md)
-- [Read and validate table metadata][Metadata guide].
+- Learn how to open, read, write, and update tables. See the [API guide],
+  [API reference], and [CLI guide](docs/cli.md).
+- Connect to a catalog or choose storage. See [Configuration] and [Web setup].
+- Run a catalog service. See the [REST server guide](docs/rest-server.md) and
+  [Projects and warehouses](docs/warehouse-catalogs.md).
+- Find help for scan and write errors in [Troubleshooting].
+- Share a local SQLite catalog between Bun and Node.js with the [Bun
+  quickstart].
+- Check supported Iceberg versions and catalog features in [Feature status]
+  and the [v4 draft guide][Opt-in draft v4].
+- See which local, cloud, and test setups are covered in
+  [Platform scenarios](docs/platform-scenarios.md).
+- [Read and check table metadata][Metadata guide].
 
 ## Development
 
-Run `npm ci` and `npm test` from a source checkout. To find your way around
-the code, build a release, or run the Java interoperability checks, see the
-[development guide](docs/development.md).
+From a local copy of the repository, run `npm ci` to install dependencies
+and `npm test` to run the tests. The [development guide](docs/development.md)
+shows how to find code, build a release, and check that Java can read the same
+tables.
 
 For benchmarks against Iceberg Go, Iceberg Rust, and other Parquet readers,
-see `benchmarks/README.md` in the source checkout.
+see `benchmarks/README.md` in your local copy of the repository.
 
 ## License
 

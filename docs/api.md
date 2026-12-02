@@ -1,10 +1,10 @@
 # API
 
-Follow the [quickstart] to create your first table. Look up function
-arguments, return values, and types in the searchable [API reference].
+Follow the [quickstart] to create your first table. The searchable [API
+reference] lists each function's inputs, outputs, and types.
 
-Use `iceberg-typescript` for the shared table and REST APIs. Browser and Worker
-bundlers select the web build from the same import.
+Use the same `iceberg-typescript` package in Node.js, browsers, and Workers.
+Your build tool selects the browser version automatically.
 
 On this page
 
@@ -110,13 +110,32 @@ partition spec. Creation also accepts Iceberg schema and partition objects
 directly. Use `updatePartitionSpec()` to change partitioning for future writes.
 [Iceberg partition transforms]
 
-### List catalog tables
+### List catalog resources
 
-SQLite, PostgreSQL, and REST support `await catalog.listTables(namespace)`
-for an array and `catalog.iterateTables(namespace)` for `for await`.
-Both accept `{ signal }`. REST also accepts `{ pageSize }`. The REST iterator
-fetches additional pages as needed. The SQL iterators use one query and yield
-from its results. Use the REST iterator when you only need part of a listing.
+SQLite, PostgreSQL, and REST expose `listNamespaces()`, `listTables()`,
+`listViews()`, and `listFunctions()` array methods, plus matching
+`iterateNamespaces()`, `iterateTables()`, `iterateViews()`, and
+`iterateFunctions()` async iterators. All accept `{ limit, pageSize, signal }`.
+`limit` is a nonnegative safe integer that caps the total number of items
+returned; `pageSize` is an integer from 1 to 10,000 that controls the number of
+items fetched in one request or database page. A zero limit returns an empty
+listing immediately. REST uses the catalog's configured page size when present,
+and SQL iterators use 100 items per database page by default. SQL array methods
+use one query by default and use pages when `limit` or `pageSize` is set. The
+iterator methods fetch pages as needed, so they can stop at the requested limit
+or when the consumer stops iterating.
+
+```ts
+const namespace = ['analytics'];
+const tables = await catalog.listTables(namespace, {
+  limit: 100,
+  pageSize: 25,
+});
+
+for await (const table of catalog.iterateTables(namespace, { limit: 100 })) {
+  console.log(table.name);
+}
+```
 
 REST `createTable(id, schema, options)` returns a readable table handle.
 Use `createTable(id, { schema, ...options })` for the REST response or
@@ -162,6 +181,11 @@ settings such as cancellation, concurrency, and read limits. The scan can be
 iterated directly for rows or called with `rows()`, `rowBatches()`, or
 `columns()` to select an output explicitly. On an `IcebergTable`, `planFiles()`
 and `planTasks()` plan the configured scan.
+
+`limit(n)` caps visible rows after filters and deletes. Server-planned REST
+scans request more task pages as needed to produce those rows. Use
+`minRowsRequested(n)` to give a REST planner an advisory row target for its
+initial task response; the scan's output count is unchanged by this hint.
 
 For TypeScript, `SchemaRow<typeof schema>` derives the row shape from a schema
 created with `defineSchema()`. Pass that type to `scan()` to type both the
@@ -536,9 +560,10 @@ the change is visible before retrying.
 
 `retries` counts additional commit attempts. Where the operation accepts it,
 `retries: 0` disables commit retries. An explicit count takes precedence over
-`commit.retry.num-retries`. Append and eligible predicate deletes default to
-four retries. Direct file overwrites, merges, and deletes also use this
-setting. They retry a conflict only when the changed files do not overlap the
+`commit.retry.num-retries`. Append, predicate deletes, direct file overwrites,
+merges, and deletes default to ten retries with randomized waits capped at one
+second.
+They retry a conflict only when the changed files do not overlap the
 prepared operation. Predicate deletes can rebase a prepared change when it is
 still valid. With `conflict: 'delete-latest'`, they can evaluate the predicate
 against a newer snapshot. `updateWhere()` defaults to one attempt and can
@@ -601,7 +626,9 @@ with your references in place, scan a specific snapshot. [Snapshot scans]
 
 Pass the preview's `snapshotId` as `expectedSnapshotId` when running compaction
 based on a plan. Use `paths` for explicit input files or `selection.rewriteAll`
-for a full rewrite. Partial progress publishes groups in separate commits. A
+for a full rewrite. Set `targetFileSizeBytes` to override the table's
+`write.target-file-size-bytes` property for that run. Partial progress
+publishes groups in separate commits. A
 `PartialCompactionError` reports work already committed.
 
 For v1–v3 UUID equality filters across TypeScript and Java 1.12, run

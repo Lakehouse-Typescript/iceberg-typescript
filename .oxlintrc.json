@@ -81,6 +81,7 @@
     }
   ],
   "ignorePatterns": [
+    "release/**",
     "test/fixtures/**",
     "test/**/*-fixture.mjs",
     "test/**/*-fixtures.mjs",

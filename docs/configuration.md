@@ -102,13 +102,15 @@ keeping, you can reclaim space by cleaning up snapshots.
 [Snapshot cleanup guide]
 
 For automatic metadata history cleanup, set the table property
-`write.metadata.delete-after-commit.enabled` to `true`. To queue remote
-cleanup alongside each commit, open the catalog with
-`remoteMetadataCleanup: 'managed'`. This opts the SQLite database or
-PostgreSQL schema into managed cleanup. Use it on catalogs where every process
-that publishes table pointers honors the cleanup claims. Reopen existing
-TypeScript catalog instances when enabling it. Continue using the regular
-JDBC setup for databases that Java or Go write to directly.
+`write.metadata.delete-after-commit.enabled` to `true`. A PostgreSQL catalog
+with a `fileIO` that supports listing and conditional deletion queues remote
+cleanup by default, then drains it after publication outside the table lock.
+Set `remoteMetadataCleanup: 'managed'` to defer PostgreSQL queue draining to a
+maintenance job. SQLite enables the queue with the same option. The cleanup
+claim protocol coordinates catalog writers that use the TypeScript catalog
+methods; for JDBC-shared deployments, use a client-compatible maintenance
+schedule. With `initialize: false`, provision `iceberg_metadata_cleanup`
+before opening a PostgreSQL catalog whose `fileIO` supports remote cleanup.
 
 Call `catalog.runMetadataCleanup({ limit: 100 })` from a maintenance job.
 Each invocation works on its catalog name's queue and uses the catalog's
@@ -142,9 +144,10 @@ In Deno, grant network access to the catalog and storage hosts you use.
 Managed OAuth2 sessions can refresh once after a bare Bearer 401. A valid
 catalog idempotency key lets the client safely replay a mutation.
 
-REST table-property updates retry commit conflicts up to four times by default.
-Set `commit.retry.num-retries` to the retry count you want. Use `0` for a
-single attempt.
+REST table-property updates retry commit conflicts up to ten times by default,
+with randomized waits capped at one second. Set `commit.retry.num-retries` and
+`commit.retry.max-wait-ms` to tune the retry count and wait ceiling. Use `0` for
+a single attempt.
 
 For full loads and automatic scan planning, the client can fall back to the
 REST default if the catalog expects it. Use `snapshots: 'refs'` when your
@@ -308,7 +311,7 @@ unclear, an object can exist before the table references it.
 ### Query a browser table with SQL
 
 Use `iceberg-sql` to query a REST table from your browser. Install both
-packages at the same version:
+packages in your application:
 
 ```sh
 npm install iceberg-typescript iceberg-sql
@@ -363,6 +366,9 @@ storage for `HEAD` and `GET` requests, including the `Range` header. Expose
 `Content-Range`, `Content-Length`, and `Content-Encoding`, and return range
 reads as `206 Partial Content` with identity encoding. The browser setup above
 covers file URL resolution and storage responses.
+
+For a Node.js app that runs SQL against a first-party SQLite or PostgreSQL
+catalog, see [SQL with a catalog](cli.md#query-with-sql).
 
 ### Cloudflare Workers
 

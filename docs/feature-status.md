@@ -1,7 +1,7 @@
 # Feature status
 
-Use your Iceberg table version to check feature support. Then check your data
-file format and catalog.
+First find your table's Iceberg version (v1, v2, v3, or the v4 draft).
+Then check its data file format and catalog in the tables below.
 
 On this page
 

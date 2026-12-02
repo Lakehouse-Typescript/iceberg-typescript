@@ -120,7 +120,11 @@ async function postgresqlRootNamespacesPage(
     'WITH candidates(name) AS (' + sources.join(' UNION ALL ') + '), ' +
       'children(name) AS (SELECT DISTINCT name FROM candidates) ' +
       `SELECT name FROM children ORDER BY name LIMIT ${limitParameter}`,
-    [catalogName, ...(after === undefined ? [] : [after]), options.pageSize + 1],
+    [
+      catalogName,
+      ...(after === undefined ? [] : [after]),
+      options.pageSize + 1,
+    ],
   ), options.signal);
   const names = rows.map((row) => string(row.name, 'namespace name'));
   return catalogPage(

@@ -157,7 +157,9 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
     }
     await this.assertNoUnverifiedTableLocations(key);
     const all = [...new Set(prefixes.flatMap((prefix) => prefix?.all ?? []))];
-    const roots = [...new Set(prefixes.flatMap((prefix) => prefix?.roots ?? []))];
+    const roots = [...new Set(
+      prefixes.flatMap((prefix) => prefix?.roots ?? []),
+    )];
     const indexed = await this.pool.query(
       'WITH candidate_keys AS (' +
         'SELECT catalog_name, table_namespace, table_name FROM ' +
@@ -214,7 +216,9 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
       tableLocation !== undefined &&
       reserved.some((location) => locationsOverlap(tableLocation, location))
     ) {
-      throw catalogError('INVALID_ARGUMENT', 'Table locations must not overlap');
+      throw catalogError(
+        'INVALID_ARGUMENT', 'Table locations must not overlap',
+      );
     }
     if (
       referencedLocations.some((referenced) =>

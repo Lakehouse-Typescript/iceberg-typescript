@@ -300,7 +300,13 @@ function createCatalogTables(db: DatabaseSync): void {
       'ON iceberg_catalog_deleted_tabulars ' +
       '(catalog_name, expires_at_ms, deleted_id);' +
       'CREATE INDEX IF NOT EXISTS iceberg_catalog_deleted_tabulars_page ' +
-      'ON iceberg_catalog_deleted_tabulars (catalog_name, deleted_id);' +
+      'ON iceberg_catalog_deleted_tabulars (catalog_name, deleted_id);',
+  );
+  createCatalogTaskTables(db);
+}
+
+function createCatalogTaskTables(db: DatabaseSync): void {
+  db.exec(
       'CREATE TABLE IF NOT EXISTS iceberg_catalog_tasks (' +
       'task_id VARCHAR(36) NOT NULL PRIMARY KEY, ' +
       `catalog_name VARCHAR(${catalogIdentifierVarcharLength}) NOT NULL, ` +

@@ -38,9 +38,9 @@ import {
   sqliteCleanupQueue,
 } from './common.js';
 import type { CatalogObjectKey, CatalogObjectKind } from './common.js';
-import { SQLiteCatalogNamespaces } from './namespaces.js';
+import { SQLiteCatalogObjectListings } from './object-listings.js';
 
-export class SQLiteCatalogPointers extends SQLiteCatalogNamespaces {
+export class SQLiteCatalogPointers extends SQLiteCatalogObjectListings {
 
   protected get managesMetadataCleanup(): boolean {
     return sqliteCleanupExists(this.db);

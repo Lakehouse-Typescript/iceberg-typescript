@@ -1,23 +1,14 @@
 import { catalogError } from '../../errors.js';
 import { readTableMetadata } from '../../../table/local/metadata-cache.js';
 import type { TableMetadata } from '../../../metadata/index.js';
-import { validateTablePaths } from '../table-paths.js';
-import { resolveMetadataPath } from '../../../metadata/location.js';
 import {
-  isStatisticsPath,
-  tableStatisticsEntries,
-} from '../../../metadata/statistics.js';
-import {
-  retainedSnapshotFiles,
-} from '../../../maintenance/expiration-files.js';
+  allowedTableSnapshotFiles,
+  hasSnapshotPathsOutsideLocation,
+  validateTablePaths,
+} from '../table-paths.js';
 import type { CatalogObjectKey } from './common.js';
 import { SQLiteCatalogPointers } from './pointers.js';
-import {
-  assertLocationWithinRoot,
-  isLocationWithinRoot,
-  locationIdentity,
-  locationsOverlap,
-} from '../location.js';
+import { locationsOverlap } from '../location.js';
 import type { EncryptionOptions } from '../../../encryption/index.js';
 
 export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
@@ -39,8 +30,8 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
       hasSnapshotPathsOutsideLocation(metadata)
     ) {
       const previous = await readTableMetadata(this.io, previousLocation);
-      allowedSnapshotFiles = await this.allowedSnapshotFiles(
-        previous, reservedLocations, options,
+      allowedSnapshotFiles = await allowedTableSnapshotFiles(
+        this.io, this.warehouse, previous, reservedLocations, options,
       );
     }
     return validateTablePaths(this.io, metadata, {
@@ -49,66 +40,6 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
       ...(allowedSnapshotFiles !== undefined && { allowedSnapshotFiles }),
       reservedLocations,
     });
-  }
-
-  private async allowedSnapshotFiles(
-    metadata: TableMetadata,
-    reservedLocations: readonly string[],
-    options: {
-      encryption?: EncryptionOptions;
-      allowEncryptedSnapshots?: boolean;
-    },
-  ): Promise<ReadonlySet<string>> {
-    assertLocationWithinRoot(
-      this.warehouse, metadata.location, 'INVALID_METADATA',
-    );
-    const snapshots = options.allowEncryptedSnapshots === true &&
-        options.encryption === undefined
-      ? (metadata.snapshots ?? []).filter(
-        (snapshot) => snapshot['key-id'] === undefined,
-      )
-      : metadata.snapshots;
-    const filtered = snapshots === undefined || snapshots === metadata.snapshots
-      ? metadata
-      : { ...metadata, snapshots };
-    const files = await retainedSnapshotFiles(
-      this.io, filtered, true, options.encryption,
-    );
-    const allowed = new Set<string>();
-    const metadataHistory = new Set(
-      (metadata['metadata-log'] ?? []).map((entry) =>
-        locationIdentity(
-          resolveMetadataPath(metadata.location, entry['metadata-file']),
-        )
-      ),
-    );
-    for (const path of [
-      ...[...files].filter((file) =>
-        !metadataHistory.has(
-          locationIdentity(resolveMetadataPath(metadata.location, file)),
-        )
-      ),
-      ...(metadata.snapshots ?? []).flatMap((snapshot) => [
-        snapshot['manifest-list'],
-        snapshot['root-manifest'],
-        ...(snapshot.manifests ?? []),
-      ].filter((value): value is string => value !== undefined)),
-    ]) {
-      const resolved = resolveMetadataPath(metadata.location, path);
-      assertLocationWithinRoot(this.warehouse, resolved, 'INVALID_METADATA');
-      if (
-        reservedLocations.some((reserved) =>
-          locationsOverlap(resolved, reserved)
-        )
-      ) {
-        throw catalogError(
-          'INVALID_METADATA',
-          'Table metadata references a path overlapping another table',
-        );
-      }
-      allowed.add(locationIdentity(resolved));
-    }
-    return allowed;
   }
 
   protected async otherTableLocations(
@@ -221,6 +152,39 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
     return [...locations.values()];
   }
 
+  protected async assertNoOverlappingReservedLocations(
+    key: CatalogObjectKey,
+    locations: readonly string[],
+  ): Promise<void> {
+    const [tableLocation, ...referencedLocations] = [
+      ...new Set(locations),
+    ];
+    const reservedLocations = await this.otherTableLocations(key);
+    if (
+      tableLocation !== undefined &&
+      reservedLocations.some((reserved) =>
+        locationsOverlap(tableLocation, reserved)
+      )
+    ) {
+      throw catalogError(
+        'INVALID_ARGUMENT',
+        'Table locations must not overlap',
+      );
+    }
+    if (
+      referencedLocations.some((referenced) =>
+        reservedLocations.some((reserved) =>
+          locationsOverlap(referenced, reserved)
+        )
+      )
+    ) {
+      throw catalogError(
+        'INVALID_METADATA',
+        'Table metadata references a path overlapping another table',
+      );
+    }
+  }
+
   private reservedTableLocations(
     key: CatalogObjectKey,
   ): [string, string][] {
@@ -246,28 +210,4 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
     }
     return result;
   }
-}
-
-function hasSnapshotPathsOutsideLocation(metadata: TableMetadata): boolean {
-  const paths = [
-    ...(metadata.snapshots ?? []).flatMap((snapshot) => [
-      snapshot['manifest-list'],
-      snapshot['root-manifest'],
-      ...(snapshot.manifests ?? []),
-    ].filter((value): value is string => value !== undefined)),
-    ...[
-      ...tableStatisticsEntries(metadata),
-      ...(metadata['partition-statistics'] ?? []),
-    ].filter(isStatisticsPath).map((file) => file['statistics-path']),
-  ];
-  return paths.some((path) => {
-    try {
-      return !isLocationWithinRoot(
-        metadata.location,
-        resolveMetadataPath(metadata.location, path),
-      );
-    } catch {
-      return true;
-    }
-  });
 }

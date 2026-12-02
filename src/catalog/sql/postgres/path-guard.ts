@@ -1,26 +1,20 @@
 import { catalogError } from '../../errors.js';
 import { readTableMetadata } from '../../../table/local/metadata-cache.js';
 import type { TableMetadata } from '../../../metadata/index.js';
-import { validateTablePaths } from '../table-paths.js';
-import { resolveMetadataPath } from '../../../metadata/location.js';
 import {
-  isStatisticsPath,
-  tableStatisticsEntries,
-} from '../../../metadata/statistics.js';
-import {
-  retainedSnapshotFiles,
-} from '../../../maintenance/expiration-files.js';
+  allowedTableSnapshotFiles,
+  hasSnapshotPathsOutsideLocation,
+  validateTablePaths,
+} from '../table-paths.js';
 import type { TableKey } from './common.js';
 import { tableKey, transaction } from './common.js';
 import { PostgreSQLCatalogPointers } from './pointers.js';
 import {
-  assertLocationWithinRoot,
-  isLocationWithinRoot,
-  locationIdentity,
   locationsOverlap,
   tableLocationOverlapPrefixHashes,
 } from '../location.js';
 import type { EncryptionOptions } from '../../../encryption/index.js';
+import { UnverifiedTableLocationsError } from '../location-errors.js';
 
 export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
   protected async validateTablePathsAgainstCatalog(
@@ -45,8 +39,8 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
         metadata['table-uuid'],
       );
       const previous = await readTableMetadata(this.io, previousLocation);
-      allowedSnapshotFiles = await this.allowedSnapshotFiles(
-        previous, reservedLocations, options,
+      allowedSnapshotFiles = await allowedTableSnapshotFiles(
+        this.io, this.warehouse, previous, reservedLocations, options,
       );
     }
     return validateTablePaths(this.io, metadata, {
@@ -66,66 +60,6 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
     });
   }
 
-  private async allowedSnapshotFiles(
-    metadata: TableMetadata,
-    reservedLocations: readonly string[],
-    options: {
-      encryption?: EncryptionOptions;
-      allowEncryptedSnapshots?: boolean;
-    },
-  ): Promise<ReadonlySet<string>> {
-    assertLocationWithinRoot(
-      this.warehouse, metadata.location, 'INVALID_METADATA',
-    );
-    const snapshots = options.allowEncryptedSnapshots === true &&
-        options.encryption === undefined
-      ? (metadata.snapshots ?? []).filter(
-        (snapshot) => snapshot['key-id'] === undefined,
-      )
-      : metadata.snapshots;
-    const filtered = snapshots === undefined || snapshots === metadata.snapshots
-      ? metadata
-      : { ...metadata, snapshots };
-    const files = await retainedSnapshotFiles(
-      this.io, filtered, true, options.encryption,
-    );
-    const allowed = new Set<string>();
-    const metadataHistory = new Set(
-      (metadata['metadata-log'] ?? []).map((entry) =>
-        locationIdentity(
-          resolveMetadataPath(metadata.location, entry['metadata-file']),
-        )
-      ),
-    );
-    for (const path of [
-      ...[...files].filter((file) =>
-        !metadataHistory.has(
-          locationIdentity(resolveMetadataPath(metadata.location, file)),
-        )
-      ),
-      ...(metadata.snapshots ?? []).flatMap((snapshot) => [
-        snapshot['manifest-list'],
-        snapshot['root-manifest'],
-        ...(snapshot.manifests ?? []),
-      ].filter((value): value is string => value !== undefined)),
-    ]) {
-      const resolved = resolveMetadataPath(metadata.location, path);
-      assertLocationWithinRoot(this.warehouse, resolved, 'INVALID_METADATA');
-      if (
-        reservedLocations.some((reserved) =>
-          locationsOverlap(resolved, reserved)
-        )
-      ) {
-        throw catalogError(
-          'INVALID_METADATA',
-          'Table metadata references a path overlapping another table',
-        );
-      }
-      allowed.add(locationIdentity(resolved));
-    }
-    return allowed;
-  }
-
   protected async otherTableLocations(
     key: TableKey,
     tableUuid?: string,
@@ -141,7 +75,7 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
     return [...locations.values()];
   }
 
-  private async assertNoOverlappingReservedLocations(
+  protected async assertNoOverlappingReservedLocations(
     key: TableKey,
     tableUuid: string | undefined,
     locations: readonly string[],
@@ -155,13 +89,22 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
       this.assertProbesDoNotOverlap(probes, reserved);
       return;
     }
-    await this.assertNoUnverifiedTableLocations(key);
     const all = [...new Set(prefixes.flatMap((prefix) => prefix?.all ?? []))];
     const roots = [...new Set(
       prefixes.flatMap((prefix) => prefix?.roots ?? []),
     )];
-    const indexed = await this.pool.query(
-      'WITH candidate_keys AS (' +
+    const { rows } = await this.pool.query(
+      'WITH unverified AS (' +
+        'SELECT 1 FROM iceberg_catalog_table_location_dirty AS dirty ' +
+        'JOIN iceberg_tables AS t ON t.catalog_name = dirty.catalog_name ' +
+        'AND t.table_namespace = dirty.table_namespace AND ' +
+        't.table_name = dirty.table_name WHERE NOT (' +
+        'dirty.catalog_name = $3 AND dirty.table_namespace = $4 AND ' +
+        'dirty.table_name = $5)' +
+        (this.typedRecords
+          ? " AND (t.iceberg_type = 'TABLE' OR t.iceberg_type IS NULL)"
+          : '') + ' LIMIT 1), ' +
+        'candidate_keys AS (' +
         'SELECT catalog_name, table_namespace, table_name FROM ' +
           'iceberg_catalog_table_location_prefixes WHERE ' +
           '(is_table_root = TRUE AND prefix_hash = ANY($1::text[])) ' +
@@ -170,17 +113,27 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
           'iceberg_catalog_table_metadata_prefixes WHERE ' +
           '(is_metadata_root = TRUE AND prefix_hash = ANY($1::text[])) ' +
           'OR prefix_hash = ANY($2::text[])' +
-      ') SELECT locations.catalog_name, locations.table_namespace, ' +
+        '), indexed_locations AS (' +
+        'SELECT locations.catalog_name, locations.table_namespace, ' +
         'locations.table_name, locations.metadata_location, ' +
-        'locations.table_location FROM candidate_keys AS candidates JOIN ' +
+        'locations.table_location ' +
+        'FROM candidate_keys AS candidates JOIN ' +
         'iceberg_catalog_table_locations AS locations USING ' +
         '(catalog_name, table_namespace, table_name) WHERE NOT (' +
         'locations.catalog_name = $3 AND ' +
-        'locations.table_namespace = $4 AND locations.table_name = $5)',
+        'locations.table_namespace = $4 AND locations.table_name = $5)' +
+        '), status AS (' +
+        'SELECT EXISTS (SELECT 1 FROM unverified) AS unverified' +
+        ') SELECT status.unverified, indexed_locations.* FROM status ' +
+        'LEFT JOIN indexed_locations ' +
+        'ON NOT status.unverified',
       [all, roots, ...key],
     );
+    if (rows[0]?.unverified === true) {
+      throw new UnverifiedTableLocationsError();
+    }
     const reserved = new Map<string, string>();
-    for (const row of indexed.rows) {
+    for (const row of rows) {
       if (await this.isSharedTableLocation(key, tableUuid, row)) {
         continue;
       }
@@ -248,10 +201,7 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
       key,
     );
     if (dirty.rows.length) {
-      throw catalogError(
-        'INVALID_OPERATION',
-        'Could not verify existing table locations',
-      );
+      throw new UnverifiedTableLocationsError();
     }
   }
 
@@ -341,10 +291,7 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
         continue;
       }
       if (typeof row.metadata_location !== 'string') {
-        throw catalogError(
-          'INVALID_OPERATION',
-          'Could not verify existing table locations',
-        );
+        throw new UnverifiedTableLocationsError();
       }
       const cachedLocation =
         row.indexed_metadata_location === row.metadata_location &&
@@ -354,10 +301,7 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
       const tableLocation = cachedLocation ??
         (await readTableMetadata(this.io, row.metadata_location)).location;
       if (typeof tableLocation !== 'string' || !tableLocation) {
-        throw catalogError(
-          'INVALID_OPERATION',
-          'Could not verify existing table locations',
-        );
+        throw new UnverifiedTableLocationsError();
       }
       locations.set(
         `${String(row.catalog_name)}\0${String(row.table_namespace)}\0` +
@@ -442,28 +386,4 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
     }
     return result;
   }
-}
-
-function hasSnapshotPathsOutsideLocation(metadata: TableMetadata): boolean {
-  const paths = [
-    ...(metadata.snapshots ?? []).flatMap((snapshot) => [
-      snapshot['manifest-list'],
-      snapshot['root-manifest'],
-      ...(snapshot.manifests ?? []),
-    ].filter((value): value is string => value !== undefined)),
-    ...[
-      ...tableStatisticsEntries(metadata),
-      ...(metadata['partition-statistics'] ?? []),
-    ].filter(isStatisticsPath).map((file) => file['statistics-path']),
-  ];
-  return paths.some((path) => {
-    try {
-      return !isLocationWithinRoot(
-        metadata.location,
-        resolveMetadataPath(metadata.location, path),
-      );
-    } catch {
-      return true;
-    }
-  });
 }

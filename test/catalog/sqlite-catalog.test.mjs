@@ -21,6 +21,7 @@ import {
 import { SQLiteCatalog } from '../../dist/entrypoints/sql.js';
 import { stringifyIcebergJson } from '../../dist/index.js';
 import { bufferedLocalFileIO } from '../../dist/io/local/file-io.js';
+import { metastoreLocation } from '../../dist/catalog/sql/location-base.js';
 
 const schema = {
   type: 'struct',
@@ -252,6 +253,57 @@ test(
     assert.equal(first.dropNamespace(namespace), true);
   },
 );
+
+test('SQLite namespace listings include prefixes, saved locations, and pages',
+  async (t) => {
+    const { database, warehouse } = await workspace(t);
+    const catalog = await SQLiteCatalog.open(database, { warehouse });
+    t.after(() => catalog.close());
+    const alphaLocation = join(warehouse, 'custom-alpha');
+    const betaLocation = join(warehouse, 'custom-beta');
+    catalog.createNamespace(['alpha'], { location: alphaLocation });
+    catalog.createNamespace(['alpha', 'child'], { owner: 'engine' });
+    catalog.createNamespace(['beta', 'child'], { location: betaLocation });
+
+    assert.deepEqual(catalog.listNamespaceLocations(), [
+      { namespace: ['alpha'], location: alphaLocation },
+      {
+        namespace: ['alpha', 'child'],
+        location: metastoreLocation(warehouse, 'alpha', 'child'),
+      },
+      {
+        namespace: ['beta'],
+        location: metastoreLocation(warehouse, 'beta'),
+      },
+      { namespace: ['beta', 'child'], location: betaLocation },
+    ]);
+    assert.deepEqual(catalog.listNamespaceLocations({ limit: 1 }), [
+      { namespace: ['alpha'], location: alphaLocation },
+    ]);
+    assert.deepEqual(catalog.listNamespaceLocationProperties({ limit: 1 }), [
+      { namespace: ['alpha'], location: alphaLocation },
+    ]);
+    assert.deepEqual(
+      await Array.fromAsync(catalog.iterateNamespaces([], { pageSize: 1 })),
+      [['alpha'], ['beta']],
+    );
+    assert.throws(
+      () => catalog.listNamespaceLocations({
+        signal: AbortSignal.abort(),
+      }),
+      { name: 'AbortError' },
+    );
+    assert.throws(
+      () => catalog.listNamespaceLocationProperties({
+        signal: AbortSignal.abort(),
+      }),
+      { name: 'AbortError' },
+    );
+    await assert.rejects(
+      catalog.listNamespaces(['missing']),
+      { icebergCode: 'CATALOG_NOT_FOUND' },
+    );
+  });
 
 test(
   'SQLite publishes and reopens draft v4 snapshots after a format upgrade',

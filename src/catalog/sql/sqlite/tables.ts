@@ -229,11 +229,20 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
   async registerTable(
     id: TableIdentifier,
     metadataLocation: string | URL,
+    options: {
+      signal?: AbortSignal;
+      validate?: (metadata: TableMetadata, metadataLocation: string) =>
+        Promise<void>;
+    } = {},
   ): Promise<LocalTable> {
+    options.signal?.throwIfAborted();
     const key = this.objectKey(id);
     const store = this.store(key);
     const location = metadataLocation instanceof URL
       ? metadataLocation.href : metadataLocation;
+    assertLocationWithinRoot(
+      this.warehouse, location, 'INVALID_METADATA',
+    );
     const read = async () => {
       const state = await readTableMetadata(this.io, location);
       assertLocationWithinRoot(
@@ -251,6 +260,9 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
       await this.validateTablePathsAgainstCatalog(state, key, {
         metadataLocation: location,
       });
+      options.signal?.throwIfAborted();
+      await options.validate?.(state, location);
+      options.signal?.throwIfAborted();
       return state;
     };
     let state: Awaited<ReturnType<typeof read>>;
@@ -349,7 +361,6 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
     if (!location) {
       return false;
     }
-    const reservedLocations = await this.otherTableLocations(key);
     return purgeMetastoreTable(this.io, location, options, (references) =>
       this.withTransaction(() => {
         const changed = this.db
@@ -377,13 +388,16 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
           .all();
         return metadata.shares(pointers);
       }),
-      this.warehouse,
-      (filesRemoved) => {
-        if (filesRemoved) {
-          this.withTransaction(() => this.deleteTableLocation(key));
-        }
+      {
+        warehouse: this.warehouse,
+        finish: (filesRemoved) => {
+          if (filesRemoved) {
+            this.withTransaction(() => this.deleteTableLocation(key));
+          }
+        },
+        assertNoReservedLocationOverlap: (locations) =>
+          this.assertNoOverlappingReservedLocations(key, locations),
       },
-      reservedLocations,
     );
   }
 }

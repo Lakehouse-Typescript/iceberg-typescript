@@ -4,7 +4,10 @@ import {
   catalogError,
   hasErrorCode,
 } from '../../errors.js';
-import { readTableMetadata } from '../../../table/local/metadata-cache.js';
+import {
+  cacheWrittenTableMetadata,
+  readTableMetadata,
+} from '../../../table/local/metadata-cache.js';
 import {
   LocalCommitUnknownError,
   type metadataCodec,
@@ -144,6 +147,9 @@ export class PostgreSQLCatalogCommitPointers
         }
       }
       await publish(location);
+      if (isTableMetadata(state)) {
+        cacheWrittenTableMetadata(this.io, location, state, contents);
+      }
     } catch (error) {
       if (!(error instanceof LocalCommitUnknownError)) {
         await cleanupFiles(this.io, [location]);
@@ -301,68 +307,100 @@ export class PostgreSQLCatalogCommitPointers
   ): Promise<void> {
     const source = this.key(from);
     const destination = this.key(to);
-    await this.changeNamespace([source[1], destination[1]], async (client) => {
-      if (this.strictNamespaces) {
-        await this.requireNamespace(client, destination[1]);
-      }
-      const deleted = await client.query(
-        'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
-          'catalog_name = $1 AND table_namespace = $2 AND table_name = $3',
-        destination,
-      );
-      if (deleted.rows.length) {
-        throw catalogCommitConflictError(
-          'A deleted catalog object already uses ' +
-            destination.slice(1).join('.'),
-          'CATALOG_ALREADY_EXISTS',
-        );
-      }
-      try {
-        const { rowCount } = await client.query(
-          'UPDATE iceberg_tables SET table_namespace = $4, table_name = ' +
-            '$5 WHERE ' +
-            tableKey +
-            this.objectFilter(kind),
-          [...source, destination[1], destination[2]],
-        );
-        if (!rowCount) {
-          throw catalogError(
-            'CATALOG_NOT_FOUND',
-            'No such PostgreSQL ' + kind + ' ' + source.slice(1).join('.'),
-          );
+    await this.changeNamespace(
+      [source[1], destination[1]],
+      async (client) => {
+        if (
+          this.strictNamespaces &&
+          source[1] !== destination[1]
+        ) {
+          await this.requireNamespace(client, destination[1]);
         }
-        if (kind === 'table') {
-          await this.deleteTableLocation(client, destination);
-          await client.query(
-            'UPDATE iceberg_catalog_table_locations SET ' +
-              'table_namespace = $4, table_name = $5 WHERE ' +
-              tableKey,
-            [...source, destination[1], destination[2]],
-          );
-          await client.query(
-            'UPDATE iceberg_catalog_table_location_prefixes SET ' +
-              'table_namespace = $4, table_name = $5 WHERE ' +
-              tableKey,
-            [...source, destination[1], destination[2]],
-          );
-          await client.query(
-            'UPDATE iceberg_catalog_table_metadata_prefixes SET ' +
-              'table_namespace = $4, table_name = $5 WHERE ' +
-              tableKey,
-            [...source, destination[1], destination[2]],
-          );
-        }
-      } catch (error) {
-        if (hasErrorCode(error, '23505')) {
+        const deleted = await client.query(
+          'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
+            'catalog_name = $1 AND table_namespace = $2 AND table_name = $3',
+          destination,
+        );
+        if (deleted.rows.length) {
           throw catalogCommitConflictError(
-            'PostgreSQL table or view already exists ' +
+            'A deleted catalog object already uses ' +
               destination.slice(1).join('.'),
             'CATALOG_ALREADY_EXISTS',
           );
         }
-        throw error;
-      }
-    });
+        try {
+          let moved: boolean;
+          if (kind === 'table') {
+            await this.deleteTableLocation(client, destination);
+            const { rows } = await client.query(
+              'WITH moved AS (' +
+                'UPDATE iceberg_tables SET table_namespace = $4, ' +
+                'table_name = $5 WHERE ' +
+                tableKey +
+                this.objectFilter(kind) +
+                ' RETURNING 1), ' +
+                'locations_moved AS (' +
+                'UPDATE iceberg_catalog_table_locations SET ' +
+                'table_namespace = $4, table_name = $5 WHERE ' +
+                tableKey +
+                ' AND EXISTS (SELECT 1 FROM moved) RETURNING 1), ' +
+                'location_prefixes_moved AS (' +
+                'UPDATE iceberg_catalog_table_location_prefixes SET ' +
+                'table_namespace = $4, table_name = $5 WHERE ' +
+                tableKey +
+                ' AND EXISTS (SELECT 1 FROM moved) RETURNING 1), ' +
+                'metadata_prefixes_moved AS (' +
+                'UPDATE iceberg_catalog_table_metadata_prefixes SET ' +
+                'table_namespace = $4, table_name = $5 WHERE ' +
+                tableKey +
+                ' AND EXISTS (SELECT 1 FROM moved) RETURNING 1) ' +
+                'SELECT EXISTS (SELECT 1 FROM moved) AS moved, ' +
+                '(SELECT count(*) FROM locations_moved) AS locations, ' +
+                '(SELECT count(*) FROM location_prefixes_moved) ' +
+                'AS location_prefixes, ' +
+                '(SELECT count(*) FROM metadata_prefixes_moved) ' +
+                'AS metadata_prefixes',
+              [...source, destination[1], destination[2]],
+            );
+            moved = rows[0]?.moved === true;
+          } else {
+            const { rowCount } = await client.query(
+              'UPDATE iceberg_tables SET table_namespace = $4, ' +
+                'table_name = $5 WHERE ' +
+                tableKey +
+                this.objectFilter(kind),
+              [...source, destination[1], destination[2]],
+            );
+            moved = !!rowCount;
+          }
+          if (!moved) {
+            throw catalogError(
+              'CATALOG_NOT_FOUND',
+              'No such PostgreSQL ' + kind + ' ' + source.slice(1).join('.'),
+            );
+          }
+          if (kind === 'table') {
+            // The index is current, so clear the trigger's dirty marker.
+            await client.query(
+              'DELETE FROM iceberg_catalog_table_location_dirty WHERE ' +
+                tableKey,
+              destination,
+            );
+          }
+        } catch (error) {
+          if (hasErrorCode(error, '23505')) {
+            throw catalogCommitConflictError(
+              'PostgreSQL table or view already exists ' +
+                destination.slice(1).join('.'),
+              'CATALOG_ALREADY_EXISTS',
+            );
+          }
+          throw error;
+        }
+      },
+      undefined,
+      kind === 'table' ? 'shared' : 'exclusive',
+    );
   }
   protected async dropObject(
     id: TableIdentifier,

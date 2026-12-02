@@ -36,10 +36,15 @@ export class PostgreSQLCatalogLocationIndex
         ? [tableLocation]
         : [tableLocation, metadataLocation],
     );
+    const allowPrefixLookup =
+      !allowDirty && allowedDirtyKeys.length === 0;
+    const checkDirtyWithPrefixLookup =
+      allowPrefixLookup && tableUuid !== undefined &&
+      tableLocationOverlapPrefixHashes(tableLocation) !== undefined;
     const hasReservation = await this.checkTableLocationReservations(
       client, key, tableLocation, requireReservation, isNewTable,
     );
-    if (!allowDirty) {
+    if (!allowDirty && !checkDirtyWithPrefixLookup) {
       const allowedDirty = allowedDirtyKeys.map((_, index) => {
         const parameter = key.length + index * key.length + 1;
         return '(dirty.catalog_name = $' + parameter +
@@ -74,20 +79,25 @@ export class PostgreSQLCatalogLocationIndex
       metadataLocation,
       tableLocation,
       tableUuid,
-      !allowDirty && allowedDirtyKeys.length === 0,
+      allowPrefixLookup,
+      checkDirtyWithPrefixLookup,
     );
-    const { rows: current } = await client.query(
-      'SELECT metadata_location, table_location FROM ' +
-        'iceberg_catalog_table_locations WHERE ' + tableKey + ' FOR UPDATE',
-      key,
-    );
+    let current: Record<string, unknown> | undefined;
+    if (!isNewTable) {
+      const { rows } = await client.query(
+        'SELECT metadata_location, table_location FROM ' +
+          'iceberg_catalog_table_locations WHERE ' + tableKey + ' FOR UPDATE',
+        key,
+      );
+      current = rows[0];
+    }
     await this.writeTableLocationIndex(
       client,
       key,
       metadataLocation,
       tableLocation,
       hasReservation,
-      current[0],
+      current,
     );
   }
 
@@ -211,16 +221,28 @@ export class PostgreSQLCatalogLocationIndex
     const ordered = [...locks].sort(([left], [right]) =>
       left.length - right.length || left.localeCompare(right)
     );
+    const lockSteps: string[] = [];
+    const prefixes: string[] = [];
     for (const [prefix, isRoot] of ordered) {
+      const index = lockSteps.length;
+      const previous = index ? ` FROM location_lock_${index - 1}` : '';
       const lock = isRoot
         ? 'pg_advisory_xact_lock'
         : 'pg_advisory_xact_lock_shared';
-      await client.query(
-        `SELECT ${lock}(hashtext('Iceberg catalog table locations'), ` +
-          "hashtext(current_schema() || ':' || $1))",
-        [prefix],
+      lockSteps.push(
+        `location_lock_${index} AS (` +
+          `SELECT ${lock}(` +
+          "hashtext('Iceberg catalog table locations'), " +
+          `hashtext(current_schema() || ':' || $${index + 1}))` +
+          ` AS acquired${previous})`,
       );
+      prefixes.push(prefix);
     }
+    await client.query(
+      `WITH ${lockSteps.join(', ')} ` +
+        `SELECT count(*) FROM location_lock_${lockSteps.length - 1}`,
+      prefixes,
+    );
   }
 
   private async assertNoTableLocationOverlap(
@@ -230,6 +252,7 @@ export class PostgreSQLCatalogLocationIndex
     tableLocation: string,
     tableUuid?: string,
     allowPrefixLookup = true,
+    checkDirtyWithPrefixLookup = false,
   ): Promise<void> {
     const existingTableUuid = tableUuid ??
       (await readTableMetadata(this.io, metadataLocation))['table-uuid'];
@@ -238,24 +261,54 @@ export class PostgreSQLCatalogLocationIndex
       : undefined;
     let existing: { rows: Record<string, unknown>[] };
     if (prefixes) {
-      existing = await client.query(
-        'WITH candidate_keys AS (' +
+      const unverified = checkDirtyWithPrefixLookup
+        ? 'unverified AS (' +
+          'SELECT 1 FROM iceberg_catalog_table_location_dirty AS dirty ' +
+          'JOIN iceberg_tables AS t ON t.catalog_name = dirty.catalog_name ' +
+          'AND t.table_namespace = dirty.table_namespace AND ' +
+          't.table_name = dirty.table_name WHERE NOT (' +
+          'dirty.catalog_name = $3 AND dirty.table_namespace = $4 AND ' +
+          'dirty.table_name = $5)' +
+          (this.typedRecords
+            ? " AND (t.iceberg_type = 'TABLE' OR t.iceberg_type IS NULL)"
+            : '') + ' LIMIT 1), '
+        : '';
+      const status = checkDirtyWithPrefixLookup
+        ? ', status AS (' +
+          'SELECT EXISTS (SELECT 1 FROM unverified) AS unverified' +
+          ') SELECT status.unverified, indexed_locations.* FROM status ' +
+          'LEFT JOIN indexed_locations ON NOT status.unverified'
+        : ' SELECT indexed_locations.* FROM indexed_locations';
+      const { rows } = await client.query(
+        'WITH ' + unverified + 'candidate_keys AS (' +
           'SELECT catalog_name, table_namespace, table_name FROM ' +
             'iceberg_catalog_table_location_prefixes WHERE ' +
             'is_table_root = TRUE AND prefix_hash = ANY($1::text[]) UNION ' +
           'SELECT catalog_name, table_namespace, table_name FROM ' +
             'iceberg_catalog_table_location_prefixes WHERE ' +
             'prefix_hash = ANY($2::text[])' +
-        ') SELECT locations.catalog_name, locations.table_namespace, ' +
+        '), indexed_locations AS (SELECT locations.catalog_name, ' +
+          'locations.table_namespace, ' +
           'locations.table_name, locations.metadata_location, ' +
           'locations.table_location FROM candidate_keys AS candidates ' +
           'JOIN iceberg_catalog_table_locations AS locations USING ' +
           '(catalog_name, table_namespace, table_name) WHERE NOT (' +
           'locations.catalog_name = $3 AND ' +
-          'locations.table_namespace = $4 AND ' +
-          'locations.table_name = $5)',
+          'locations.table_namespace = $4 AND locations.table_name = $5))' +
+          status,
         [prefixes.all, prefixes.roots, ...key],
       );
+      if (checkDirtyWithPrefixLookup && rows[0]?.unverified === true) {
+        throw catalogError(
+          'INVALID_OPERATION',
+          'Could not verify existing table locations',
+        );
+      }
+      existing = {
+        rows: checkDirtyWithPrefixLookup
+          ? rows.filter((row) => typeof row.catalog_name === 'string')
+          : rows,
+      };
     } else {
       existing = await client.query(
         'SELECT catalog_name, table_namespace, table_name, ' +
@@ -350,42 +403,55 @@ export class PostgreSQLCatalogLocationIndex
   protected async deleteTableLocation(
     client: PostgreSQLQueries,
     key: TableKey,
-  ): Promise<void> {
-    await client.query(
-      'DELETE FROM iceberg_catalog_table_metadata_prefixes WHERE ' + tableKey,
-      key,
+    pointer?: { expectedMetadataLocation?: string },
+  ): Promise<boolean | undefined> {
+    const pointerCte = pointer === undefined
+      ? ''
+      : 'deleted_pointer AS (DELETE FROM iceberg_tables WHERE ' +
+        tableKey +
+        (pointer.expectedMetadataLocation === undefined
+          ? ''
+          : ' AND metadata_location = $4') +
+        this.objectFilter('table') + ' RETURNING 1), ';
+    const pointerGuard = pointer === undefined
+      ? ''
+      : ' AND EXISTS (SELECT 1 FROM deleted_pointer)';
+    const values = pointer === undefined
+      ? key
+      : [
+        ...key,
+        ...(pointer.expectedMetadataLocation === undefined
+          ? []
+          : [pointer.expectedMetadataLocation]),
+      ];
+    const selected = [
+      ...(pointer === undefined
+        ? []
+        : ['EXISTS (SELECT 1 FROM deleted_pointer) AS pointer_deleted']),
+      '(SELECT count(*) FROM deleted_metadata_prefixes) + ' +
+        '(SELECT count(*) FROM deleted_location_prefixes) + ' +
+        '(SELECT count(*) FROM deleted_locations) + ' +
+        '(SELECT count(*) FROM deleted_dirty_locations) AS deleted',
+    ].join(', ');
+    const { rows } = await client.query(
+      'WITH ' + pointerCte +
+        'deleted_metadata_prefixes AS (' +
+        'DELETE FROM iceberg_catalog_table_metadata_prefixes WHERE ' +
+        tableKey + pointerGuard + ' RETURNING 1), ' +
+        'deleted_location_prefixes AS (' +
+        'DELETE FROM iceberg_catalog_table_location_prefixes WHERE ' +
+        tableKey + pointerGuard + ' RETURNING 1), ' +
+        'deleted_locations AS (' +
+        'DELETE FROM iceberg_catalog_table_locations WHERE ' +
+        tableKey + pointerGuard + ' RETURNING 1), ' +
+        'deleted_dirty_locations AS (' +
+        'DELETE FROM iceberg_catalog_table_location_dirty WHERE ' +
+        tableKey + pointerGuard + ' RETURNING 1) ' +
+        'SELECT ' + selected,
+      values,
     );
-    await client.query(
-      'DELETE FROM iceberg_catalog_table_location_prefixes WHERE ' +
-        tableKey,
-      key,
-    );
-    await client.query(
-      'DELETE FROM iceberg_catalog_table_locations WHERE ' +
-        tableKey,
-      key,
-    );
-    await client.query(
-      'DELETE FROM iceberg_catalog_table_location_dirty WHERE ' + tableKey,
-      key,
-    );
+    return pointer === undefined
+      ? undefined
+      : rows[0]?.pointer_deleted === true;
   }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 }

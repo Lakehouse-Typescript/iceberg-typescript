@@ -187,14 +187,24 @@ async function initializeLocationIndex(
       [name],
     );
     const version = Number(rows[0]?.version ?? 0);
-    if (version >= 4) {
+    if (version >= 5) {
       return;
     }
     if (version < 3) {
-      await backfillLocationPrefixes(client, name);
       await markMissingLocationsDirty(client, name);
       await installLocationTracking(client);
     }
+    await client.query(
+      'DELETE FROM iceberg_catalog_table_location_prefixes ' +
+        'WHERE catalog_name = $1',
+      [name],
+    );
+    await client.query(
+      'DELETE FROM iceberg_catalog_table_metadata_prefixes ' +
+        'WHERE catalog_name = $1',
+      [name],
+    );
+    await backfillLocationPrefixes(client, name);
     await backfillMetadataLocationPrefixes(client, name);
     await setLocationIndexVersion(client, name);
   });
@@ -483,7 +493,7 @@ async function setLocationIndexVersion(
   await client.query(
     'INSERT INTO ' +
       'iceberg_catalog_table_location_prefix_versions ' +
-      '(catalog_name, version) VALUES ($1, 4) ON CONFLICT ' +
+      '(catalog_name, version) VALUES ($1, 5) ON CONFLICT ' +
       '(catalog_name) DO UPDATE SET version = EXCLUDED.version',
     [name],
   );

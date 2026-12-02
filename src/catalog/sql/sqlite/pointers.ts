@@ -335,22 +335,4 @@ export class SQLiteCatalogPointers extends SQLiteCatalogObjectListings {
         'catalog_name = ? AND table_namespace = ? AND table_name = ?',
     ).run(...key);
   }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 }

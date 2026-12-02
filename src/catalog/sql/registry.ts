@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { basename, dirname, resolve, sep } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { catalogError, hasErrorCode } from '../errors.js';
+import { normalizeStorageLocation } from '../../io/storage-location.js';
 import {
-  isRemoteMetastorePath,
   metastoreDirectory,
 } from './location.js';
 
@@ -157,13 +157,23 @@ export function normalizeWarehouseLocation(
   if (typeof input === 'string' && !input.trim()) {
     throw catalogError('INVALID_ARGUMENT', 'Invalid warehouse location');
   }
-  const source = input instanceof URL ? input : input;
+  const source = input instanceof URL ? input.href : input;
+  const sourceLocation = normalizeStorageLocation(source);
+  if (sourceLocation?.hasEncodedParentSegment) {
+    throw catalogError('INVALID_ARGUMENT', 'Invalid warehouse location');
+  }
   let location = metastoreDirectory(source, true);
   if (location.length > 4096) {
     throw catalogError('INVALID_ARGUMENT', 'Invalid warehouse location');
   }
-  if (!isRemoteMetastorePath(location)) {
-    const absolute = canonicalLocalLocation(location);
+  const normalized = normalizeStorageLocation(location);
+  if (!normalized || normalized.hasEncodedParentSegment) {
+    throw catalogError('INVALID_ARGUMENT', 'Invalid warehouse location');
+  }
+  if (normalized.kind === 'local') {
+    const absolute = canonicalLocalLocation(
+      normalized.localPaths?.[0] ?? location,
+    );
     location = absolute;
     const components = absolute.split(sep).filter(Boolean);
     return {
@@ -171,21 +181,17 @@ export function normalizeWarehouseLocation(
       rootKey: JSON.stringify(['file', '', ...components]),
     };
   }
-  const url = new URL(location);
-  const authority = url.username
-    ? decodeUriComponent(url.username).toLowerCase() + '@' +
-      url.host.toLowerCase()
-    : url.host.toLowerCase();
-  const components = url.pathname.split('/').filter(Boolean).flatMap((part) =>
-    decodeUriComponent(part).split('/').filter(Boolean)
-  );
+  const separator = normalized.storage.indexOf(':');
+  if (separator < 1) {
+    throw catalogError('INVALID_ARGUMENT', 'Invalid warehouse location');
+  }
+  const protocol = normalized.storage.slice(0, separator + 1);
+  const authority = normalized.storage.slice(separator + 1);
+  const components = normalized.containmentPath?.split('/').filter(Boolean) ??
+    [];
   return {
     location,
-    rootKey: JSON.stringify([
-      canonicalStorageProtocol(url.protocol),
-      authority,
-      ...components,
-    ]),
+    rootKey: JSON.stringify([protocol, authority, ...components]),
   };
 }
 
@@ -260,16 +266,6 @@ function isStringArray(value: unknown): value is string[] {
   return values.every((part) => typeof part === 'string');
 }
 
-function decodeUriComponent(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch (cause) {
-    throw catalogError(
-      'INVALID_ARGUMENT', 'Invalid warehouse location encoding', { cause },
-    );
-  }
-}
-
 function canonicalLocalLocation(location: string): string {
   let candidate = resolve(location);
   const remainder: string[] = [];
@@ -292,25 +288,6 @@ function canonicalLocalLocation(location: string): string {
       remainder.push(basename(candidate));
       candidate = parent;
     }
-  }
-}
-
-function canonicalStorageProtocol(protocol: string): string {
-  switch (protocol.toLowerCase()) {
-    case 's3a:':
-    case 's3n:':
-      return 's3:';
-    case 'gs:':
-    case 'gcs:':
-      return 'gs:';
-    case 'abfs:':
-    case 'abfss:':
-      return 'abfs:';
-    case 'wasb:':
-    case 'wasbs:':
-      return 'wasb:';
-    default:
-      return protocol.toLowerCase();
   }
 }
 

@@ -1,22 +1,17 @@
 import { resolve, join, isAbsolute } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { METADATA_PATH } from '../../table/properties.js';
 import { catalogError } from '../errors.js';
-import {
-  isAzureLocation,
-  parseAzureLocation,
-} from '../../io/azure/location.js';
 import { resolveWriteRoot } from '../../io/data-location.js';
+import { normalizeStorageLocation } from '../../io/storage-location.js';
 import {
   hasLocationScheme,
-  literalHadoopPath,
   localFileLocation,
 } from '../../metadata/location.js';
 import type { TableMetadata } from '../../metadata/index.js';
 import type { TableIdentifier } from '../types.js';
 
 export const stagedTableLocationReservationLifetimeMs =
-  24 * 60 * 60 * 1000;
+  6 * 60 * 60 * 1000;
 
 export function isRemoteMetastorePath(location: string): boolean {
   return !isAbsolute(location) &&
@@ -28,6 +23,12 @@ export function metastoreDirectory(
   remote: boolean,
 ): string {
   const path = location instanceof URL ? location.href : location;
+  const normalizedLocation = normalizeStorageLocation(path);
+  if (normalizedLocation?.hasEncodedParentSegment) {
+    throw catalogError(
+      'INVALID_ARGUMENT', 'Invalid catalog storage location',
+    );
+  }
   if (isRemoteMetastorePath(path)) {
     if (!remote) {
       throw catalogError(
@@ -35,13 +36,17 @@ export function metastoreDirectory(
         'A non-local catalog location requires a writable fileIO',
       );
     }
-    const url = new URL(path);
-    const authorityIsValid = isAzureLocation(path)
-      ? parseAzureLocation(path) !== undefined
-      : !url.username;
+    let url: URL;
+    try {
+      url = new URL(path);
+    } catch (cause) {
+      throw catalogError(
+        'INVALID_ARGUMENT', 'Invalid catalog storage location', { cause },
+      );
+    }
     if (
-      !url.host ||
-      !authorityIsValid ||
+      normalizedLocation?.kind !== 'remote' ||
+      (!normalizedLocation.storage.startsWith('azure:') && url.username) ||
       url.password ||
       url.search ||
       url.hash
@@ -53,9 +58,18 @@ export function metastoreDirectory(
     }
     return path.replace(/\/+$/, '');
   }
-  return /^file:/i.test(path)
-    ? resolve(literalHadoopPath(path) ?? fileURLToPath(path))
-    : resolve(path);
+  if (/^file:/iu.test(path)) {
+    if (
+      normalizedLocation?.kind !== 'local' ||
+      normalizedLocation.localPaths?.[0] === undefined
+    ) {
+      throw catalogError(
+        'INVALID_ARGUMENT', 'Invalid catalog storage location',
+      );
+    }
+    return resolve(normalizedLocation.localPaths[0]);
+  }
+  return resolve(path);
 }
 
 export function metastoreLocation(

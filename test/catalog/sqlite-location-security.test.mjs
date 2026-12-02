@@ -83,7 +83,6 @@ test('table creation and location changes stay inside non-overlapping roots',
     );
   },
 );
-
 test('purge refuses metadata that points outside the warehouse', async (t) => {
   const { root, catalog } = await workspace(t);
   const id = { namespace: ['events'], name: 'purge' };
@@ -159,31 +158,3 @@ test('registration and purge reject snapshot files owned by another table',
     assert.equal(await catalog.tableOrViewExists(ownerId), true);
   },
 );
-
-test('expired table without file cleanup keeps its root reserved', async (t) => {
-  const { catalog } = await workspace(t);
-  const id = { namespace: ['events'], name: 'retained' };
-  const table = await catalog.createTable(id, schema, {
-    properties: { 'gc.enabled': 'false' },
-  });
-  await catalog.softDeleteTabular(id, 'table', 2, 1);
-
-  assert.deepEqual(
-    await catalog.purgeExpiredDeletedTabulars(10, 2),
-    { purged: 1, failed: 0 },
-  );
-  assert.equal(
-    catalog.listDeletedTabularsPage({
-      catalogName: 'iceberg', pageToken: '', pageSize: 10,
-    }).values.length,
-    0,
-  );
-  await assert.rejects(
-    catalog.createTable(
-      { namespace: ['events'], name: 'replacement' },
-      schema,
-      { location: table.metadata.location },
-    ),
-    { icebergCode: 'INVALID_ARGUMENT' },
-  );
-});

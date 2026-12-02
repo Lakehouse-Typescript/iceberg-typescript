@@ -57,7 +57,9 @@ export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {
       options.overlappingLocation === undefined
         ? undefined
         : tableLocationPrefixHashes(options.overlappingLocation);
-    const rootHash = prefixes?.find((prefix) => prefix.isRoot)?.hash;
+    const rootHashes = prefixes?.filter((prefix) => prefix.isRoot).map(
+      (prefix) => prefix.hash,
+    );
     let query =
       'SELECT t.table_namespace, t.table_name, t.metadata_location, ' +
       'locations.metadata_location AS indexed_metadata_location, ' +
@@ -68,8 +70,9 @@ export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {
       'locations.table_namespace = t.table_namespace AND ' +
       'locations.table_name = t.table_name WHERE t.catalog_name = ?';
     const parameters: (string | number)[] = [this.name];
-    if (prefixes && rootHash) {
+    if (prefixes && rootHashes?.length) {
       const placeholders = prefixes.map(() => '?').join(', ');
+      const rootPlaceholders = rootHashes.map(() => '?').join(', ');
       query =
         'WITH candidate_keys AS (' +
         'SELECT catalog_name, table_namespace, table_name FROM ' +
@@ -77,7 +80,8 @@ export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {
         'AND ((is_table_root = 1 AND prefix_hash IN (' +
         placeholders +
         ')) ' +
-        'OR prefix_hash = ?) UNION SELECT catalog_name, table_namespace, ' +
+        'OR prefix_hash IN (' + rootPlaceholders +
+        ')) UNION SELECT catalog_name, table_namespace, ' +
         'table_name FROM iceberg_catalog_table_location_dirty ' +
         'WHERE catalog_name = ?) ' +
         'SELECT t.table_namespace, t.table_name, t.metadata_location, ' +
@@ -96,7 +100,7 @@ export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {
         parameters.length,
         this.name,
         ...prefixes.map((prefix) => prefix.hash),
-        rootHash,
+        ...rootHashes,
         this.name,
         this.name,
       );

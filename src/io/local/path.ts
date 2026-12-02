@@ -5,8 +5,16 @@ import { realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { literalHadoopPath } from '../../metadata/location.js';
+import { normalizeStorageLocation } from '../storage-location.js';
 
 export function localPath(location: string | URL): string {
+  const normalized = normalizeStorageLocation(location);
+  if (normalized?.kind === 'local') {
+    const path = normalized.localPaths?.[0];
+    if (path !== undefined) {
+      return path;
+    }
+  }
   if (location instanceof URL) {
     return fileURLToPath(location);
   }
@@ -29,18 +37,10 @@ export function localPath(location: string | URL): string {
 }
 
 export function localFilePaths(location: string): string[] {
-  if (!/^file:/i.test(location)) {
-    return isAbsolute(location) ? [location] : [];
-  }
-  const literal = literalHadoopPath(location);
-  try {
-    const decoded = fileURLToPath(location);
-    return literal !== undefined && literal !== decoded
-      ? [literal, decoded]
-      : [decoded];
-  } catch {
-    return literal === undefined ? [] : [literal];
-  }
+  const normalized = normalizeStorageLocation(location);
+  return normalized?.kind === 'local'
+    ? [...(normalized.localPaths ?? [])]
+    : [];
 }
 
 export function* localFileIdentities(
@@ -66,27 +66,22 @@ export async function readLocal<T>(
   location: string,
   read: (path: string) => Promise<T>,
 ): Promise<T> {
-  const literal = literalHadoopPath(location);
-  if (literal === undefined) {
+  const normalized = normalizeStorageLocation(location);
+  const [primary] = normalized?.kind === 'local'
+    ? normalized.localPaths ?? []
+    : [];
+  if (primary === undefined) {
     return read(localPath(location));
   }
   try {
-    return await read(literal);
+    return await read(primary);
   } catch (error) {
-    if (!isMissingFile(error) || !literal.includes('%')) {
+    const fallback = normalized?.localFallbackPath;
+    if (!isMissingFile(error) || fallback === undefined) {
       throw error;
     }
     // A standard single-slash file URI may also refer to an existing file.
-    let decoded: string;
-    try {
-      decoded = fileURLToPath(location);
-    } catch {
-      throw error;
-    }
-    if (decoded === literal) {
-      throw error;
-    }
-    return read(decoded);
+    return read(fallback);
   }
 }
 

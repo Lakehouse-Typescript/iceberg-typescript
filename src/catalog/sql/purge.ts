@@ -139,9 +139,14 @@ export async function purgeMetastoreTable(
   drop: (
     references: (() => ReturnType<typeof purgeMetadataReferences>) | undefined,
   ) => boolean | Promise<boolean>,
-  warehouse?: string,
-  finish?: (filesRemoved: boolean) => void | Promise<void>,
-  reservedLocations?: readonly string[],
+  catalogOptions: {
+    warehouse?: string;
+    finish?: (filesRemoved: boolean) => void | Promise<void>;
+    reservedLocations?: readonly string[];
+    assertNoReservedLocationOverlap?: (
+      locations: readonly string[],
+    ) => Promise<void>;
+  } = {},
 ): Promise<boolean> {
   const signal = typeof options === 'object' ? options.signal : undefined;
   signal?.throwIfAborted();
@@ -152,9 +157,17 @@ export async function purgeMetastoreTable(
   const metadata = parseMetadata(await readIO.read(location));
   signal?.throwIfAborted();
   const retained = await validateTablePaths(readIO, metadata, {
-    ...(warehouse !== undefined && { warehouse }),
+    ...(catalogOptions.warehouse !== undefined && {
+      warehouse: catalogOptions.warehouse,
+    }),
     metadataLocation: location,
-    ...(reservedLocations !== undefined && { reservedLocations }),
+    ...(catalogOptions.reservedLocations !== undefined && {
+      reservedLocations: catalogOptions.reservedLocations,
+    }),
+    ...(catalogOptions.assertNoReservedLocationOverlap !== undefined && {
+      assertNoReservedLocationOverlap:
+        catalogOptions.assertNoReservedLocationOverlap,
+    }),
     ...(typeof options === 'object' && options.encryption !== undefined && {
       encryption: options.encryption,
     }),
@@ -173,6 +186,6 @@ export async function purgeMetastoreTable(
   if (!shared) {
     await purgeMetastoreFiles(purgeIO, files, location, signal);
   }
-  await finish?.(files.length > 0 && !shared);
+  await catalogOptions.finish?.(files.length > 0 && !shared);
   return true;
 }

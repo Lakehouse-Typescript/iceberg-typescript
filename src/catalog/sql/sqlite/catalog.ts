@@ -77,7 +77,7 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue {
       options.warehouse,
       options.fileIO !== undefined,
     );
-    const timeout = options.busyTimeoutMs ?? 5000;
+    const timeout = options.busyTimeoutMs ?? 0;
     if (!Number.isInteger(timeout) || timeout < 0 || timeout > 0x7fffffff) {
       throw catalogError(
         'INVALID_ARGUMENT',
@@ -98,6 +98,15 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue {
       db.function('iceberg_catalog_change_request_path', () =>
         currentCatalogChangeEventContext()?.request.path ?? null);
       db.exec('PRAGMA busy_timeout = ' + timeout);
+      if (filename !== ':memory:') {
+        const result = db.prepare('PRAGMA journal_mode = WAL').get();
+        if (result?.journal_mode !== 'wal') {
+          throw catalogError(
+            'SERVICE_UNAVAILABLE',
+            'SQLite could not enable WAL journal mode',
+          );
+        }
+      }
       const catalog = new SQLiteCatalog(
         db,
         storageTransactionKey(db, filename),

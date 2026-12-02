@@ -1,4 +1,4 @@
-import { azureServiceHost, parseAzureLocation } from './azure/location.js';
+import { normalizeRemoteStorageLocation } from './storage-location-remote.js';
 
 export interface FileIdentity {
   storage: string;
@@ -12,21 +12,9 @@ export function fileIdentityKey(file: FileIdentity): string {
 export function remoteFileIdentity(
   location: string,
 ): FileIdentity | undefined {
-  const azure = parseAzureLocation(location);
-  if (azure) {
-    return {
-      storage: 'azure:' + azureServiceHost(azure.host) + '/' + azure.container,
-      path: '/' + azure.name,
-    };
-  }
-  const uri =
-    /^([a-z][a-z\d+.-]*):\/\/([^/?#]+)(\/[^?#]*)?(?:[?#].*)?$/is.exec(location);
-  const [, scheme, authority, path = '/'] = uri ?? [];
-  if (scheme && authority) {
-    return {
-      storage: scheme.toLowerCase().replace(/^s3[an]$/, 's3') + ':' + authority,
-      path,
-    };
+  const normalized = normalizeRemoteStorageLocation(location);
+  if (normalized) {
+    return { storage: normalized.storage, path: normalized.path };
   }
 }
 

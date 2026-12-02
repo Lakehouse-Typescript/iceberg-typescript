@@ -19,10 +19,11 @@ import type {
   IcebergCatalogWarehouse,
   IcebergCatalogWarehouseStatus,
 } from '../registry.js';
+import { migrateWarehouseRootKeys } from './warehouse-root-key-migration.js';
 
 const projectsTable = 'iceberg_catalog_projects';
 const warehousesTable = 'iceberg_catalog_warehouses';
-const defaultBusyTimeoutMs = 5000;
+const defaultBusyTimeoutMs = 0;
 
 export interface SQLiteCatalogRegistryOptions {
   busyTimeoutMs?: number;
@@ -424,6 +425,7 @@ function initializeSchema(db: DatabaseSync): void {
         "status TEXT NOT NULL DEFAULT 'active'",
     );
   }
+  migrateWarehouseRootKeys(db, warehousesTable);
 }
 
 function readProjectRow(value: unknown): IcebergCatalogProject {

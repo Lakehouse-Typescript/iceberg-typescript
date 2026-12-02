@@ -3,7 +3,10 @@ import { randomUUID } from 'node:crypto';
 import {
   metadataCodec,
 } from '../../../table/local/metadata.js';
-import { catalogCommitConflictError, catalogError } from '../../errors.js';
+import {
+  catalogCommitConflictError,
+  catalogError,
+} from '../../errors.js';
 import { readTableMetadata } from '../../../table/local/metadata-cache.js';
 import type { LocalTransaction } from '../../../table/local/transaction.js';
 import {
@@ -48,27 +51,11 @@ import {
   PostgreSQLCatalogDeletedTabulars,
   hasSharedPurgeMetadata,
 } from './deleted-tabulars.js';
+import { UnverifiedTableLocationsError } from '../location-errors.js';
 
 export class PostgreSQLCatalogTables
   extends PostgreSQLCatalogDeletedTabulars
 {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
   async createTable(
     id: TableIdentifier,
     schema: Schema,
@@ -264,28 +251,45 @@ export class PostgreSQLCatalogTables
   async registerTable(
     id: TableIdentifier,
     metadataLocation: string | URL,
+    options: {
+      signal?: AbortSignal;
+      validate?: (metadata: TableMetadata, metadataLocation: string) =>
+        Promise<void>;
+    } = {},
   ): Promise<LocalTable> {
+    options.signal?.throwIfAborted();
     const key = this.key(id);
     const location = registeredLocation(
       metadataLocation,
       this.storage !== undefined,
     );
+    assertLocationWithinRoot(
+      this.warehouse, location, 'INVALID_METADATA',
+    );
     const state = await readTableMetadata(this.io, location);
-    await validateTablePaths(this.io, state, {
-      warehouse: this.warehouse,
-      metadataLocation: location,
-      includeSnapshotFiles: false,
-    });
-    await this.assertTableLocationAvailable(id, state.location, {
-      overlapCode: 'INVALID_ARGUMENT',
-      checkEmpty: false,
-      ...(state['table-uuid'] !== undefined && {
-        tableUuid: state['table-uuid'],
-      }),
-    });
-    await this.validateTablePathsAgainstCatalog(state, key, {
-      metadataLocation: location,
-    });
+    try {
+      await this.validateTablePathsAgainstCatalog(state, key, {
+        metadataLocation: location,
+      });
+    } catch (error) {
+      if (!(error instanceof UnverifiedTableLocationsError)) {
+        throw error;
+      }
+      await this.assertTableLocationAvailable(id, state.location, {
+        overlapCode: 'INVALID_ARGUMENT',
+        checkEmpty: false,
+        ...(state['table-uuid'] !== undefined && {
+          tableUuid: state['table-uuid'],
+        }),
+        ...(options.signal !== undefined && { signal: options.signal }),
+      });
+      await this.validateTablePathsAgainstCatalog(state, key, {
+        metadataLocation: location,
+      });
+    }
+    options.signal?.throwIfAborted();
+    await options.validate?.(state, location);
+    options.signal?.throwIfAborted();
     await this.insert(
       key, 'table', location, commitStatusPolicy(state), true, state,
     );
@@ -419,19 +423,14 @@ export class PostgreSQLCatalogTables
     const key = this.key(id);
     const result = await this.readMetadata(key, 'table', readTableMetadata);
     await transaction(this.pool, async (client) => {
-      const { rowCount } = await client.query(
-        'DELETE FROM iceberg_tables WHERE ' +
-          tableKey +
-          ' AND metadata_location = $4' +
-          this.objectFilter('table'),
-        [...key, result.metadataLocation],
-      );
-      if (rowCount !== 1) {
+      const removed = await this.deleteTableLocation(client, key, {
+        expectedMetadataLocation: result.metadataLocation,
+      });
+      if (!removed) {
         throw catalogCommitConflictError(
           'Table metadata changed before unregister',
         );
       }
-      await this.deleteTableLocation(client, key);
     });
     return result;
   }
@@ -452,7 +451,6 @@ export class PostgreSQLCatalogTables
     if (!location) {
       return false;
     }
-    const reservedLocations = await this.otherTableLocations(key);
     return purgeMetastoreTable(this.io, location, options, (references) =>
       transaction(this.pool, async (client) => {
         const { rowCount } = await client.query(
@@ -471,13 +469,22 @@ export class PostgreSQLCatalogTables
           ? hasSharedPurgeMetadata(client, references())
           : false;
       }),
-      this.warehouse,
-      (filesRemoved) => filesRemoved
-        ? transaction(this.pool, (client) =>
-          this.deleteTableLocation(client, key)
-        )
-        : undefined,
-      reservedLocations,
+      {
+        warehouse: this.warehouse,
+        finish: async (filesRemoved) => {
+          if (filesRemoved) {
+            await transaction(this.pool, (client) =>
+              this.deleteTableLocation(client, key)
+            );
+          }
+        },
+        assertNoReservedLocationOverlap: (locations) =>
+          this.assertNoOverlappingReservedLocations(
+            key,
+            undefined,
+            locations,
+          ),
+      },
     );
   }
 }

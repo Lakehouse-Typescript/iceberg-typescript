@@ -1,6 +1,7 @@
 import { catalogError } from '../errors.js';
 import type { FileIO } from '../../io/file-io.js';
 import { localFileIO } from '../../io/local/file-io.js';
+import { readTableMetadata } from '../../table/local/metadata-cache.js';
 import { resolveMetadataPath } from '../../metadata/location.js';
 import type { TableMetadata } from '../../metadata/index.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
@@ -18,6 +19,7 @@ import {
 } from './location.js';
 import { DATA_PATH } from '../../table/properties.js';
 import { resolveWriteRoot } from '../../io/data-location.js';
+import { withReadPathValidation } from '../../io/validated-file-io.js';
 
 function assertTableOwnedPath(
   warehouse: string,
@@ -123,6 +125,103 @@ export async function validateTablePaths(
   return files;
 }
 
+export async function allowedTableSnapshotFiles(
+  io: FileIO,
+  warehouse: string,
+  metadata: TableMetadata,
+  reservedLocations: readonly string[],
+  options: {
+    encryption?: EncryptionOptions;
+    allowEncryptedSnapshots?: boolean;
+  } = {},
+): Promise<ReadonlySet<string>> {
+  const collect = async (
+    state: TableMetadata,
+    history: Set<string>,
+  ): Promise<ReadonlySet<string>> => {
+    const allowed = new Set<string>();
+    for (const entry of hasSnapshotPathsOutsideLocation(state)
+      ? state['metadata-log'] ?? []
+      : []) {
+      const previousLocation = resolveMetadataPath(
+        state.location,
+        entry['metadata-file'],
+      );
+      const identity = locationIdentity(previousLocation);
+      if (history.has(identity)) {
+        continue;
+      }
+      history.add(identity);
+      assertLocationWithinRoot(warehouse, previousLocation, 'INVALID_METADATA');
+      assertNoReservedPathOverlap(
+        new Set([previousLocation]), reservedLocations,
+      );
+      const previous = await readTableMetadata(io, previousLocation);
+      for (const file of await collect(previous, history)) {
+        allowed.add(file);
+      }
+    }
+
+    assertLocationWithinRoot(warehouse, state.location, 'INVALID_METADATA');
+    const snapshots = options.allowEncryptedSnapshots === true &&
+        options.encryption === undefined
+      ? (state.snapshots ?? []).filter(
+        (snapshot) => snapshot['key-id'] === undefined,
+      )
+      : state.snapshots;
+    const filtered = snapshots === undefined || snapshots === state.snapshots
+      ? state
+      : { ...state, snapshots };
+    const metadataRoot = metastoreMetadataRoot(
+      state,
+      isRemoteMetastorePath(state.location) || io !== localFileIO,
+    );
+    const { retainedSnapshotFiles } =
+      await import('../../maintenance/expiration-files.js');
+    const files = await retainedSnapshotFiles(
+      withReadPathValidation(io, (path: string) => {
+        assertSnapshotOwnedLocation(
+          warehouse,
+          state.location,
+          path,
+          metadataRoot,
+          allowed,
+        );
+      }),
+      filtered,
+      true,
+      options.encryption,
+    );
+    const metadataHistory = new Set(
+      (state['metadata-log'] ?? []).map((entry) =>
+        locationIdentity(
+          resolveMetadataPath(state.location, entry['metadata-file']),
+        )
+      ),
+    );
+    for (const path of [
+      ...[...files].filter((file) =>
+        !metadataHistory.has(
+          locationIdentity(resolveMetadataPath(state.location, file)),
+        )
+      ),
+      ...(state.snapshots ?? []).flatMap((snapshot) => [
+        snapshot['manifest-list'],
+        snapshot['root-manifest'],
+        ...(snapshot.manifests ?? []),
+      ].filter((value): value is string => value !== undefined)),
+    ]) {
+      const resolved = resolveMetadataPath(state.location, path);
+      assertLocationWithinRoot(warehouse, resolved, 'INVALID_METADATA');
+      assertNoReservedPathOverlap(new Set([resolved]), reservedLocations);
+      allowed.add(locationIdentity(resolved));
+    }
+    return allowed;
+  };
+
+  return collect(metadata, new Set());
+}
+
 function metadataLocations(
   metadata: TableMetadata,
   tableLocation: string,
@@ -203,6 +302,22 @@ function addSnapshotOwnedLocation(
   metadataRoot: string,
   allowedSnapshotFiles: ReadonlySet<string> | undefined,
 ): void {
+  locations.add(assertSnapshotOwnedLocation(
+    warehouse,
+    tableLocation,
+    path,
+    metadataRoot,
+    allowedSnapshotFiles,
+  ));
+}
+
+export function assertSnapshotOwnedLocation(
+  warehouse: string,
+  tableLocation: string,
+  path: string,
+  metadataRoot: string,
+  allowedSnapshotFiles: ReadonlySet<string> | undefined,
+): string {
   const resolved = resolveMetadataPath(tableLocation, path);
   assertLocationWithinRoot(warehouse, resolved, 'INVALID_METADATA');
   if (
@@ -215,7 +330,33 @@ function addSnapshotOwnedLocation(
       'Table metadata references a path outside its table location',
     );
   }
-  locations.add(resolved);
+  return resolved;
+}
+
+export function hasSnapshotPathsOutsideLocation(
+  metadata: TableMetadata,
+): boolean {
+  const paths = [
+    ...(metadata.snapshots ?? []).flatMap((snapshot) => [
+      snapshot['manifest-list'],
+      snapshot['root-manifest'],
+      ...(snapshot.manifests ?? []),
+    ].filter((value): value is string => value !== undefined)),
+    ...[
+      ...tableStatisticsEntries(metadata),
+      ...(metadata['partition-statistics'] ?? []),
+    ].filter(isStatisticsPath).map((file) => file['statistics-path']),
+  ];
+  return paths.some((path) => {
+    try {
+      return !isLocationWithinRoot(
+        metadata.location,
+        resolveMetadataPath(metadata.location, path),
+      );
+    } catch {
+      return true;
+    }
+  });
 }
 
 function assertNoTableLocationOverlap(
@@ -279,7 +420,18 @@ async function snapshotFileLocations(
   }
   const { retainedSnapshotFiles } =
     await import('../../maintenance/expiration-files.js');
-  const files = await retainedSnapshotFiles(io, metadata, true, encryption);
+  const files = await retainedSnapshotFiles(
+    withReadPathValidation(io, (path) => assertSnapshotOwnedLocation(
+      warehouse,
+      tableLocation,
+      path,
+      metadataRoot,
+      allowedSnapshotFiles,
+    )),
+    metadata,
+    true,
+    encryption,
+  );
   const metadataHistory = new Set(
     (metadata['metadata-log'] ?? []).map((entry) =>
       locationIdentity(

@@ -380,6 +380,23 @@ async function initializeSchema(client: PostgreSQLQueries): Promise<void> {
     `CREATE INDEX IF NOT EXISTS ${warehousesTable}_project ` +
       `ON ${warehousesTable} (project_id, name_key)`,
   );
+  const { rows } = await client.query(
+    `SELECT warehouse_id, storage_location FROM ${warehousesTable}`,
+  );
+  for (const row of rows) {
+    if (
+      typeof row.warehouse_id !== 'string' ||
+      typeof row.storage_location !== 'string'
+    ) {
+      throw catalogError('INTERNAL_ERROR', 'Invalid stored warehouse');
+    }
+    const rootKey = normalizeWarehouseLocation(row.storage_location).rootKey;
+    await client.query(
+      `UPDATE ${warehousesTable} SET storage_root_key = $1 ` +
+        'WHERE warehouse_id = $2 AND storage_root_key <> $1',
+      [rootKey, row.warehouse_id],
+    );
+  }
 }
 
 function readProjectRow(row: Record<string, unknown>): IcebergCatalogProject {

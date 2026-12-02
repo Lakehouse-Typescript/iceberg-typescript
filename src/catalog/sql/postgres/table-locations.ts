@@ -58,7 +58,9 @@ export class PostgreSQLCatalogTableLocations
       options.overlappingLocation === undefined
         ? undefined
         : tableLocationPrefixHashes(options.overlappingLocation);
-    const rootHash = prefixes?.find((prefix) => prefix.isRoot)?.hash;
+    const rootHashes = prefixes?.filter((prefix) => prefix.isRoot).map(
+      (prefix) => prefix.hash,
+    );
     let query =
       'SELECT t.table_namespace, t.table_name, t.metadata_location, ' +
       'locations.metadata_location AS indexed_metadata_location, ' +
@@ -69,13 +71,14 @@ export class PostgreSQLCatalogTableLocations
       'locations.table_namespace = t.table_namespace AND ' +
       'locations.table_name = t.table_name WHERE t.catalog_name = $1';
     const parameters: unknown[] = [this.name];
-    if (prefixes && rootHash) {
+    if (prefixes && rootHashes?.length) {
       query =
         'WITH candidate_keys AS (' +
         'SELECT catalog_name, table_namespace, table_name FROM ' +
         'iceberg_catalog_table_location_prefixes WHERE catalog_name = $1 ' +
         'AND ((is_table_root = TRUE AND prefix_hash = ANY($2::text[])) ' +
-        'OR prefix_hash = $3) UNION SELECT catalog_name, table_namespace, ' +
+        'OR prefix_hash = ANY($3::text[])) UNION SELECT catalog_name, ' +
+        'table_namespace, ' +
         'table_name FROM iceberg_catalog_table_location_dirty ' +
         'WHERE catalog_name = $1) ' +
         'SELECT t.table_namespace, t.table_name, t.metadata_location, ' +
@@ -91,7 +94,7 @@ export class PostgreSQLCatalogTableLocations
         'locations.table_name = t.table_name WHERE t.catalog_name = $1';
       parameters.push(
         prefixes.map((prefix) => prefix.hash),
-        rootHash,
+        rootHashes,
       );
     }
     const typeFilter = this.typedRecords

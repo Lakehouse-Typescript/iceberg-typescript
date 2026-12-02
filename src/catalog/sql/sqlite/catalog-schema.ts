@@ -422,17 +422,24 @@ function upgradeLocationPrefixIndex(
         'WHERE catalog_name = ?',
     )
     .get(name)?.version;
-  if (
-    (typeof version === 'number' || typeof version === 'bigint') &&
-    version >= 3
-  ) {
+  const currentVersion = typeof version === 'number' ||
+      typeof version === 'bigint'
+    ? Number(version)
+    : 0;
+  if (currentVersion >= 4) {
     return;
   }
+  if (currentVersion < 3) {
+    markMissingTableLocations(db, name, typedRecords);
+  }
+  db.prepare(
+    'DELETE FROM iceberg_catalog_table_location_prefixes ' +
+      'WHERE catalog_name = ?',
+  ).run(name);
   backfillExistingLocationPrefixes(db, name);
-  markMissingTableLocations(db, name, typedRecords);
   db.prepare(
     'INSERT INTO iceberg_catalog_table_location_prefix_versions ' +
-      '(catalog_name, version) VALUES (?, 3) ON CONFLICT ' +
+      '(catalog_name, version) VALUES (?, 4) ON CONFLICT ' +
       '(catalog_name) DO UPDATE SET version = excluded.version',
   ).run(name);
 }

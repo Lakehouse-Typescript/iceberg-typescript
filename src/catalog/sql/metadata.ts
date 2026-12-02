@@ -1,11 +1,13 @@
 import { INT_MAX } from '../../metadata/values.js';
 import { METADATA_COMPRESSION_CODEC } from '../../table/properties.js';
-import { CommitConflictError } from '../../commit/errors.js';
 import {
   encodeMetadataFile, metadataCodec,
 } from '../../table/local/metadata-files.js';
-import { stringifyIcebergJson } from '../../metadata/index.js';
-import { IcebergError } from '../../errors.js';
+import {
+  stringifyIcebergJson,
+  type TableMetadata,
+} from '../../metadata/index.js';
+import { catalogCommitConflictError, catalogError } from '../errors.js';
 import { isMissingFile } from '../../io/file-error.js';
 import { awaitWithSignal } from '../../runtime/abort.js';
 import type {
@@ -25,7 +27,9 @@ import {
   metastoreDirectory,
   metastoreLocation,
   metastoreMetadataRoot,
+  assertLocationWithinRoot,
 } from './location.js';
+import { validateTablePaths } from './table-paths.js';
 import { parseViewMetadata } from '../view.js';
 import type { ViewMetadata } from '../view.js';
 
@@ -58,7 +62,7 @@ export async function readMetastorePointer<T>(
       location = newer;
     }
   }
-  throw new IcebergError('CATALOG_NOT_FOUND', description);
+  throw catalogError('CATALOG_NOT_FOUND', description);
 }
 
 export async function readMetastoreViewMetadata(
@@ -89,9 +93,10 @@ export async function stageMetastoreMetadata(
   codec: ReturnType<typeof metadataCodec>,
   state: Parameters<typeof metastoreMetadataRoot>[0],
   io: WritableFileIO = localFileIO,
+  warehouse?: string,
 ): Promise<string> {
   if (version > INT_MAX) {
-    throw new IcebergError(
+    throw catalogError(
       'DATA_SIZE_LIMIT',
       'Metastore metadata version exceeds the Java range',
     );
@@ -101,10 +106,28 @@ export async function stageMetastoreMetadata(
     '-' +
     randomUUID() +
     (codec === 'gzip' ? '.gz.metadata.json' : '.metadata.json');
+  const metadataRoot = metastoreMetadataRoot(state, io !== localFileIO);
+  if (isTableMetadata(state)) {
+    const tableWarehouse = warehouse ?? state.location;
+    assertLocationWithinRoot(
+      tableWarehouse, state.location, 'INVALID_METADATA',
+    );
+    assertLocationWithinRoot(tableWarehouse, metadataRoot, 'INVALID_METADATA');
+    await validateTablePaths(io, state, {
+      warehouse: tableWarehouse,
+      allowEncryptedSnapshots: true,
+      includeSnapshotFiles: false,
+    });
+  }
   const location = metastoreLocation(
-    metastoreMetadataRoot(state, io !== localFileIO),
+    metadataRoot,
     name,
   );
+  if (isTableMetadata(state)) {
+    assertLocationWithinRoot(
+      warehouse ?? state.location, location, 'INVALID_METADATA',
+    );
+  }
   const encoded = encodeMetadataFile(contents, codec);
   if (version === 0) {
     await io.write(location, encoded);
@@ -112,6 +135,14 @@ export async function stageMetastoreMetadata(
     await writeMetadataArtifact(io, location, encoded);
   }
   return location;
+}
+
+export function isTableMetadata(
+  state: Parameters<typeof metastoreMetadataRoot>[0],
+): state is TableMetadata {
+  return 'format-version' in state &&
+    !('view-uuid' in state) &&
+    !('function-uuid' in state);
 }
 
 type MetastoreObjectState = Parameters<typeof metastoreMetadataRoot>[0];
@@ -145,7 +176,9 @@ export async function updateMetastoreObject<
     expectedMetadataLocation !== undefined &&
     expectedMetadataLocation !== base.metadataLocation
   ) {
-    throw new CommitConflictError(`${kind} metadata changed during the commit`);
+    throw catalogCommitConflictError(
+      `${kind} metadata changed during the commit`,
+    );
   }
   const metadata = update(base.metadata);
   if (metadata === base.metadata) {
@@ -153,7 +186,7 @@ export async function updateMetastoreObject<
   }
   const { location } = metadata;
   if (location === undefined || (kind === 'Function' && !location)) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_METADATA',
       `A catalog ${kind.toLowerCase()} needs a metadata location`,
     );

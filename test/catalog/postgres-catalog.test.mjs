@@ -420,7 +420,25 @@ test(
     let proofReads = 0;
     let published;
     const pool = {
-      connect: () => db.connect(),
+      async connect() {
+        const client = await db.connect();
+        return {
+          async query(sql, values) {
+            const result = await client.query(sql, values);
+            if (sql.startsWith('UPDATE iceberg_tables SET metadata_location')) {
+              published = values[4];
+            }
+            if (sql === 'COMMIT' && published !== undefined) {
+              const committed = await reader.loadTable(id);
+              const later = await committed.append([{ id: 8n }]);
+              await later.append([{ id: 9n }]);
+              throw new Error('fixture connection lost after commit');
+            }
+            return result;
+          },
+          release: (destroy) => client.release(destroy),
+        };
+      },
       async query(sql, values) {
         const result = await db.query(sql, values);
         if (
@@ -430,13 +448,6 @@ test(
           ++proofReads === 1
         ) {
           return { rows: [] };
-        }
-        if (sql.startsWith('UPDATE iceberg_tables SET metadata_location')) {
-          published = values[4];
-          const committed = await reader.loadTable(id);
-          const later = await committed.append([{ id: 8n }]);
-          await later.append([{ id: 9n }]);
-          throw new Error('fixture connection lost after update');
         }
         return result;
       },

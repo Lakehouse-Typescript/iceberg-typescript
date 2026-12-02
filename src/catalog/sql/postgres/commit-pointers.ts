@@ -1,14 +1,22 @@
-import { IcebergError, hasErrorCode } from '../../../errors.js';
 import {
-  CommitConflictError,
+  catalogLocalCommitUnknownError,
+  catalogCommitConflictError,
+  catalogError,
+  hasErrorCode,
+} from '../../errors.js';
+import { readTableMetadata } from '../../../table/local/metadata-cache.js';
+import {
   LocalCommitUnknownError,
   type metadataCodec,
 } from '../../../table/local/metadata.js';
-import { readTableMetadata } from '../../../table/local/metadata-cache.js';
 import type { CommitStatusPolicy } from '../../../commit/status.js';
 import type { TableMetadata } from '../../../metadata/index.js';
-import { encodeMetastoreObject, stageMetastoreMetadata } from '../metadata.js';
-import { initializeFunctionRelation } from '../function.js';
+import {
+  encodeMetastoreObject,
+  isTableMetadata,
+  stageMetastoreMetadata,
+} from '../metadata.js';
+import { functionRelation, initializeFunctionRelation } from '../function.js';
 import {
   assertLocalMetadataPresent,
   canCleanRemoteMetadata,
@@ -36,22 +44,29 @@ import {
 import type { TableKey, CatalogObjectKind } from './common.js';
 import type { LocalTableCommitStore } from '../../../table/local-table.js';
 import { commitStatusPolicy } from '../../../commit/status.js';
-import { PostgreSQLCatalogPointers } from './pointers.js';
+import { PostgreSQLCatalogPathGuard } from './path-guard.js';
+import { validateTablePaths } from '../table-paths.js';
 
-export class PostgreSQLCatalogCommitPointers extends PostgreSQLCatalogPointers {
+export class PostgreSQLCatalogCommitPointers
+  extends PostgreSQLCatalogPathGuard
+{
   commitTableMetadata(
     id: TableIdentifier,
     expectedMetadataLocation: string,
     metadata: TableMetadata,
     options?: TableMetadataCommitOptions,
   ): Promise<TableMetadataCommitResult> {
-    return commitMetadata(
-      this.store(this.key(id)),
-      expectedMetadataLocation,
-      metadata,
-      options,
+    const key = this.key(id);
+    return this.validateTablePathsAgainstCatalog(metadata, key).then(
+      () => commitMetadata(
+        this.store(key),
+        expectedMetadataLocation,
+        metadata,
+        options,
+      ),
     );
   }
+
   private async publishTablePointer(
     key: TableKey,
     expected: string,
@@ -72,7 +87,7 @@ export class PostgreSQLCatalogCommitPointers extends PostgreSQLCatalogPointers {
             state.location,
           );
         },
-        (cause) => new LocalCommitUnknownError(location, cause),
+        (cause) => catalogLocalCommitUnknownError(location, cause),
       );
     }
     await transaction(
@@ -94,7 +109,7 @@ export class PostgreSQLCatalogCommitPointers extends PostgreSQLCatalogPointers {
           ]);
         }
       },
-      (cause) => new LocalCommitUnknownError(location, cause),
+      (cause) => catalogLocalCommitUnknownError(location, cause),
     );
   }
   protected async publishMetadata(
@@ -103,6 +118,7 @@ export class PostgreSQLCatalogCommitPointers extends PostgreSQLCatalogPointers {
     codec: ReturnType<typeof metadataCodec>,
     state: Parameters<typeof stageMetastoreMetadata>[3],
     publish: (location: string) => Promise<void>,
+    tableKey?: TableKey,
   ): Promise<string> {
     const location = await stageMetastoreMetadata(
       version,
@@ -110,8 +126,23 @@ export class PostgreSQLCatalogCommitPointers extends PostgreSQLCatalogPointers {
       codec,
       state,
       this.io,
+      this.warehouse,
     );
     try {
+      if (isTableMetadata(state)) {
+        if (tableKey) {
+          await this.validateTablePathsAgainstCatalog(state, tableKey, {
+            metadataLocation: location,
+            allowEncryptedSnapshots: true,
+          });
+        } else {
+          await validateTablePaths(this.io, state, {
+            warehouse: this.warehouse,
+            metadataLocation: location,
+            allowEncryptedSnapshots: true,
+          });
+        }
+      }
       await publish(location);
     } catch (error) {
       if (!(error instanceof LocalCommitUnknownError)) {
@@ -136,19 +167,26 @@ export class PostgreSQLCatalogCommitPointers extends PostgreSQLCatalogPointers {
         this.io,
         !this.managesMetadataCleanup,
       );
-      if (!local.length && !remote.length) {
-        return;
+      if (local.length || remote.length) {
+        await transaction(this.pool, async (client) => {
+          await client.query('LOCK TABLE iceberg_tables IN SHARE MODE');
+          await client.query(
+            'LOCK TABLE iceberg_catalog_deleted_tabulars IN SHARE MODE',
+          );
+          const { rows } = await client.query(
+            'SELECT metadata_location, previous_metadata_location FROM ' +
+              'iceberg_tables UNION ALL ' +
+              'SELECT metadata_location, previous_metadata_location FROM ' +
+              'iceberg_catalog_deleted_tabulars',
+          );
+          addMetadataPointerPaths(retained, rows);
+          deleteUnreferencedMetadata(local, retained);
+          await deleteUnreferencedRemoteMetadata(this.io, remote, retained);
+        });
       }
-      await transaction(this.pool, async (client) => {
-        await client.query('LOCK TABLE iceberg_tables IN SHARE MODE');
-        const { rows } = await client.query(
-          'SELECT metadata_location, previous_metadata_location FROM ' +
-            'iceberg_tables',
-        );
-        addMetadataPointerPaths(retained, rows);
-        deleteUnreferencedMetadata(local, retained);
-        await deleteUnreferencedRemoteMetadata(this.io, remote, retained);
-      });
+      if (this.automaticallyDrainsMetadataCleanup) {
+        await this.runMetadataCleanup({ limit: 100 });
+      }
     } catch {
       // Publication has already committed.
     }
@@ -161,10 +199,26 @@ export class PostgreSQLCatalogCommitPointers extends PostgreSQLCatalogPointers {
     registering = false,
     state?: TableMetadata,
   ): Promise<void> {
-    await this.confirmPublication(key, kind, location, policy, () =>
-      this.changeNamespace(async (client) => {
+    let createdFunctionRelation = false;
+    await this.confirmPublication(key, kind, location, policy, async () => {
+      await this.changeNamespace([key[1]], async (client) => {
         if (this.strictNamespaces) {
           await this.requireNamespace(client, key[1]);
+        }
+        if (kind !== 'function') {
+          const deleted = await client.query(
+            'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
+              'catalog_name = $1 AND table_namespace = $2 AND ' +
+              'table_name = $3',
+            key,
+          );
+          if (deleted.rows.length) {
+            throw catalogCommitConflictError(
+              'A deleted catalog object already uses ' +
+                key.slice(1).join('.'),
+              'CATALOG_ALREADY_EXISTS',
+            );
+          }
         }
         if (registering) {
           await client.query('LOCK TABLE iceberg_tables IN ROW EXCLUSIVE MODE');
@@ -187,6 +241,18 @@ export class PostgreSQLCatalogCommitPointers extends PostgreSQLCatalogPointers {
               "catalog'), hashtext(current_schema()))",
           );
           await client.query(initializeFunctionRelation);
+          await client.query(
+            'CREATE INDEX IF NOT EXISTS iceberg_functions_root_child ' +
+              `ON ${functionRelation} (catalog_name, ` +
+              "(split_part(table_namespace, '.', 1)))",
+          );
+          await client.query(
+            'CREATE INDEX IF NOT EXISTS ' +
+              'iceberg_functions_namespace_prefix ' +
+              `ON ${functionRelation} ` +
+              '(catalog_name, table_namespace varchar_pattern_ops)',
+          );
+          createdFunctionRelation = true;
         }
         const typed = this.typedRecords && kind !== 'function';
         const { rowCount } = await client.query(
@@ -201,7 +267,7 @@ export class PostgreSQLCatalogCommitPointers extends PostgreSQLCatalogPointers {
           typed ? [...key, location, kind.toUpperCase()] : [...key, location],
         );
         if (!rowCount) {
-          throw new CommitConflictError(
+          throw catalogCommitConflictError(
             'PostgreSQL ' +
               (kind === 'function' ? 'function' : 'table or view') +
               ' already exists ' +
@@ -210,10 +276,23 @@ export class PostgreSQLCatalogCommitPointers extends PostgreSQLCatalogPointers {
           );
         }
         if (kind === 'table' && state?.location) {
-          await this.writeTableLocation(client, key, location, state.location);
+          await this.writeTableLocation(
+            client,
+            key,
+            location,
+            state.location,
+            false,
+            false,
+            true,
+            [],
+            state['table-uuid'],
+          );
         }
-      }, location),
-    );
+      }, location, kind === 'table' ? 'shared' : 'exclusive');
+    });
+    if (createdFunctionRelation) {
+      this.markFunctionRelationAvailable();
+    }
   }
   protected async renameObject(
     from: TableIdentifier,
@@ -222,9 +301,21 @@ export class PostgreSQLCatalogCommitPointers extends PostgreSQLCatalogPointers {
   ): Promise<void> {
     const source = this.key(from);
     const destination = this.key(to);
-    await this.changeNamespace(async (client) => {
+    await this.changeNamespace([source[1], destination[1]], async (client) => {
       if (this.strictNamespaces) {
         await this.requireNamespace(client, destination[1]);
+      }
+      const deleted = await client.query(
+        'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
+          'catalog_name = $1 AND table_namespace = $2 AND table_name = $3',
+        destination,
+      );
+      if (deleted.rows.length) {
+        throw catalogCommitConflictError(
+          'A deleted catalog object already uses ' +
+            destination.slice(1).join('.'),
+          'CATALOG_ALREADY_EXISTS',
+        );
       }
       try {
         const { rowCount } = await client.query(
@@ -235,7 +326,7 @@ export class PostgreSQLCatalogCommitPointers extends PostgreSQLCatalogPointers {
           [...source, destination[1], destination[2]],
         );
         if (!rowCount) {
-          throw new IcebergError(
+          throw catalogError(
             'CATALOG_NOT_FOUND',
             'No such PostgreSQL ' + kind + ' ' + source.slice(1).join('.'),
           );
@@ -254,10 +345,16 @@ export class PostgreSQLCatalogCommitPointers extends PostgreSQLCatalogPointers {
               tableKey,
             [...source, destination[1], destination[2]],
           );
+          await client.query(
+            'UPDATE iceberg_catalog_table_metadata_prefixes SET ' +
+              'table_namespace = $4, table_name = $5 WHERE ' +
+              tableKey,
+            [...source, destination[1], destination[2]],
+          );
         }
       } catch (error) {
         if (hasErrorCode(error, '23505')) {
-          throw new CommitConflictError(
+          throw catalogCommitConflictError(
             'PostgreSQL table or view already exists ' +
               destination.slice(1).join('.'),
             'CATALOG_ALREADY_EXISTS',
@@ -328,6 +425,7 @@ export class PostgreSQLCatalogCommitPointers extends PostgreSQLCatalogPointers {
               ),
             );
           },
+          key,
         );
         if (previous) {
           await this.cleanupMetadataHistory(
@@ -340,3 +438,4 @@ export class PostgreSQLCatalogCommitPointers extends PostgreSQLCatalogPointers {
     };
   }
 }
+

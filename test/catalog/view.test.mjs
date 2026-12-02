@@ -230,7 +230,7 @@ test(
       },
     );
     assert.deepEqual(
-      await Array.fromAsync(catalog.listViews(identifier.namespace, 1)),
+      await catalog.listViews(identifier.namespace, { pageSize: 1 }),
       [identifier, { ...identifier, name: 'second' }],
     );
     assert.equal(calls[1].query.get('pageToken'), '');

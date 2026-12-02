@@ -1,10 +1,10 @@
-import { IcebergError } from '../../errors.js';
+import { catalogCommitConflictError, catalogError } from '../errors.js';
 import { lstatSync, realpathSync, statSync, unlinkSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { remoteObjectKey } from '../../io/file-identity.js';
 import type { ListedFile, WritableFileIO } from '../../io/file-io.js';
 import {
-  CommitConflictError,
+  type CommitConflictError,
   metadataCleanupEnabled,
 } from '../../table/local/metadata.js';
 import {
@@ -112,7 +112,7 @@ export function assertLocalMetadataPresent(location: string): void {
       }
     }
   }
-  throw new IcebergError(
+  throw catalogError(
     'FILE_NOT_FOUND',
     'Registered metadata file no longer exists at ' + location,
   );
@@ -359,7 +359,7 @@ export function metadataReferences(
 }
 
 export function metadataCleanupConflict(): CommitConflictError {
-  return new CommitConflictError('Table metadata is claimed for cleanup');
+  return catalogCommitConflictError('Table metadata is claimed for cleanup');
 }
 
 export interface CleanupPointer {
@@ -377,7 +377,7 @@ export function cleanupPointers(
       (row.previous_metadata_location !== null &&
         typeof row.previous_metadata_location !== 'string')
     ) {
-      throw new IcebergError('INVALID_METADATA', 'Invalid cleanup pointer');
+      throw catalogError('INVALID_METADATA', 'Invalid cleanup pointer');
     }
     return {
       location: row.metadata_location,
@@ -404,7 +404,7 @@ export function cleanupJobs(
       (row.table_uuid !== null && typeof row.table_uuid !== 'string') ||
       typeof row.table_location !== 'string'
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA', 'Invalid metadata cleanup job',
       );
     }
@@ -414,7 +414,7 @@ export function cleanupJobs(
       (typeof version !== 'string' || typeof lastModifiedMs !== 'number' ||
         !Number.isFinite(lastModifiedMs))
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA', 'Invalid cleanup file version',
       );
     }

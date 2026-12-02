@@ -16,7 +16,7 @@ import type {
 } from '../retention.js';
 import { metastoreIdentifiers, metastoreNamespaceProperties }
   from '../identifiers.js';
-import { hasErrorCode, IcebergError } from '../../../errors.js';
+import { hasErrorCode } from '../../errors.js';
 import { realpathSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { resolve } from 'node:path';
@@ -47,19 +47,7 @@ export type {
 
 export type { MetastoreTransaction as SQLiteTransaction }
   from '../transaction.js';
-
-export class SQLiteTransactionUnknownError
-  extends IcebergError<'COMMIT_STATE_UNKNOWN'>
-{
-  constructor(
-    readonly metadataLocations: readonly string[],
-    cause: unknown,
-  ) {
-    super('COMMIT_STATE_UNKNOWN', 'Could not confirm the SQLite ' +
-      'multi-table commit', { cause });
-    this.name = 'SQLiteTransactionUnknownError';
-  }
-}
+export { SQLiteTransactionUnknownError } from '../../errors.js';
 
 export function namespaceProperties(
   input: Readonly<Record<string, string>>,
@@ -150,7 +138,10 @@ export function sqliteCleanupQueue(
     db.prepare(
       'SELECT metadata_location, previous_metadata_location, ' +
       (hasRecordType() ? 'iceberg_type' : 'NULL AS iceberg_type') +
-      ' FROM iceberg_tables ORDER BY catalog_name, table_namespace, table_name',
+      ' FROM iceberg_tables UNION ALL ' +
+      'SELECT metadata_location, previous_metadata_location, object_type ' +
+      'AS iceberg_type FROM iceberg_catalog_deleted_tabulars ' +
+      'ORDER BY metadata_location',
     ).all(),
   );
   return {

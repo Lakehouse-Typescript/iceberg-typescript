@@ -2,7 +2,7 @@ import {
   versionAtOrBefore, type SqlRepresentation, type VersionSelection,
 } from './sql/definition.js';
 import { INT_MAX, stringMap } from '../metadata/values.js';
-import { IcebergError } from '../errors.js';
+import { catalogError } from './errors.js';
 import {
   array,
   asLong,
@@ -70,7 +70,7 @@ export function nextViewTimestamp(metadata?: ViewMetadata): bigint {
 export function viewId(value: unknown, label: string): number {
   const id = integer(value, label);
   if (id < 0 || id > INT_MAX) {
-    throw new IcebergError('INVALID_ARGUMENT', `Invalid ${label} ${id}`);
+    throw catalogError('INVALID_ARGUMENT', `Invalid ${label} ${id}`);
   }
   return id;
 }
@@ -78,7 +78,7 @@ export function viewId(value: unknown, label: string): number {
 function requiredText(value: unknown, label: string): string {
   const text = string(value, label);
   if (!text.trim()) {
-    throw new IcebergError('INVALID_ARGUMENT', `Missing ${label}`);
+    throw catalogError('INVALID_ARGUMENT', `Missing ${label}`);
   }
   return text;
 }
@@ -102,7 +102,7 @@ export function viewRepresentations(
     const type = requiredText(row.type, 'view representation type');
     if (type.toLowerCase() !== 'sql') {
       if (writing) {
-        throw new IcebergError(
+        throw catalogError(
           'UNSUPPORTED_FEATURE',
           `Unsupported view representation ${type}`,
         );
@@ -112,7 +112,7 @@ export function viewRepresentations(
     const dialect = requiredText(row.dialect, 'view SQL dialect');
     const key = dialect.toLowerCase();
     if (dialects.has(key)) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         `Duplicate view SQL dialect ${dialect}`,
       );
@@ -121,7 +121,7 @@ export function viewRepresentations(
     return { type: 'sql', dialect, sql: requiredText(row.sql, 'view SQL') };
   });
   if (!representations.length) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_METADATA',
       'A view version requires at least one representation',
     );
@@ -129,11 +129,17 @@ export function viewRepresentations(
   return representations;
 }
 
-export function parseViewVersion(value: unknown): ViewVersion {
+export function parseViewVersion(
+  value: unknown,
+  options: { allowLastAddedSchemaId?: boolean } = {},
+): ViewVersion {
   const raw = object(value, 'view version');
+  const schemaId = raw['schema-id'];
   return {
     'version-id': viewId(raw['version-id'], 'view version ID'),
-    'schema-id': viewId(raw['schema-id'], 'view schema ID'),
+    'schema-id': options.allowLastAddedSchemaId && schemaId === -1
+      ? -1
+      : viewId(schemaId, 'view schema ID'),
     'timestamp-ms': asLong(raw['timestamp-ms'], 'view timestamp'),
     summary: stringMap(raw.summary, 'view summary'),
     representations: viewRepresentations(raw.representations),
@@ -157,14 +163,14 @@ export function parseViewMetadataObject(value: unknown): ViewMetadata {
 function readViewMetadata(value: unknown): ViewMetadata {
   const raw = object(value, 'view metadata');
   if (raw['format-version'] !== 1) {
-    throw new IcebergError(
+    throw catalogError(
       metadataVersionErrorCode(raw['format-version']),
       `Unsupported Iceberg view version ${raw['format-version']}`,
     );
   }
   const uuid = requiredText(raw['view-uuid'], 'view UUID');
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(uuid)) {
-    throw new IcebergError('INVALID_METADATA', 'Invalid view UUID');
+    throw catalogError('INVALID_METADATA', 'Invalid view UUID');
   }
   const schemaIds = new Set<number>();
   const schemas = array(raw.schemas, 'view schemas').map((item) => {
@@ -175,7 +181,7 @@ function readViewMetadata(value: unknown): ViewMetadata {
         : rawSchema;
     const id = viewId(schema['schema-id'], 'view schema ID');
     if (schema.type !== 'struct' || schemaIds.has(id)) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         `Invalid or duplicate view schema ID ${id}`,
       );
@@ -189,13 +195,13 @@ function readViewMetadata(value: unknown): ViewMetadata {
     const version = parseViewVersion(item);
     const id = version['version-id'];
     if (ids.has(id)) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         `Duplicate view version ID ${id}`,
       );
     }
     if (!schemaIds.has(version['schema-id'])) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         `Missing schema for view version ${id}`,
       );
@@ -205,7 +211,7 @@ function readViewMetadata(value: unknown): ViewMetadata {
   });
   const current = viewId(raw['current-version-id'], 'current view version ID');
   if (!ids.has(current)) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_METADATA',
       `Missing current view version ${current}`,
     );
@@ -243,7 +249,7 @@ export function viewVersion(
   let id = selection.versionId ?? metadata['current-version-id'];
   if (selection.asOf !== undefined) {
     if (selection.versionId !== undefined) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'Choose either a view version ID or a timestamp',
       );
@@ -256,7 +262,7 @@ export function viewVersion(
     );
     const entry = versionAtOrBefore(metadata['version-log'], timestamp);
     if (!entry) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_OPERATION',
         `No retained view version at or before ${timestamp}`,
       );
@@ -268,12 +274,12 @@ export function viewVersion(
   );
   if (!version) {
     if (selection.asOf !== undefined) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_OPERATION',
         `View version ${id} selected by timestamp is no longer retained`,
       );
     }
-    throw new IcebergError('INVALID_ARGUMENT', `Unknown view version ${id}`);
+    throw catalogError('INVALID_ARGUMENT', `Unknown view version ${id}`);
   }
   return version;
 }
@@ -290,7 +296,7 @@ export function viewSql(
       isSqlViewRepresentation(item) && item.dialect.toLowerCase() === key,
   );
   if (!representation || !isSqlViewRepresentation(representation)) {
-    throw new IcebergError(
+    throw catalogError(
       'UNSUPPORTED_FEATURE',
       `View version ${version['version-id']} has no ${dialect} SQL`,
     );

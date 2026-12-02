@@ -1,4 +1,4 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import { remoteObjectKey } from '../../io/file-identity.js';
 import { withReadSignal } from '../../io/file-io.js';
 import type { ListedFile, WritableFileIO } from '../../io/file-io.js';
@@ -71,12 +71,12 @@ export async function drainMetadataCleanup(
   { limit = 100, signal }: MetadataCleanupOptions,
 ): Promise<MetadataCleanupResult> {
   if (!Number.isSafeInteger(limit) || limit < 1) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT', 'Invalid metadata cleanup limit',
     );
   }
   if (!canCleanRemoteMetadata(io)) {
-    throw new IcebergError(
+    throw catalogError(
       'UNSUPPORTED_FEATURE',
       'Metadata cleanup requires listings and conditional deletion',
     );

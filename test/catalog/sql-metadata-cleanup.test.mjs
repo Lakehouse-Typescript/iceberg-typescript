@@ -146,34 +146,28 @@ for (const adapter of ['sqlite', 'postgres']) {
   );
 
   test(
-    adapter + ' preserves metadata referenced through an S3 alias during purge',
+    adapter + ' rejects a second table registered at the same location',
     { skip: adapter === 'postgres' && !connectionString },
     async (t) => {
       const { open } = await catalogs(adapter, t);
       const { io, objects } = storage();
       const catalog = await open({ warehouse, fileIO: io });
-      for (const previous of [false, true]) {
-        const table = await (await catalog.createTable(id, schema))
-          .append([{ id: 1 }]);
-        let peer = await catalog.registerTable(
+      const table = await (await catalog.createTable(id, schema))
+        .append([{ id: 1 }]);
+      await assert.rejects(
+        catalog.registerTable(
           alias,
           table.metadataLocation.replace('s3://', 's3a://'),
-        );
-        if (previous) {
-          peer = await peer.updateProperties({ changed: 'true' });
-        }
-
-        assert.equal(await catalog.dropTable(id, { purge: true }), true);
-        assert.ok(objects.has(table.metadataLocation));
-        assert.deepEqual(await Array.fromAsync(peer.scan()), [{ id: 1n }]);
-        assert.equal(await catalog.dropTable(alias, { purge: true }), true);
-        assert.equal(objects.size, 0);
-      }
+        ),
+        { icebergCode: 'INVALID_ARGUMENT' },
+      );
+      assert.equal(await catalog.dropTable(id, { purge: true }), true);
+      assert.equal(objects.size, 0);
     },
   );
 
   test(
-    adapter + ' protects local metadata aliases during purge',
+    adapter + ' rejects local metadata aliases during registration',
     { skip: adapter === 'postgres' && !connectionString },
     async (t) => {
       const { open } = await catalogs(adapter, t);
@@ -196,12 +190,12 @@ for (const adapter of ['sqlite', 'postgres']) {
         if (kind === 'hardlink') {
           await link(path, pointer);
         }
-        await catalog.registerTable(peer, pointer);
-        assert.equal(await catalog.dropTable(source, { purge: true }), true);
-        assert.deepEqual(
-          await Array.fromAsync((await catalog.loadTable(peer)).scan()),
-          [{ id: 1n }],
+        await assert.rejects(
+          catalog.registerTable(peer, pointer),
+          { icebergCode: 'INVALID_ARGUMENT' },
         );
+        assert.equal(await catalog.dropTable(source, { purge: true }), true);
+        assert.equal(await catalog.tableOrViewExists(peer), false);
       }
     },
   );
@@ -224,46 +218,12 @@ for (const adapter of ['sqlite', 'postgres']) {
         },
       });
       const first = await initial.updateProperties({ step: 'first' });
-      await peer.registerTable(alias, first.metadataLocation);
       await catalog.transaction([id], async (tx) =>
         tx.table(id).updateProperties({ step: 'second' }),
       );
       const path = initial.metadataLocation;
       const original = store.objects.get(path);
       assert.ok(original);
-      assert.deepEqual(await catalog.runMetadataCleanup(), {
-        deleted: 0, skipped: 0, deferred: 1, failures: [],
-      });
-      assert.ok(store.objects.has(path));
-      await peer.dropTable(alias);
-      await retryNow();
-
-      const list = store.io.listFiles;
-      const listing = Promise.withResolvers();
-      const proceed = Promise.withResolvers();
-      store.io.listFiles = async function* (directory) {
-        listing.resolve();
-        await proceed.promise;
-        yield* list(directory);
-      };
-      const recheck = catalog.runMetadataCleanup();
-      try {
-        await Promise.race([
-          listing.promise,
-          recheck.then(() => assert.fail('Cleanup completed without listing')),
-        ]);
-        await peer.registerTable(alias, first.metadataLocation);
-      } finally {
-        store.io.listFiles = list;
-        proceed.resolve();
-      }
-      assert.deepEqual(await recheck, {
-        deleted: 0, skipped: 0, deferred: 1, failures: [],
-      });
-      assert.ok(store.objects.has(path));
-      await peer.dropTable(alias);
-      await retryNow();
-
       const gate = store.stall();
       const cleanup = catalog.runMetadataCleanup();
       try {
@@ -276,11 +236,11 @@ for (const adapter of ['sqlite', 'postgres']) {
         await peer.createTable(unrelated, schema);
         await assert.rejects(
           peer.registerTable(alias, path.replace(/^s3:/, 's3a:')),
-          /claimed for cleanup/,
+          { icebergCode: 'INVALID_ARGUMENT' },
         );
         await assert.rejects(
           peer.registerTable(alias, first.metadataLocation),
-          /claimed for cleanup/,
+          { icebergCode: 'INVALID_ARGUMENT' },
         );
         assert.ok(store.objects.has(path));
       } finally {
@@ -293,12 +253,16 @@ for (const adapter of ['sqlite', 'postgres']) {
 
       await store.io.write(path, original.bytes);
       await retryNow();
-      const reopened = await open(options);
+      const reopened = await open({
+        ...options, remoteMetadataCleanup: 'managed',
+      });
       assert.deepEqual(await reopened.runMetadataCleanup(), {
         deleted: 0, skipped: 1, deferred: 0, failures: [],
       });
       assert.ok(store.objects.has(path));
-      await assert.rejects(peer.registerTable(alias, path), /claimed/);
+      await assert.rejects(peer.registerTable(alias, path), {
+        icebergCode: 'INVALID_ARGUMENT',
+      });
       assert.deepEqual(await reopened.runMetadataCleanup(), {
         deleted: 0, skipped: 0, deferred: 0, failures: [],
       });

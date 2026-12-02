@@ -17,7 +17,7 @@ import type {
 } from '../retention.js';
 import { metastoreIdentifiers, metastoreNamespaceProperties }
   from '../identifiers.js';
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import { isAbsolute } from 'node:path';
 import type { MetastoreTransaction } from '../transaction.js';
 import type { WritableFileIO } from '../../../io/file-io.js';
@@ -26,6 +26,8 @@ import {
   metastoreDirectory,
   metastoreLocation,
 } from '../location.js';
+import { currentCatalogChangeEventContext } from
+  '../catalog-change-event-context.js';
 
 export interface PostgreSQLQueries {
   query(
@@ -57,20 +59,9 @@ export type {
   MetastoreViewResponse as PostgreSQLViewResponse,
 } from '../types.js';
 
-export type PostgreSQLTransaction = MetastoreTransaction;
+export { PostgreSQLTransactionUnknownError } from '../../errors.js';
 
-export class PostgreSQLTransactionUnknownError
-  extends IcebergError<'COMMIT_STATE_UNKNOWN'>
-{
-  constructor(
-    readonly metadataLocations: readonly string[],
-    cause: unknown,
-  ) {
-    super('COMMIT_STATE_UNKNOWN', 'Could not confirm the PostgreSQL ' +
-      'multi-table commit', { cause });
-    this.name = 'PostgreSQLTransactionUnknownError';
-  }
-}
+export type PostgreSQLTransaction = MetastoreTransaction;
 
 export const tableKey =
   'catalog_name = $1 AND table_namespace = $2 AND table_name = $3';
@@ -97,6 +88,10 @@ export {
 
 export const { component, namespaceName, objectKey } =
   metastoreIdentifiers('PostgreSQL');
+
+export function namespaceDescendantPattern(prefix: string): string {
+  return prefix.replace(/[!%_]/gu, '!$&') + '%';
+}
 
 export function registeredLocation(
   location: string | URL,
@@ -128,6 +123,21 @@ export async function transaction<T>(
   let destroy = false;
   try {
     await client.query('BEGIN');
+    const context = currentCatalogChangeEventContext();
+    if (context) {
+      await client.query(
+        "SELECT set_config('iceberg.catalog_change_principal_id', $1, true), " +
+          "set_config('iceberg.catalog_change_request_id', $2, true), " +
+          "set_config('iceberg.catalog_change_request_method', $3, true), " +
+          "set_config('iceberg.catalog_change_request_path', $4, true)",
+        [
+          context.principal.id,
+          context.request.id,
+          context.request.method,
+          context.request.path,
+        ],
+      );
+    }
     const result = await work(client);
     try {
       await client.query('COMMIT');
@@ -185,13 +195,13 @@ export async function initializePostgresCleanup(
   );
   const schema = rows[0]?.schema;
   if (typeof schema !== 'string') {
-    throw new IcebergError('INVALID_OPERATION', 'Catalog schema is missing');
+    throw catalogError('INVALID_OPERATION', 'Catalog schema is missing');
   }
   await client.query(
     createCleanupTable.replace(cleanupTable, () => schema + '.' + cleanupTable),
   );
   if (!(await postgresCleanupExists(client))) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_OPERATION', 'PostgreSQL search path shadows the cleanup table',
     );
   }
@@ -226,7 +236,10 @@ export function postgresCleanupQueue(
     (await client.query(
       'SELECT metadata_location, previous_metadata_location, ' +
       "to_jsonb(iceberg_tables)->>'iceberg_type' AS iceberg_type " +
-      'FROM iceberg_tables ORDER BY catalog_name, table_namespace, table_name',
+      'FROM iceberg_tables UNION ALL ' +
+      'SELECT metadata_location, previous_metadata_location, object_type ' +
+      'AS iceberg_type FROM iceberg_catalog_deleted_tabulars ' +
+      'ORDER BY metadata_location',
     )).rows,
   );
   return {
@@ -239,6 +252,9 @@ export function postgresCleanupQueue(
     claim(key, file, previous) {
       return transaction(pool, async (client) => {
         await client.query('LOCK TABLE iceberg_tables IN SHARE MODE');
+        await client.query(
+          'LOCK TABLE iceberg_catalog_deleted_tabulars IN SHARE MODE',
+        );
         if (!isDeepStrictEqual(await readPointers(client), previous)) {
           return false;
         }

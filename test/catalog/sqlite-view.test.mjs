@@ -59,7 +59,7 @@ test(
       /\/00000-[^/]+\.gz\.metadata\.json$/,
     );
     assert.equal(created.metadata.schemas[0]['schema-id'], 0);
-    assert.deepEqual(first.listViews(namespace), [id]);
+    assert.deepEqual(await first.listViews(namespace), [id]);
     assert.deepEqual(await first.listTables(namespace), []);
     assert.equal(second.viewExists(id), true);
     const loaded = await second.loadView(id, {

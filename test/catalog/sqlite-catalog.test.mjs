@@ -38,7 +38,7 @@ async function workspace(t) {
   return {
     database: join(root, 'catalog.db'),
     warehouse: join(root, 'warehouse'),
-    metadata: join(root, 'custom-metadata'),
+    metadata: join(root, 'warehouse', 'custom-metadata'),
   };
 }
 
@@ -161,8 +161,8 @@ test(
       /No such SQLite catalog namespace/,
     );
     first.createNamespace(namespace, { owner: 'engine' });
-    assert.deepEqual(second.listNamespaces(), [['team_%']]);
-    assert.deepEqual(second.listNamespaces(['team_%']), [namespace]);
+    assert.deepEqual(await second.listNamespaces(), [['team_%']]);
+    assert.deepEqual(await second.listNamespaces(['team_%']), [namespace]);
     assert.equal(second.loadNamespace(namespace).owner, 'engine');
     assert.equal(second.namespaceExists(['team_x']), false);
     assert.throws(
@@ -450,7 +450,10 @@ test(
     );
     const peer = await SQLiteCatalog.open(database, { warehouse });
     t.after(() => peer.close());
-    assert.throws(() => peer.listViews(id.namespace), /require JDBC schema v1/);
+    await assert.rejects(
+      peer.listViews(id.namespace),
+      /require JDBC schema v1/,
+    );
     assert.equal(
       db
         .prepare('PRAGMA table_info(iceberg_tables)')
@@ -460,7 +463,7 @@ test(
     );
     assert.equal(catalog.upgradeSchema(), true);
     assert.equal(catalog.upgradeSchema(), false);
-    assert.deepEqual(peer.listViews(id.namespace), []);
+    assert.deepEqual(await peer.listViews(id.namespace), []);
     const report = { ...id, name: 'report' };
     await peer.createView(report, {
       schema,
@@ -468,7 +471,7 @@ test(
         { type: 'sql', dialect: 'spark', sql: 'SELECT id FROM events' },
       ],
     });
-    assert.deepEqual(catalog.listViews(id.namespace), [report]);
+    assert.deepEqual(await catalog.listViews(id.namespace), [report]);
     assert.deepEqual(await catalog.listTables(id.namespace), [id]);
     assert.equal(catalog.tableExists({ ...id, name: 'report' }), false);
     assert.equal(catalog.dropTable({ ...id, name: 'report' }), false);

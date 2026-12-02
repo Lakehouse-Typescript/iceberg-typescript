@@ -1,8 +1,9 @@
 
+import { randomUUID } from 'node:crypto';
 import {
-  CommitConflictError,
   metadataCodec,
 } from '../../../table/local/metadata.js';
+import { catalogCommitConflictError, catalogError } from '../../errors.js';
 import { readTableMetadata } from '../../../table/local/metadata-cache.js';
 import type { LocalTransaction } from '../../../table/local/transaction.js';
 import {
@@ -19,13 +20,21 @@ import type {
 
 import type {
   TableIdentifier,
+  TableMetadataCommitResult,
 } from '../../types.js';
 import {
+  assertLocationStrictlyWithinRoot,
+  assertLocationWithinRoot,
+  assertTableLocationEmpty,
+  isSameLocation,
+  locationsOverlap,
   metastoreDirectory,
+  metastoreLocation,
   metastoreObjectLocation,
 } from '../location.js';
 import { isTablePurge, purgeMetastoreTable } from '../purge.js';
-import type { purgeMetadataReferences, TableDropOptions } from '../purge.js';
+import { validateTablePaths } from '../table-paths.js';
+import type { TableDropOptions } from '../purge.js';
 import type { LocalTable } from '../../../table/local-table.js';
 import type { WriteOptions } from '../../../write/control.js';
 import {
@@ -33,68 +42,15 @@ import {
   registeredLocation,
   transaction,
 } from './common.js';
-import type {
-  PostgreSQLQueries,
-  PostgreSQLCreateTableOptions,
-} from './common.js';
+import type { PostgreSQLCreateTableOptions } from './common.js';
 
-import { PostgreSQLCatalogTableTransactions } from './table-transactions.js';
-
-function purgeAliasCandidate(
-  column: 'metadata_location' | 'previous_metadata_location',
-): string {
-  // Cloud aliases preserve the literal object path. Local symlinks and hard
-  // links can have unrelated names, so only restrict their location syntax.
-  return `(
-    ($2::boolean AND (
-      lower(left(${column}, 5)) = 'file:' OR
-      left(${column}, 1) IN ('/', chr(92)) OR
-      substr(${column}, 2, 2) IN (':/', ':' || chr(92))
-    )) OR EXISTS (
-      SELECT 1 FROM unnest($1::text[]) AS candidate(path)
-      WHERE strpos(${column}, candidate.path) > 0
-    )
-  )`;
-}
-
-async function hasSharedPurgeMetadata(
-  client: PostgreSQLQueries,
-  references: ReturnType<typeof purgeMetadataReferences>,
-): Promise<boolean> {
-  const exact = await client.query(
-    'SELECT 1 FROM iceberg_tables WHERE metadata_location = ANY($1) ' +
-      'OR previous_metadata_location = ANY($1) LIMIT 1',
-    [references.locations],
-  );
-  if (exact.rows.length) {
-    return true;
-  }
-  if (!references.checkLocal && !references.remotePaths.length) {
-    return false;
-  }
-
-  await client.query(
-    'DECLARE iceberg_purge_pointers NO SCROLL CURSOR FOR ' +
-      'SELECT metadata_location, previous_metadata_location ' +
-      'FROM iceberg_tables WHERE ' + purgeAliasCandidate('metadata_location') +
-      ' OR ' + purgeAliasCandidate('previous_metadata_location'),
-    [references.remotePaths, references.checkLocal],
-  );
-  for (;;) {
-    const { rows } = await client.query(
-      'FETCH FORWARD 128 FROM iceberg_purge_pointers',
-    );
-    if (references.shares(rows)) {
-      return true;
-    }
-    if (rows.length < 128) {
-      return false;
-    }
-  }
-}
+import {
+  PostgreSQLCatalogDeletedTabulars,
+  hasSharedPurgeMetadata,
+} from './deleted-tabulars.js';
 
 export class PostgreSQLCatalogTables
-  extends PostgreSQLCatalogTableTransactions
+  extends PostgreSQLCatalogDeletedTabulars
 {
 
 
@@ -121,14 +77,21 @@ export class PostgreSQLCatalogTables
     options.signal?.throwIfAborted();
     const key = this.key(id);
     const { location: custom, signal, ...settings } = options;
-    const root = metastoreObjectLocation(
-      this.warehouse, id, this.storage !== undefined, custom,
+    const { namespaceLocation, root } = await this.resolveCreateTableLocation(
+      id, custom,
     );
+    await this.assertTableLocationAvailable(id, root, {
+      ...(custom === undefined && { namespaceLocation }),
+      checkEmpty: custom !== undefined && !(await this.tableOrViewExists(id)),
+      ...(custom !== undefined && { overlapCode: 'INVALID_ARGUMENT' }),
+      ...(signal !== undefined && { signal }),
+    });
     const { openStoredLocalTable, prepareLocalTableMetadata } =
       await import('../../../table/local-table.js');
     const { state, contents } = prepareLocalTableMetadata(
       root, schema, settings,
     );
+    await validateTablePaths(this.io, state, { warehouse: this.warehouse });
     const policy = commitStatusPolicy(state);
     const location = await this.publishMetadata(
       0,
@@ -139,31 +102,45 @@ export class PostgreSQLCatalogTables
         signal?.throwIfAborted();
         await this.insert(key, 'table', location, policy, false, state);
       },
+      key,
     );
-    return openStoredLocalTable(this.store(key), {
+    const table = openStoredLocalTable(this.store(key), {
       location,
       state,
       version: 0,
     });
+    return table;
   }
 
   async prepareTableMetadata(
     id: TableIdentifier,
     schema: Schema,
-    options: PostgreSQLCreateTableOptions = {},
+    options: PostgreSQLCreateTableOptions & { stageCreate?: boolean } = {},
   ): Promise<TableMetadata> {
-    const root = metastoreObjectLocation(
-      this.warehouse, id, this.storage !== undefined, options.location,
+    const { stageCreate, location, ...metadataOptions } = options;
+    const { namespaceLocation, root } = await this.resolveCreateTableLocation(
+      id, location, stageCreate,
     );
+    await this.assertTableLocationAvailable(id, root, {
+      ...(location === undefined && { namespaceLocation }),
+      checkEmpty: location !== undefined && !(await this.tableOrViewExists(id)),
+      ...(location !== undefined && { overlapCode: 'INVALID_ARGUMENT' }),
+    });
     const { prepareLocalTableMetadata } =
       await import('../../../table/local-table.js');
-    return prepareLocalTableMetadata(root, schema, options).state;
+    const state = prepareLocalTableMetadata(root, schema, metadataOptions)
+      .state;
+    await this.validateTablePathsAgainstCatalog(state, this.key(id));
+    return state;
   }
 
   async tableOrViewExists(id: TableIdentifier): Promise<boolean> {
+    const key = this.key(id);
     const { rows } = await this.pool.query(
-      'SELECT 1 FROM iceberg_tables WHERE ' + tableKey,
-      this.key(id),
+      'SELECT 1 FROM iceberg_tables WHERE ' + tableKey + ' UNION ALL ' +
+        'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' + tableKey +
+        ' LIMIT 1',
+      key,
     );
     return rows.length !== 0;
   }
@@ -209,6 +186,38 @@ export class PostgreSQLCatalogTables
     mode: MetastoreTableTransactionMode,
   ): Promise<LocalTable> {
     const key = this.key(id);
+    const namespaceLocation = await this.resolveNamespaceLocation(id);
+    const currentMetadataLocation = await this.pointer(key, 'table');
+    const currentState = currentMetadataLocation
+      ? await readTableMetadata(this.io, currentMetadataLocation)
+      : undefined;
+    let root: string;
+    if (options.location !== undefined) {
+      root = metastoreObjectLocation(
+        this.warehouse, id, this.storage !== undefined, options.location,
+      );
+    } else if (currentState) {
+      root = currentState.location;
+    } else {
+      root = metastoreLocation(namespaceLocation, id.name);
+    }
+    const keepsCurrentLocation = currentState !== undefined &&
+      isSameLocation(root, currentState.location);
+    await this.assertTableLocationAvailable(id, root, {
+      ...(!keepsCurrentLocation && options.location === undefined && {
+        namespaceLocation,
+      }),
+      checkEmpty: options.location !== undefined && !keepsCurrentLocation,
+      ...(options.location !== undefined && {
+        overlapCode: 'INVALID_ARGUMENT',
+      }),
+      ...(currentState !== undefined && {
+        tableUuid: currentState['table-uuid'],
+      }),
+      ...(writeOptions.signal !== undefined && {
+        signal: writeOptions.signal,
+      }),
+    });
     const store = this.store(key);
     const { commitMetastoreReplacement } =
       await import('../transaction.js');
@@ -216,6 +225,7 @@ export class PostgreSQLCatalogTables
       {
         store,
         warehouse: this.warehouse,
+        defaultLocation: metastoreLocation(namespaceLocation, id.name),
         identifier: id,
         name: 'PostgreSQL',
         customStorage: this.storage !== undefined,
@@ -241,6 +251,7 @@ export class PostgreSQLCatalogTables
                 commit.state,
               );
             },
+            key,
           ),
       },
       schema,
@@ -260,7 +271,21 @@ export class PostgreSQLCatalogTables
       this.storage !== undefined,
     );
     const state = await readTableMetadata(this.io, location);
-    metastoreDirectory(state.location, this.storage !== undefined);
+    await validateTablePaths(this.io, state, {
+      warehouse: this.warehouse,
+      metadataLocation: location,
+      includeSnapshotFiles: false,
+    });
+    await this.assertTableLocationAvailable(id, state.location, {
+      overlapCode: 'INVALID_ARGUMENT',
+      checkEmpty: false,
+      ...(state['table-uuid'] !== undefined && {
+        tableUuid: state['table-uuid'],
+      }),
+    });
+    await this.validateTablePathsAgainstCatalog(state, key, {
+      metadataLocation: location,
+    });
     await this.insert(
       key, 'table', location, commitStatusPolicy(state), true, state,
     );
@@ -271,6 +296,144 @@ export class PostgreSQLCatalogTables
       state,
       version: metastoreMetadataVersion(location),
     });
+  }
+
+  private async assertTableLocationAvailable(
+    id: TableIdentifier,
+    location: string,
+    options: {
+      namespaceLocation?: string;
+      checkEmpty?: boolean;
+      overlapCode?: 'CATALOG_ALREADY_EXISTS' | 'INVALID_ARGUMENT';
+      signal?: AbortSignal | undefined;
+      tableUuid?: string;
+    } = {},
+  ): Promise<void> {
+    assertLocationWithinRoot(this.warehouse, location);
+    if (options.namespaceLocation !== undefined) {
+      assertLocationStrictlyWithinRoot(options.namespaceLocation, location);
+    }
+    const entries = await this.listTableLocations({
+      signal: options.signal,
+      overlappingLocation: location,
+    });
+    for (const entry of entries) {
+      if (
+        entry.identifier.name === id.name &&
+        entry.identifier.namespace.length === id.namespace.length &&
+        entry.identifier.namespace.every((part, index) =>
+          part === id.namespace[index]
+        )
+      ) {
+        continue;
+      }
+      if (!entry.location) {
+        if (entry.metadataLocation) {
+          throw catalogError(
+            'INVALID_OPERATION',
+            'Could not verify existing table locations',
+          );
+        }
+        continue;
+      }
+      if (locationsOverlap(location, entry.location)) {
+        throw catalogError(
+          options.overlapCode ?? 'CATALOG_ALREADY_EXISTS',
+          'Table locations must not overlap',
+        );
+      }
+    }
+    const key = this.key(id);
+    await this.assertNoUnverifiedTableLocations(key);
+    const reservations = await this.pool.query(
+      'SELECT catalog_name, table_namespace, table_name, table_location ' +
+        'FROM iceberg_catalog_table_location_reservations WHERE ' +
+        'expires_at_ms > $1',
+      [Date.now()],
+    );
+    for (const row of reservations.rows) {
+      const sameKey = row.catalog_name === key[0] &&
+        row.table_namespace === key[1] && row.table_name === key[2];
+      if (
+        typeof row.table_location !== 'string' ||
+        locationsOverlap(location, row.table_location)
+      ) {
+        throw catalogError(
+          sameKey
+            ? 'CATALOG_ALREADY_EXISTS'
+            : options.overlapCode ?? 'CATALOG_ALREADY_EXISTS',
+          'Table locations must not overlap',
+        );
+      }
+    }
+    if (options.checkEmpty) {
+      await assertTableLocationEmpty(this.io, location, options.signal);
+    }
+  }
+
+  private async resolveNamespaceLocation(
+    id: TableIdentifier,
+  ): Promise<string> {
+    const properties = await this.namespacePropertiesForTable(id.namespace);
+    const location = properties.location ?? metastoreLocation(
+      this.warehouse, ...id.namespace,
+    );
+    const resolved = metastoreDirectory(location, this.storage !== undefined);
+    assertLocationWithinRoot(this.warehouse, resolved);
+    return resolved;
+  }
+
+  private async resolveCreateTableLocation(
+    id: TableIdentifier,
+    custom?: string | URL,
+    stageCreate = false,
+  ): Promise<{ namespaceLocation: string; root: string }> {
+    const namespaceLocation = await this.resolveNamespaceLocation(id);
+    if (stageCreate && custom !== undefined) {
+      throw catalogError(
+        'INVALID_ARGUMENT',
+        'Staged table creation uses the catalog-managed table location',
+      );
+    }
+    let root: string;
+    if (stageCreate) {
+      root = metastoreLocation(
+        namespaceLocation, `__stage_${randomUUID()}`,
+      );
+    } else if (custom === undefined) {
+      root = metastoreLocation(namespaceLocation, id.name);
+    } else {
+      root = metastoreObjectLocation(
+        this.warehouse, id, this.storage !== undefined, custom,
+      );
+    }
+    return {
+      namespaceLocation,
+      root,
+    };
+  }
+
+  async unregisterTable(
+    id: TableIdentifier,
+  ): Promise<TableMetadataCommitResult> {
+    const key = this.key(id);
+    const result = await this.readMetadata(key, 'table', readTableMetadata);
+    await transaction(this.pool, async (client) => {
+      const { rowCount } = await client.query(
+        'DELETE FROM iceberg_tables WHERE ' +
+          tableKey +
+          ' AND metadata_location = $4' +
+          this.objectFilter('table'),
+        [...key, result.metadataLocation],
+      );
+      if (rowCount !== 1) {
+        throw catalogCommitConflictError(
+          'Table metadata changed before unregister',
+        );
+      }
+      await this.deleteTableLocation(client, key);
+    });
+    return result;
   }
 
   renameTable(from: TableIdentifier, to: TableIdentifier): Promise<void> {
@@ -289,6 +452,7 @@ export class PostgreSQLCatalogTables
     if (!location) {
       return false;
     }
+    const reservedLocations = await this.otherTableLocations(key);
     return purgeMetastoreTable(this.io, location, options, (references) =>
       transaction(this.pool, async (client) => {
         const { rowCount } = await client.query(
@@ -299,13 +463,22 @@ export class PostgreSQLCatalogTables
           [...key, location],
         );
         if (!rowCount) {
-          throw new CommitConflictError('Table metadata changed before purge');
+          throw catalogCommitConflictError(
+            'Table metadata changed before purge',
+          );
         }
-        await this.deleteTableLocation(client, key);
         return references
           ? hasSharedPurgeMetadata(client, references())
           : false;
       }),
+      this.warehouse,
+      (filesRemoved) => filesRemoved
+        ? transaction(this.pool, (client) =>
+          this.deleteTableLocation(client, key)
+        )
+        : undefined,
+      reservedLocations,
     );
   }
 }
+

@@ -1,4 +1,4 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 
 import { fileURLToPath } from 'node:url';
 import {
@@ -43,8 +43,14 @@ import type {
   SQLiteViewResponse,
   SQLiteViewCommitOptions,
 } from './common.js';
-import { SQLiteCatalogTables } from './tables.js';
+import { SQLiteCatalogTaskQueue } from './task-queue.js';
 import { initializeSQLiteCatalogSchema } from './catalog-schema.js';
+import {
+  createSQLiteCatalogChangeEventAttributionTrigger,
+  createSQLiteCatalogChangeEventTriggers,
+} from './catalog-change-events-schema.js';
+import { currentCatalogChangeEventContext } from
+  '../catalog-change-event-context.js';
 import { createCleanupTable } from '../retention.js';
 
 export { SQLiteTransactionUnknownError } from './common.js';
@@ -56,14 +62,14 @@ export type {
   SQLiteTransaction,
 } from './common.js';
 
-export class SQLiteCatalog extends SQLiteCatalogTables {
+export class SQLiteCatalog extends SQLiteCatalogTaskQueue {
   static async open(
     database: string | URL,
     options: SQLiteCatalogOptions,
   ): Promise<SQLiteCatalog> {
     const name = options.name ?? 'iceberg';
     if (typeof name !== 'string' || !name || name.includes('\0')) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'Invalid SQLite catalog name',
       );
@@ -74,7 +80,7 @@ export class SQLiteCatalog extends SQLiteCatalogTables {
     );
     const timeout = options.busyTimeoutMs ?? 5000;
     if (!Number.isInteger(timeout) || timeout < 0 || timeout > 0x7fffffff) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'Invalid SQLite catalog busy timeout',
       );
@@ -84,6 +90,14 @@ export class SQLiteCatalog extends SQLiteCatalogTables {
       database instanceof URL ? fileURLToPath(database) : database;
     const db = new DatabaseSync(filename);
     try {
+      db.function('iceberg_catalog_change_principal_id', () =>
+        currentCatalogChangeEventContext()?.principal.id ?? null);
+      db.function('iceberg_catalog_change_request_id', () =>
+        currentCatalogChangeEventContext()?.request.id ?? null);
+      db.function('iceberg_catalog_change_request_method', () =>
+        currentCatalogChangeEventContext()?.request.method ?? null);
+      db.function('iceberg_catalog_change_request_path', () =>
+        currentCatalogChangeEventContext()?.request.path ?? null);
       db.exec('PRAGMA busy_timeout = ' + timeout);
       const catalog = new SQLiteCatalog(
         db,
@@ -103,6 +117,7 @@ export class SQLiteCatalog extends SQLiteCatalogTables {
           () => catalog.hasRecordType(),
         ),
       );
+      createSQLiteCatalogChangeEventAttributionTrigger(db);
       if (options.remoteMetadataCleanup === 'managed') {
         catalog.withTransaction(() => db.exec(createCleanupTable));
       }
@@ -111,6 +126,19 @@ export class SQLiteCatalog extends SQLiteCatalogTables {
       db.close();
       throw error;
     }
+  }
+
+  override upgradeSchema(): boolean {
+    return this.withTransaction(() => {
+      if (this.hasRecordType()) {
+        return false;
+      }
+      this.db.exec(
+        'ALTER TABLE iceberg_tables ADD COLUMN iceberg_type VARCHAR(5)',
+      );
+      createSQLiteCatalogChangeEventTriggers(this.db, true);
+      return true;
+    });
   }
 
   renameView(from: TableIdentifier, to: TableIdentifier): void {
@@ -134,7 +162,7 @@ export class SQLiteCatalog extends SQLiteCatalogTables {
       expectedUuid !== undefined &&
       expectedUuid.toLowerCase() !== view.metadata['view-uuid'].toLowerCase()
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'COMMIT_BASE_REPLACED',
         'View UUID changed while refreshing metadata',
       );

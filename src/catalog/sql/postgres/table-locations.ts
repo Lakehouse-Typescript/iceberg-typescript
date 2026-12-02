@@ -193,6 +193,7 @@ export class PostgreSQLCatalogTableLocations
             this.key(table.identifier),
             table.metadataLocation,
             table.location,
+            true,
           );
         }
       }

@@ -181,31 +181,32 @@ test(
 );
 
 test(
-  'retains a staged data file referenced by another table after source expiration',
+  'rejects a snapshot that points into another table before publishing',
   async (t) => {
     const { writer, reader } = await setup(t);
     const source = ids[1];
     const target = ids[2];
     let dataPath;
-    await writer.transaction([source, target], async (tx) => {
-      await tx.table(source).append([{ id: 71n }], { format: 'avro' });
-      const [task] = await tx.table(source).planFiles();
-      dataPath = task.file.path;
-      const descriptor = await tx
-        .table(target)
-        .describeDataFile(fileURLToPath(dataPath));
-      await tx.table(target).appendFiles([descriptor]);
-      await tx.table(source).removeFiles([dataPath]);
-      await tx.table(source).expireSnapshots({
-        olderThan: Date.now() + 60_000,
-        retainLast: 1,
-        cleanupLevel: 'all',
-      });
-    });
-    const finishedSource = await reader.loadTable(source);
-    assert.equal(finishedSource.metadata.snapshots.length, 1);
-    assert.deepEqual(await readRows(finishedSource), []);
-    assert.deepEqual(await readRows(await reader.loadTable(target)), [71n]);
-    assert.ok((await stat(fileURLToPath(dataPath))).isFile());
+    await assert.rejects(
+      writer.transaction([source, target], async (tx) => {
+        await tx.table(source).append([{ id: 71n }], { format: 'avro' });
+        const [task] = await tx.table(source).planFiles();
+        dataPath = task.file.path;
+        const descriptor = await tx
+          .table(target)
+          .describeDataFile(fileURLToPath(dataPath));
+        await tx.table(target).appendFiles([descriptor]);
+        await tx.table(source).removeFiles([dataPath]);
+        await tx.table(source).expireSnapshots({
+          olderThan: Date.now() + 60_000,
+          retainLast: 1,
+          cleanupLevel: 'all',
+        });
+      }),
+      { icebergCode: 'INVALID_METADATA' },
+    );
+    assert.deepEqual(await readRows(await reader.loadTable(source)), []);
+    assert.deepEqual(await readRows(await reader.loadTable(target)), []);
+    await assert.rejects(stat(fileURLToPath(dataPath)), { code: 'ENOENT' });
   },
 );

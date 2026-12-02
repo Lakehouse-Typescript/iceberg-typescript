@@ -1,5 +1,5 @@
+import { catalogCommitConflictError } from '../errors.js';
 import {
-  CommitConflictError,
   metadataCleanupEnabled,
 } from '../../table/local/metadata.js';
 import { localTableCommit, metadataHistory } from '../../table/setup.js';
@@ -20,11 +20,13 @@ export async function commitTableMetadata(
   options.signal?.throwIfAborted();
   const current = await store.load();
   if (current.location !== expectedMetadataLocation) {
-    throw new CommitConflictError('Table metadata changed before publication');
+    throw catalogCommitConflictError(
+      'Table metadata changed before publication',
+    );
   }
   const currentUuid = current.state['table-uuid'];
   if (currentUuid !== undefined && currentUuid !== proposed['table-uuid']) {
-    throw new CommitConflictError(
+    throw catalogCommitConflictError(
       'Table UUID changed before publication',
       'COMMIT_BASE_REPLACED',
     );

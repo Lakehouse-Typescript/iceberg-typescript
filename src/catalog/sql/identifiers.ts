@@ -1,6 +1,6 @@
 import type { Namespace, TableIdentifier } from '../types.js';
-import { IcebergError } from '../../errors.js';
-import { functionRelation } from './function.js';
+import { catalogError } from '../errors.js';
+import { catalogFunctionRelation } from './constants.js';
 
 type Backend = 'SQLite' | 'PostgreSQL';
 
@@ -11,7 +11,7 @@ export type CatalogObjectKey = [
 export type CatalogObjectKind = 'table' | 'view' | 'function';
 
 export function objectRelation(kind: CatalogObjectKind): string {
-  return kind === 'function' ? functionRelation : 'iceberg_tables';
+  return kind === 'function' ? catalogFunctionRelation : 'iceberg_tables';
 }
 
 export function metastoreIdentifiers(backend: Backend) {
@@ -23,7 +23,7 @@ export function metastoreIdentifiers(backend: Backend) {
       value === '..' ||
       /[/\\\0]/.test(value)
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         `Invalid ${backend} catalog identifier component`,
       );
@@ -35,7 +35,7 @@ export function metastoreIdentifiers(backend: Backend) {
     return namespace
       .map((part) => {
         if (component(part).includes('.')) {
-          throw new IcebergError(
+          throw catalogError(
             'INVALID_ARGUMENT',
             `${backend} catalog namespace components cannot contain dots`,
           );
@@ -59,7 +59,7 @@ export function metastoreNamespaceProperties(
   const entries = Object.entries(input);
   for (const [key, value] of entries) {
     if (key === 'exists' || typeof value !== 'string') {
-      throw new IcebergError('INVALID_ARGUMENT', `Invalid ${label} ${key}`);
+      throw catalogError('INVALID_ARGUMENT', `Invalid ${label} ${key}`);
     }
   }
   return entries;

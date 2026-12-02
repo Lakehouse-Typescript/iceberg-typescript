@@ -4,17 +4,50 @@ export interface TableIdentifier {
   name: string;
 }
 
+/** Options for a catalog listing. */
+export interface CatalogListOptions {
+  /** Maximum number of results to return. Zero returns no results. */
+  limit?: number | undefined;
+  /** Maximum results per page. SQL iterators default to 100. */
+  pageSize?: number | undefined;
+  signal?: AbortSignal | undefined;
+}
+
+export type CatalogTabularType = 'table' | 'view';
+
+export interface DeletedCatalogTabular {
+  id: string;
+  type: CatalogTabularType;
+  identifier: TableIdentifier;
+  deletedAt: number;
+  expiresAt: number;
+}
+
+export interface DeletedCatalogTabularPage {
+  values: readonly DeletedCatalogTabular[];
+  nextPageToken: string | null;
+}
+
+export interface DeletedCatalogTabularPurgeResult {
+  purged: number;
+  failed: number;
+}
+
 export interface CatalogTableLocation {
   readonly identifier: TableIdentifier;
   readonly metadataLocation: string | undefined;
   readonly location: string | undefined;
 }
 
-export interface ListTablesOptions {
-  signal?: AbortSignal | undefined;
+export interface CatalogNamespaceLocation {
+  readonly namespace: Namespace;
+  readonly location: string | undefined;
 }
 
-export interface ListTableLocationsOptions extends ListTablesOptions {
+export type ListTablesOptions = CatalogListOptions;
+
+export interface ListTableLocationsOptions {
+  signal?: AbortSignal | undefined;
   overlappingLocation?: string | undefined;
 }
 

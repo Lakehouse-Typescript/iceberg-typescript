@@ -5,8 +5,9 @@ import type {
 import type { LongLike } from '../../metadata/index.js';
 import type { TableIdentifier } from '../types.js';
 import { metastoreObjectLocation } from './location.js';
+import { catalogFunctionRelation } from './constants.js';
 
-export const functionRelation = 'iceberg_functions';
+export const functionRelation = catalogFunctionRelation;
 
 export const initializeFunctionRelation =
   'CREATE TABLE IF NOT EXISTS ' +

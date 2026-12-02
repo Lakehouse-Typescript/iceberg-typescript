@@ -1,4 +1,4 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import {
   replaceFunctionDefinition,
   rollbackFunctionDefinition,
@@ -64,7 +64,7 @@ export class PostgreSQLCatalogObjects extends PostgreSQLCatalogTables {
       expectedUuid !== undefined &&
       expectedUuid.toLowerCase() !== view.metadata['view-uuid'].toLowerCase()
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'COMMIT_BASE_REPLACED',
         'View UUID changed while refreshing metadata',
       );

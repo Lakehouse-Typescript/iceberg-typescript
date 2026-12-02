@@ -187,7 +187,9 @@ export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {
       for (const table of toIndex) {
         const key = this.objectKey(table.identifier);
         if (this.readPointer(key, 'table') === table.metadataLocation) {
-          this.writeTableLocation(key, table.metadataLocation, table.location);
+          this.writeTableLocation(
+            key, table.metadataLocation, table.location, true,
+          );
         }
       }
     });

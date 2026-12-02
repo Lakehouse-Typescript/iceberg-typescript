@@ -1,4 +1,4 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import { randomUUID } from 'node:crypto';
 import {
   prepareViewCreation,
@@ -19,7 +19,7 @@ export function retainMetastoreViewVersions(
   const property = metadata.properties?.['version.history.num-entries'] ?? '10';
   const limit = Number(property);
   if (!/^\+?\d+$/.test(property) || limit < 1 || limit > 0x7fffffff) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       'version.history.num-entries must be a positive integer',
     );
@@ -70,7 +70,7 @@ function activateVersion(
       (dialect) => !updated.has(dialect),
     );
     if (missing.length) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_OPERATION',
         'Cannot replace view due to loss of SQL dialects: ' +
           missing.join(', '),

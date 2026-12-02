@@ -1,6 +1,5 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogCommitConflictError } from '../../errors.js';
 import {
-  CommitConflictError,
   metadataCodec,
 } from '../../../table/local/metadata.js';
 import { readTableMetadata } from '../../../table/local/metadata-cache.js';
@@ -13,220 +12,34 @@ import {
 import { canCleanRemoteMetadata } from '../retention.js';
 import type {
   TableIdentifier,
+  TableMetadataCommitResult,
 } from '../../types.js';
-import type {
-  MetastoreTableTransactionMode,
-  TransactionPointer,
-  TransactionPointerUpdate,
-  TransactionTable,
-} from '../transaction.js';
-import type { MetastoreTableMetadataChange } from '../types.js';
+import type { MetastoreTableTransactionMode } from '../transaction.js';
 import {
   isRemoteMetastorePath,
-  metastoreDirectory,
+  assertLocationWithinRoot,
+  isSameLocation,
+  metastoreLocation,
   metastoreObjectLocation,
 } from '../location.js';
 import { isTablePurge, purgeMetastoreTable } from '../purge.js';
+import { validateTablePaths } from '../table-paths.js';
 import type {
   TableDropOptions,
   TablePurgeOptions,
 } from '../purge.js';
 import type { LocalTable } from '../../../table/local-table.js';
 import type { WriteOptions } from '../../../write/control.js';
-import {
-  SQLiteTransactionUnknownError,
-  sqliteBusy,
-  missingFile,
-} from './common.js';
-import type { SQLiteCreateTableOptions, SQLiteTransaction } from './common.js';
-import { SQLiteCatalogTableLocations } from './table-locations.js';
+import type { SQLiteCreateTableOptions } from './common.js';
+import { SQLiteCatalogTransactions } from './transactions.js';
 
-export class SQLiteCatalogTables extends SQLiteCatalogTableLocations {
-
-
-
+export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
   loadTable(
     id: TableIdentifier,
     options: Pick<WriteOptions, 'signal'> = {},
   ): Promise<LocalTable> {
     const store = this.store(this.objectKey(id));
     return loadMetastoreTable(store, options.signal);
-  }
-
-  private async loadTransactionTables(tables: readonly TransactionTable[]) {
-    const { openStoredLocalTable } =
-      await import('../../../table/local-table.js');
-    for (;;) {
-      const targets = this.withTransaction(
-        () =>
-          tables.map(({ key, store }) => {
-            const location = this.readPointer(key, 'table');
-            if (!location) {
-              throw new IcebergError(
-                'CATALOG_NOT_FOUND',
-                'No such SQLite catalog table ' + key.slice(1).join('.'),
-              );
-            }
-            return { key, store, location };
-          }),
-        false,
-      );
-      try {
-        return await Promise.all(
-          targets.map(async ({ key, store, location }) => ({
-            key,
-            store,
-            table: await openStoredLocalTable(store, {
-              state: await readTableMetadata(this.io, location),
-              location,
-              version: metadataVersion(location),
-            }),
-          })),
-        );
-      } catch (error) {
-        if (
-          !missingFile(error) ||
-          !targets.some(
-            ({ key, location }) => this.readPointer(key, 'table') !== location,
-          )
-        ) {
-          throw error;
-        }
-      }
-    }
-  }
-
-  private commitTransactionPointers(
-    expected: readonly TransactionPointer[],
-    updates: readonly TransactionPointerUpdate[],
-  ): void {
-    let committing = false;
-    try {
-      this.withTransaction(() => {
-        for (const { key, location } of expected) {
-          if (this.readPointer(key, 'table') !== location) {
-            throw new CommitConflictError(
-              'Table metadata changed during the SQLite transaction: ' +
-                key.slice(1).join('.'),
-            );
-          }
-        }
-        const managed = this.managesMetadataCleanup;
-        for (const {
-          key, expected, location, change, tableLocation, metadata,
-        } of updates) {
-          if (managed) {
-            this.assertCleanupReferences(
-              [location, ...(expected === undefined ? [] : [expected])],
-              change?.after ?? metadata,
-            );
-          }
-          if (expected === undefined) {
-            this.insertObject(
-              key,
-              'table',
-              location,
-              false,
-              false,
-              change?.after.location ?? tableLocation,
-            );
-          } else {
-            if (!change) {
-              throw new IcebergError(
-                'INTERNAL_ERROR',
-                'Missing metadata history for an existing table update',
-              );
-            }
-            this.swapPointer(
-              key,
-              'table',
-              expected,
-              location,
-              change.after.location,
-            );
-          }
-        }
-        if (managed) {
-          const history = updates.flatMap(({ change }) =>
-            change ? [change] : [],
-          );
-          if (history.length) {
-            this.enqueueMetadataCleanup(history);
-          }
-        }
-        committing = true;
-      });
-    } catch (error) {
-      if (sqliteBusy(error)) {
-        throw new CommitConflictError(
-          'SQLite catalog was busy during metadata publication',
-        );
-      }
-      if (!committing) {
-        throw error;
-      }
-      throw new SQLiteTransactionUnknownError(
-        updates.map((item) => item.location),
-        error,
-      );
-    }
-  }
-
-  async transaction(
-    ids: readonly TableIdentifier[],
-    work: (transaction: SQLiteTransaction) => void | Promise<void>,
-    options: WriteOptions = {},
-  ): Promise<LocalTable[]> {
-    const { commitMetastoreTransaction } =
-      await import('../transaction.js');
-    return commitMetastoreTransaction(ids, work, options, {
-      name: 'SQLite',
-      io: this.io,
-      key: (id) => this.objectKey(id),
-      store: (key) => this.store(key),
-      exists: (key) => this.readPointer(key, 'table') !== undefined,
-      load: (tables) => this.loadTransactionTables(tables),
-      stage: (version, contents, codec, state) =>
-        this.stageMetadata(version, contents, codec, state),
-      publish: async (expected, updates) => {
-        if (this.storageTransaction) {
-          await this.storageTransaction.catch(() => {});
-        }
-        this.commitTransactionPointers(expected, updates);
-      },
-      isUnknownOutcome: (error) =>
-        error instanceof SQLiteTransactionUnknownError,
-      cleanupHistory: (changes, retained) =>
-        this.cleanupMetadataHistory(changes, retained),
-    });
-  }
-
-  async commitTableMetadataTransaction(
-    changes: readonly MetastoreTableMetadataChange[],
-    options: Pick<WriteOptions, 'signal'> = {},
-  ): Promise<void> {
-    const { commitMetastoreMetadataTransaction } =
-      await import('../metadata-transaction.js');
-    return commitMetastoreMetadataTransaction(changes, options, {
-      name: 'SQLite',
-      io: this.io,
-      key: (id) => this.objectKey(id),
-      store: (key) => this.store(key),
-      exists: (key) => this.readPointer(key, 'table') !== undefined,
-      load: (tables) => this.loadTransactionTables(tables),
-      stage: (version, contents, codec, state) =>
-        this.stageMetadata(version, contents, codec, state),
-      publish: async (expected, updates) => {
-        if (this.storageTransaction) {
-          await this.storageTransaction.catch(() => {});
-        }
-        this.commitTransactionPointers(expected, updates);
-      },
-      isUnknownOutcome: (error) =>
-        error instanceof SQLiteTransactionUnknownError,
-      cleanupHistory: (history, retained) =>
-        this.cleanupMetadataHistory(history, retained),
-    });
   }
 
   async createTable(
@@ -238,9 +51,15 @@ export class SQLiteCatalogTables extends SQLiteCatalogTableLocations {
     const key = this.objectKey(id);
     const store = this.store(key);
     const { location: custom, signal, ...metadataOptions } = options;
-    const root = metastoreObjectLocation(
-      this.warehouse, id, this.storage !== undefined, custom,
+    const { namespaceLocation, root } = await this.resolveCreateTableLocation(
+      id, custom,
     );
+    await this.assertTableLocationAvailable(id, root, {
+      ...(custom === undefined && { namespaceLocation }),
+      checkEmpty: custom !== undefined && !this.tableOrViewExists(id),
+      ...(custom !== undefined && { overlapCode: 'INVALID_ARGUMENT' }),
+      ...(signal !== undefined && { signal }),
+    });
     const { openStoredLocalTable, prepareLocalTableMetadata } =
       await import('../../../table/local-table.js');
     const { state, contents } = prepareLocalTableMetadata(
@@ -248,6 +67,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTableLocations {
       schema,
       metadataOptions,
     );
+    await this.validateTablePathsAgainstCatalog(state, key);
     const location = await this.publishMetadata(
       0,
       contents,
@@ -256,6 +76,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTableLocations {
       (path) =>
         this.insertObject(key, 'table', path, false, true, state.location),
       signal && (async () => signal.throwIfAborted()),
+      key,
     );
     return openStoredLocalTable(store, { location, state, version: 0 });
   }
@@ -263,21 +84,34 @@ export class SQLiteCatalogTables extends SQLiteCatalogTableLocations {
   async prepareTableMetadata(
     id: TableIdentifier,
     schema: Schema,
-    options: SQLiteCreateTableOptions = {},
+    options: SQLiteCreateTableOptions & { stageCreate?: boolean } = {},
   ): Promise<TableMetadata> {
-    const root = metastoreObjectLocation(
-      this.warehouse, id, this.storage !== undefined, options.location,
+    const { stageCreate, location, ...metadataOptions } = options;
+    const { namespaceLocation, root } = await this.resolveCreateTableLocation(
+      id, location, stageCreate,
     );
+    await this.assertTableLocationAvailable(id, root, {
+      ...(location === undefined && { namespaceLocation }),
+      checkEmpty: location !== undefined && !this.tableOrViewExists(id),
+      ...(location !== undefined && { overlapCode: 'INVALID_ARGUMENT' }),
+    });
     const { prepareLocalTableMetadata } =
       await import('../../../table/local-table.js');
-    return prepareLocalTableMetadata(root, schema, options).state;
+    const state = prepareLocalTableMetadata(root, schema, metadataOptions)
+      .state;
+    await this.validateTablePathsAgainstCatalog(state, this.objectKey(id));
+    return state;
   }
 
   tableOrViewExists(id: TableIdentifier): boolean {
+    const key = this.objectKey(id);
     return this.db.prepare(
       'SELECT 1 FROM iceberg_tables WHERE catalog_name = ? AND ' +
-        'table_namespace = ? AND table_name = ?',
-    ).get(...this.objectKey(id)) !== undefined;
+        'table_namespace = ? AND table_name = ? UNION ALL ' +
+        'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
+        'catalog_name = ? AND table_namespace = ? AND table_name = ? ' +
+        'LIMIT 1',
+    ).get(...key, ...key) !== undefined;
   }
 
   createTransaction(
@@ -321,6 +155,35 @@ export class SQLiteCatalogTables extends SQLiteCatalogTableLocations {
     mode: MetastoreTableTransactionMode,
   ): Promise<LocalTable> {
     const key = this.objectKey(id);
+    const namespaceLocation = await this.resolveNamespaceLocation(id);
+    const currentMetadataLocation = this.readPointer(key, 'table');
+    const currentState = currentMetadataLocation
+      ? await readTableMetadata(this.io, currentMetadataLocation)
+      : undefined;
+    let root: string;
+    if (options.location !== undefined) {
+      root = metastoreObjectLocation(
+        this.warehouse, id, this.storage !== undefined, options.location,
+      );
+    } else if (currentState) {
+      root = currentState.location;
+    } else {
+      root = metastoreLocation(namespaceLocation, id.name);
+    }
+    const keepsCurrentLocation = currentState !== undefined &&
+      isSameLocation(root, currentState.location);
+    await this.assertTableLocationAvailable(id, root, {
+      ...(!keepsCurrentLocation && options.location === undefined && {
+        namespaceLocation,
+      }),
+      checkEmpty: options.location !== undefined && !keepsCurrentLocation,
+      ...(options.location !== undefined && {
+        overlapCode: 'INVALID_ARGUMENT',
+      }),
+      ...(writeOptions.signal !== undefined && {
+        signal: writeOptions.signal,
+      }),
+    });
     const store = this.store(key);
     const { commitMetastoreReplacement } =
       await import('../transaction.js');
@@ -328,6 +191,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTableLocations {
       {
         store,
         warehouse: this.warehouse,
+        defaultLocation: metastoreLocation(namespaceLocation, id.name),
         identifier: id,
         name: 'SQLite',
         customStorage: this.storage !== undefined,
@@ -352,6 +216,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTableLocations {
                 commit.state.location,
               ),
             beforeCommit,
+            key,
           ),
       },
       schema,
@@ -367,13 +232,25 @@ export class SQLiteCatalogTables extends SQLiteCatalogTableLocations {
   ): Promise<LocalTable> {
     const key = this.objectKey(id);
     const store = this.store(key);
-    const location =
-      metadataLocation instanceof URL
-        ? metadataLocation.href
-        : metadataLocation;
+    const location = metadataLocation instanceof URL
+      ? metadataLocation.href : metadataLocation;
     const read = async () => {
       const state = await readTableMetadata(this.io, location);
-      metastoreDirectory(state.location, this.storage !== undefined);
+      assertLocationWithinRoot(
+        this.warehouse, state.location, 'INVALID_METADATA',
+      );
+      await validateTablePaths(this.io, state, {
+        warehouse: this.warehouse,
+        metadataLocation: location,
+        includeSnapshotFiles: false,
+      });
+      await this.assertTableLocationAvailable(id, state.location, {
+        overlapCode: 'INVALID_ARGUMENT',
+        checkEmpty: false,
+      });
+      await this.validateTablePathsAgainstCatalog(state, key, {
+        metadataLocation: location,
+      });
       return state;
     };
     let state: Awaited<ReturnType<typeof read>>;
@@ -414,6 +291,30 @@ export class SQLiteCatalogTables extends SQLiteCatalogTableLocations {
     });
   }
 
+  async unregisterTable(
+    id: TableIdentifier,
+  ): Promise<TableMetadataCommitResult> {
+    const key = this.objectKey(id);
+    const result = await this.readMetadata(key, 'table', readTableMetadata);
+    this.withTransaction(() => {
+      const changed = this.db
+        .prepare(
+          'DELETE FROM iceberg_tables WHERE catalog_name = ? AND ' +
+            'table_namespace = ? AND table_name = ?' +
+            ' AND metadata_location = ?' +
+            this.objectFilter('table'),
+        )
+        .run(...key, result.metadataLocation).changes;
+      if (changed !== 1) {
+        throw catalogCommitConflictError(
+          'Table metadata changed before unregister',
+        );
+      }
+      this.deleteTableLocation(key);
+    });
+    return result;
+  }
+
   renameTable(from: TableIdentifier, to: TableIdentifier): void {
     this.renameObject(from, to, 'table');
   }
@@ -448,6 +349,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTableLocations {
     if (!location) {
       return false;
     }
+    const reservedLocations = await this.otherTableLocations(key);
     return purgeMetastoreTable(this.io, location, options, (references) =>
       this.withTransaction(() => {
         const changed = this.db
@@ -459,9 +361,10 @@ export class SQLiteCatalogTables extends SQLiteCatalogTableLocations {
           )
           .run(...key, location).changes;
         if (!changed) {
-          throw new CommitConflictError('Table metadata changed before purge');
+          throw catalogCommitConflictError(
+            'Table metadata changed before purge',
+          );
         }
-        this.deleteTableLocation(key);
         if (!references) {
           return false;
         }
@@ -474,6 +377,13 @@ export class SQLiteCatalogTables extends SQLiteCatalogTableLocations {
           .all();
         return metadata.shares(pointers);
       }),
+      this.warehouse,
+      (filesRemoved) => {
+        if (filesRemoved) {
+          this.withTransaction(() => this.deleteTableLocation(key));
+        }
+      },
+      reservedLocations,
     );
   }
 }

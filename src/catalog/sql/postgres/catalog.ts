@@ -1,7 +1,7 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import { metastoreDirectory } from '../location.js';
 import type { PostgreSQLCatalogOptions, PostgreSQLPool } from './common.js';
-import { PostgreSQLCatalogObjects } from './catalog-objects.js';
+import { PostgreSQLCatalogTaskQueue } from './task-queue.js';
 import { initializePostgreSQLCatalogSchema } from './catalog-schema.js';
 
 export { PostgreSQLTransactionUnknownError } from './common.js';
@@ -15,14 +15,14 @@ export type {
   PostgreSQLTransaction,
 } from './common.js';
 
-export class PostgreSQLCatalog extends PostgreSQLCatalogObjects {
+export class PostgreSQLCatalog extends PostgreSQLCatalogTaskQueue {
   static async open(
     pool: PostgreSQLPool,
     options: PostgreSQLCatalogOptions,
   ): Promise<PostgreSQLCatalog> {
     const name = options.name ?? 'iceberg';
     if (typeof name !== 'string' || !name.trim() || name.includes('\0')) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'Invalid PostgreSQL catalog name',
       );
@@ -45,6 +45,8 @@ export class PostgreSQLCatalog extends PostgreSQLCatalogObjects {
       options.fileIO,
     );
     catalog.managesMetadataCleanup = schema.managesMetadataCleanup;
+    catalog.automaticallyDrainsMetadataCleanup =
+      schema.automaticallyDrainsMetadataCleanup;
     return catalog;
   }
 }

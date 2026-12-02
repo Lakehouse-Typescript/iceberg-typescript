@@ -1,8 +1,5 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogCommitConflictError, catalogError } from '../../errors.js';
 import type { StatementSync } from 'node:sqlite';
-import {
-  CommitConflictError,
-} from '../../../table/local/metadata.js';
 
 import { isRecord } from '../../../metadata/index.js';
 import {
@@ -20,7 +17,11 @@ import type {
 } from '../retention.js';
 import type { FileIO } from '../../../io/file-io.js';
 
-import { tableLocationPrefixHashes } from '../location.js';
+import {
+  assertLocationWithinRoot,
+  locationsOverlap,
+  tableLocationPrefixHashes,
+} from '../location.js';
 
 
 import type {
@@ -49,7 +50,7 @@ export class SQLiteCatalogPointers extends SQLiteCatalogNamespaces {
     options: MetadataCleanupOptions = {},
   ): Promise<MetadataCleanupResult> {
     if (!this.managesMetadataCleanup) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_OPERATION', 'Managed remote metadata cleanup is disabled',
       );
     }
@@ -103,7 +104,7 @@ export class SQLiteCatalogPointers extends SQLiteCatalogNamespaces {
       return;
     }
     if (typeof row.metadata_location !== 'string' || !row.metadata_location) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_METADATA',
         'Invalid SQLite catalog metadata pointer',
       );
@@ -176,7 +177,7 @@ export class SQLiteCatalogPointers extends SQLiteCatalogNamespaces {
         : this.db.prepare(sql + this.objectFilter(kind));
     const changed = update.run(location, expected, ...key, expected).changes;
     if (!changed) {
-      throw new CommitConflictError();
+      throw catalogCommitConflictError();
     }
     if (kind === 'table' && tableLocation !== undefined) {
       this.writeTableLocation(key, location, tableLocation);
@@ -187,7 +188,51 @@ export class SQLiteCatalogPointers extends SQLiteCatalogNamespaces {
     key: CatalogObjectKey,
     metadataLocation: string,
     tableLocation: string,
+    allowDirty = false,
+    requireReservation = false,
+    isNewTable = false,
   ): void {
+    assertLocationWithinRoot(this.warehouse, tableLocation);
+    assertLocationWithinRoot(
+      this.warehouse, metadataLocation, 'INVALID_METADATA',
+    );
+    const hasReservation = this.checkTableLocationReservations(
+      key, tableLocation, requireReservation, isNewTable,
+    );
+    if (!allowDirty) {
+      const typedFilter = this.hasRecordType()
+        ? " AND (t.iceberg_type = 'TABLE' OR t.iceberg_type IS NULL)"
+        : '';
+      const dirty = this.db.prepare(
+        'SELECT 1 FROM iceberg_catalog_table_location_dirty AS dirty ' +
+          'JOIN iceberg_tables AS t ON t.catalog_name = dirty.catalog_name ' +
+          'AND t.table_namespace = dirty.table_namespace AND ' +
+          't.table_name = dirty.table_name WHERE NOT (' +
+          'dirty.catalog_name = ? AND dirty.table_namespace = ? AND ' +
+          'dirty.table_name = ?)' + typedFilter + ' LIMIT 1',
+      ).get(...key);
+      if (dirty) {
+        throw catalogError(
+          'INVALID_OPERATION',
+          'Could not verify existing table locations',
+        );
+      }
+    }
+    const existing = this.db.prepare(
+      'SELECT table_location FROM iceberg_catalog_table_locations WHERE ' +
+        'NOT (catalog_name = ? AND table_namespace = ? AND table_name = ?)',
+    ).all(...key);
+    for (const row of existing) {
+      if (
+        typeof row.table_location !== 'string' ||
+        locationsOverlap(tableLocation, row.table_location)
+      ) {
+        throw catalogError(
+          'CATALOG_ALREADY_EXISTS',
+          'Table locations must not overlap',
+        );
+      }
+    }
     const current = this.db.prepare(
       'SELECT table_location FROM iceberg_catalog_table_locations WHERE ' +
         'catalog_name = ? AND table_namespace = ? AND table_name = ?',
@@ -224,6 +269,56 @@ export class SQLiteCatalogPointers extends SQLiteCatalogNamespaces {
       'DELETE FROM iceberg_catalog_table_location_dirty WHERE ' +
         'catalog_name = ? AND table_namespace = ? AND table_name = ?',
     ).run(...key);
+    if (hasReservation) {
+      this.db.prepare(
+        'DELETE FROM iceberg_catalog_table_location_reservations WHERE ' +
+          'catalog_name = ? AND table_namespace = ? AND table_name = ? ' +
+          'AND table_location = ?',
+      ).run(...key, tableLocation);
+    }
+  }
+
+  private checkTableLocationReservations(
+    key: CatalogObjectKey,
+    tableLocation: string,
+    requireReservation: boolean,
+    isNewTable: boolean,
+  ): boolean {
+    const now = Date.now();
+    const reservation = this.db.prepare(
+      'SELECT table_location FROM ' +
+        'iceberg_catalog_table_location_reservations WHERE ' +
+        'catalog_name = ? AND table_namespace = ? AND table_name = ? ' +
+        'AND expires_at_ms > ?',
+    ).get(...key, now);
+    const hasReservation = reservation?.table_location === tableLocation;
+    if (requireReservation && !hasReservation) {
+      throw catalogCommitConflictError(
+        'Staged table location reservation is missing or expired',
+      );
+    }
+    if (isNewTable && reservation && !requireReservation) {
+      throw catalogCommitConflictError(
+        'A staged table creation is already active', 'CATALOG_ALREADY_EXISTS',
+      );
+    }
+    const reserved = this.db.prepare(
+      'SELECT table_location FROM ' +
+        'iceberg_catalog_table_location_reservations WHERE expires_at_ms > ? ' +
+        'AND NOT (catalog_name = ? AND table_namespace = ? AND ' +
+        'table_name = ?)',
+    ).all(now, ...key);
+    for (const row of reserved) {
+      if (
+        typeof row.table_location !== 'string' ||
+        locationsOverlap(tableLocation, row.table_location)
+      ) {
+        throw catalogCommitConflictError(
+          'Table locations must not overlap', 'CATALOG_ALREADY_EXISTS',
+        );
+      }
+    }
+    return hasReservation;
   }
 
   protected deleteTableLocation(key: CatalogObjectKey): void {

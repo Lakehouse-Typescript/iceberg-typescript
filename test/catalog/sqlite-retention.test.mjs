@@ -42,7 +42,7 @@ async function workspace(t) {
   return { root, database, warehouse, catalog };
 }
 
-test('SQLite cleans cloud metadata and protects aliases', async (t) => {
+test('SQLite cleans cloud metadata and rejects location aliases', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'iceberg-sqlite-cloud-retention-'));
   const objects = new Map();
   const canonical = (path) => path.replace(/^s3a:\/\//, 's3://');
@@ -80,22 +80,29 @@ test('SQLite cleans cloud metadata and protects aliases', async (t) => {
     },
   };
   const database = join(root, 'catalog.db');
-  const catalog = await SQLiteCatalog.open(database, {
-    warehouse: 's3://warehouse', fileIO: io,
-  });
-  const aliasCatalog = await SQLiteCatalog.open(database, {
-    warehouse: 's3://warehouse', name: 'alias', fileIO: io,
-  });
+  const catalogs = [];
   t.after(async () => {
-    aliasCatalog.close();
-    catalog.close();
+    for (const catalog of catalogs.reverse()) {
+      catalog.close();
+    }
     await rm(root, { recursive: true, force: true });
   });
-  for (const [name, location] of [
-    ['s3', 's3a://warehouse/table'],
-    ['gcs', 'gs://warehouse/table'],
-    ['azure', 'abfss://warehouse@account.dfs.core.windows.net/table'],
+  for (const [name, location, warehouse] of [
+    ['s3', 's3a://warehouse/table', 's3://warehouse'],
+    ['gcs', 'gs://warehouse/table', 'gs://warehouse'],
+    [
+      'azure',
+      'abfss://warehouse@account.dfs.core.windows.net/table',
+      'abfss://warehouse@account.dfs.core.windows.net',
+    ],
   ]) {
+    const catalog = await SQLiteCatalog.open(database, {
+      warehouse, name, fileIO: io,
+    });
+    const aliasCatalog = await SQLiteCatalog.open(database, {
+      warehouse, name: 'alias_' + name, fileIO: io,
+    });
+    catalogs.push(catalog, aliasCatalog);
     const id = { namespace, name };
     const initial = await catalog.createTable(id, schema, {
       location,
@@ -106,7 +113,10 @@ test('SQLite cleans cloud metadata and protects aliases', async (t) => {
     });
     const first = await initial.updateProperties({ step: 'one' });
     if (name === 's3') {
-      await aliasCatalog.registerTable(id, canonical(initial.metadataLocation));
+      await assert.rejects(
+        aliasCatalog.registerTable(id, canonical(initial.metadataLocation)),
+        { icebergCode: 'INVALID_ARGUMENT' },
+      );
     }
     if (name === 'gcs') {
       pendingDeletion = {
@@ -127,7 +137,7 @@ test('SQLite cleans cloud metadata and protects aliases', async (t) => {
     }
     const second = await commit;
     assert.equal(
-      objects.has(canonical(initial.metadataLocation)), name === 's3',
+      objects.has(canonical(initial.metadataLocation)), false,
     );
     assert.ok(objects.has(canonical(first.metadataLocation)));
     const third = await second.updateProperties({ step: 'three' });
@@ -141,7 +151,7 @@ test('SQLite cleans cloud metadata and protects aliases', async (t) => {
 test(
   'SQLite removes opted-in metadata that rolls out of history across codec and directory changes',
   async (t) => {
-    const { root, catalog } = await workspace(t);
+    const { warehouse, catalog } = await workspace(t);
     const id = { namespace, name: 'events' };
     const initial = await catalog.createTable(id, schema, {
       properties: { [limit]: '1' },
@@ -151,7 +161,7 @@ test(
     });
     const second = await first.updateProperties({
       [enabled]: 'true',
-      'write.metadata.path': pathToFileURL(join(root, 'custom')).href,
+      'write.metadata.path': pathToFileURL(join(warehouse, 'custom')).href,
     });
     assert.equal(await exists(initial.metadataLocation), false);
     assert.equal(await exists(first.metadataLocation), true);
@@ -182,9 +192,9 @@ test(
 );
 
 test(
-  'SQLite retention preserves live current and previous metadata pointers across catalog names and aliases',
+  'SQLite rejects table location aliases across catalog names',
   async (t) => {
-    const { root, database, warehouse, catalog } = await workspace(t);
+    const { database, warehouse, catalog } = await workspace(t);
     const id = { namespace, name: 'main' };
     const first = await catalog.createTable(id, schema, {
       properties: { [enabled]: 'true', [limit]: '2' },
@@ -198,33 +208,23 @@ test(
     t.after(() => other.close());
     const currentAlias = { namespace, name: 'current_alias' };
     const previousAlias = { namespace, name: 'previous_alias' };
-    const linked = join(root, 'alias metadata.json');
+    const linked = join(warehouse, 'alias metadata.json');
     await symlink(fileURLToPath(second.metadataLocation), linked);
-    await other.registerTable(
-      currentAlias,
-      fileURLToPath(first.metadataLocation),
+    await assert.rejects(
+      other.registerTable(currentAlias, fileURLToPath(first.metadataLocation)),
+      { icebergCode: 'INVALID_ARGUMENT' },
     );
-    const pinned = await other.registerTable(
-      previousAlias,
-      pathToFileURL(linked),
-    );
-    const updated = await pinned.updateProperties({ mark: 'still registered' });
-    const finished = await third.updateProperties({ [limit]: '1' });
-    assert.deepEqual(
-      finished.metadata['metadata-log'].map((entry) => entry['metadata-file']),
-      [third.metadataLocation],
+    await assert.rejects(
+      other.registerTable(previousAlias, pathToFileURL(linked)),
+      { icebergCode: 'INVALID_ARGUMENT' },
     );
     assert.equal(await exists(first.metadataLocation), true);
     assert.equal(await exists(second.metadataLocation), true);
-    assert.equal(
-      (await other.loadTable(currentAlias)).metadata['table-uuid'],
-      first.metadata['table-uuid'],
-    );
-    assert.equal(
-      (await other.loadTable(previousAlias)).metadataLocation,
-      updated.metadataLocation,
-    );
     assert.equal(await exists(pathToFileURL(linked).href), true);
+    assert.equal(
+      (await catalog.loadTable(id)).metadataLocation,
+      third.metadataLocation,
+    );
   },
 );
 
@@ -277,7 +277,7 @@ test(
 test(
   'SQLite prunes imported numbered metadata while leaving history entries from another table intact',
   async (t) => {
-    const { root, warehouse, catalog } = await workspace(t);
+    const { warehouse, catalog } = await workspace(t);
     const owned = await LocalTable.create(join(warehouse, 'imported'), schema, {
       formatVersion: 1,
     });
@@ -294,8 +294,8 @@ test(
       'metadata-file': table.metadataLocation,
       'timestamp-ms': table.metadata['last-updated-ms'],
     }));
-    const path = join(root, 'metadata', 'imported.metadata.json');
-    await mkdir(join(root, 'metadata'), { recursive: true });
+    const path = join(warehouse, 'metadata', 'imported.metadata.json');
+    await mkdir(join(warehouse, 'metadata'), { recursive: true });
     await writeFile(path, stringifyIcebergJson(base), { flag: 'wx' });
     const registered = await catalog.registerTable(
       { namespace, name: 'imported' },
@@ -312,7 +312,7 @@ test(
 test(
   'SQLite removes legacy v1 metadata without a UUID after upgrading the table',
   async (t) => {
-    const { root, warehouse, catalog } = await workspace(t);
+    const { warehouse, catalog } = await workspace(t);
     const written = await LocalTable.create(join(warehouse, 'legacy'), schema, {
       formatVersion: 1,
     });
@@ -323,7 +323,9 @@ test(
       [enabled]: 'true',
       [limit]: '1',
     };
-    const location = pathToFileURL(join(root, 'legacy.metadata.json')).href;
+    const location = pathToFileURL(
+      join(warehouse, 'legacy.metadata.json'),
+    ).href;
     await writeFile(new URL(location), stringifyIcebergJson(metadata), {
       flag: 'wx',
     });
@@ -341,13 +343,15 @@ test(
 );
 
 test('SQLite catalog commits can assign the first table UUID', async (t) => {
-  const { root, warehouse, catalog } = await workspace(t);
+  const { warehouse, catalog } = await workspace(t);
   const written = await LocalTable.create(join(warehouse, 'legacy'), schema, {
     formatVersion: 1,
   });
   const metadata = structuredClone(written.metadata);
   delete metadata['table-uuid'];
-  const location = pathToFileURL(join(root, 'legacy.metadata.json')).href;
+  const location = pathToFileURL(
+    join(warehouse, 'legacy.metadata.json'),
+  ).href;
   await writeFile(new URL(location), stringifyIcebergJson(metadata));
   const id = { namespace, name: 'legacy' };
   const table = await catalog.registerTable(id, location);

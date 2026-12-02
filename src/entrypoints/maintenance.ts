@@ -14,6 +14,36 @@ import type {
 } from '../maintenance/orphan-files.js';
 import type { LocalTable } from '../table/local-table.js';
 
+export {
+  runCatalogTaskWorker,
+  runDeletedTabularPurgeWorker,
+} from '../maintenance/task-worker.js';
+export {
+  catalogMaintenanceReconcileTaskType,
+  catalogMaintenanceTaskType,
+  defaultMaintenanceFullReconcileIntervalMs,
+  defaultMaintenanceScheduleCheckIntervalMs,
+  reconcileCatalogMaintenance,
+  runCatalogMaintenanceWorker,
+} from '../maintenance/catalog-maintenance-worker.js';
+export type {
+  CatalogTaskProcessor,
+  CatalogTaskWorkerOptions,
+  DeletedTabularPurgeWorkerCatalog,
+} from '../maintenance/task-worker.js';
+export type {
+  CatalogMaintenanceWorkerCatalog,
+  CatalogMaintenanceWorkerOptions,
+  MaintenancePage,
+  MaintenancePageRequest,
+} from '../maintenance/catalog-maintenance-worker.js';
+export type {
+  CatalogMaintenanceChange,
+  CatalogMaintenanceChangePage,
+  CatalogMaintenanceChangePageOptions,
+  CatalogMaintenanceChangeStore,
+} from '../catalog/sql/maintenance-changes.js';
+
 export type { LocalTable as LocalTableInstance }
   from '../table/local-table.js';
 

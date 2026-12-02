@@ -1,6 +1,5 @@
-import { IcebergError } from '../../errors.js';
+import { catalogCommitConflictError, catalogError } from '../errors.js';
 import {
-  CommitConflictError,
   metadataCleanupEnabled,
 } from '../../table/local/metadata.js';
 import { nextMetadataTimestamp } from '../../metadata/values.js';
@@ -38,7 +37,7 @@ async function prepareMetadataChange(
     current.location !== change.expectedMetadataLocation ||
     String(target.table.metadataLocation) !== current.location
   ) {
-    throw new CommitConflictError(
+    throw catalogCommitConflictError(
       'Table metadata changed before the transaction commit',
     );
   }
@@ -46,7 +45,7 @@ async function prepareMetadataChange(
     current.state['table-uuid'] !== undefined &&
     current.state['table-uuid'] !== change.metadata['table-uuid']
   ) {
-    throw new CommitConflictError(
+    throw catalogCommitConflictError(
       'Table UUID changed before the transaction commit',
       'COMMIT_BASE_REPLACED',
     );
@@ -78,7 +77,7 @@ async function prepareCreatedMetadataChange(
   catalog: MetastoreTransactionCatalog,
 ): Promise<PreparedMetadataChange> {
   if (await catalog.exists(key)) {
-    throw new CommitConflictError(
+    throw catalogCommitConflictError(
       'Table already exists', 'CATALOG_ALREADY_EXISTS',
     );
   }
@@ -132,13 +131,13 @@ export async function commitMetastoreMetadataTransaction(
   const control = new WriteControl(options);
   control.signal?.throwIfAborted();
   if (!changes.length) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT', 'Choose at least one table change',
     );
   }
   const keys = changes.map(({ identifier }) => catalog.key(identifier));
   if (new Set(keys.map((key) => JSON.stringify(key))).size !== keys.length) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       'A table cannot be declared twice in a ' + catalog.name + ' transaction',
     );
@@ -149,7 +148,7 @@ export async function commitMetastoreMetadataTransaction(
     }
     const key = keys[index];
     if (key === undefined) {
-      throw new IcebergError(
+      throw catalogError(
         'INTERNAL_ERROR', 'Missing catalog key for metadata change',
       );
     }
@@ -172,7 +171,7 @@ export async function commitMetastoreMetadataTransaction(
     }
     const target = tableByKey.get(JSON.stringify(key));
     if (!target) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT', 'Missing table change in metadata transaction',
       );
     }

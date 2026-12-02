@@ -89,8 +89,10 @@ for (const adapter of ['SQLite', 'PostgreSQL']) {
       );
       const [data] = await committed.planFiles();
       const alias = { ...id, name: 'alias' };
-      await catalog.registerTable(alias, committed.metadataLocation);
-      assert.equal(await catalog.dropTable(alias, true), true);
+      await assert.rejects(
+        catalog.registerTable(alias, committed.metadataLocation),
+        { icebergCode: 'INVALID_ARGUMENT' },
+      );
       assert.ok(objects.has(data.file.path));
       await assert.rejects(
         async () => catalog.dropTable(id, {}),

@@ -1,11 +1,11 @@
 import { GC_ENABLED } from '../../table/properties.js';
-import { IcebergError } from '../../errors.js';
+import { catalogError, tablePurgeError } from '../errors.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
 import { withReadSignal } from '../../io/file-io.js';
 import {
   fileIdentityKey, remoteObjectIdentity, remoteObjectKey,
 } from '../../io/file-identity.js';
-import type { FileIO, WritableFileIO } from '../../io/file-io.js';
+import type { WritableFileIO } from '../../io/file-io.js';
 import { isLocalFileIO } from '../../io/local/file-io.js';
 import { isMissingFile, localFileIdentities } from '../../io/local/path.js';
 import { isRecord } from '../../metadata/values.js';
@@ -13,6 +13,9 @@ import type { TableMetadata } from '../../metadata/index.js';
 import { parseMetadata } from '../../metadata/index.js';
 import { metadataPointerPaths } from './retention.js';
 import type { MetadataPointerRow } from './retention.js';
+import { validateTablePaths } from './table-paths.js';
+
+export { TablePurgeError } from '../errors.js';
 
 export interface TablePurgeOptions {
   purge: true;
@@ -38,44 +41,20 @@ export function isTablePurge(
       return purge;
     }
   }
-  throw new IcebergError('INVALID_ARGUMENT', 'Expected a boolean purge option');
-}
-
-export class TablePurgeError extends AggregateError {
-  readonly icebergCode = 'PURGE_INCOMPLETE';
-
-  constructor(
-    readonly metadataLocation: string,
-    readonly pendingFiles: string[],
-    errors: unknown[],
-  ) {
-    super(
-      errors,
-      'The catalog dropped the table but could not purge all of its files',
-    );
-    this.name = 'TablePurgeError';
-  }
+  throw catalogError('INVALID_ARGUMENT', 'Expected a boolean purge option');
 }
 
 async function planMetastorePurge(
-  io: FileIO,
   metadata: TableMetadata,
   location: string,
-  options: true | TablePurgeOptions,
+  retained: ReadonlySet<string>,
 ): Promise<string[]> {
   if (
     (metadata.properties?.[GC_ENABLED] ?? 'true').toLowerCase() !== 'true'
   ) {
     return [];
   }
-  const { retainedSnapshotFiles } =
-    await import('../../maintenance/expiration-files.js');
-  const files = await retainedSnapshotFiles(
-    io,
-    metadata,
-    true,
-    typeof options === 'object' ? options.encryption : undefined,
-  );
+  const files = new Set(retained);
   files.delete(location);
   return [...files, location];
 }
@@ -149,7 +128,7 @@ async function purgeMetastoreFiles(
     }
   }
   if (errors.length) {
-    throw new TablePurgeError(metadataLocation, pending, errors);
+    throw tablePurgeError(metadataLocation, pending, errors);
   }
 }
 
@@ -160,6 +139,9 @@ export async function purgeMetastoreTable(
   drop: (
     references: (() => ReturnType<typeof purgeMetadataReferences>) | undefined,
   ) => boolean | Promise<boolean>,
+  warehouse?: string,
+  finish?: (filesRemoved: boolean) => void | Promise<void>,
+  reservedLocations?: readonly string[],
 ): Promise<boolean> {
   const signal = typeof options === 'object' ? options.signal : undefined;
   signal?.throwIfAborted();
@@ -169,7 +151,17 @@ export async function purgeMetastoreTable(
   const readIO = withReadSignal(purgeIO, signal);
   const metadata = parseMetadata(await readIO.read(location));
   signal?.throwIfAborted();
-  const files = await planMetastorePurge(readIO, metadata, location, options);
+  const retained = await validateTablePaths(readIO, metadata, {
+    ...(warehouse !== undefined && { warehouse }),
+    metadataLocation: location,
+    ...(reservedLocations !== undefined && { reservedLocations }),
+    ...(typeof options === 'object' && options.encryption !== undefined && {
+      encryption: options.encryption,
+    }),
+  });
+  const files = await planMetastorePurge(
+    metadata, location, retained,
+  );
   if (typeof options === 'object') {
     await options.validateFiles?.(Object.freeze([...files]));
   }
@@ -181,5 +173,6 @@ export async function purgeMetastoreTable(
   if (!shared) {
     await purgeMetastoreFiles(purgeIO, files, location, signal);
   }
+  await finish?.(files.length > 0 && !shared);
   return true;
 }

@@ -1,11 +1,16 @@
-import { IcebergError } from '../../../errors.js';
+import {
+  catalogLocalCommitUnknownError,
+  catalogCommitConflictError,
+  catalogError,
+  IcebergError,
+} from '../../errors.js';
 import {
   CommitConflictError,
-  LocalCommitUnknownError,
   type metadataCodec,
 } from '../../../table/local/metadata.js';
 import {
   encodeMetastoreObject,
+  isTableMetadata,
   metastoreMetadataVersion as metadataVersion,
   stageMetastoreMetadata,
 } from '../metadata.js';
@@ -35,22 +40,27 @@ import type {
   LocalTableVersion,
 } from '../../../table/local-table.js';
 import { readTableMetadata } from '../../../table/local/metadata-cache.js';
-import { SQLiteCatalogPointers } from './pointers.js';
+import { SQLiteCatalogPathGuard } from './path-guard.js';
+import { validateTablePaths } from '../table-paths.js';
 
-export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointers {
+export class SQLiteCatalogCommitPointers extends SQLiteCatalogPathGuard {
   commitTableMetadata(
     id: TableIdentifier,
     expectedMetadataLocation: string,
     metadata: TableMetadata,
     options?: TableMetadataCommitOptions,
   ): Promise<TableMetadataCommitResult> {
-    return commitMetadata(
-      this.store(this.objectKey(id)),
-      expectedMetadataLocation,
-      metadata,
-      options,
+    const key = this.objectKey(id);
+    return this.validateTablePathsAgainstCatalog(metadata, key).then(
+      () => commitMetadata(
+        this.store(key),
+        expectedMetadataLocation,
+        metadata,
+        options,
+      ),
     );
   }
+
   protected async cleanupMetadataHistory(
     changes: readonly MetadataHistoryChange[],
     retainedStates = changes.map((change) => change.after),
@@ -73,7 +83,9 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointers {
         const rows = this.db
           .prepare(
             'SELECT metadata_location, previous_metadata_location FROM ' +
-              'iceberg_tables',
+              'iceberg_tables UNION ALL ' +
+              'SELECT metadata_location, previous_metadata_location FROM ' +
+              'iceberg_catalog_deleted_tabulars',
           )
           .all();
         addMetadataPointerPaths(retained, rows);
@@ -104,6 +116,8 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointers {
     registering = false,
     transaction = true,
     tableLocation?: string,
+    previousMetadataLocation?: string,
+    requireLocationReservation = false,
   ): void {
     const insertObject = () => {
       if (registering) {
@@ -113,16 +127,30 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointers {
         assertLocalMetadataPresent(location);
       }
       if (this.strictNamespaces && key[1] && !this.namespaces(key[1]).length) {
-        throw new CommitConflictError(
+        throw catalogCommitConflictError(
           'No such SQLite catalog namespace ' + key[1],
           'CATALOG_NOT_FOUND',
+        );
+      }
+      if (
+        kind !== 'function' &&
+        this.db
+          .prepare(
+            'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
+              'catalog_name = ? AND table_namespace = ? AND table_name = ?',
+          )
+          .get(...key)
+      ) {
+        throw catalogCommitConflictError(
+          'A deleted catalog object already uses ' + key.slice(1).join('.'),
+          'CATALOG_ALREADY_EXISTS',
         );
       }
       if (kind === 'function') {
         this.db.exec(initializeFunctionRelation);
       }
       if (kind === 'view' && !this.hasRecordType()) {
-        throw new CommitConflictError(
+        throw catalogCommitConflictError(
           'SQLite catalog views require JDBC schema v1',
           'UNSUPPORTED_FEATURE',
         );
@@ -133,12 +161,19 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointers {
         ' (catalog_name, table_namespace, table_name, metadata_location, ' +
         'previous_metadata_location';
       const conflict = ' ON CONFLICT DO NOTHING';
-      const legacy = base + ') VALUES (?, ?, ?, ?, NULL)' + conflict;
+      const previous = previousMetadataLocation === undefined ? 'NULL' : '?';
+      const values = previousMetadataLocation === undefined
+        ? [...key, location]
+        : [...key, location, previousMetadataLocation];
+      const legacy =
+        base + ') VALUES (?, ?, ?, ?, ' + previous + ')' + conflict;
       const insert =
         kind === 'table'
           ? this.prepareTableWrite(
               base +
-                ", iceberg_type) VALUES (?, ?, ?, ?, NULL, 'TABLE')" +
+                ", iceberg_type) VALUES (?, ?, ?, ?, " +
+                previous +
+                ", 'TABLE')" +
                 conflict,
               legacy,
               'table iceberg_tables has no column named iceberg_type',
@@ -146,13 +181,15 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointers {
           : this.db.prepare(
               kind === 'view'
                 ? base +
-                    ", iceberg_type) VALUES (?, ?, ?, ?, NULL, 'VIEW')" +
+                    ", iceberg_type) VALUES (?, ?, ?, ?, " +
+                    previous +
+                    ", 'VIEW')" +
                     conflict
                 : legacy,
             );
-      const changed = insert.run(...key, location).changes;
+      const changed = insert.run(...values).changes;
       if (!changed) {
-        throw new CommitConflictError(
+        throw catalogCommitConflictError(
           'SQLite catalog ' +
             (kind === 'function' ? 'function' : 'table or view') +
             ' already exists ' +
@@ -161,7 +198,14 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointers {
         );
       }
       if (kind === 'table' && tableLocation !== undefined) {
-        this.writeTableLocation(key, location, tableLocation);
+        this.writeTableLocation(
+          key,
+          location,
+          tableLocation,
+          false,
+          requireLocationReservation,
+          true,
+        );
       }
     };
     if (transaction) {
@@ -179,13 +223,13 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointers {
     const destination = this.objectKey(to);
     this.withTransaction(() => {
       if (!this.namespaceExists(to.namespace)) {
-        throw new IcebergError(
+        throw catalogError(
           'CATALOG_NOT_FOUND',
           'No such SQLite catalog namespace ' + destination[1],
         );
       }
       if (!this.readPointer(source, kind)) {
-        throw new IcebergError(
+        throw catalogError(
           'CATALOG_NOT_FOUND',
           'No such SQLite catalog ' + kind + ' ' + source.slice(1).join('.'),
         );
@@ -201,8 +245,22 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointers {
           )
           .get(...destination)
       ) {
-        throw new CommitConflictError(
+        throw catalogCommitConflictError(
           'SQLite catalog table or view already exists ' +
+            destination.slice(1).join('.'),
+          'CATALOG_ALREADY_EXISTS',
+        );
+      }
+      if (
+        this.db
+          .prepare(
+            'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
+              'catalog_name = ? AND table_namespace = ? AND table_name = ?',
+          )
+          .get(...destination)
+      ) {
+        throw catalogCommitConflictError(
+          'A deleted catalog object already uses ' +
             destination.slice(1).join('.'),
           'CATALOG_ALREADY_EXISTS',
         );
@@ -281,9 +339,11 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointers {
     state: Parameters<typeof metastoreMetadataRoot>[0],
   ): Promise<string> {
     if (this.closed) {
-      throw new IcebergError('INVALID_OPERATION', 'SQLite catalog is closed');
+      throw catalogError('INVALID_OPERATION', 'SQLite catalog is closed');
     }
-    return stageMetastoreMetadata(version, contents, codec, state, this.io);
+    return stageMetastoreMetadata(
+      version, contents, codec, state, this.io, this.warehouse,
+    );
   }
   protected async publishMetadata(
     version: number,
@@ -292,11 +352,26 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointers {
     state: Parameters<typeof metastoreMetadataRoot>[0],
     swap: (location: string) => void,
     beforeCommit?: () => Promise<void>,
+    tableKey?: CatalogObjectKey,
   ): Promise<string> {
     const location = await this.stageMetadata(version, contents, codec, state);
     try {
       if (beforeCommit) {
         await beforeCommit();
+      }
+      if (isTableMetadata(state)) {
+        if (tableKey) {
+          await this.validateTablePathsAgainstCatalog(state, tableKey, {
+            metadataLocation: location,
+            allowEncryptedSnapshots: true,
+          });
+        } else {
+          await validateTablePaths(this.io, state, {
+            warehouse: this.warehouse,
+            metadataLocation: location,
+            allowEncryptedSnapshots: true,
+          });
+        }
       }
     } catch (error) {
       await cleanupFiles(this.io, [location]);
@@ -310,18 +385,19 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointers {
     } catch (error) {
       if (
         this.closed ||
+        error instanceof IcebergError ||
         error instanceof CommitConflictError ||
         sqliteBusy(error)
       ) {
         await cleanupFiles(this.io, [location]);
         if (sqliteBusy(error)) {
-          throw new CommitConflictError(
+          throw catalogCommitConflictError(
             'SQLite catalog was busy during metadata publication',
           );
         }
         throw error;
       }
-      throw new LocalCommitUnknownError(location, error);
+      throw catalogLocalCommitUnknownError(location, error);
     }
     return location;
   }
@@ -366,6 +442,7 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointers {
             });
           },
           beforeCommit,
+          key,
         );
         if (previous) {
           await this.cleanupMetadataHistory([

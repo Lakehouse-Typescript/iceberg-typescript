@@ -46,8 +46,8 @@ test(
       /No such SQLite catalog function/,
     );
     const original = await first.createFunction(id, [definition]);
-    assert.deepEqual(second.listNamespaces(), [id.namespace]);
-    assert.deepEqual(second.listFunctions(id.namespace), [id]);
+    assert.deepEqual(await second.listNamespaces(), [id.namespace]);
+    assert.deepEqual(await second.listFunctions(id.namespace), [id]);
     assert.deepEqual(await second.listTables(id.namespace), []);
     assert.throws(
       () => first.dropNamespace(id.namespace),
@@ -160,7 +160,7 @@ test(
       },
     });
 
-    assert.deepEqual(await Array.fromAsync(catalog.listFunctions(namespace)), [
+    assert.deepEqual(await catalog.listFunctions(namespace), [
       id,
       { namespace, name: 'second' },
     ]);
@@ -171,13 +171,13 @@ test(
     ]);
     listingType = 'empty';
     assert.deepEqual(
-      await Array.fromAsync(catalog.listFunctions(namespace, 1)),
+      await catalog.listFunctions(namespace, { pageSize: 1 }),
       [],
     );
     assert.deepEqual(options.at(-1), ['', '1']);
     listingType = 'malformed';
     await assert.rejects(
-      Array.fromAsync(catalog.listFunctions(namespace)),
+      catalog.listFunctions(namespace),
       /Expected array for function identifier/,
     );
 

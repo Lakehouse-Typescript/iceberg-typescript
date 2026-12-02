@@ -1,15 +1,21 @@
-import { IcebergError } from '../../../errors.js';
+import { catalogCommitConflictError, catalogError } from '../../errors.js';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
-import { CommitConflictError } from '../../../table/local/metadata.js';
 import { string } from '../../../metadata/index.js';
 import { functionRelation } from '../function.js';
 import type {
+  CatalogListOptions,
+  CatalogNamespaceLocation,
   ListTablesOptions,
   Namespace,
   NamespacePropertyResult,
   NamespacePropertyUpdate,
   TableIdentifier,
 } from '../../types.js';
+import {
+  immediateNamespaceChildren,
+  iterateCatalogPages,
+  listCatalogItems,
+} from '../../listing.js';
 import { localFileIO } from '../../../io/local/file-io.js';
 import type { WritableFileIO } from '../../../io/file-io.js';
 import { metastoreLocation } from '../location.js';
@@ -20,6 +26,12 @@ import {
   storageTransactions,
 } from './common.js';
 import type { CatalogObjectKind, StorageTransactionKey } from './common.js';
+import type { CatalogPageRequest } from '../page-token.js';
+import {
+  sqliteNamespaceExists,
+  sqliteNamespacesPage,
+  sqliteObjectsPage,
+} from './pages.js';
 
 export class SQLiteCatalogNamespaces {
   protected closed = false;
@@ -52,7 +64,7 @@ export class SQLiteCatalogNamespaces {
       return;
     }
     if (this.holdsStorageTransaction) {
-      throw new CommitConflictError(
+      throw catalogCommitConflictError(
         'SQLite catalog is busy with metadata storage',
       );
     }
@@ -83,7 +95,7 @@ export class SQLiteCatalogNamespaces {
 
   protected assertStorageTransactionIdle(): void {
     if (storageTransactions.get(this.storageTransactionKey)?.active) {
-      throw new CommitConflictError(
+      throw catalogCommitConflictError(
         'SQLite catalog is busy with metadata storage',
       );
     }
@@ -152,7 +164,7 @@ export class SQLiteCatalogNamespaces {
     const hasType = this.hasRecordType();
     if (kind === 'view') {
       if (!hasType) {
-        throw new IcebergError(
+        throw catalogError(
           'UNSUPPORTED_FEATURE',
           'SQLite catalog views require JDBC schema v1. Call ' +
             'upgradeSchema() to enable views',
@@ -175,13 +187,17 @@ export class SQLiteCatalogNamespaces {
     );
   }
 
-  protected namespaces(parent: string): string[] {
+  protected namespaces(parent: string, limit?: number): string[] {
     const prefix = parent ? parent + '.' : '';
     const functions = this.hasFunctionRelation();
     const parameters = [this.name, parent, prefix, prefix];
     return this.db
       .prepare(
         'SELECT table_namespace AS name FROM iceberg_tables ' +
+          ('WHERE catalog_name = ? AND (table_namespace = ? OR ' +
+            'substr(table_namespace, 1, length(?)) = ?) ') +
+          'UNION SELECT table_namespace AS name FROM ' +
+          'iceberg_catalog_deleted_tabulars ' +
           ('WHERE catalog_name = ? AND (table_namespace = ? OR ' +
             'substr(table_namespace, 1, length(?)) = ?) ') +
           'UNION SELECT namespace AS name FROM iceberg_namespace_properties ' +
@@ -192,42 +208,125 @@ export class SQLiteCatalogNamespaces {
               ('WHERE catalog_name = ? AND (table_namespace = ? OR ' +
                 'substr(table_namespace, 1, length(?)) = ?) ')
             : '') +
-          'ORDER BY name',
+          'ORDER BY name' + (limit === undefined ? '' : ' LIMIT ?'),
       )
-      .all(...parameters, ...parameters, ...(functions ? parameters : []))
+      .all(
+        ...parameters,
+        ...parameters,
+        ...parameters,
+        ...(functions ? parameters : []),
+        ...(limit === undefined ? [] : [limit]),
+      )
       .map((row) => string(row.name, 'namespace name'));
   }
 
   namespaceExists(namespace: Namespace): boolean {
     const name = namespaceName(namespace);
-    return !name || this.namespaces(name).length > 0;
+    return sqliteNamespaceExists(
+      this.db, this.name, name, this.hasFunctionRelation(),
+    );
+  }
+
+  listNamespaceLocations(
+    { signal, limit }: { signal?: AbortSignal; limit?: number } = {},
+  ): CatalogNamespaceLocation[] {
+    signal?.throwIfAborted();
+    const names = this.namespaces('', limit);
+    const rows = names.length
+      ? this.db.prepare(
+        'SELECT namespace, property_value FROM ' +
+          'iceberg_namespace_properties WHERE catalog_name = ? ' +
+          "AND property_key = 'location'",
+      ).all(this.name)
+      : [];
+    const locations = new Map(rows.map((row) => [
+      string(row.namespace, 'namespace'),
+      string(row.property_value, 'namespace location'),
+    ]));
+    const namespaces = new Map<string, Namespace>();
+    namespaceNames: for (const name of names) {
+      signal?.throwIfAborted();
+      if (!name) {
+        continue;
+      }
+      const parts = name.split('.');
+      for (let length = 1; length <= parts.length; length += 1) {
+        const namespace = parts.slice(0, length);
+        const key = namespaceName(namespace);
+        if (!namespaces.has(key)) {
+          namespaces.set(key, namespace);
+          if (limit !== undefined && namespaces.size >= limit) {
+            break namespaceNames;
+          }
+        }
+      }
+    }
+    signal?.throwIfAborted();
+    return Array.from(namespaces, ([key, namespace]) => ({
+      namespace,
+      location: locations.get(key) ?? metastoreLocation(
+        this.warehouse,
+        ...namespace,
+      ),
+    }));
+  }
+
+  listNamespaceLocationProperties(
+    { signal, limit }: { signal?: AbortSignal; limit?: number } = {},
+  ): CatalogNamespaceLocation[] {
+    signal?.throwIfAborted();
+    const rows = this.db.prepare(
+      'SELECT namespace, property_value FROM ' +
+        'iceberg_namespace_properties WHERE catalog_name = ? ' +
+        "AND property_key = 'location' ORDER BY namespace" +
+        (limit === undefined ? '' : ' LIMIT ?'),
+    ).all(this.name, ...(limit === undefined ? [] : [limit]));
+    signal?.throwIfAborted();
+    return rows.map((row) => ({
+      namespace: string(row.namespace, 'namespace').split('.'),
+      location: string(row.property_value, 'namespace location'),
+    }));
   }
 
   listNamespaces(
     parent: Namespace = [],
-    { signal }: { signal?: AbortSignal } = {},
-  ): string[][] {
-    signal?.throwIfAborted();
+    options: CatalogListOptions = {},
+  ) {
     const name = namespaceName(parent);
-    const names = this.namespaces(name);
-    if (name && !names.length) {
-      throw new IcebergError(
-        'CATALOG_NOT_FOUND',
-        'No such SQLite catalog namespace ' + name,
-      );
-    }
-    return [
-      ...new Set(
-        names
-          .filter((candidate) => candidate !== name)
-          .map((candidate) =>
-            candidate
-              .split('.')
-              .slice(0, parent.length + 1)
-              .join('.'),
-          ),
-      ),
-    ].map((child) => child.split('.'));
+    return listCatalogItems(options, () => {
+      const names = this.namespaces(name);
+      if (name && !names.length) {
+        throw catalogError(
+          'CATALOG_NOT_FOUND', 'No such SQLite catalog namespace ' + name,
+        );
+      }
+      return immediateNamespaceChildren(parent, name, names);
+    }, (request) => this.listNamespacesPage(parent, request));
+  }
+
+  listNamespacesPage(
+    parent: Namespace,
+    options: CatalogPageRequest,
+  ): {
+    values: readonly Namespace[];
+    nextPageToken: string | null;
+  } {
+    return sqliteNamespacesPage(
+      this.db,
+      this.name,
+      parent,
+      options,
+      this.hasFunctionRelation(),
+    );
+  }
+
+  iterateNamespaces(
+    parent: Namespace = [],
+    options: CatalogListOptions = {},
+  ) {
+    return iterateCatalogPages(
+      (request) => this.listNamespacesPage(parent, request), options,
+    );
   }
 
   createNamespace(
@@ -240,7 +339,7 @@ export class SQLiteCatalogNamespaces {
     const entries = namespaceProperties(properties);
     this.withTransaction(() => {
       if (this.namespaceExists(namespace)) {
-        throw new IcebergError(
+        throw catalogError(
           'CATALOG_ALREADY_EXISTS',
           'SQLite catalog namespace already exists ' + key,
         );
@@ -259,7 +358,7 @@ export class SQLiteCatalogNamespaces {
   loadNamespace(namespace: Namespace): Record<string, string> {
     const key = namespaceName(namespace);
     if (!this.namespaceExists(namespace)) {
-      throw new IcebergError(
+      throw catalogError(
         'CATALOG_NOT_FOUND',
         'No such SQLite catalog namespace ' + key,
       );
@@ -281,6 +380,15 @@ export class SQLiteCatalogNamespaces {
     };
   }
 
+  protected namespacePropertiesForTable(
+    namespace: Namespace,
+  ): Record<string, string> {
+    if (!this.strictNamespaces && !this.namespaceExists(namespace)) {
+      return {};
+    }
+    return this.loadNamespace(namespace);
+  }
+
   updateNamespaceProperties(
     namespace: Namespace,
     change: NamespacePropertyUpdate,
@@ -289,21 +397,21 @@ export class SQLiteCatalogNamespaces {
     const updates = namespaceProperties(change.updates ?? {});
     const removals = [...new Set(change.removals ?? [])];
     if (removals.includes('exists')) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'Cannot remove the SQLite namespace existence property',
       );
     }
     const removedKeys = new Set(removals);
     if (updates.some(([name]) => removedKeys.has(name))) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT',
         'A namespace property cannot be updated and removed together',
       );
     }
     return this.withTransaction(() => {
       if (!this.namespaceExists(namespace)) {
-        throw new IcebergError(
+        throw catalogError(
           'CATALOG_NOT_FOUND',
           'No such SQLite catalog namespace ' + key,
         );
@@ -340,7 +448,7 @@ export class SQLiteCatalogNamespaces {
   dropNamespace(namespace: Namespace): boolean {
     const key = namespaceName(namespace);
     if (!key) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_OPERATION',
         'Cannot drop the SQLite catalog root namespace',
       );
@@ -352,9 +460,11 @@ export class SQLiteCatalogNamespaces {
         this.db
           .prepare(
             'SELECT 1 FROM iceberg_tables WHERE catalog_name = ? AND ' +
-              'table_namespace = ? LIMIT 1',
+              'table_namespace = ? UNION ALL ' +
+              'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
+              'catalog_name = ? AND table_namespace = ? LIMIT 1',
           )
-          .get(this.name, key) ||
+          .get(this.name, key, this.name, key) ||
         (this.hasFunctionRelation() &&
           this.db
             .prepare(
@@ -363,7 +473,7 @@ export class SQLiteCatalogNamespaces {
             )
             .get(this.name, key))
       ) {
-        throw new IcebergError(
+        throw catalogError(
           'NAMESPACE_NOT_EMPTY',
           'SQLite catalog namespace is not empty ' + key,
         );
@@ -379,13 +489,29 @@ export class SQLiteCatalogNamespaces {
     });
   }
 
+  private listObjectsPage(
+    namespace: Namespace,
+    kind: CatalogObjectKind,
+    options: CatalogPageRequest,
+  ) {
+    return sqliteObjectsPage(
+      this.db,
+      this.name,
+      namespace,
+      kind,
+      this.objectFilter(kind),
+      this.hasFunctionRelation(),
+      options,
+    );
+  }
+
   private listObjects(
     namespace: Namespace,
     kind: CatalogObjectKind,
   ): TableIdentifier[] {
     const filter = this.objectFilter(kind);
     if (!this.namespaceExists(namespace)) {
-      throw new IcebergError(
+      throw catalogError(
         'CATALOG_NOT_FOUND',
         'No such SQLite catalog namespace ' + namespaceName(namespace),
       );
@@ -407,29 +533,68 @@ export class SQLiteCatalogNamespaces {
       }));
   }
 
-  async listTables(
-    namespace: Namespace,
-    { signal }: ListTablesOptions = {},
-  ): Promise<TableIdentifier[]> {
+  listTables(namespace: Namespace, options: ListTablesOptions = {}) {
+    return listCatalogItems(options,
+      () => this.listObjects(namespace, 'table'),
+      (request) => this.listTablesPage(namespace, request));
+  }
+
+  listTablesPage(namespace: Namespace, options: CatalogPageRequest) {
+    return this.listObjectsPage(namespace, 'table', options);
+  }
+
+  iterateTables(namespace: Namespace, options: ListTablesOptions = {}) {
+    return iterateCatalogPages((request) =>
+      this.listTablesPage(namespace, request), options);
+  }
+
+  listViews(namespace: Namespace, options: CatalogListOptions = {}) {
+    return listCatalogItems(options,
+      () => this.listObjects(namespace, 'view'),
+      (request) => this.listViewsPage(namespace, request));
+  }
+
+  listViewsAcrossCatalog(
+    { signal }: { signal?: AbortSignal } = {},
+  ): TableIdentifier[] {
     signal?.throwIfAborted();
-    return this.listObjects(namespace, 'table');
+    const rows = this.db.prepare(
+      'SELECT table_namespace, table_name FROM ' +
+        'iceberg_tables WHERE catalog_name = ?' +
+        this.objectFilter('view') +
+        ' ORDER BY table_namespace, table_name',
+    ).all(this.name);
+    signal?.throwIfAborted();
+    return rows.map((row) => {
+      const namespace = string(row.table_namespace, 'view namespace');
+      return {
+        namespace: namespace ? namespace.split('.') : [],
+        name: string(row.table_name, 'view name'),
+      };
+    });
   }
 
-  async *iterateTables(
-    namespace: Namespace,
-    options: ListTablesOptions = {},
-  ): AsyncGenerator<TableIdentifier, void, unknown> {
-    for (const table of await this.listTables(namespace, options)) {
-      options.signal?.throwIfAborted();
-      yield table;
-    }
+  listViewsPage(namespace: Namespace, options: CatalogPageRequest) {
+    return this.listObjectsPage(namespace, 'view', options);
   }
 
-  listViews(namespace: Namespace): TableIdentifier[] {
-    return this.listObjects(namespace, 'view');
+  iterateViews(namespace: Namespace, options: CatalogListOptions = {}) {
+    return iterateCatalogPages((request) =>
+      this.listViewsPage(namespace, request), options);
   }
 
-  listFunctions(namespace: Namespace): TableIdentifier[] {
-    return this.listObjects(namespace, 'function');
+  listFunctions(namespace: Namespace, options: CatalogListOptions = {}) {
+    return listCatalogItems(options,
+      () => this.listObjects(namespace, 'function'),
+      (request) => this.listFunctionsPage(namespace, request));
+  }
+
+  listFunctionsPage(namespace: Namespace, options: CatalogPageRequest) {
+    return this.listObjectsPage(namespace, 'function', options);
+  }
+
+  iterateFunctions(namespace: Namespace, options: CatalogListOptions = {}) {
+    return iterateCatalogPages((request) =>
+      this.listFunctionsPage(namespace, request), options);
   }
 }

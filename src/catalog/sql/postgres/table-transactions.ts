@@ -1,5 +1,9 @@
-import { IcebergError, hasErrorCode } from '../../../errors.js';
-import { CommitConflictError } from '../../../table/local/metadata.js';
+import {
+  catalogCommitConflictError,
+  catalogError,
+  hasErrorCode,
+  postgresqlTransactionUnknownError,
+} from '../../errors.js';
 import { readTableMetadata } from '../../../table/local/metadata-cache.js';
 import {
   checkCommitStatus,
@@ -67,7 +71,7 @@ export class PostgreSQLCatalogTableTransactions
     for (const row of rows) {
       const location = string(row.metadata_location, 'metadata location');
       if (!location) {
-        throw new IcebergError(
+        throw catalogError(
           'INVALID_METADATA',
           'Empty PostgreSQL catalog metadata pointer',
         );
@@ -79,7 +83,7 @@ export class PostgreSQLCatalogTableTransactions
         position >= keys.length ||
         locations[position] !== undefined
       ) {
-        throw new IcebergError(
+        throw catalogError(
           'INTERNAL_ERROR',
           'Invalid PostgreSQL transaction table position',
         );
@@ -100,7 +104,7 @@ export class PostgreSQLCatalogTableTransactions
       tables.map(async ({ key, store }, index) => {
         const location = locations[index];
         if (location === undefined) {
-          throw new IcebergError(
+          throw catalogError(
             'CATALOG_NOT_FOUND',
             'No such PostgreSQL table ' + key.slice(1).join('.'),
           );
@@ -117,7 +121,7 @@ export class PostgreSQLCatalogTableTransactions
             hasErrorCode(error, 'ENOENT') &&
             (await this.pointer(key, 'table')) !== location
           ) {
-            throw new CommitConflictError(
+            throw catalogCommitConflictError(
               'Table metadata changed while loading the PostgreSQL ' +
                 'transaction: ' +
                 key.slice(1).join('.'),
@@ -132,6 +136,19 @@ export class PostgreSQLCatalogTableTransactions
     expected: readonly TransactionPointer[],
     updates: readonly TransactionPointerUpdate[],
   ): Promise<void> {
+    for (const update of updates) {
+      const metadata = update.change?.after ?? update.metadata;
+      if (!metadata) {
+        throw catalogError(
+          'INTERNAL_ERROR', 'Missing table metadata for transaction commit',
+        );
+      }
+      await this.validateTablePathsAgainstCatalog(
+        metadata,
+        update.key,
+        { allowEncryptedSnapshots: true },
+      );
+    }
     const receipts = updates.map((update) => ({
       ...update,
       policy: commitStatusPolicy(update),
@@ -152,6 +169,47 @@ export class PostgreSQLCatalogTableTransactions
       if (!observed.every((status) => 'value' in status)) {
         throw error;
       }
+    }
+  }
+  private async writeTransactionPointer(
+    client: PostgreSQLQueries,
+    update: TransactionPointerUpdate,
+    allowedDirtyKeys: readonly TableKey[],
+  ): Promise<void> {
+    const { key, expected, location, change, tableLocation } = update;
+    if (expected === undefined) {
+      if (this.strictNamespaces) {
+        await this.requireNamespace(client, key[1]);
+      }
+      const typed = this.typedRecords;
+      const { rowCount } = await client.query(
+        'INSERT INTO iceberg_tables ' +
+          '(catalog_name, table_namespace, table_name, metadata_location' +
+          (typed ? ', iceberg_type' : '') +
+          ') VALUES ($1, $2, $3, $4' + (typed ? ', $5' : '') +
+          ') ON CONFLICT (catalog_name, table_namespace, table_name) ' +
+          'DO NOTHING',
+        typed ? [...key, location, 'TABLE'] : [...key, location],
+      );
+      if (!rowCount) {
+        throw catalogCommitConflictError(
+          'PostgreSQL table already exists ' + key.slice(1).join('.'),
+          'CATALOG_ALREADY_EXISTS',
+        );
+      }
+    } else if (!change) {
+      throw catalogError(
+        'INTERNAL_ERROR',
+        'Missing metadata history for an existing table update',
+      );
+    }
+    const root = change?.after.location ?? tableLocation;
+    if (root !== undefined) {
+      const creating = expected === undefined;
+      await this.writeTableLocation(
+        client, key, location, root, false, creating, creating,
+        allowedDirtyKeys,
+      );
     }
   }
   private async updateTransactionPointers(
@@ -178,7 +236,7 @@ export class PostgreSQLCatalogTableTransactions
         );
         for (const [index, { key, location }] of expected.entries()) {
           if (current[index] !== location) {
-            throw new CommitConflictError(
+            throw catalogCommitConflictError(
               'Table metadata changed during the PostgreSQL transaction: ' +
                 key.slice(1).join('.'),
             );
@@ -207,50 +265,16 @@ export class PostgreSQLCatalogTableTransactions
             ],
           );
           if (rowCount !== replacements.length) {
-            throw new CommitConflictError(
+            throw catalogCommitConflictError(
               'Table metadata changed during the PostgreSQL transaction',
             );
           }
         }
-        for (const {
-          key,
-          expected,
-          location,
-          change,
-          tableLocation: finalLocation,
-        } of updates) {
-          if (expected === undefined) {
-            if (this.strictNamespaces) {
-              await this.requireNamespace(client, key[1]);
-            }
-            const typed = this.typedRecords;
-            const { rowCount } = await client.query(
-              'INSERT INTO iceberg_tables ' +
-                '(catalog_name, table_namespace, table_name, ' +
-                'metadata_location' +
-                (typed ? ', iceberg_type' : '') +
-                ') VALUES ($1, $2, $3, $4' +
-                (typed ? ', $5' : '') +
-                ') ON CONFLICT (catalog_name, table_namespace, table_name) ' +
-                'DO NOTHING',
-              typed ? [...key, location, 'TABLE'] : [...key, location],
-            );
-            if (!rowCount) {
-              throw new CommitConflictError(
-                'PostgreSQL table already exists ' + key.slice(1).join('.'),
-                'CATALOG_ALREADY_EXISTS',
-              );
-            }
-          } else if (!change) {
-            throw new IcebergError(
-              'INTERNAL_ERROR',
-              'Missing metadata history for an existing table update',
-            );
-          }
-          const tableLocation = change?.after.location ?? finalLocation;
-          if (tableLocation !== undefined) {
-            await this.writeTableLocation(client, key, location, tableLocation);
-          }
+        const allowedDirtyKeys = updates.map(({ key }) => key);
+        for (const update of updates) {
+          await this.writeTransactionPointer(
+            client, update, allowedDirtyKeys,
+          );
         }
         if (this.managesMetadataCleanup) {
           const history = updates.flatMap(({ change }) =>
@@ -262,7 +286,7 @@ export class PostgreSQLCatalogTableTransactions
         }
       },
       (cause) =>
-        new PostgreSQLTransactionUnknownError(
+        postgresqlTransactionUnknownError(
           updates.map(({ location }) => location),
           cause,
         ),
@@ -282,7 +306,9 @@ export class PostgreSQLCatalogTableTransactions
       exists: async (key) => (await this.pointer(key, 'table')) !== undefined,
       load: (tables) => this.loadTransactionTables(tables),
       stage: (version, contents, codec, state) =>
-        stageMetastoreMetadata(version, contents, codec, state, this.io),
+        stageMetastoreMetadata(
+          version, contents, codec, state, this.io, this.warehouse,
+        ),
       publish: (expected, updates) =>
         this.commitTransactionPointers(expected, updates),
       isUnknownOutcome: (error) =>
@@ -295,6 +321,12 @@ export class PostgreSQLCatalogTableTransactions
     changes: readonly MetastoreTableMetadataChange[],
     options: Pick<WriteOptions, 'signal'> = {},
   ): Promise<void> {
+    for (const change of changes) {
+      await this.validateTablePathsAgainstCatalog(
+        change.metadata,
+        this.key(change.identifier),
+      );
+    }
     const { commitMetastoreMetadataTransaction } = await import(
       '../metadata-transaction.js'
     );
@@ -306,7 +338,9 @@ export class PostgreSQLCatalogTableTransactions
       exists: async (key) => (await this.pointer(key, 'table')) !== undefined,
       load: (tables) => this.loadTransactionTables(tables),
       stage: (version, contents, codec, state) =>
-        stageMetastoreMetadata(version, contents, codec, state, this.io),
+        stageMetastoreMetadata(
+          version, contents, codec, state, this.io, this.warehouse,
+        ),
       publish: (expected, updates) =>
         this.commitTransactionPointers(expected, updates),
       isUnknownOutcome: (error) =>

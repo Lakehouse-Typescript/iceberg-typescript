@@ -1,9 +1,13 @@
 import { recoverLegacySpecs } from '../../manifests/legacy-specs.js';
 import type { MetastoreCreateTableOptions } from './types.js';
 import type { CatalogObjectKey as TableKey } from './identifiers.js';
-import { withIcebergErrorCode, IcebergError } from '../../errors.js';
 import {
-  CommitConflictError,
+  catalogCommitConflictError,
+  catalogAggregateError,
+  catalogError,
+  withIcebergErrorCode,
+} from '../errors.js';
+import {
   LocalCommitUnknownError,
   metadataCleanupEnabled,
   metadataCodec,
@@ -94,6 +98,7 @@ export type MetastoreTableTransactionMode =
 interface MetastoreReplacementCatalog {
   store: LocalTableCommitStore;
   warehouse: string;
+  defaultLocation: string;
   identifier: TableIdentifier;
   name: 'PostgreSQL' | 'SQLite';
   customStorage: boolean;
@@ -114,14 +119,14 @@ async function loadMetastoreReplacement(
   }
   if (await catalog.tableExists()) {
     if (catalog.mode === 'create') {
-      throw new CommitConflictError(
+      throw catalogCommitConflictError(
         `A ${catalog.name} table already exists`, 'CATALOG_ALREADY_EXISTS',
       );
     }
     return openStoredLocalTable(catalog.store);
   }
   if (await catalog.viewExists()) {
-    throw new CommitConflictError(
+    throw catalogCommitConflictError(
       `A ${catalog.name} view already exists`, 'CATALOG_ALREADY_EXISTS',
     );
   }
@@ -142,9 +147,7 @@ export async function commitMetastoreReplacement(
   const target = location === undefined ? undefined : metastoreObjectLocation(
     catalog.warehouse, catalog.identifier, catalog.customStorage, location,
   );
-  const defaultLocation = metastoreObjectLocation(
-    catalog.warehouse, catalog.identifier, catalog.customStorage,
-  );
+  const defaultLocation = catalog.defaultLocation;
   const existing = await awaitWithSignal(
     loadMetastoreReplacement(catalog), control.signal,
   );
@@ -176,6 +179,7 @@ export async function commitMetastoreReplacement(
         metadataCodec(state.properties),
         state,
         io,
+        catalog.warehouse,
       );
       base = await LocalTable[openLocalTableStore](catalog.store, {
         location: preview,
@@ -200,7 +204,7 @@ export async function commitMetastoreReplacement(
     files.close();
     const commit = draft.prepare();
     if (!commit) {
-      throw new IcebergError(
+      throw catalogError(
         'INTERNAL_ERROR',
         'Missing staged table replacement',
       );
@@ -318,7 +322,7 @@ async function completeTransactionCleanup(
   }
   if (failures.length) {
     throw withIcebergErrorCode(
-      new AggregateError(
+      catalogAggregateError(
         failures,
         catalogName +
           ' transaction committed but snapshot file cleanup did not finish',
@@ -338,7 +342,7 @@ export async function commitMetastoreTransaction(
   control.signal?.throwIfAborted();
   const keys = ids.map((id) => catalog.key(id));
   if (new Set(keys.map((key) => JSON.stringify(key))).size !== keys.length) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT',
       'A table cannot be declared twice in a ' + catalog.name + ' transaction',
     );
@@ -370,7 +374,7 @@ export async function commitMetastoreTransaction(
           files.assertOpen();
           const draft = byKey.get(JSON.stringify(catalog.key(id)));
           if (!draft) {
-            throw new IcebergError(
+            throw catalogError(
               'INVALID_ARGUMENT',
               'Table was not declared in the ' + catalog.name + ' transaction',
             );

@@ -24,7 +24,12 @@ export type {
   Schema,
   TableMetadata,
 } from './metadata/index.js';
-export type { ListTablesOptions, Namespace, TableIdentifier }
+export type {
+  CatalogListOptions,
+  ListTablesOptions,
+  Namespace,
+  TableIdentifier,
+}
   from './catalog/types.js';
 export type { FileIO, ScanOptions, WritableFileIO } from './scan/index.js';
 export { IcebergTable } from './table/iceberg-table.js';

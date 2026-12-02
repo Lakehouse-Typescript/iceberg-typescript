@@ -1,10 +1,11 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import type { Namespace, TableIdentifier } from '../types.js';
 import type { RestActionState, RestServerContext } from './types.js';
 import {
+  authorizeRestRequest,
   jsonResponse,
-  page,
 } from './rest-protocol.js';
+import { listIcebergResources } from './rest-listings.js';
 
 async function authorize(
   context: RestServerContext,
@@ -14,16 +15,10 @@ async function authorize(
   namespace: Namespace,
   identifier?: TableIdentifier,
 ): Promise<void> {
-  actionState.value = action;
-  const result = await context.options.authorize?.({
-    request,
-    action,
+  await authorizeRestRequest(context, request, actionState, action, {
     namespace,
     ...(identifier && { identifier }),
   });
-  if (result === false) {
-    throw new IcebergError('ACCESS_DENIED', 'Catalog access denied');
-  }
 }
 
 export async function routeFunctions(
@@ -36,19 +31,27 @@ export async function routeFunctions(
   actionState: RestActionState,
 ): Promise<Response> {
   if (segments.length === 1 && method === 'GET') {
-    await authorize(
-      context, request, actionState, 'function.list', namespace,
+    const listFunctionsPage = context.catalog.listFunctionsPage?.bind(
+      context.catalog,
     );
-    const listed = await context.catalog.listFunctions(namespace);
-    const result = page(listed, url, context.pageSize);
-    return jsonResponse({
-      identifiers: result.values.map((identifier) => [
-        ...identifier.namespace,
-        identifier.name,
-      ]),
-      ...(result.nextPageToken !== undefined && {
-        'next-page-token': result.nextPageToken,
+    return listIcebergResources<TableIdentifier, string[]>({
+      context,
+      request,
+      url,
+      actionState,
+      listAction: 'function.list',
+      itemAction: 'function.read',
+      parent: namespace,
+      responseField: 'identifiers',
+      listAll: () => context.catalog.listFunctions(namespace),
+      listPage: listFunctionsPage
+        ? (options) => listFunctionsPage(namespace, options)
+        : undefined,
+      itemResource: (identifier) => ({
+        namespace: identifier.namespace,
+        identifier,
       }),
+      serialize: ({ namespace: ns, name }) => [...ns, name],
     });
   }
   if (segments.length === 2 && segments[1] && method === 'GET') {
@@ -67,5 +70,5 @@ export async function routeFunctions(
       'metadata-location': loaded.metadataLocation,
     });
   }
-  throw new IcebergError('CATALOG_NOT_FOUND', 'No REST endpoint');
+  throw catalogError('CATALOG_NOT_FOUND', 'No REST endpoint');
 }

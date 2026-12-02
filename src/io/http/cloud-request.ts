@@ -1,10 +1,17 @@
 import type { IncomingMessage } from 'node:http';
 import { createRequire } from 'node:module';
-import { buffer } from 'node:stream/consumers';
 import { IcebergError } from '../../errors.js';
 import { isRecord } from '../../metadata/values.js';
 import { setDownloadTimeout } from './download-timeout.js';
-import type { CloudRequestOptions, CloudResponse } from './cloud-response.js';
+
+interface CloudRequestOptions {
+  method: string;
+  path?: string | undefined;
+  headers?: Record<string, string> | undefined;
+  signal?: AbortSignal | undefined;
+  bytes?: Uint8Array | undefined;
+  downloadTimeoutMs?: number | undefined;
+}
 
 type HttpRequest = typeof import('node:http')['request'];
 
@@ -52,29 +59,4 @@ export function sendHttpRequest(
     }
     request.end(bytes);
   });
-}
-
-export async function cloudRequest(
-  url: URL, options: CloudRequestOptions,
-): Promise<CloudResponse> {
-  const response = await sendHttpRequest(url, options);
-  const fields = Object.fromEntries(
-    Object.entries(response.headers).flatMap(([name, value]) =>
-      typeof value === 'string' ? [[name, value]] : [],
-    ),
-  );
-  return {
-    statusCode: response.statusCode ?? 0,
-    headers: fields,
-    bytes: () => buffer(response),
-    async discard() {
-      const body: AsyncIterable<unknown, unknown, unknown> = response;
-      for await (const _chunk of body) {
-        // Drain acknowledgments so the connection can be reused.
-      }
-    },
-    cancel() {
-      response.destroy();
-    },
-  };
 }

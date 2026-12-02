@@ -2,6 +2,15 @@
   "name": "iceberg-typescript",
   "version": "0.1.1",
   "description": "Iceberg on Node, Bun, Deno, browsers & Cloudflare Workers",
+  "keywords": [
+    "apache-iceberg",
+    "iceberg",
+    "data-lake",
+    "lakehouse",
+    "iceberg-catalog",
+    "parquet",
+    "typescript"
+  ],
   "bin": {
     "iceberg-ts": "./dist/cli.js",
     "iceberg-typescript": "./dist/cli.js"
@@ -153,7 +162,7 @@
   ],
   "scripts": {
     "ci": "node scripts/ci.mjs",
-    "build": "tsc -p tsconfig.json",
+    "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.json",
     "build:web": "node scripts/build-web.mjs",
     "build:package": "npm run build -- --sourceMap false && npm run build:web",
     "prepack": "npm run build:package && node scripts/prepare-package.mjs",
@@ -162,7 +171,7 @@
     "bench:rust": "node benchmarks/rust/run.mjs",
     "lint": "npm run lint:code && npm run lint:lines && npm run lint:names",
     "lint:names": "node scripts/check-names.mjs",
-    "lint:code": "oxlint .",
+    "lint:code": "oxlint . --disable-nested-config",
     "lint:lines": "node scripts/check-line-length.mjs",
     "pretest": "npm run lint && npm run lint:types -- --build",
     "test": "npm run test:types && node --test \"test/**/*.test.mjs\"",
@@ -193,17 +202,42 @@
   },
   "peerDependencies": {
     "@aws-sdk/client-s3": "^3.1175.0",
+    "@aws-sdk/client-sts": "^3.1175.0",
     "@aws-sdk/credential-provider-node": "^3.972.98",
+    "@azure/identity": "^4.14.1",
+    "@azure/storage-blob": "^12.34.0",
+    "@azure/storage-file-datalake": "^12.31.0",
+    "@cedar-policy/cedar-wasm": "^4.15.0",
     "@smithy/hash-node": "^4.5.2",
     "@smithy/protocol-http": "^5.6.2",
     "@smithy/signature-v4": "^5.7.5",
-    "apache-arrow": "^21.2.0"
+    "apache-arrow": "^21.2.0",
+    "google-auth-library": "^11.3.4",
+    "jose": "^6.2.19"
   },
   "peerDependenciesMeta": {
+    "@aws-sdk/client-sts": {
+      "optional": true
+    },
+    "@cedar-policy/cedar-wasm": {
+      "optional": true
+    },
+    "jose": {
+      "optional": true
+    },
     "@aws-sdk/client-s3": {
       "optional": true
     },
     "@aws-sdk/credential-provider-node": {
+      "optional": true
+    },
+    "@azure/identity": {
+      "optional": true
+    },
+    "@azure/storage-blob": {
+      "optional": true
+    },
+    "@azure/storage-file-datalake": {
       "optional": true
     },
     "@smithy/hash-node": {
@@ -217,11 +251,19 @@
     },
     "apache-arrow": {
       "optional": true
+    },
+    "google-auth-library": {
+      "optional": true
     }
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "3.1175.0",
+    "@aws-sdk/client-sts": "3.1175.0",
     "@aws-sdk/credential-provider-node": "3.972.98",
+    "@azure/identity": "4.14.1",
+    "@azure/storage-blob": "12.34.0",
+    "@azure/storage-file-datalake": "12.31.0",
+    "@cedar-policy/cedar-wasm": "4.15.0",
     "@noble/hashes": "2.4.0",
     "@smithy/hash-node": "4.5.2",
     "@smithy/protocol-http": "5.6.2",
@@ -231,6 +273,8 @@
     "brotli": "2.1.0",
     "buffer": "6.0.3",
     "esbuild": "0.28.2",
+    "google-auth-library": "11.3.4",
+    "jose": "6.2.19",
     "miniflare": "4.20260730.0",
     "oxlint": "1.95.0",
     "pako": "3.0.3",

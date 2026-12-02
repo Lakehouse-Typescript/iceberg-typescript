@@ -1,11 +1,19 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import {
   parseStorageSignRequest,
   parseStorageSignResult,
 } from '../rest/signing.js';
 import type { TableIdentifier } from '../types.js';
 import type { RestActionState, RestServerContext } from './types.js';
-import { jsonResponse, readJson } from './rest-protocol.js';
+import {
+  authorizeRestRequest,
+  jsonResponse,
+  readJson,
+} from './rest-protocol.js';
+import {
+  authorizeStorageAccess,
+  authorizeStorageWrite,
+} from './rest-storage-access.js';
 
 export async function signTableRequest(
   context: RestServerContext,
@@ -15,26 +23,24 @@ export async function signTableRequest(
 ): Promise<Response> {
   const signStorageRequest = context.options.signStorageRequest;
   if (!signStorageRequest) {
-    throw new IcebergError(
+    throw catalogError(
       'UNSUPPORTED_FEATURE', 'Remote storage signing is not configured',
     );
   }
 
-  const action = 'table.sign';
-  actionState.value = action;
-  const authorized = await context.options.authorize?.({
-    request,
-    action,
+  await authorizeRestRequest(context, request, actionState, 'table.sign', {
     namespace: identifier.namespace,
     identifier,
   });
-  if (authorized === false) {
-    throw new IcebergError('ACCESS_DENIED', 'Catalog access denied');
-  }
 
   const signingRequest = parseStorageSignRequest(
     await readJson(request, context.maxRequestBytes),
   );
+  if (signingRequest.method === 'GET' || signingRequest.method === 'HEAD') {
+    await authorizeStorageAccess(context, request, actionState, identifier);
+  } else {
+    await authorizeStorageWrite(context, request, actionState, identifier);
+  }
   const table = await context.catalog.loadTable(identifier, {
     signal: request.signal,
   });
@@ -48,7 +54,7 @@ export async function signTableRequest(
   const signed = parseStorageSignResult(result);
   const cacheControl = result.cacheControl ?? 'no-cache';
   if (cacheControl !== 'private' && cacheControl !== 'no-cache') {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_RESPONSE', 'Invalid remote signing cache control',
     );
   }

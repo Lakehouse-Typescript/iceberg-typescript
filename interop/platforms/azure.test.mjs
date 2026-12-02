@@ -116,7 +116,7 @@ describe('Azure ADLS Gen2 and Azure-hosted catalogs', { skip: !azure }, () => {
     assert.ok(committed.metadataLocation.startsWith(azure.root));
     const reopened = await open();
     try {
-      const loaded = await reopened.loadTableMetadata(id);
+      const loaded = await reopened.loadTable(id);
       assert.equal(
         loaded.metadata['current-snapshot-id'],
         committed.metadata['current-snapshot-id'],

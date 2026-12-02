@@ -1,4 +1,4 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import { constraintStatuses } from '../../metadata/constraints.js';
 import type { ConstraintStatuses } from '../../metadata/constraints.js';
 import { validateSchema } from '../../metadata/schema.js';
@@ -20,6 +20,25 @@ import {
   stringArray,
   stringMap,
 } from './rest-protocol.js';
+
+export function hasCreateRequirement(value: unknown): boolean {
+  return Array.isArray(value) && value.some((requirement: unknown) =>
+    typeof requirement === 'object' &&
+    requirement !== null &&
+    Reflect.get(requirement, 'type') === 'assert-create',
+  );
+}
+
+export function hasFileBearingUpdate(value: unknown): boolean {
+  return Array.isArray(value) && value.some((update: unknown) => {
+    if (typeof update !== 'object' || update === null) {
+      return false;
+    }
+    const action: unknown = Reflect.get(update, 'action');
+    return action === 'add-snapshot' || action === 'set-statistics' ||
+      action === 'set-partition-statistics';
+  });
+}
 
 export function parseCommitRequirement(value: unknown): CommitRequirement {
   const requirement = record(value, 'commit requirement');
@@ -76,7 +95,7 @@ export function parseCommitRequirement(value: unknown): CommitRequirement {
         ),
       };
     default:
-      throw new IcebergError(
+      throw catalogError(
         'UNSUPPORTED_FEATURE', `Unsupported commit requirement ${type}`,
       );
   }
@@ -182,7 +201,7 @@ export function parseTableUpdate(value: unknown): TableUpdate {
         'key-id': string(update['key-id'], 'encryption key ID'),
       };
     default:
-      throw new IcebergError(
+      throw catalogError(
         'UNSUPPORTED_FEATURE', `Unsupported table update ${action}`,
       );
   }
@@ -199,7 +218,7 @@ function parseFormatVersion(value: unknown): FormatVersion {
     case 4:
       return 4;
     default:
-      throw new IcebergError('INVALID_ARGUMENT', 'Invalid format version');
+      throw catalogError('INVALID_ARGUMENT', 'Invalid format version');
   }
 }
 
@@ -209,7 +228,7 @@ function parseSetSnapshotRef(
 ): Extract<TableUpdate, { action: 'set-snapshot-ref' }> {
   const type = update.type;
   if (type !== 'branch' && type !== 'tag') {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid snapshot reference');
+    throw catalogError('INVALID_ARGUMENT', 'Invalid snapshot reference');
   }
   return {
     action,
@@ -234,7 +253,7 @@ function parseSetSnapshotRef(
 
 function longArray(value: unknown, label: string): LongLike[] {
   if (!Array.isArray(value)) {
-    throw new IcebergError('INVALID_ARGUMENT', `Expected ${label}`);
+    throw catalogError('INVALID_ARGUMENT', `Expected ${label}`);
   }
   const values: unknown[] = value;
   return values.map((item) => asLong(item, label));
@@ -244,7 +263,7 @@ function parseConstraintStatuses(value: unknown): ConstraintStatuses {
   const source = record(value, 'constraint statuses');
   const allowed = new Set<string>(constraintStatuses);
   if (Object.keys(source).some((key) => !allowed.has(key))) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid constraint status');
+    throw catalogError('INVALID_ARGUMENT', 'Invalid constraint status');
   }
   return {
     ...(source.validated !== undefined && {
@@ -304,7 +323,7 @@ function parseSnapshot(value: unknown): Snapshot<LongLike> {
     source.manifests !== undefined,
   ].filter(Boolean).length;
   if (variants !== 1) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT', 'Expected one snapshot manifest reference',
     );
   }

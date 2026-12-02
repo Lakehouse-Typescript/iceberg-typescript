@@ -1,14 +1,17 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import { applyTableCommit } from '../rest/apply-commit.js';
 import { applyTableCreateCommit } from '../rest/apply-create-commit.js';
 import type { CommitRequirement, TableUpdate } from '../rest/commit-types.js';
 import type { MetastoreTableMetadataChange } from '../sql/types.js';
 import type { RestActionState, RestServerContext } from './types.js';
 import {
+  hasFileBearingUpdate,
+  hasCreateRequirement,
   parseCommitRequirement,
   parseTableUpdate,
 } from './rest-commit-parsing.js';
 import {
+  authorizeRestRequest,
   identifier,
   locationString,
   noContent,
@@ -16,23 +19,21 @@ import {
   record,
 } from './rest-protocol.js';
 import { runIdempotentMutation } from './rest-idempotency.js';
+import { authorizeStorageWrite } from './rest-storage-access.js';
 
 async function authorizeCommit(
   context: RestServerContext,
   request: Request,
   actionState: RestActionState,
   identifierValue: MetastoreTableMetadataChange['identifier'],
+  action: string,
 ): Promise<void> {
-  actionState.value = 'table.commit';
-  const allowed = await context.options.authorize?.({
-    request,
-    action: actionState.value,
-    namespace: identifierValue.namespace,
-    identifier: identifierValue,
-  });
-  if (allowed === false) {
-    throw new IcebergError('ACCESS_DENIED', 'Catalog access denied');
-  }
+  await authorizeRestRequest(
+    context, request, actionState, action, {
+      namespace: identifierValue.namespace,
+      identifier: identifierValue,
+    },
+  );
 }
 
 export async function commitTransaction(
@@ -43,7 +44,7 @@ export async function commitTransaction(
   const input = await readJson(request, context.maxRequestBytes);
   const tableChanges = input['table-changes'];
   if (!Array.isArray(tableChanges) || !tableChanges.length) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT', 'Expected at least one table change',
     );
   }
@@ -55,9 +56,16 @@ export async function commitTransaction(
       identifier: identifier(change.identifier, context.separator),
     };
   });
-  await Promise.all(targets.map(({ identifier: target }) =>
-    authorizeCommit(context, request, actionState, target),
-  ));
+  for (const { change, identifier: target } of targets) {
+    const action = hasCreateRequirement(change.requirements)
+      ? 'table.create'
+      : 'table.commit';
+    await authorizeCommit(context, request, actionState, target, action);
+    if (hasFileBearingUpdate(change.updates)) {
+      await authorizeStorageWrite(context, request, actionState, target);
+      actionState.value = action;
+    }
+  }
   return runIdempotentMutation(context, actionState, async () => {
     const commits = targets.map(({ change }) =>
       parseTableCommit(change, context.separator),
@@ -102,7 +110,7 @@ function parseTableCommit(value: unknown, separator: string): {
     !Array.isArray(change.requirements) ||
     !Array.isArray(change.updates)
   ) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT', 'Expected commit requirements and updates',
     );
   }

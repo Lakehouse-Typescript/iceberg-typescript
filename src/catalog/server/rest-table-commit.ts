@@ -1,18 +1,25 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import type { TableIdentifier } from '../types.js';
 import { applyTableCommit } from '../rest/apply-commit.js';
 import { applyTableCreateCommit } from '../rest/apply-create-commit.js';
 import type { RestActionState, RestServerContext } from './types.js';
 import {
+  hasFileBearingUpdate,
+  hasCreateRequirement,
   parseCommitRequirement,
   parseTableUpdate,
 } from './rest-commit-parsing.js';
 import {
+  authorizeRestRequest,
   locationString,
   readJson,
 } from './rest-protocol.js';
-import { tableJsonResponse } from './rest-table-response.js';
+import {
+  authorizeVendedCredentialAccess,
+  tableJsonResponse,
+} from './rest-table-response.js';
 import { runIdempotentMutation } from './rest-idempotency.js';
+import { authorizeStorageWrite } from './rest-storage-access.js';
 
 export async function commitTable(
   context: RestServerContext,
@@ -20,20 +27,24 @@ export async function commitTable(
   identifier: TableIdentifier,
   actionState: RestActionState,
 ): Promise<Response> {
-  actionState.value = 'table.commit';
-  const allowed = await context.options.authorize?.({
-    request,
-    action: actionState.value,
+  const input = await readJson(request, context.maxRequestBytes);
+  const action = hasCreateRequirement(input.requirements)
+    ? 'table.create'
+    : 'table.commit';
+  await authorizeRestRequest(context, request, actionState, action, {
     namespace: identifier.namespace,
     identifier,
   });
-  if (allowed === false) {
-    throw new IcebergError('ACCESS_DENIED', 'Catalog access denied');
+  if (hasFileBearingUpdate(input.updates)) {
+    await authorizeStorageWrite(context, request, actionState, identifier);
+    actionState.value = action;
   }
+  const credentialAccess = await authorizeVendedCredentialAccess(
+    context, request, actionState, identifier,
+  );
   return runIdempotentMutation(context, actionState, async () => {
-    const input = await readJson(request, context.maxRequestBytes);
     if (!Array.isArray(input.requirements) || !Array.isArray(input.updates)) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT', 'Expected commit requirements and updates',
       );
     }
@@ -53,9 +64,11 @@ export async function commitTable(
       return tableJsonResponse(
         context,
         request,
+        actionState,
         identifier,
         created.metadata,
         created.metadataLocation,
+        credentialAccess,
       );
     }
     const table = await context.catalog.loadTable(identifier, {
@@ -73,9 +86,11 @@ export async function commitTable(
     return tableJsonResponse(
       context,
       request,
+      actionState,
       identifier,
       committed.metadata,
       committed.metadataLocation,
+      credentialAccess,
     );
   });
 }

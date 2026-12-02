@@ -1,14 +1,17 @@
 # Connect to an Iceberg REST catalog
 
-Read an existing Iceberg table from Node.js with `iceberg-typescript/rest`.
-The catalog finds the table by name. Its files are stored in S3 or in
-storage that works with the S3 API.
+Use `iceberg-typescript/rest` to connect to a REST catalog from a Node.js app.
+For the first-party SQLite and PostgreSQL catalogs, see the
+[catalog guide](configuration.md#sqlite-and-postgresql-catalogs).
+To expose one of those catalogs through HTTP, see the
+[REST server guide](rest-server.md). A catalog stores table names and points
+to their data files, which can be in Amazon S3 or another S3-compatible service.
 
-- Run `npm install iceberg-typescript @aws-sdk/client-s3` in your app.
-  For remote signing, also install
+- Install `iceberg-typescript` and `@aws-sdk/client-s3` in your app. If the
+  catalog signs storage requests for you, also install
   `@smithy/protocol-http`.
-- Have your catalog URL, table name, and read permissions ready. Use HTTPS
-  for remote catalogs.
+- Have the catalog URL, table name, and permission to read the table ready.
+  Use HTTPS when you connect to a remote catalog.
 
 On this page
 
@@ -18,7 +21,7 @@ On this page
 - [Gravitino](#gravitino)
 - [Lakekeeper](#lakekeeper)
 - [List and scan](#list-and-scan)
-- [Run a REST catalog](#run-a-rest-catalog)
+- [Build a REST catalog server](#build-a-rest-catalog-server)
 
 ## Start your script
 
@@ -138,10 +141,12 @@ disabled, omit the `oauth2` option. [Lakekeeper connection setup]
 
 ## List and scan
 
+A namespace groups tables in a catalog, like a folder. In
+`analytics.events`, `analytics` is the namespace and `events` is the table.
 Add this to your script and run `node catalog.mjs events analytics` to read
-`analytics.events`. Pass each namespace part as a separate argument for a
-nested namespace. The client chooses a scan planning mode based on the
-catalog's advertised capabilities.
+that table. For a nested namespace, pass each part as a separate argument. The
+client chooses whether it or the catalog plans the table read, based on what
+the catalog supports.
 
 ```js
 const [name, ...namespace] = process.argv.slice(2);
@@ -162,60 +167,22 @@ for await (const row of catalog.scan(id, { limit: 5 })) {
 }
 ```
 
-To write to a test table with a `long` column named `id`, use
-`await catalog.append(id, [{ id: 1n }])` with an identity that has write access.
-Run the script again to see the committed row. [Table API guide]
+To write to a test table with a `long` column named `id`, call
+`await catalog.append(id, [{ id: 1n }])` as a user or role with write access.
+Run the script again to see the saved row. See the [Table API guide].
 
-## Run a REST catalog
+## Build a REST catalog server
 
-Use `iceberg-typescript/server` to expose a catalog through the Iceberg REST
-API. The handler accepts an `IcebergRestServerCatalog` and an authorization
-callback, with optional storage credential vending.
-
-```ts
-import { createIcebergRestHandler } from 'iceberg-typescript/server';
-
-const handler = createIcebergRestHandler(catalog, {
-  authorize: authorizeCatalogRequest,
-  loadStorageCredentials,
-  signStorageRequest: signObjectStorageRequest,
-  idempotency: {
-    store: idempotencyStore,
-    keyLifetime: 'PT30M',
-    scope: 'analytics-warehouse',
-  },
-});
-```
-
-Function metadata is available through the Iceberg REST list and load
-endpoints. Function listings support `pageSize` and `pageToken`, and loads
-return the function metadata with its metadata location.
-
-Provide `signStorageRequest` to enable table-scoped remote storage signing.
-The callback receives the table location and request details so it can limit
-signatures to that table's files. The server advertises the sign endpoint and
-enables remote signing in catalog defaults when no explicit value is supplied.
-
-The idempotency store implements `IcebergRestIdempotencyStore`. Its `run`
-method atomically executes a mutation once, then replays its response for the
-same key and request fingerprint. It rejects a key paired with different
-request content using `IdempotencyKeyReused`, retains successful and
-deterministic client-error responses for at least the advertised lifetime,
-and leaves transient and server errors retryable. Authorization runs on every
-request before the store can replay a response.
-
-When the store is configured, `GET /v1/config` includes
-`idempotency-key-lifetime`, so compatible clients attach UUIDv7 keys to
-mutations and reuse them for retries. Share a durable store across server
-replicas, and give each catalog a stable `scope` when the store serves more
-than one catalog. The default lifetime is `PT30M`.
+Expose a catalog through the Iceberg REST API with `iceberg-typescript/server`.
+The [REST server guide](rest-server.md) covers request authorization, roles and
+grants, table responses, and scan planning.
 
 ## Tested releases
 
-The live suite covers listing, opening, appending to, and scanning Iceberg v2
-tables with these catalog configurations.
+These tests list, open, append to, and scan Iceberg v2 tables with the
+catalog versions below.
 
-| Catalog | Release | Live coverage |
+| Catalog | Release | Features tested |
 | --- | --- | --- |
 | Polaris | 1.9.0 | Realm OAuth2, pagination, vended and app-managed S3 |
 | Nessie | 0.110.1 | Branch writes, tag reads, S3 vending and signing |

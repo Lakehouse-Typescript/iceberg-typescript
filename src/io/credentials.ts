@@ -76,9 +76,20 @@ export function storageCredentialScopes<Location>(
   onRefresh?: () => void,
 ) {
   const vended = new Map(initial.map((item) => [item.prefix, item.config]));
+  let initialLength = initial.length;
   const rejected = new WeakMap<StorageProperties, Set<string>>();
   let pending: Promise<void> | undefined;
   let generation = 0;
+  function includeInitial(): void {
+    while (initialLength < initial.length) {
+      const item = initial[initialLength];
+      if (item === undefined) {
+        break;
+      }
+      initialLength += 1;
+      vended.set(item.prefix, item.config);
+    }
+  }
   const longestMatch = (
     location: Location,
     isUsable?: (config: StorageProperties) => boolean,
@@ -103,6 +114,7 @@ export function storageCredentialScopes<Location>(
       isUsable: (config: StorageProperties) => boolean,
       authScope = '',
     ): StorageProperties | undefined {
+      includeInitial();
       const selected = longestMatch(location);
       if (generation === 0 || !selected) {
         return selected;
@@ -129,6 +141,7 @@ export function storageCredentialScopes<Location>(
       if (expected !== generation) {
         return;
       }
+      includeInitial();
       pending ??= load()
         .then((credentials) => {
           for (const item of credentials) {

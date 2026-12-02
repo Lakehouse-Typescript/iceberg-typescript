@@ -1,11 +1,14 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError, hasErrorCode } from '../errors.js';
+import type { DeepReadonly, TableMetadata } from '../../metadata/types.js';
 import type { Namespace, TableIdentifier } from '../types.js';
+import { metricsRequest } from '../rest/metrics.js';
 import { runIdempotentMutation } from './rest-idempotency.js';
-import { jsonResponse, noContent } from './rest-protocol.js';
+import { jsonResponse, noContent, readJson } from './rest-protocol.js';
 import {
   loadVendedCredentials,
   tableJsonResponse,
 } from './rest-table-response.js';
+import { authorizeStorageAccess } from './rest-storage-access.js';
 import type { RestActionState, RestServerContext } from './types.js';
 
 type NamespaceAccess = {
@@ -20,6 +23,65 @@ type Authorize = (
   action: string,
   resource?: NamespaceAccess,
 ) => Promise<void>;
+
+function metadataForSnapshotMode(
+  request: Request,
+  metadata: DeepReadonly<TableMetadata>,
+): DeepReadonly<TableMetadata> {
+  const mode = new URL(request.url).searchParams.get('snapshots');
+  const normalizedMode = mode?.toLowerCase();
+  if (normalizedMode === undefined || normalizedMode === 'all') {
+    return metadata;
+  }
+  if (normalizedMode !== 'refs') {
+    throw catalogError(
+      'INVALID_ARGUMENT', `Invalid snapshots mode: ${mode}`,
+    );
+  }
+
+  const referencedIds = new Set<bigint>(
+    Object.values(metadata.refs ?? {}).map((ref) => ref['snapshot-id']),
+  );
+  const currentSnapshotId = metadata['current-snapshot-id'];
+  if (currentSnapshotId != null && currentSnapshotId !== -1n) {
+    referencedIds.add(currentSnapshotId);
+  }
+  return {
+    ...metadata,
+    snapshots: (metadata.snapshots ?? []).filter((snapshot) =>
+      referencedIds.has(snapshot['snapshot-id']),
+    ),
+  };
+}
+
+export async function headNamespace(
+  context: RestServerContext,
+  request: Request,
+  target: Namespace,
+  actionState: RestActionState,
+  authorize: Authorize,
+): Promise<Response> {
+  await authorize(context, request, actionState, 'namespace.read', {
+    namespace: target,
+  });
+  await context.catalog.loadNamespace(target);
+  return noContent();
+}
+
+export async function headTable(
+  context: RestServerContext,
+  request: Request,
+  id: TableIdentifier,
+  actionState: RestActionState,
+  authorize: Authorize,
+): Promise<Response> {
+  await authorize(context, request, actionState, 'table.read', {
+    namespace: id.namespace,
+    identifier: id,
+  });
+  await context.catalog.loadTable(id, { signal: request.signal });
+  return noContent();
+}
 
 export async function loadTable(
   context: RestServerContext,
@@ -38,8 +100,9 @@ export async function loadTable(
   return tableJsonResponse(
     context,
     request,
+    actionState,
     id,
-    table.metadata,
+    metadataForSnapshotMode(request, table.metadata),
     table.metadataLocation,
   );
 }
@@ -52,23 +115,91 @@ export async function dropTable(
   actionState: RestActionState,
   authorize: Authorize,
 ): Promise<Response> {
+  const purgeValue = url.searchParams.get('purgeRequested') ?? 'false';
+  if (purgeValue !== 'true' && purgeValue !== 'false') {
+    throw catalogError(
+      'INVALID_ARGUMENT',
+      'Invalid purgeRequested value',
+    );
+  }
   await authorize(context, request, actionState, 'table.drop', {
     namespace: id.namespace,
     identifier: id,
   });
+  if (purgeValue === 'true') {
+    await authorize(context, request, actionState, 'table.purge', {
+      namespace: id.namespace,
+      identifier: id,
+    });
+  }
   return runIdempotentMutation(context, actionState, async () => {
-    const purgeValue = url.searchParams.get('purgeRequested') ?? 'false';
-    if (purgeValue !== 'true' && purgeValue !== 'false') {
-      throw new IcebergError(
-        'INVALID_ARGUMENT',
-        'Invalid purgeRequested value',
-      );
+    if (purgeValue === 'false' && context.options.softDelete) {
+      const softDelete = context.catalog.softDeleteTabular;
+      if (!softDelete) {
+        throw catalogError(
+          'UNSUPPORTED_FEATURE',
+          'This catalog does not support recoverable table deletion',
+        );
+      }
+      const expiresAt = Date.now() + context.options.softDelete.retentionMs;
+      if (!Number.isSafeInteger(expiresAt)) {
+        throw catalogError('INVALID_ARGUMENT', 'Invalid deletion expiry');
+      }
+      if (!(await softDelete.call(context.catalog, id, 'table', expiresAt))) {
+        throw catalogError('CATALOG_NOT_FOUND', 'No such catalog table');
+      }
+      return noContent();
     }
     if (!(await context.catalog.dropTable(id, purgeValue === 'true'))) {
-      throw new IcebergError('CATALOG_NOT_FOUND', 'No such catalog table');
+      throw catalogError('CATALOG_NOT_FOUND', 'No such catalog table');
     }
     return noContent();
   });
+}
+
+export async function unregisterTable(
+  context: RestServerContext,
+  request: Request,
+  id: TableIdentifier,
+  actionState: RestActionState,
+  authorize: Authorize,
+): Promise<Response> {
+  await authorize(context, request, actionState, 'table.unregister', {
+    namespace: id.namespace,
+    identifier: id,
+  });
+  return runIdempotentMutation(context, actionState, async () => {
+    const result = await context.catalog.unregisterTable(id);
+    return jsonResponse({
+      metadata: result.metadata,
+      'metadata-location': result.metadataLocation,
+    });
+  });
+}
+
+export async function handleMetricsReport(
+  context: RestServerContext,
+  request: Request,
+  id: TableIdentifier,
+  actionState: RestActionState,
+  authorize: Authorize,
+): Promise<Response> {
+  await authorize(context, request, actionState, 'table.metrics.report', {
+    namespace: id.namespace,
+    identifier: id,
+  });
+  const report = metricsRequest(
+    await readJson(request, context.maxRequestBytes),
+  );
+  await context.catalog.loadTable(id, { signal: request.signal });
+  const callback = context.options.reportMetrics;
+  if (!callback) {
+    throw catalogError(
+      'UNSUPPORTED_FEATURE', 'Metrics reporting is disabled',
+    );
+  }
+  await callback({ request, identifier: id, report });
+  return noContent();
 }
 
 export async function loadCredentials(
@@ -77,22 +208,37 @@ export async function loadCredentials(
   url: URL,
   id: TableIdentifier,
   actionState: RestActionState,
-  authorize: Authorize,
 ): Promise<Response> {
-  await authorize(context, request, actionState, 'table.credentials.read', {
-    namespace: id.namespace,
-    identifier: id,
-  });
-  const table = await context.catalog.loadTable(id, {
-    signal: request.signal,
-  });
+  const access = await authorizeStorageAccess(
+    context, request, actionState, id,
+  );
+  let metadata: DeepReadonly<TableMetadata>;
+  try {
+    metadata = (await context.catalog.loadTable(id, {
+      signal: request.signal,
+    })).metadata;
+  } catch (error) {
+    if (
+      !context.catalog.loadStagedTableMetadata ||
+      !hasErrorCode(error, 'CATALOG_NOT_FOUND')
+    ) {
+      throw error;
+    }
+    const staged = await context.catalog.loadStagedTableMetadata(id);
+    if (!staged) {
+      throw error;
+    }
+    metadata = staged;
+  }
   const planId = url.searchParams.get('planId');
   const credentials = await loadVendedCredentials(
     context,
     request,
+    actionState,
     id,
-    table.metadata,
+    metadata,
     planId ?? undefined,
+    access,
   );
   return jsonResponse({ 'storage-credentials': credentials });
 }

@@ -1,4 +1,4 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import type { IcebergRestServerOptions, RestServerContext } from './types.js';
 
 export function createIdempotencyContext(
@@ -15,7 +15,7 @@ export function createIdempotencyContext(
     typeof scope !== 'string' ||
     !scope.trim()
   ) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT', 'Invalid REST idempotency configuration',
     );
   }
@@ -41,7 +41,7 @@ function parseIdempotencyLifetime(value: string): number {
     !match.slice(1, 6).some((part) => part !== undefined) ||
     (value.includes('T') && !hasTime)
   ) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT', 'Invalid idempotency key lifetime',
     );
   }
@@ -59,7 +59,7 @@ function parseIdempotencyLifetime(value: string): number {
   const fractionalMilliseconds = BigInt((fraction + '00').slice(0, 3));
   const lifetimeMs = wholeMilliseconds + fractionalMilliseconds;
   if (lifetimeMs <= 0n || lifetimeMs > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT', 'Invalid idempotency key lifetime',
     );
   }

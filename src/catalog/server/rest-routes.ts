@@ -1,4 +1,4 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import type {
   Namespace,
   TableIdentifier,
@@ -17,24 +17,29 @@ import {
   jsonResponse,
   namespace,
   noContent,
-  page,
   readJson,
   readNamespacePath,
   string,
   stringArray,
   stringMap,
+  authorizeRestRequest,
 } from './rest-protocol.js';
 import {
   tableJsonResponse,
+  authorizeVendedCredentialAccess,
 } from './rest-table-response.js';
 import { runIdempotentMutation } from './rest-idempotency.js';
 import { routeFunctions } from './rest-functions.js';
-import { signTableRequest } from './rest-sign.js';
 import {
   dropTable,
-  loadCredentials,
+  headNamespace,
+  headTable,
   loadTable,
 } from './rest-table-actions.js';
+import { routeTableSubresource } from './rest-table-routes.js';
+import { listIcebergResources } from './rest-listings.js';
+import { issueOAuthToken } from './oauth-tokens.js';
+import { createStagedTable } from './rest-staged-create.js';
 
 interface NamespaceAccess {
   namespace?: Namespace;
@@ -48,15 +53,7 @@ async function authorize(
   action: string,
   resource: NamespaceAccess = {},
 ): Promise<void> {
-  actionState.value = action;
-  const result = await context.options.authorize?.({
-    request,
-    action,
-    ...resource,
-  });
-  if (result === false) {
-    throw new IcebergError('ACCESS_DENIED', 'Catalog access denied');
-  }
+  await authorizeRestRequest(context, request, actionState, action, resource);
 }
 
 async function requestBody(
@@ -78,12 +75,18 @@ export async function dispatchRestRequest(
     await authorize(context, request, actionState, 'catalog.read');
     return jsonResponse({
       defaults: context.defaults,
-      overrides: {},
+      overrides: context.overrides,
       endpoints: context.advertised,
       ...(context.idempotency && {
         'idempotency-key-lifetime': context.idempotency.keyLifetime,
       }),
     });
+  }
+  if (
+    parts.length === 2 && parts[0] === 'oauth' && parts[1] === 'tokens' &&
+    method === 'POST' && context.options.issueOAuthToken
+  ) {
+    return issueOAuthToken(context.options.issueOAuthToken, request);
   }
   if (parts[0] === 'namespaces') {
     return routeNamespaces(context, request, url, method, parts, actionState);
@@ -112,7 +115,7 @@ export async function dispatchRestRequest(
   ) {
     return commitTransaction(context, request, actionState);
   }
-  throw new IcebergError('CATALOG_NOT_FOUND', 'No REST endpoint');
+  throw catalogError('CATALOG_NOT_FOUND', 'No REST endpoint');
 }
 
 async function routeNamespaces(
@@ -127,7 +130,7 @@ async function routeNamespaces(
     return namespaceCollection(context, request, url, method, actionState);
   }
   if (parts.length < 2) {
-    throw new IcebergError('CATALOG_NOT_FOUND', 'No REST endpoint');
+    throw catalogError('CATALOG_NOT_FOUND', 'No REST endpoint');
   }
   const target = namespace(
     readNamespacePath(parts[1] ?? '', context.separator),
@@ -189,7 +192,7 @@ async function routeNamespaces(
       );
     }
   }
-  throw new IcebergError('CATALOG_NOT_FOUND', 'No REST endpoint');
+  throw catalogError('CATALOG_NOT_FOUND', 'No REST endpoint');
 }
 
 async function namespaceCollection(
@@ -203,20 +206,28 @@ async function namespaceCollection(
     const parentValue = url.searchParams.get('parent');
     const parent = parentValue ? parentValue.split(context.separator) : [];
     if (parent.some((part) => !part)) {
-      throw new IcebergError('INVALID_ARGUMENT', 'Invalid parent namespace');
+      throw catalogError('INVALID_ARGUMENT', 'Invalid parent namespace');
     }
-    await authorize(context, request, actionState, 'namespace.list', {
-      namespace: parent,
-    });
-    const listed = await context.catalog.listNamespaces(parent, {
-      signal: request.signal,
-    });
-    const result = page(listed, url, context.pageSize);
-    return jsonResponse({
-      namespaces: result.values,
-      ...(result.nextPageToken !== undefined && {
-        'next-page-token': result.nextPageToken,
+    const listNamespacesPage = context.catalog.listNamespacesPage?.bind(
+      context.catalog,
+    );
+    return listIcebergResources<Namespace, Namespace>({
+      context,
+      request,
+      url,
+      actionState,
+      listAction: 'namespace.list',
+      itemAction: 'namespace.read',
+      parent,
+      responseField: 'namespaces',
+      listAll: () => context.catalog.listNamespaces(parent, {
+        signal: request.signal,
       }),
+      listPage: listNamespacesPage
+        ? (options) => listNamespacesPage(parent, options)
+        : undefined,
+      itemResource: (namespace) => ({ namespace }),
+      serialize: (namespace) => namespace,
     });
   }
   if (method === 'POST') {
@@ -238,7 +249,7 @@ async function namespaceCollection(
       });
     });
   }
-  throw new IcebergError('CATALOG_NOT_FOUND', 'No REST endpoint');
+  throw catalogError('CATALOG_NOT_FOUND', 'No REST endpoint');
 }
 
 async function namespaceResource(
@@ -257,20 +268,23 @@ async function namespaceResource(
       properties: await context.catalog.loadNamespace(target),
     });
   }
+  if (method === 'HEAD') {
+    return headNamespace(context, request, target, actionState, authorize);
+  }
   if (method === 'DELETE') {
     await authorize(context, request, actionState, 'namespace.drop', {
       namespace: target,
     });
     return runIdempotentMutation(context, actionState, async () => {
       if (!(await context.catalog.dropNamespace(target))) {
-        throw new IcebergError(
+        throw catalogError(
           'CATALOG_NOT_FOUND', 'No such catalog namespace',
         );
       }
       return noContent();
     });
   }
-  throw new IcebergError('CATALOG_NOT_FOUND', 'No REST endpoint');
+  throw catalogError('CATALOG_NOT_FOUND', 'No REST endpoint');
 }
 
 async function updateNamespaceProperties(
@@ -311,27 +325,38 @@ async function tableCollection(
   actionState: RestActionState,
 ): Promise<Response> {
   if (method === 'GET') {
-    await authorize(context, request, actionState, 'table.list', {
-      namespace: target,
-    });
-    const listed = await context.catalog.listTables(target, {
-      signal: request.signal,
-    });
-    const result = page(listed, url, context.pageSize);
-    return jsonResponse({
-      identifiers: result.values.map(({ namespace: ns, name }) => ({
-        namespace: ns,
-        name,
-      })),
-      ...(result.nextPageToken !== undefined && {
-        'next-page-token': result.nextPageToken,
+    const listTablesPage = context.catalog.listTablesPage?.bind(
+      context.catalog,
+    );
+    return listIcebergResources<
+      TableIdentifier,
+      { namespace: Namespace; name: string }
+    >({
+      context,
+      request,
+      url,
+      actionState,
+      listAction: 'table.list',
+      itemAction: 'table.read',
+      parent: target,
+      responseField: 'identifiers',
+      listAll: () => context.catalog.listTables(target, {
+        signal: request.signal,
       }),
+      listPage: listTablesPage
+        ? (options) => listTablesPage(target, options)
+        : undefined,
+      itemResource: (identifier) => ({
+        namespace: identifier.namespace,
+        identifier,
+      }),
+      serialize: ({ namespace: ns, name }) => ({ namespace: ns, name }),
     });
   }
   if (method === 'POST') {
     return createTable(context, request, target, actionState);
   }
-  throw new IcebergError('CATALOG_NOT_FOUND', 'No REST endpoint');
+  throw catalogError('CATALOG_NOT_FOUND', 'No REST endpoint');
 }
 
 async function createTable(
@@ -349,27 +374,24 @@ async function createTable(
     namespace: target,
     identifier: id,
   });
+  const credentialAccess = await authorizeVendedCredentialAccess(
+    context, request, actionState, id,
+  );
   return runIdempotentMutation(context, actionState, async () => {
     if (
       input['stage-create'] !== undefined &&
       typeof input['stage-create'] !== 'boolean'
     ) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT', 'Expected boolean stage-create',
       );
     }
     await context.catalog.loadNamespace(target);
     const created = createOptions(input, context);
     if (input['stage-create'] === true) {
-      if (await context.catalog.tableOrViewExists(id)) {
-        throw new IcebergError(
-          'CATALOG_ALREADY_EXISTS', 'A table or view already exists',
-        );
-      }
-      const metadata = await context.catalog.prepareTableMetadata(
-        id, created.schema, created.options,
+      return createStagedTable(
+        context, request, actionState, id, created, credentialAccess,
       );
-      return tableJsonResponse(context, request, id, metadata);
     }
     const table = await context.catalog.createTable(id, created.schema, {
       ...created.options,
@@ -378,9 +400,11 @@ async function createTable(
     return tableJsonResponse(
       context,
       request,
+      actionState,
       id,
       table.metadata,
       table.metadataLocation,
+      credentialAccess,
     );
   });
 }
@@ -400,6 +424,9 @@ async function registerTable(
     namespace: target,
     identifier: id,
   });
+  const credentialAccess = await authorizeVendedCredentialAccess(
+    context, request, actionState, id,
+  );
   return runIdempotentMutation(context, actionState, async () => {
     const metadataLocation = string(
       input['metadata-location'], 'metadata location',
@@ -409,9 +436,11 @@ async function registerTable(
     return tableJsonResponse(
       context,
       request,
+      actionState,
       id,
       table.metadata,
       table.metadataLocation,
+      credentialAccess,
     );
   });
 }
@@ -427,10 +456,14 @@ async function tableResource(
 ): Promise<Response> {
   const id = { namespace: target, name: parts[3] ?? '' };
   if (!id.name) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Missing table name');
+    throw catalogError('INVALID_ARGUMENT', 'Missing table name');
   }
-  if (parts.length === 4 && method === 'GET') {
-    return loadTable(context, request, id, actionState, authorize);
+  if (
+    parts.length === 4 && (method === 'GET' || method === 'HEAD')
+  ) {
+    return method === 'GET'
+      ? loadTable(context, request, id, actionState, authorize)
+      : headTable(context, request, id, actionState, authorize);
   }
   if (parts.length === 4 && method === 'POST') {
     return commitTable(context, request, id, actionState);
@@ -438,14 +471,19 @@ async function tableResource(
   if (parts.length === 4 && method === 'DELETE') {
     return dropTable(context, request, url, id, actionState, authorize);
   }
-  if (
-    parts.length === 5 && parts[4] === 'credentials' && method === 'GET'
-  ) {
-    return loadCredentials(context, request, url, id, actionState, authorize);
+  const subresource = routeTableSubresource(
+    context,
+    request,
+    url,
+    method,
+    id,
+    parts,
+    actionState,
+    authorize,
+  );
+  if (subresource) {
+    return subresource;
   }
-  if (parts.length === 5 && parts[4] === 'sign' && method === 'POST') {
-    return signTableRequest(context, request, id, actionState);
-  }
-  throw new IcebergError('CATALOG_NOT_FOUND', 'No REST endpoint');
+  throw catalogError('CATALOG_NOT_FOUND', 'No REST endpoint');
 }
 

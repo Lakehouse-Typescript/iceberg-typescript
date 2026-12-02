@@ -28,6 +28,7 @@ const codes = {
   REST_FAILURE: true,
   SERVICE_UNAVAILABLE: true,
   SNAPSHOT_CLEANUP_INCOMPLETE: true,
+  SCAN_PLAN_NOT_FOUND: true,
   THROTTLED: true,
   TIMEOUT: true,
   UNSUPPORTED_FEATURE: true,

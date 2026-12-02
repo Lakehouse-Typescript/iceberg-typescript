@@ -1,10 +1,6 @@
-import { getIcebergErrorCode, IcebergError } from '../../errors.js';
-import type { IcebergErrorCode } from '../../errors.js';
+import { catalogError, getIcebergErrorCode } from '../errors.js';
 import { isStorageSecret } from '../../io/credentials.js';
-import {
-  parseIcebergJson,
-  stringifyIcebergJson,
-} from '../../metadata/json.js';
+import { stringifyIcebergJson } from '../../metadata/json.js';
 import { validateSchema } from '../../metadata/schema.js';
 import type {
   FormatVersion,
@@ -13,7 +9,6 @@ import type {
 import {
   defaultFormatVersion,
   integer,
-  isRecord,
   tableCreationVersion,
 } from '../../metadata/values.js';
 import { validateSortOrderWrite } from '../../metadata/layout.js';
@@ -21,64 +16,87 @@ import { validateSpec } from '../../partition/spec.js';
 import type {
   IcebergRestServerCatalog,
   IcebergRestServerOptions,
+  RestActionState,
   RestServerContext,
 } from './types.js';
-import type { StorageCredential } from '../rest/types.js';
 import type { MetastoreCreateTableOptions } from '../sql/types.js';
 import type { Namespace, TableIdentifier } from '../types.js';
 import { createIdempotencyContext } from './rest-idempotency-config.js';
 import { endpointList } from './rest-endpoints.js';
 import { parsePartitionSpec, parseSortOrder } from './rest-layout-parsing.js';
+import { createScanPlanConfig } from './rest-scan-config.js';
+import { record } from './rest-json.js';
+import { maxPageSize } from './rest-page.js';
+
+export { errorResponse } from '../errors.js';
+export { readJson, record } from './rest-json.js';
+export { page, pageRequest } from './rest-page.js';
+export { locationString, tableResponse } from './rest-response-shapes.js';
+
+type AuthorizationResource = Pick<
+  import('./types.js').IcebergRestAuthorizationContext,
+  'namespace' | 'identifier'
+>;
+
+export async function checkRestAuthorization(
+  context: RestServerContext,
+  request: Request,
+  actionState: RestActionState,
+  action: string,
+  resource: AuthorizationResource = {},
+): Promise<boolean> {
+  actionState.value = action;
+  const authorize = context.options.authorize;
+  if (!authorize) {
+    return context.options.allowUnauthenticated === true;
+  }
+  try {
+    return await authorize({
+      request,
+      action,
+      ...(actionState.principal && { principal: actionState.principal }),
+      ...resource,
+    }) === true;
+  } catch (error) {
+    if (getIcebergErrorCode(error) === 'ACCESS_DENIED') {
+      return false;
+    }
+    throw error;
+  }
+}
+
+export async function authorizeRestRequest(
+  context: RestServerContext,
+  request: Request,
+  actionState: { value: string },
+  action: string,
+  resource: AuthorizationResource = {},
+): Promise<void> {
+  if (!await checkRestAuthorization(
+    context, request, actionState, action, resource,
+  )) {
+    throw catalogError('ACCESS_DENIED', 'Catalog access denied');
+  }
+}
 
 const defaultMaxRequestBytes = 16 * 1024 * 1024;
-const maxPageSize = 10_000;
-
-interface HttpFailure {
-  status: number;
-  type: string;
-}
-
-const errorResponses: Partial<Record<IcebergErrorCode, HttpFailure>> = {
-  ACCESS_DENIED: { status: 403, type: 'NotAuthorizedException' },
-  AUTHENTICATION_FAILED: { status: 401, type: 'NotAuthorizedException' },
-  CATALOG_ALREADY_EXISTS: { status: 409, type: 'AlreadyExistsException' },
-  COMMIT_BASE_REPLACED: { status: 409, type: 'CommitFailedException' },
-  COMMIT_CONFLICT: { status: 409, type: 'CommitFailedException' },
-  DATA_SIZE_LIMIT: { status: 413, type: 'RequestEntityTooLargeException' },
-  INVALID_ARGUMENT: { status: 400, type: 'BadRequestException' },
-  INVALID_METADATA: { status: 400, type: 'BadRequestException' },
-  INVALID_OPERATION: { status: 400, type: 'BadRequestException' },
-  IDEMPOTENCY_KEY_REUSED: { status: 400, type: 'IdempotencyKeyReused' },
-  NAMESPACE_NOT_EMPTY: { status: 409, type: 'NamespaceNotEmptyException' },
-  SERVICE_UNAVAILABLE: { status: 503, type: 'ServiceUnavailableException' },
-  THROTTLED: { status: 429, type: 'TooManyRequestsException' },
-  TIMEOUT: { status: 504, type: 'GatewayTimeoutException' },
-  UNSUPPORTED_FEATURE: { status: 501, type: 'UnsupportedOperationException' },
-};
-
-export function record(value: unknown, label: string): Record<string, unknown> {
-  if (!isRecord(value)) {
-    throw new IcebergError('INVALID_ARGUMENT', `Expected ${label} object`);
-  }
-  return value;
-}
 
 export function string(value: unknown, label: string): string {
   if (typeof value !== 'string' || !value) {
-    throw new IcebergError('INVALID_ARGUMENT', `Expected ${label}`);
+    throw catalogError('INVALID_ARGUMENT', `Expected ${label}`);
   }
   return value;
 }
 
 export function stringArray(value: unknown, label: string): string[] {
   if (!Array.isArray(value)) {
-    throw new IcebergError('INVALID_ARGUMENT', `Expected ${label}`);
+    throw catalogError('INVALID_ARGUMENT', `Expected ${label}`);
   }
   const values: unknown[] = value;
   const result: string[] = [];
   for (const part of values) {
     if (typeof part !== 'string') {
-      throw new IcebergError('INVALID_ARGUMENT', `Expected ${label}`);
+      throw catalogError('INVALID_ARGUMENT', `Expected ${label}`);
     }
     result.push(part);
   }
@@ -87,7 +105,7 @@ export function stringArray(value: unknown, label: string): string[] {
 
 export function integerArray(value: unknown, label: string): number[] {
   if (!Array.isArray(value)) {
-    throw new IcebergError('INVALID_ARGUMENT', `Expected ${label}`);
+    throw catalogError('INVALID_ARGUMENT', `Expected ${label}`);
   }
   const values: unknown[] = value;
   return values.map((part) => integer(part, label));
@@ -102,7 +120,7 @@ export function stringMap(
   for (const key of Object.keys(source)) {
     const entry = Reflect.get(source, key);
     if (typeof entry !== 'string') {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT', `Expected string value for ${label} ${key}`,
       );
     }
@@ -117,7 +135,7 @@ export function namespace(value: unknown, separator: string): Namespace {
     parts.length === 0 ||
     parts.some((part) => !part || part.includes(separator))
   ) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT', 'Expected a non-empty namespace',
     );
   }
@@ -139,13 +157,13 @@ export function decodePathPart(value: string): string {
   try {
     return decodeURIComponent(value);
   } catch (cause) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT', 'Invalid encoded REST path component', { cause },
     );
   }
 }
 
-function normalizedBasePath(value: string | undefined): string {
+export function normalizedBasePath(value: string | undefined): string {
   const path = (value ?? '/v1').replace(/^\/+|\/+$/g, '');
   if (
     !path ||
@@ -153,7 +171,7 @@ function normalizedBasePath(value: string | undefined): string {
       !part || part === '.' || part === '..',
     )
   ) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid REST base path');
+    throw catalogError('INVALID_ARGUMENT', 'Invalid REST base path');
   }
   return '/' + path;
 }
@@ -169,47 +187,13 @@ function configuredFormatVersion(
     defaultFormatVersion;
 }
 
-export function createRestServerContext(
-  catalog: IcebergRestServerCatalog,
+function catalogDefaults(
   options: IcebergRestServerOptions,
-): RestServerContext {
-  const basePath = normalizedBasePath(options.basePath);
-  const prefix = (
-    options.prefix ?? options.properties?.prefix ?? ''
-  ).replace(/^\/+|\/+$/g, '');
-  const prefixSegments = prefix ? prefix.split('/') : [];
-  if (prefixSegments.some((part) => !part || part === '.' || part === '..')) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid REST catalog prefix');
-  }
-  const separator = options.namespaceSeparator ?? '\x1f';
-  if (Array.from(separator).length !== 1 || separator === '/') {
-    throw new IcebergError(
-      'INVALID_ARGUMENT', 'Namespace separator must be one non-slash character',
-    );
-  }
-  const configuredPageSize = options.properties?.['rest-page-size'];
-  const pageSize = options.pageSize ?? (
-    configuredPageSize === undefined ? 100 : Number(configuredPageSize)
-  );
-  if (
-    !Number.isSafeInteger(pageSize) ||
-    pageSize < 1 ||
-    pageSize > maxPageSize
-  ) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid default page size');
-  }
-  const maxRequestBytes = options.maxRequestBytes ?? defaultMaxRequestBytes;
-  if (!Number.isSafeInteger(maxRequestBytes) || maxRequestBytes < 1) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid request size limit');
-  }
-  const idempotency = createIdempotencyContext(
-    catalog.warehouse,
-    options.idempotency,
-  );
-  const prefixPath = prefixSegments.length
-    ? '/' + prefixSegments.map(encodeURIComponent).join('/')
-    : '';
-  const routeRoot = basePath + prefixPath;
+  prefix: string,
+  pageSize: number,
+  separator: string,
+  startSnapshotInclusive: string,
+): Record<string, string> {
   const sensitiveProperty =
     /(?:secret|token|password|credential|private[._-]?key|access[._-]?key)/iu;
   const defaults = Object.fromEntries(
@@ -231,9 +215,149 @@ export function createRestServerContext(
       String(configuredFormatVersion(options));
   }
   defaults['rest-page-size'] = String(pageSize);
+  defaults['rest-scan-planning.start-snapshot-inclusive'] =
+    startSnapshotInclusive;
   enableRemoteSigningDefault(
     defaults,
     options.signStorageRequest !== undefined,
+  );
+  return defaults;
+}
+
+function validateListingAuthorizationSetting(
+  options: IcebergRestServerOptions,
+): void {
+  if (
+    options.authorize !== undefined &&
+    typeof options.authorize !== 'function'
+  ) {
+    throw catalogError('INVALID_ARGUMENT', 'Invalid authorization callback');
+  }
+  if (
+    options.allowUnauthenticated !== undefined &&
+    typeof options.allowUnauthenticated !== 'boolean'
+  ) {
+    throw catalogError(
+      'INVALID_ARGUMENT', 'Invalid unauthenticated access setting',
+    );
+  }
+  if (
+    options.filterUnauthorizedListings !== undefined &&
+    typeof options.filterUnauthorizedListings !== 'boolean'
+  ) {
+    throw catalogError(
+      'INVALID_ARGUMENT', 'Invalid listing authorization setting',
+    );
+  }
+}
+
+function configuredPrefixSegments(
+  options: IcebergRestServerOptions,
+): { prefix: string; prefixSegments: string[] } {
+  const prefix = (
+    options.prefix ?? options.properties?.prefix ?? ''
+  ).replace(/^\/+|\/+$/g, '');
+  const prefixSegments = prefix ? prefix.split('/') : [];
+  if (prefixSegments.some((part) => !part || part === '.' || part === '..')) {
+    throw catalogError('INVALID_ARGUMENT', 'Invalid REST catalog prefix');
+  }
+  return { prefix, prefixSegments };
+}
+
+function configuredNamespaceSeparator(
+  options: IcebergRestServerOptions,
+): string {
+  const separator = options.namespaceSeparator ?? '\x1f';
+  if (Array.from(separator).length !== 1 || separator === '/') {
+    throw catalogError(
+      'INVALID_ARGUMENT', 'Namespace separator must be one non-slash character',
+    );
+  }
+  return separator;
+}
+
+function configuredPageSize(
+  options: IcebergRestServerOptions,
+): number {
+  const configuredPageSize = options.properties?.['rest-page-size'];
+  const pageSize = options.pageSize ?? (
+    configuredPageSize === undefined ? 100 : Number(configuredPageSize)
+  );
+  if (
+    !Number.isSafeInteger(pageSize) ||
+    pageSize < 1 ||
+    pageSize > maxPageSize
+  ) {
+    throw catalogError('INVALID_ARGUMENT', 'Invalid default page size');
+  }
+  return pageSize;
+}
+
+function validateRequestSizeLimit(
+  options: IcebergRestServerOptions,
+): number {
+  const maxRequestBytes = options.maxRequestBytes ?? defaultMaxRequestBytes;
+  if (!Number.isSafeInteger(maxRequestBytes) || maxRequestBytes < 1) {
+    throw catalogError('INVALID_ARGUMENT', 'Invalid request size limit');
+  }
+  return maxRequestBytes;
+}
+
+function validateSoftDeleteSetting(
+  options: IcebergRestServerOptions,
+): void {
+  if (
+    options.softDelete !== undefined &&
+    (!options.softDelete || typeof options.softDelete !== 'object' ||
+      !Number.isSafeInteger(options.softDelete.retentionMs) ||
+      options.softDelete.retentionMs < 1)
+  ) {
+    throw catalogError(
+      'INVALID_ARGUMENT', 'Invalid soft-delete retention period',
+    );
+  }
+}
+
+function validatePrincipalResolverSetting(
+  options: IcebergRestServerOptions,
+): void {
+  if (
+    options.resolvePrincipal !== undefined &&
+    typeof options.resolvePrincipal !== 'function'
+  ) {
+    throw catalogError(
+      'INVALID_ARGUMENT', 'Invalid authorization principal resolver',
+    );
+  }
+}
+
+export function createRestServerContext(
+  catalog: IcebergRestServerCatalog,
+  options: IcebergRestServerOptions,
+): RestServerContext {
+  const basePath = normalizedBasePath(options.basePath);
+  const { prefix, prefixSegments } = configuredPrefixSegments(options);
+  const separator = configuredNamespaceSeparator(options);
+  const pageSize = configuredPageSize(options);
+  const maxRequestBytes = validateRequestSizeLimit(options);
+  validateSoftDeleteSetting(options);
+  validateListingAuthorizationSetting(options);
+  validatePrincipalResolverSetting(options);
+  const scanPlan = createScanPlanConfig(options);
+  const idempotency = createIdempotencyContext(
+    catalog.warehouse,
+    options.idempotency,
+  );
+  const prefixPath = prefixSegments.length
+    ? '/' + prefixSegments.map(encodeURIComponent).join('/')
+    : '';
+  const routeRoot = basePath + prefixPath;
+  const defaults = catalogDefaults(
+    options,
+    prefix,
+    pageSize,
+    separator,
+    scanPlan.startSnapshotInclusive,
   );
   return {
     catalog,
@@ -243,10 +367,17 @@ export function createRestServerContext(
     separator,
     pageSize,
     maxRequestBytes,
+    scanPlanBatchSize: scanPlan.batchSize,
+    scanPlanLifetimeMs: scanPlan.lifetimeMs,
     defaults,
+    overrides: { warehouse: catalog.warehouse },
     advertised: endpointList(
       routeRoot,
       options.signStorageRequest !== undefined,
+      options.scanPlanStore !== undefined,
+      options.reportMetrics !== undefined,
+      options.issueOAuthToken !== undefined,
+      basePath,
     ),
     ...(idempotency && { idempotency }),
   };
@@ -269,7 +400,7 @@ export function parseRequestPath(
   const rawPath = url.pathname;
   const basePath = context.basePath;
   if (rawPath !== basePath && !rawPath.startsWith(basePath + '/')) {
-    throw new IcebergError('CATALOG_NOT_FOUND', 'No REST endpoint');
+    throw catalogError('CATALOG_NOT_FOUND', 'No REST endpoint');
   }
   const afterBase = rawPath.slice(basePath.length).replace(
     /^\/+|\/+$/g,
@@ -281,133 +412,21 @@ export function parseRequestPath(
   const method = request.method.toUpperCase();
   const configRoute =
     pathParts.length === 1 && pathParts[0] === 'config' && method === 'GET';
+  const oauthTokenRoute =
+    pathParts.length === 2 && pathParts[0] === 'oauth' &&
+    pathParts[1] === 'tokens';
   if (
-    !configRoute &&
+    !configRoute && !oauthTokenRoute &&
     context.prefixSegments.some((part, index) => pathParts[index] !== part)
   ) {
-    throw new IcebergError('CATALOG_NOT_FOUND', 'No REST endpoint');
+    throw catalogError('CATALOG_NOT_FOUND', 'No REST endpoint');
   }
   return {
     url,
     method,
-    parts: configRoute
+    parts: configRoute || oauthTokenRoute
       ? pathParts
       : pathParts.slice(context.prefixSegments.length),
-  };
-}
-
-export function page<T>(
-  values: readonly T[],
-  url: URL,
-  defaultSize: number,
-): { values: readonly T[]; nextPageToken?: string } {
-  const token = url.searchParams.get('pageToken') ?? '0';
-  if (!/^\d+$/.test(token)) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid page token');
-  }
-  const offset = Number(token);
-  if (!Number.isSafeInteger(offset) || offset > values.length) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid page token');
-  }
-  const rawSize = url.searchParams.get('pageSize');
-  const size = rawSize === null ? defaultSize : Number(rawSize);
-  if (!Number.isSafeInteger(size) || size < 1 || size > maxPageSize) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid page size');
-  }
-  const end = Math.min(offset + size, values.length);
-  return {
-    values: values.slice(offset, end),
-    ...(end < values.length && { nextPageToken: String(end) }),
-  };
-}
-
-export async function readJson(
-  request: Request,
-  maxBytes: number,
-): Promise<Record<string, unknown>> {
-  if (!request.body) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Missing JSON request body');
-  }
-  const reader = request.body.getReader();
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let source = '';
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) {
-        source += decoder.decode();
-        break;
-      }
-      bytes += value.byteLength;
-      if (bytes > maxBytes) {
-        await reader.cancel();
-        throw new IcebergError(
-          'DATA_SIZE_LIMIT', 'REST request body exceeds the configured limit',
-        );
-      }
-      source += decoder.decode(value, { stream: true });
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  try {
-    return record(parseIcebergJson(source), 'request body');
-  } catch (cause) {
-    if (getIcebergErrorCode(cause)) {
-      throw cause;
-    }
-    throw new IcebergError('INVALID_ARGUMENT', 'Malformed JSON request body', {
-      cause,
-    });
-  }
-}
-
-export function locationString(location: string | URL): string {
-  return location instanceof URL ? location.href : location;
-}
-
-export function tableResponse<Metadata extends {
-  'format-version': FormatVersion;
-  location: string;
-}>(
-  metadata: Metadata,
-  metadataLocation?: string | URL,
-  storageCredentials: readonly StorageCredential[] = [],
-) {
-  return {
-    metadata,
-    ...(metadataLocation !== undefined && {
-      'metadata-location': locationString(metadataLocation),
-    }),
-    config: {},
-    'storage-credentials': storageCredentials,
-  };
-}
-
-function statusFor(error: unknown, action: string): HttpFailure {
-  const code = getIcebergErrorCode(error);
-  if (code === 'CATALOG_NOT_FOUND') {
-    if (action === 'catalog.read') {
-      return { status: 404, type: 'NotFoundException' };
-    }
-    if (error instanceof Error && /namespace/iu.test(error.message)) {
-      return { status: 404, type: 'NoSuchNamespaceException' };
-    }
-    if (action.includes('table')) {
-      return { status: 404, type: 'NoSuchTableException' };
-    }
-    if (action.includes('view')) {
-      return { status: 404, type: 'NoSuchViewException' };
-    }
-    if (action.includes('function')) {
-      return { status: 404, type: 'NoSuchFunctionException' };
-    }
-    return { status: 404, type: 'NoSuchNamespaceException' };
-  }
-  return (code && errorResponses[code]) ?? {
-    status: 500,
-    type: 'InternalServerErrorException',
   };
 }
 
@@ -424,31 +443,6 @@ export function jsonResponse(
       ...responseHeaders,
     },
   });
-}
-
-export function errorResponse(error: unknown, action: string): Response {
-  const failure = statusFor(error, action);
-  const message = errorMessage(error, failure.status);
-  return jsonResponse(
-    {
-      error: {
-        message,
-        type: failure.type,
-        code: failure.status,
-      },
-    },
-    failure.status,
-  );
-}
-
-function errorMessage(error: unknown, status: number): string {
-  if (getIcebergErrorCode(error) !== undefined && error instanceof Error) {
-    return error.message;
-  }
-  if (status === 500) {
-    return 'Catalog request failed';
-  }
-  return error instanceof Error ? error.message : 'Catalog request failed';
 }
 
 export function noContent(): Response {
@@ -484,7 +478,7 @@ export function createOptions(
     validateSortOrderWrite(schema, sortOrder, version);
   }
   if (input.location !== undefined && typeof input.location !== 'string') {
-    throw new IcebergError('INVALID_ARGUMENT', 'Expected table location');
+    throw catalogError('INVALID_ARGUMENT', 'Expected table location');
   }
   return {
     schema,
@@ -501,7 +495,7 @@ export function createOptions(
 export function readNamespacePath(value: string, separator: string): Namespace {
   const parts = value.split(separator);
   if (parts.some((part) => !part)) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid REST namespace path');
+    throw catalogError('INVALID_ARGUMENT', 'Invalid REST namespace path');
   }
   return parts;
 }

@@ -1,4 +1,4 @@
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import { integer, object, string } from '../../metadata/values.js';
 import type {
   PartitionField,
@@ -10,7 +10,7 @@ import type {
 
 function integerArray(value: unknown, label: string): number[] {
   if (!Array.isArray(value)) {
-    throw new IcebergError('INVALID_ARGUMENT', `Expected ${label}`);
+    throw catalogError('INVALID_ARGUMENT', `Expected ${label}`);
   }
   const values: unknown[] = value;
   return values.map((part) => integer(part, label));
@@ -22,7 +22,7 @@ function transformSource(
 ): TransformSource {
   if (source['source-ids'] !== undefined) {
     if (source['source-id'] !== undefined) {
-      throw new IcebergError(
+      throw catalogError(
         'INVALID_ARGUMENT', `Expected one source form for ${label}`,
       );
     }
@@ -36,7 +36,7 @@ function transformSource(
 export function parsePartitionSpec(value: unknown): PartitionSpec {
   const source = object(value, 'partition spec');
   if (!Array.isArray(source.fields)) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid partition spec');
+    throw catalogError('INVALID_ARGUMENT', 'Invalid partition spec');
   }
   const rawFields: unknown[] = source.fields;
   const fields: PartitionField[] = rawFields.map((raw) => {
@@ -54,18 +54,18 @@ export function parsePartitionSpec(value: unknown): PartitionSpec {
 export function parseSortOrder(value: unknown): SortOrder {
   const source = object(value, 'sort order');
   if (!Array.isArray(source.fields)) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid sort order');
+    throw catalogError('INVALID_ARGUMENT', 'Invalid sort order');
   }
   const rawFields: unknown[] = source.fields;
   const fields: SortField[] = rawFields.map((raw) => {
     const field = object(raw, 'sort field');
     const direction = field.direction;
     if (direction !== 'asc' && direction !== 'desc') {
-      throw new IcebergError('INVALID_ARGUMENT', 'Invalid sort direction');
+      throw catalogError('INVALID_ARGUMENT', 'Invalid sort direction');
     }
     const nullOrder = field['null-order'];
     if (nullOrder !== 'nulls-first' && nullOrder !== 'nulls-last') {
-      throw new IcebergError('INVALID_ARGUMENT', 'Invalid sort null order');
+      throw catalogError('INVALID_ARGUMENT', 'Invalid sort null order');
     }
     return {
       ...transformSource(field, 'sort field'),

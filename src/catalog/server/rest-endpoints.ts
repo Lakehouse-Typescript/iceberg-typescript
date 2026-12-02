@@ -1,4 +1,11 @@
-export function endpointList(root: string, remoteSigning: boolean): string[] {
+export function endpointList(
+  root: string,
+  remoteSigning: boolean,
+  deferredScanPlanning: boolean,
+  metricsReporting: boolean,
+  oauthTokenExchange: boolean,
+  basePath: string,
+): string[] {
   const namespaces = root + '/namespaces';
   const namespacePath = namespaces + '/{namespace}';
   const tables = namespacePath + '/tables';
@@ -11,15 +18,19 @@ export function endpointList(root: string, remoteSigning: boolean): string[] {
     `GET ${namespaces}`,
     `POST ${namespaces}`,
     `GET ${namespacePath}`,
+    `HEAD ${namespacePath}`,
     `DELETE ${namespacePath}`,
     `POST ${namespacePath}/properties`,
     `POST ${namespacePath}/register`,
     `GET ${tables}`,
     `POST ${tables}`,
     `GET ${table}`,
+    `HEAD ${table}`,
     `POST ${table}`,
     `DELETE ${table}`,
+    `POST ${table}/unregister`,
     `GET ${table}/credentials`,
+    `POST ${table}/plan`,
     `POST ${root}/tables/rename`,
     `GET ${views}`,
     `POST ${views}`,
@@ -32,6 +43,15 @@ export function endpointList(root: string, remoteSigning: boolean): string[] {
     `POST ${root}/transactions/commit`,
     `GET ${functions}`,
     `GET ${functionPath}`,
+    ...(oauthTokenExchange ? [`POST ${basePath}/oauth/tokens`] : []),
     ...(remoteSigning ? [`POST ${table}/sign`] : []),
+    ...(metricsReporting ? [`POST ${table}/metrics`] : []),
+    ...(deferredScanPlanning
+      ? [
+          `GET ${table}/plan/{plan-id}`,
+          `DELETE ${table}/plan/{plan-id}`,
+          `POST ${table}/tasks`,
+        ]
+      : []),
   ];
 }

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { IcebergError } from '../../errors.js';
+import { catalogError } from '../errors.js';
 import type { RestActionState, RestServerContext } from './types.js';
 import { errorResponse } from './rest-protocol.js';
 
@@ -14,9 +14,11 @@ export interface PreparedIdempotencyRequest {
 export async function prepareIdempotency(
   context: RestServerContext,
   request: Request,
+  principalId: string,
 ): Promise<PreparedIdempotencyRequest> {
+  const idempotency = context.idempotency;
   if (
-    !context.idempotency ||
+    !idempotency ||
     !['POST', 'DELETE'].includes(request.method.toUpperCase())
   ) {
     return { request };
@@ -26,20 +28,23 @@ export async function prepareIdempotency(
     return { request };
   }
   if (!uuidV7Pattern.test(value)) {
-    throw new IcebergError(
+    throw catalogError(
       'INVALID_ARGUMENT', 'Idempotency-Key must be a UUIDv7 value',
     );
   }
   const prepared = await fingerprintRequest(
     request,
     context.maxRequestBytes,
-    context.idempotency.scope,
+    idempotency.scope,
+    principalId,
   );
   return {
     request: prepared.request,
     idempotency: {
       key: value.toLowerCase(),
       fingerprint: prepared.fingerprint,
+      scope: idempotency.scope + ':' + createHash('sha256')
+        .update(principalId).digest('hex'),
     },
   };
 }
@@ -56,7 +61,7 @@ export async function runIdempotentMutation(
   }
   return idempotency.store.run({
     ...keyedRequest,
-    scope: idempotency.scope,
+    scope: keyedRequest.scope ?? idempotency.scope,
     lifetimeMs: idempotency.lifetimeMs,
   }, async () => {
     try {
@@ -71,6 +76,7 @@ async function fingerprintRequest(
   request: Request,
   maxBytes: number,
   scope: string,
+  principalId: string,
 ): Promise<{ fingerprint: string; request: Request }> {
   const url = new URL(request.url);
   const compare = (left: string, right: string): number => {
@@ -113,6 +119,7 @@ async function fingerprintRequest(
   const hash = createHash('sha256');
   hash.update(JSON.stringify([
     scope,
+    principalId,
     request.method.toUpperCase(),
     url.pathname,
     query,
@@ -133,7 +140,7 @@ async function fingerprintRequest(
         bytes += value.byteLength;
         if (bytes > maxBytes) {
           void reader.cancel().catch(() => {});
-          throw new IcebergError(
+          throw catalogError(
             'DATA_SIZE_LIMIT',
             'REST request body exceeds the configured limit',
           );

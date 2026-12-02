@@ -38,18 +38,14 @@ export async function postgresqlNamespacesPage(
   const pattern = namespaceDescendantPattern(prefix);
   const sources = [
     'SELECT table_namespace AS name FROM iceberg_tables ' +
-      "WHERE catalog_name = $1 AND (table_namespace = $2 OR " +
-      "table_namespace LIKE $3 ESCAPE '!')",
+      "WHERE catalog_name = $1 AND table_namespace LIKE $3 ESCAPE '!'",
     'SELECT table_namespace AS name FROM iceberg_catalog_deleted_tabulars ' +
-      "WHERE catalog_name = $1 AND (table_namespace = $2 OR " +
-      "table_namespace LIKE $3 ESCAPE '!')",
+      "WHERE catalog_name = $1 AND table_namespace LIKE $3 ESCAPE '!'",
     'SELECT namespace AS name FROM iceberg_namespace_properties ' +
-      "WHERE catalog_name = $1 AND (namespace = $2 OR " +
-      "namespace LIKE $3 ESCAPE '!')",
+      "WHERE catalog_name = $1 AND namespace LIKE $3 ESCAPE '!'",
     ...(functions
       ? [`SELECT table_namespace AS name FROM ${functionRelation} ` +
-        "WHERE catalog_name = $1 AND (table_namespace = $2 OR " +
-        "table_namespace LIKE $3 ESCAPE '!')"]
+        "WHERE catalog_name = $1 AND table_namespace LIKE $3 ESCAPE '!'"]
       : []),
   ].join(' UNION ALL ');
   const afterClause = after === undefined ? '' : 'WHERE name > $4';
@@ -62,8 +58,9 @@ export async function postgresqlNamespacesPage(
       "property_key = 'exists') " +
       'AS found), ' +
       `candidates(name) AS (${sources}), ` +
-      `tails(value) AS (SELECT substring(name from ${start}) FROM candidates ` +
-      'WHERE name <> $2), children(name) AS (SELECT DISTINCT CASE ' +
+      `tails(value) AS (SELECT substring(name from ${start}) ` +
+        'FROM candidates), ' +
+      'children(name) AS (SELECT DISTINCT CASE ' +
       "WHEN strpos(value, '.') > 0 THEN substring(value from 1 for " +
       "strpos(value, '.') - 1) ELSE value END FROM tails), " +
       `page(name) AS (SELECT name FROM children ${afterClause} ` +

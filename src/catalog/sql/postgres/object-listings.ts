@@ -7,7 +7,11 @@ import type {
   TableIdentifier,
 } from '../../types.js';
 import { iterateCatalogPages, listCatalogItems } from '../../listing.js';
-import { objectRelation, namespaceName } from './common.js';
+import {
+  namespaceDescendantPattern,
+  namespaceName,
+  objectRelation,
+} from './common.js';
 import type { CatalogObjectKind } from './common.js';
 import { catalogPage, decodeCatalogPageToken } from '../page-token.js';
 import type { CatalogPageRequest } from '../page-token.js';
@@ -25,20 +29,19 @@ export class PostgreSQLCatalogObjectListings
       await this.requireNamespace(this.pool, name);
       return [];
     }
-    const { rows } = await this.pool.query(
-      `SELECT table_name FROM ${objectRelation(
-        kind)} WHERE catalog_name = $1 AND table_namespace = $2` +
-        this.objectFilter(kind) +
-        ' ORDER BY table_name',
-      [this.name, name],
-    );
-    if (!rows.length) {
+    const rows = await this.queryObjectsWithNamespace(name, kind);
+    if (rows[0]?.namespace_exists !== true) {
       await this.requireNamespace(this.pool, name);
     }
-    return rows.map((row) => ({
-      namespace: [...namespace],
-      name: string(row.table_name, kind + ' name'),
-    }));
+    return rows.flatMap((row) => {
+      if (typeof row.table_name !== 'string') {
+        return [];
+      }
+      return [{
+        namespace: [...namespace],
+        name: string(row.table_name, kind + ' name'),
+      }];
+    });
   }
 
   private async listObjectsPage(
@@ -51,28 +54,97 @@ export class PostgreSQLCatalogObjectListings
   }> {
     options.signal?.throwIfAborted();
     const name = namespaceName(namespace);
-    await this.requireNamespace(this.pool, name);
     if (kind === 'function' && !(await this.hasFunctionRelation(this.pool))) {
+      await this.requireNamespace(this.pool, name);
       return { values: [], nextPageToken: null };
     }
     const scope = JSON.stringify([this.name, kind, name]);
-    const after = decodeCatalogPageToken(options.pageToken, scope) ?? '';
-    const { rows } = await awaitWithSignal(this.pool.query(
-      `SELECT table_name FROM ${objectRelation(kind)} ` +
-        'WHERE catalog_name = $1 AND table_namespace = $2' +
-        this.objectFilter(kind) +
-        ' AND table_name > $3 ORDER BY table_name LIMIT $4',
-      [this.name, name, after, options.pageSize + 1],
-    ), options.signal);
+    let after: string;
+    try {
+      after = decodeCatalogPageToken(options.pageToken, scope) ?? '';
+    } catch (error) {
+      await this.requireNamespace(this.pool, name);
+      throw error;
+    }
+    const rows = await this.queryObjectsWithNamespace(name, kind, {
+      after,
+      limit: options.pageSize + 1,
+      ...(options.signal !== undefined && { signal: options.signal }),
+    });
+    if (rows[0]?.namespace_exists !== true) {
+      await this.requireNamespace(this.pool, name);
+    }
     return catalogPage(
-      rows.map((row) => ({
-        namespace: [...namespace],
-        name: string(row.table_name, kind + ' name'),
-      })),
+      rows.flatMap((row) => {
+        if (typeof row.table_name !== 'string') {
+          return [];
+        }
+        return [{
+          namespace: [...namespace],
+          name: string(row.table_name, kind + ' name'),
+        }];
+      }),
       options.pageSize,
       scope,
       (value) => value.name,
     );
+  }
+
+  private async queryObjectsWithNamespace(
+    name: string,
+    kind: CatalogObjectKind,
+    options: {
+      after?: string;
+      limit?: number;
+      signal?: AbortSignal | undefined;
+    } = {},
+  ): Promise<Record<string, unknown>[]> {
+    const namespacePattern = namespaceDescendantPattern(
+      name ? name + '.' : '',
+    );
+    const afterClause = options.after === undefined
+      ? ''
+      : ' AND table_name > $4';
+    const limitClause = options.limit === undefined
+      ? ''
+      : ` LIMIT $${options.after === undefined ? 4 : 5}`;
+    const namespaceSources = [
+      'SELECT 1 FROM iceberg_catalog_deleted_tabulars ' +
+        'WHERE catalog_name = $1 AND ' +
+        "(table_namespace = $2 OR table_namespace LIKE $3 ESCAPE '!')",
+      'SELECT 1 FROM iceberg_namespace_properties ' +
+        'WHERE catalog_name = $1 AND ' +
+        "(namespace = $2 OR namespace LIKE $3 ESCAPE '!')",
+    ].join(' UNION ALL ');
+    const namespacePresence = name
+      ? 'SELECT CASE WHEN EXISTS (' +
+        'SELECT 1 FROM iceberg_tables WHERE catalog_name = $1 AND ' +
+        "(table_namespace = $2 OR table_namespace LIKE $3 ESCAPE '!')" +
+        ') THEN TRUE ELSE EXISTS (' + namespaceSources + ') END AS found'
+      : 'SELECT TRUE AS found';
+    const query =
+      'WITH object_items AS (SELECT table_name FROM ' +
+      `${objectRelation(kind)} WHERE catalog_name = $1` +
+      ' AND table_namespace = $2' +
+      this.objectFilter(kind) + afterClause + ' ORDER BY table_name' +
+      limitClause +
+      '), namespace_presence AS (' + namespacePresence + ') ' +
+      'SELECT object_items.table_name, ' +
+      'namespace_presence.found AS namespace_exists ' +
+      'FROM namespace_presence LEFT JOIN object_items ON TRUE ' +
+      'ORDER BY object_items.table_name';
+    const parameters: unknown[] = [this.name, name, namespacePattern];
+    if (options.after !== undefined) {
+      parameters.push(options.after);
+    }
+    if (options.limit !== undefined) {
+      parameters.push(options.limit);
+    }
+    const result = this.pool.query(query, parameters);
+    const { rows } = options.signal
+      ? await awaitWithSignal(result, options.signal)
+      : await result;
+    return rows;
   }
 
   listTablesPage(

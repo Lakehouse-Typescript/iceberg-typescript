@@ -169,7 +169,11 @@ async function readRemoteTableMetadata(
 function remoteMetadataCache(io: FileIO): RemoteMetadataCache {
   let cache = remoteMetadataCaches.get(io);
   if (!cache) {
-    cache = { entries: new Map(), pendingReads: new Map(), weight: 0 };
+    cache = {
+      entries: new Map<string, RemoteMetadataEntry>(),
+      pendingReads: new Map<string, Promise<Uint8Array>>(),
+      weight: 0,
+    };
     remoteMetadataCaches.set(io, cache);
   }
   return cache;

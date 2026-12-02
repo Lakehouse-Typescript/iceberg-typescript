@@ -44,7 +44,9 @@ export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {
         toClean.push(item.toClean);
       }
     }
-    this.updateTableLocationIndex(toIndex, toClean);
+    if (!this.holdsStorageTransaction) {
+      this.updateTableLocationIndex(toIndex, toClean);
+    }
     return resolved;
   }
 

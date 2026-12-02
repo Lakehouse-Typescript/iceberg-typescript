@@ -44,7 +44,6 @@ import type {
   SQLiteViewCommitOptions,
 } from './common.js';
 import { SQLiteCatalogTaskQueue } from './task-queue.js';
-import { initializeSQLiteCatalogSchema } from './catalog-schema.js';
 import {
   createSQLiteCatalogChangeEventAttributionTrigger,
   createSQLiteCatalogChangeEventTriggers,
@@ -110,6 +109,8 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue {
       if (catalog.storageTransaction) {
         await catalog.storageTransaction.catch(() => {});
       }
+      const { initializeSQLiteCatalogSchema } =
+        await import('./catalog-schema.js');
       catalog.withTransaction(() =>
         initializeSQLiteCatalogSchema(
           db,

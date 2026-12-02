@@ -2,7 +2,6 @@ import { catalogError } from '../../errors.js';
 import { metastoreDirectory } from '../location.js';
 import type { PostgreSQLCatalogOptions, PostgreSQLPool } from './common.js';
 import { PostgreSQLCatalogTaskQueue } from './task-queue.js';
-import { initializePostgreSQLCatalogSchema } from './catalog-schema.js';
 
 export { PostgreSQLTransactionUnknownError } from './common.js';
 export type {
@@ -31,11 +30,9 @@ export class PostgreSQLCatalog extends PostgreSQLCatalogTaskQueue {
       options.warehouse,
       options.fileIO !== undefined,
     );
-    const schema = await initializePostgreSQLCatalogSchema(
-      pool,
-      name,
-      options,
-    );
+    const { initializePostgreSQLCatalogSchema } =
+      await import('./catalog-schema.js');
+    const schema = await initializePostgreSQLCatalogSchema(pool, name, options);
     const catalog = new PostgreSQLCatalog(
       pool,
       name,

@@ -54,6 +54,7 @@ export type ExpressionPredicate =
   | { op: Special; child: ValueExpression };
 
 export type Predicate =
+  | { op: 'runtime'; evaluate: (row: Readonly<Row>) => boolean }
   | { op: 'and' | 'or'; predicates: Predicate[] }
   | { op: 'not'; predicate: Predicate }
   | (ColumnTerm &

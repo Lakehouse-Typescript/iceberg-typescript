@@ -64,31 +64,50 @@ interface MetricPattern {
 }
 
 export class MetricPatterns {
-  private readonly patterns: MetricPattern[] = [];
+  private first: MetricPattern | undefined;
+  private second: MetricPattern | undefined;
 
   find(source: Buffer, start: number): MetricPattern | undefined {
-    for (const pattern of this.patterns) {
-      const { bytes } = pattern;
+    const first = this.first;
+    if (first) {
+      const { bytes } = first;
       const end = start + bytes.length;
       if (
         end <= source.length &&
         source[start] === bytes[0] &&
         source.compare(bytes, 0, bytes.length, start, end) === 0
       ) {
-        return pattern;
+        return first;
+      }
+    }
+    const second = this.second;
+    if (second) {
+      const { bytes } = second;
+      const end = start + bytes.length;
+      if (
+        end <= source.length &&
+        source[start] === bytes[0] &&
+        source.compare(bytes, 0, bytes.length, start, end) === 0
+      ) {
+        return second;
       }
     }
   }
 
   remember(source: Buffer, start: number, end: number, items: number): void {
     const size = end - start;
-    if (this.patterns.length >= 2 || items < 4 || end > source.length ||
+    if (this.second || items < 4 || end > source.length ||
         size > maxSharedMetricPatternBytes) {
       return;
     }
     const bytes = Buffer.allocUnsafeSlow(size);
     source.copy(bytes, 0, start, end);
-    this.patterns.push({ bytes });
+    const pattern = { bytes };
+    if (this.first) {
+      this.second = pattern;
+    } else {
+      this.first = pattern;
+    }
   }
 }
 

@@ -7,6 +7,7 @@ import type { RowBatch, NativePrimitive } from '../../rows/batches.js';
 import type { Field, IcebergType, Primitive } from '../../metadata/index.js';
 import {
   parquetChildById,
+  parquetFieldIsUnavailable,
   parquetPhysicalName,
   parquetListElement,
 } from '../schema.js';
@@ -375,6 +376,17 @@ function parquetValueReader(
   if (target === 'unknown' && !required) {
     return () => null;
   }
+  if (parquetFieldIsUnavailable(source)) {
+    return () => {
+      if (required) {
+        throw new IcebergError(
+          'CORRUPT_DATA',
+          `Missing required Parquet field ${source.element.name}`,
+        );
+      }
+      return null;
+    };
+  }
   const file = source.element.logical_type?.type === 'FILE';
   if (target === 'file') {
     const fields = projectedFileFields(source);
@@ -418,10 +430,15 @@ function parquetNestedReader(
   const entry = source.children[0];
   const key = entry && parquetChildById(entry, target['key-id']);
   const item = entry && parquetChildById(entry, target['value-id']);
+  const unavailableItem = entry?.children.some((child) =>
+    child.element.field_id === target['value-id'] &&
+    parquetFieldIsUnavailable(child),
+  ) ?? false;
   if (
     !entry ||
     !key ||
-    (!item && (target['value-required'] || entry.children.length !== 1))
+    (!item && (target['value-required'] ||
+      (entry.children.length !== 1 && !unavailableItem)))
   ) {
     throw new IcebergError('CORRUPT_DATA', 'Invalid Parquet map field IDs');
   }

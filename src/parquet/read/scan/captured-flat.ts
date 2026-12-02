@@ -15,6 +15,7 @@ import { parquetChunkRows } from '../chunk-rows.js';
 import { parquetChunkColumn } from '../column-page-values.js';
 import { decodeFlatParquetRun } from '../pages.js';
 import type { FlatParquetRange } from '../pages.js';
+import { decodeFlatParquetInWorker } from '../worker-pool.js';
 import {
   coalesceParquetPageReads, readParquetRanges,
 } from '../ranges.js';
@@ -95,12 +96,12 @@ interface FlatRead {
   ranges: readonly FlatParquetRange[];
 }
 
-function flatParquetBatch(
+async function flatParquetBatch(
   { ranges, count }: FlatReadPlan,
   schema: Schema,
   projection: ParquetReadProjection,
   reads: readonly FlatRead[],
-): RowBatch {
+): Promise<RowBatch> {
   const chunks = new Map<string, ColumnData[]>();
   const packed = projection[parquetNativeColumns] === 'utf8';
   const onPage = (page: ColumnData) => {
@@ -112,6 +113,20 @@ function flatParquetBatch(
     }
   };
   for (const { bytes, start, ranges } of reads) {
+    const pending = decodeFlatParquetInWorker(
+      bytes,
+      start,
+      ranges,
+      packed,
+      projection.parquetReadSignal,
+      projection.requestParquetWorker,
+    );
+    const decoded = pending && await pending;
+    projection.parquetReadSignal?.throwIfAborted();
+    if (decoded) {
+      decoded.forEach(onPage);
+      continue;
+    }
     decodeFlatParquetRun(
       bytes, start, ranges, parquetCompressors, packed, onPage, undefined, true,
     );
@@ -148,11 +163,13 @@ export function readCapturedFlatParquet(
   schema: Schema,
   projection: ParquetReadProjection,
   footerOffset: number,
-): RowBatch | undefined {
+): Promise<RowBatch | undefined> {
   const plan = flatReadPlan(metadata, schema, footerOffset);
-  return plan && flatParquetBatch(
-    plan, schema, projection, [{ bytes, start: 0, ranges: plan.ranges }],
-  );
+  return plan
+    ? flatParquetBatch(
+      plan, schema, projection, [{ bytes, start: 0, ranges: plan.ranges }],
+    )
+    : Promise.resolve(undefined);
 }
 
 export async function readProjectedFlatParquet(

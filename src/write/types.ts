@@ -6,6 +6,7 @@ import type {
 import type { PartitionWriterOptions } from '../partition/writer.js';
 import type { EncryptionWriteOptions } from '../encryption/index.js';
 import type { TableOrcEncryptionOptions } from '../orc/table-encryption.js';
+import type { LiveFile } from './file-delta/types.js';
 import type { Predicate, WriteDefaultFunctionResolver }
   from '../predicate/index.js';
 import type { StatsFunctionResolver } from '../derived-file-metrics/index.js';
@@ -103,6 +104,8 @@ export interface ConflictScope {
   filter?: Predicate | true;
   caseSensitive?: boolean;
   targets?: ReadonlySet<string>;
+  rewriteTargets?: readonly LiveFile[];
+  rewriteDataSequenceNumber?: bigint;
   fixedHead?: true;
 }
 

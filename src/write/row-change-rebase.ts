@@ -4,7 +4,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { CommitConflictError } from '../commit/errors.js';
 import type { DeleteOptions } from './delete/index.js';
 import { fieldPath } from '../metadata/fields.js';
-import { liveFiles } from './file-delta/history.js';
+import {
+  deleteCouldAffectRewrite,
+  liveFiles,
+} from './file-delta/history.js';
 import type { LiveFile } from './file-delta/types.js';
 import type { FileIO } from '../io/file-io.js';
 import {
@@ -23,7 +26,12 @@ import {
   partitionSpecsById,
   storedSnapshotRef,
 } from '../metadata/index.js';
-import type { Schema, Snapshot, TableMetadata } from '../metadata/index.js';
+import type {
+  PartitionSpec,
+  Schema,
+  Snapshot,
+  TableMetadata,
+} from '../metadata/index.js';
 import { compareValues, decodeMetricBounds, hasBounds }
   from '../metrics/bounds-values.js';
 import { valueKinds } from '../predicate/statistics.js';
@@ -32,6 +40,7 @@ import { dataPruning } from '../scan/planning/manifest-pruning.js';
 import { loadSnapshotManifests } from '../manifests/snapshot-manifests.js';
 import { partitionKey } from '../values/index.js';
 import type { PreparedChange } from './index.js';
+import type { ContentGroup } from './types.js';
 
 function possiblySharesKey(
   data: ContentFileDescriptor,
@@ -90,6 +99,79 @@ function fileChanged(
     !isDeepStrictEqual(before?.file.columnFiles, after?.file.columnFiles);
 }
 
+function equalityDeleteConflict(
+  file: ContentFileDescriptor,
+  specId: number,
+  groups: readonly ContentGroup[],
+  schema: Schema,
+): boolean {
+  return groups.some(({ spec: deleteSpec, files }) =>
+    files.some((deletion) =>
+      deletion.content === FileContent.EqualityDeletes &&
+      (isUnpartitioned(deleteSpec) ||
+        (deleteSpec['spec-id'] === specId &&
+          partitionKey(deletion.partition) === partitionKey(file.partition))) &&
+      possiblySharesKey(file, deletion, schema),
+    ),
+  );
+}
+
+function concurrentFileConflict(input: {
+  changed: LiveFile;
+  prior: LiveFile | undefined;
+  next: LiveFile | undefined;
+  key: string;
+  removed: ReadonlySet<string>;
+  additions: ReadonlySet<string>;
+  matches: (entry: LiveFile | undefined) => boolean;
+  targets: ReadonlySet<string>;
+  equality: readonly ContentGroup[];
+  schema: Schema;
+  scope: PreparedChange['conflictScope'];
+  specs: ReadonlyMap<number, PartitionSpec>;
+}): boolean {
+  const {
+    changed,
+    prior,
+    next,
+    key,
+    removed,
+    additions,
+    matches,
+    targets,
+    equality,
+    schema,
+    scope,
+    specs,
+  } = input;
+  const { file, specId } = changed;
+  let conflict =
+    removed.has(key) || (next !== undefined && additions.has(key)) ||
+    matches(prior) || matches(next);
+  if (file.content === FileContent.Data) {
+    return conflict || targets.has(file.path) || (next !== undefined &&
+      equalityDeleteConflict(file, specId, equality, schema));
+  }
+  const rewriteDataSequenceNumber = scope?.rewriteDataSequenceNumber;
+  if (
+    file.content === FileContent.EqualityDeletes &&
+    scope?.rewriteTargets &&
+    rewriteDataSequenceNumber !== undefined
+  ) {
+    conflict ||= scope.rewriteTargets.some((target) =>
+      deleteCouldAffectRewrite(
+        changed,
+        target,
+        specs.get(specId),
+        rewriteDataSequenceNumber,
+      ),
+    );
+    return conflict;
+  }
+  const path = referencedPositionDeletePath(file);
+  return conflict || (path ? targets.has(path) : targets.size > 0);
+}
+
 async function checkChanges(
   io: FileIO,
   table: TableMetadata,
@@ -142,29 +224,22 @@ async function checkChanges(
     if (!changed || !fileChanged(prior, next)) {
       continue;
     }
-    const { file, specId } = changed;
-    let conflict =
-      removed.has(key) || (next !== undefined && additions.has(key)) ||
-      matches(prior) || matches(next);
-    if (file.content === FileContent.Data) {
-      conflict ||= targets.has(file.path) || (next !== undefined &&
-        equality.some(({ spec: deleteSpec, files }) =>
-          files.some((deletion) =>
-            deletion.content === FileContent.EqualityDeletes &&
-            (isUnpartitioned(deleteSpec) ||
-              (deleteSpec['spec-id'] === specId &&
-                partitionKey(deletion.partition) ===
-                  partitionKey(file.partition))) &&
-            possiblySharesKey(file, deletion, schema),
-          ),
-        ));
-    } else {
-      const path = referencedPositionDeletePath(file);
-      conflict ||= path ? targets.has(path) : targets.size > 0;
-    }
-    if (conflict) {
+    if (concurrentFileConflict({
+      changed,
+      prior,
+      next,
+      key,
+      removed,
+      additions,
+      matches,
+      targets,
+      equality,
+      schema,
+      scope,
+      specs,
+    })) {
       throw new CommitConflictError(
-        `Concurrent file change may affect the write: ${file.path}`,
+        `Concurrent file change may affect the write: ${changed.file.path}`,
       );
     }
   }

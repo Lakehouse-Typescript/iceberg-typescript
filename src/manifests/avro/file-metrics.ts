@@ -42,8 +42,28 @@ const compactEmptyMetric = new Map<number, never>();
 export const invalidIntBound = Symbol('non-int manifest bound');
 const noMetricFields: ReadonlySet<number> = new Set();
 
+const metricItemFieldIds = new Map<number, ReadonlyMap<string, number>>(
+  manifestMetricFields.map(([, , , keyId, valueId]) => [
+    keyId,
+    new Map([['key', keyId], ['value', valueId]]),
+  ]),
+);
+type MetricItemFields = {
+  valueId: number;
+  key: string | undefined;
+  value: string | undefined;
+};
+const metricItemFieldLayouts = new WeakMap<
+  AvroNode,
+  Map<number, MetricItemFields>
+>();
+
 const metricReaders = manifestMetricFields.map((metric, index) => ({
-  metric,
+  property: metric[0],
+  id: metric[2],
+  keyId: metric[3],
+  valueId: metric[4],
+  kind: metric[5],
   index,
   deferred: metricProperty(metric[0], index),
 }));
@@ -59,8 +79,8 @@ export const absentFileMetrics = Object.freeze({
 
 export function compactMetricMask(file: ContentFileDescriptor): number {
   let mask = 0;
-  for (const { metric, index } of metricReaders) {
-    if (file[metric[0]] != null) {
+  for (const { property, index } of metricReaders) {
+    if (file[property] != null) {
       mask |= 1 << index;
     }
   }
@@ -73,7 +93,7 @@ export function assignEmptyMetricMaps(
   for (let index = 0; index < metricReaders.length; index++) {
     const reader = metricReaders[index];
     if (reader) {
-      const property = reader.metric[0];
+      const { property } = reader;
       if ((mask & (1 << index)) !== 0) {
         Object.defineProperty(file, property, reader.deferred);
       } else {
@@ -377,11 +397,25 @@ function readMetrics<T>(
   if (values.length === 0) {
     return result;
   }
-  const fields = avroRecordFieldIndex(
-    items, new Map([['key', keyId], ['value', valueId]]),
-  );
-  const key = fields.get(keyId)?.name;
-  const value = fields.get(valueId)?.name;
+  let layouts = metricItemFieldLayouts.get(items);
+  let itemFields = layouts?.get(keyId);
+  if (!itemFields || itemFields.valueId !== valueId) {
+    const fields = avroRecordFieldIndex(
+      items,
+      metricItemFieldIds.get(keyId) ??
+        new Map([['key', keyId], ['value', valueId]]),
+    );
+    itemFields = {
+      valueId,
+      key: fields.get(keyId)?.name,
+      value: fields.get(valueId)?.name,
+    };
+    if (!layouts) {
+      metricItemFieldLayouts.set(items, (layouts = new Map()));
+    }
+    layouts.set(keyId, itemFields);
+  }
+  const { key, value } = itemFields;
   const seen = new Set<number>();
   for (const item of values) {
     const row = object(item, 'Avro row');
@@ -417,16 +451,19 @@ export function readFileMetrics(
   compactEmptyStats = false,
 ): void {
   let pending: PendingMetrics | undefined;
-  for (const { metric, index, deferred } of metricReaders) {
-    const [property, , id, keyId, valueId, kind] = metric;
+  const metricValues: Partial<Record<MetricField[0], unknown>> = file;
+  for (
+    const { property, id, keyId, valueId, kind, index, deferred }
+      of metricReaders
+  ) {
     const value = get(id);
     if (value == null) {
-      file[property] = null;
+      metricValues[property] = null;
       continue;
     }
     if (value === emptyProjectedMetric) {
       if (compactEmptyStats) {
-        file[property] = compactEmptyMetric;
+        metricValues[property] = compactEmptyMetric;
       } else {
         Object.defineProperty(file, property, deferred);
       }
@@ -441,16 +478,16 @@ export function readFileMetrics(
     }
     // Only the projected wire reader can produce a Map for these fields.
     if (projected && kind === 'long' && projectedMap<bigint>(value)) {
-      file[property] = value;
+      metricValues[property] = value;
       continue;
     }
     if (projected && kind === 'bytes' && projectedMap<Uint8Array>(value)) {
-      file[property] = value;
+      metricValues[property] = value;
       continue;
     }
     const field = fields.get(id);
     if (!field) {
-      file[property] = null;
+      metricValues[property] = null;
       continue;
     }
     const array = node(field.type, fileNode);
@@ -459,7 +496,7 @@ export function readFileMetrics(
     }
     const items = node(array.items, array);
     if (kind === 'long') {
-      file[property] = readMetrics(
+      metricValues[property] = readMetrics(
         items,
         value,
         keyId,
@@ -468,7 +505,7 @@ export function readFileMetrics(
         selectedMetrics,
       );
     } else {
-      file[property] = readMetrics(
+      metricValues[property] = readMetrics(
         items,
         value,
         keyId,

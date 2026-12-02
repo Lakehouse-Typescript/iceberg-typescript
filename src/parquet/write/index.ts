@@ -43,6 +43,7 @@ export {
   encodeFlatPartitionInWorker,
   parallelParquetColumnCount,
 } from './buffered-workers.js';
+export { waitForIdleParquetWriteWorkers } from './column-pool.js';
 
 export function encodeParquet(
   schema: Schema,

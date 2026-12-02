@@ -4,7 +4,7 @@ import { parquetWriteCompression } from '../compression.js';
 import { parquetSchema } from '../schema.js';
 import { encodePartitionInWorker } from './column-pool.js';
 import type { EncodedParquetPartition } from './column-fragments.js';
-import type { FlatParquetRows } from './flat-rows.js';
+import { FlatParquetRows } from './flat-rows.js';
 import { prepareParquetBatch } from './prepare-batch.js';
 import { canEncodeWholeFlatGroup, parquetWriteSizes } from './size.js';
 import { bytesPerMebibyte } from '../../units/bytes.js';
@@ -46,39 +46,82 @@ export function canUseBufferedParquetWorkers(
   );
 }
 
+const flatPartitionWorkerTypes = new Set([
+  'boolean', 'int', 'long', 'float', 'double', 'string', 'date',
+]);
+
+export function supportsFlatPartitionWorkerSchema(schema: Schema): boolean {
+  return schema.fields.length > 0 && schema.fields.every(
+    ({ type }) => typeof type === 'string' &&
+      flatPartitionWorkerTypes.has(type),
+  );
+}
+
+function estimateFlatTextBytes(
+  columns: readonly { data: ArrayLike<unknown> }[],
+  rowCount: number,
+): number {
+  let bytes = 0;
+  for (const { data } of columns) {
+    for (let row = 0; row < rowCount; row++) {
+      const value = data[row];
+      if (typeof value === 'string') {
+        bytes += value.length * 3;
+      } else if (value instanceof Uint8Array) {
+        bytes += value.byteLength;
+      }
+    }
+  }
+  return bytes;
+}
+
 export function encodeFlatPartitionInWorker(
   schema: Schema,
-  input: FlatParquetRows,
+  input: FlatParquetRows | unknown[],
   startSmallWorkers: boolean,
   workerLimit: number,
   properties: Readonly<Record<string, string>> = {},
 ): Promise<EncodedParquetPartition | undefined> | undefined {
+  const flatRows = input instanceof FlatParquetRows;
+  const rowCount = input.length;
   if (
-    input.length < 4096 ||
-    input.bufferedBytes > 4 * bytesPerMebibyte ||
-    !schema.fields.every((field) => field.required && field.type === 'int') ||
+    rowCount === 0 ||
+    !supportsFlatPartitionWorkerSchema(schema) ||
+    (flatRows && input.bufferedBytes > 4 * bytesPerMebibyte) ||
+    (!flatRows && rowCount * schema.fields.length * 8 > 4 * bytesPerMebibyte) ||
     !canUseBufferedParquetWorkers(properties)
   ) {
     return;
   }
+  const copyInt32Columns = schema.fields.every(
+    (field) => field.required && field.type === 'int',
+  );
   return encodePartitionInWorker(
     () => {
-      const textEstimate = input.knownTextEstimate;
-      if (textEstimate === undefined) {
-        return;
-      }
       const { fileschema, columnData } = prepareParquetBatch(
         schema,
         input,
         properties,
         false,
       );
+      const textEstimate = flatRows
+        ? input.knownTextEstimate
+        : estimateFlatTextBytes(columnData, rowCount);
+      if (textEstimate === undefined) {
+        return;
+      }
+      if (
+        rowCount * columnData.length * 8 + textEstimate >
+        4 * bytesPerMebibyte
+      ) {
+        return;
+      }
       const sizes = parquetWriteSizes(properties, false);
       if (
         !canEncodeWholeFlatGroup(
           parquetSchema({ schema: fileschema }),
           columnData,
-          input.length,
+          rowCount,
           sizes,
           properties,
           undefined,
@@ -90,11 +133,12 @@ export function encodeFlatPartitionInWorker(
       return {
         schema: fileschema,
         columns: columnData,
-        count: input.length,
+        count: rowCount,
         properties,
       };
     },
-    startSmallWorkers || input.length >= 8192,
+    startSmallWorkers || rowCount >= 8192,
     workerLimit,
+    copyInt32Columns,
   );
 }

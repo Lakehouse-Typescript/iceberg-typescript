@@ -16,6 +16,7 @@ import type { ReadProjection } from '../io/read-projection.js';
 import type { Row } from '../rows/index.js';
 import { allowsPrimitivePromotion } from '../values/conversion.js';
 import { equalKey } from '../values/equality-key.js';
+import { floatingFromInteger } from '../values/floating.js';
 import { mapValue, type MapEntry } from '../values/map.js';
 import { primitiveValue } from '../values/primitive.js';
 import { dateToTimestamp, parseDate } from '../values/temporal.js';
@@ -385,14 +386,19 @@ function readPrimitiveDefault(
   if (type === 'binary' || width !== undefined) {
     return readBinaryDefault(value, width);
   }
-  if (['float', 'double'].includes(type) && typeof value === 'string') {
-    if (!['NaN', 'Infinity', '-Infinity', '+Infinity'].includes(value)) {
-      throw new IcebergError(
-        'INVALID_METADATA',
-        'Invalid floating point default',
-      );
+  if (type === 'float' || type === 'double') {
+    if (typeof value === 'bigint') {
+      return floatingFromInteger(type, value);
     }
-    return Number(value);
+    if (typeof value === 'string') {
+      if (!['NaN', 'Infinity', '-Infinity', '+Infinity'].includes(value)) {
+        throw new IcebergError(
+          'INVALID_METADATA',
+          'Invalid floating point default',
+        );
+      }
+      return Number(value);
+    }
   }
   return primitiveValue(type, value);
 }

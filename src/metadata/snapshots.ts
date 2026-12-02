@@ -269,7 +269,7 @@ export function checkRefs(
   snapshotIds: ReadonlySet<bigint>,
 ): void {
   const refs = object(optionalMetadataValue(table, 'refs') ?? {}, 'refs');
-  for (const [name, item] of Object.entries(refs)) {
+  for (const item of Object.values(refs)) {
     const ref = object(item, 'snapshot reference');
     const id = asLong(ref['snapshot-id'], 'ref snapshot-id');
     if (!snapshotIds.has(id)) {
@@ -280,9 +280,6 @@ export function checkRefs(
       invalidMetadata(`Invalid reference type ${ref.type}`);
     }
     const maxRefAgeMs = optionalMetadataValue(ref, 'max-ref-age-ms');
-    if (name === mainBranch && maxRefAgeMs !== undefined) {
-      invalidMetadata('The main branch never expires');
-    }
     Object.assign(ref, validateRetention(ref.type, {
       maxRefAgeMs,
       maxSnapshotAgeMs: optionalMetadataValue(ref, 'max-snapshot-age-ms'),

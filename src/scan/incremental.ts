@@ -68,6 +68,7 @@ export interface IncrementalAppendScanOptions<TRow extends object = Row>
       | 'fileConcurrency'
       | 'rowGroupConcurrency'
       | 'limit'
+      | 'minRowsRequested'
       >,
       'filter'
     > {

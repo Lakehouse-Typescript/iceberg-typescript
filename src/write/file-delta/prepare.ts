@@ -22,7 +22,10 @@ import {
   fileIdentity,
 } from '../../manifests/model.js';
 import { resolveExternalFileLocation } from '../append/locations.js';
-import type { ContentFileDescriptor } from '../../manifests/index.js';
+import type {
+  ContentFileDescriptor,
+  ManifestFile,
+} from '../../manifests/index.js';
 import {
   prepareFileAppend,
   collectDataFiles,
@@ -120,6 +123,66 @@ export async function prepareFileDelta(
     dataFiles, removals, addedDeletes, addData, addDeletes, removeDeletes,
     rewrite,
   );
+  return preparedFileDelta({
+    table,
+    options,
+    rewrite,
+    addData,
+    addDeletes,
+    removeDeletes,
+    groups,
+    deleteGroups,
+    removals,
+    prior,
+    summary,
+    rewrites,
+    sequence,
+    explicitlyRemovedDeletes,
+    coveredVectors,
+    data,
+  });
+}
+
+function preparedFileDelta(input: {
+  table: TableMetadata;
+  options: RewriteFilesOptions;
+  rewrite: boolean;
+  addData: readonly DataFileDescriptor[];
+  addDeletes: readonly DeleteFileDescriptor[];
+  removeDeletes: readonly DeleteFileReference[];
+  groups: ContentGroup[];
+  deleteGroups: Map<string, ContentGroup>;
+  removals: ContentFileDescriptor[];
+  prior: ManifestFile[];
+  summary: Record<string, string>;
+  rewrites: LiveFile[];
+  sequence: bigint | undefined;
+  explicitlyRemovedDeletes: ContentFileDescriptor[];
+  coveredVectors: ReadonlySet<string>;
+  data: ReadonlyMap<string, LiveFile>;
+}): PreparedChange {
+  const {
+    table,
+    options,
+    rewrite,
+    addData,
+    addDeletes,
+    removeDeletes,
+    groups,
+    deleteGroups,
+    removals,
+    prior,
+    summary,
+    rewrites,
+    sequence,
+    explicitlyRemovedDeletes,
+    coveredVectors,
+    data,
+  } = input;
+  const validateNewlyVisibleRows = explicitlyRemovedDeletes.some((file) =>
+    !coveredVectors.has(fileIdentity(file)) &&
+    (!file.colocated || data.has(file.referencedDataFile ?? '')),
+  );
   return {
     groups: [...groups, ...deleteGroups.values()],
     removed: removals,
@@ -132,10 +195,14 @@ export async function prepareFileDelta(
           ? 'all-files' : 'changed-files',
       }),
     ...(rewrite && { validateReplacedRows: true }),
-    ...(explicitlyRemovedDeletes.some((file) =>
-      !coveredVectors.has(fileIdentity(file)) &&
-      (!file.colocated || data.has(file.referencedDataFile ?? '')),
-    ) && { validateNewlyVisibleRows: true }),
+    ...(rewrite && addData.length > 0 && {
+      conflictScope: {
+        rewriteTargets: rewrites,
+        rewriteDataSequenceNumber: sequence ??
+          (table['last-sequence-number'] ?? 0n) + 1n,
+      },
+    }),
+    ...(validateNewlyVisibleRows && { validateNewlyVisibleRows: true }),
   };
 }
 

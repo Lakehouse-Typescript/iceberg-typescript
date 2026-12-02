@@ -141,3 +141,42 @@ test(
     );
   },
 );
+
+test('aggregates support scan metadata predicates, including deleted rows', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-aggregate-metadata-'));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  let table = await LocalTable.create(root, schema, { formatVersion: 3 });
+  table = await table.append([
+    { id: 10n, label: 'first', info: null },
+    { id: 20n, label: 'deleted', info: null },
+    { id: 30n, label: 'last', info: null },
+  ]);
+  const [{ file }] = await table.planFiles();
+  table = await table.deletePositions([{ path: file.path, position: 1n }]);
+
+  const positionFilter = {
+    where: { op: 'gte', column: '_pos', value: 1n },
+  };
+  assert.equal(await table.countRows(positionFilter), 1n);
+  assert.deepEqual(
+    await table.aggregate([
+      { op: 'count' },
+      { op: 'min', column: 'id' },
+      { op: 'max', column: 'id' },
+    ], positionFilter),
+    [1n, 30n, 30n],
+  );
+
+  const deletedFilter = {
+    where: { op: 'eq', column: '_deleted', value: true },
+  };
+  assert.equal(await table.countRows(deletedFilter), 1n);
+  assert.deepEqual(
+    await table.aggregate([
+      { op: 'count' },
+      { op: 'min', column: 'id' },
+      { op: 'max', column: 'id' },
+    ], deletedFilter),
+    [1n, 20n, 20n],
+  );
+});

@@ -248,7 +248,7 @@ const versions = Object.freeze({ v1: 1, v2: 2, v3: 3, v4: 4 });
 const supported: ReadonlySet<unknown> = new Set(Object.values(versions));
 
 export type FormatVersion = (typeof versions)[keyof typeof versions];
-export type UpgradeFormatVersion = Exclude<FormatVersion, 1>;
+export type UpgradeFormatVersion = FormatVersion;
 
 export const formatVersionProperty = 'format-version';
 export const defaultFormatVersion = versions.v2;
@@ -286,7 +286,7 @@ export function tableCreationVersion(
 export function isUpgradeFormatVersion(
   value: unknown,
 ): value is UpgradeFormatVersion {
-  return isFormatVersion(value) && value !== 1;
+  return isFormatVersion(value);
 }
 
 export const mainBranch = 'main';

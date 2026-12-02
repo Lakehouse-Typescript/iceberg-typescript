@@ -3,6 +3,7 @@ import { IcebergError } from '../errors.js';
 import { fieldDefaultKeys, readBinaryDefault } from './field-values.js';
 import { geospatialType } from '../geospatial/index.js';
 import { isStoredValueExpression } from '../expressions/stored-expression.js';
+import { floatingFromInteger } from '../values/floating.js';
 import {
   canonicalTemporalLiteral,
   decimalValue,
@@ -88,12 +89,15 @@ function wirePrimitiveDefault(
     ) {
       return value;
     }
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
+    const numeric = typeof value === 'bigint'
+      ? floatingFromInteger(type, value)
+      : value;
+    if (typeof numeric !== 'number' || !Number.isFinite(numeric)) {
       throw new IcebergError('INVALID_ARGUMENT', `Invalid ${type} default`);
     }
     // Keep whole-number defaults as floating-point JSON tokens for Java's
     // schema parser.
-    const text = Object.is(value, -0) ? '-0.0' : String(value);
+    const text = Object.is(numeric, -0) ? '-0.0' : String(numeric);
     return JSON.rawJSON(/^-?\d+$/.test(text) ? text + '.0' : text);
   }
   const decimal = type.startsWith('decimal(')

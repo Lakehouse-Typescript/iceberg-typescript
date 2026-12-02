@@ -32,6 +32,8 @@ export interface ScanOptions<TRow extends object = Row> extends
   lineage?: boolean;
   /** Maximum number of visible rows after filtering and deletes. */
   limit?: LongLike | undefined;
+  /** Advisory row target for remote scan planning. */
+  minRowsRequested?: LongLike | undefined;
   filter?: ScanFilter<TRow>;
   orc?: OrcReadOptions;
   /** Observe bytes returned by storage reads during this scan. */

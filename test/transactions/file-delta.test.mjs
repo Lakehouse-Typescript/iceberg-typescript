@@ -15,6 +15,8 @@ import { LocalTable } from '../../dist/entrypoints/table.js';
 import { selectSnapshot } from '../../dist/entrypoints/metadata.js';
 import { writeDeletionVectorPuffin } from '../../dist/entrypoints/puffin.js';
 import { localFileIO } from '../../dist/io/local/file-io.js';
+import { prepareFileDelta } from '../../dist/write/file-delta/prepare.js';
+import { rebaseRowChange } from '../../dist/write/row-change-rebase.js';
 import {
   positionDeleteSchema, positionSchema,
 } from '../../dist/scan/deletes.js';
@@ -392,6 +394,74 @@ test('rejects a stale v2 rewrite after a position delete', async (t) => {
     expectedSnapshotId: head(expired),
   });
   assert.deepEqual(await rows(repacked), [2]);
+});
+
+test('allows an equality delete when a rewrite preserves its data sequence',
+  async (t) => {
+    const { table, data } = await fixture(t, 2, {
+      'commit.retry.min-wait-ms': '0',
+    });
+    const base = await table.append([{ id: 1 }, { id: 2 }]);
+    const [{ file, dataSequenceNumber }] = await base.planFiles();
+    const deleted = await base.deleteEqual(['id'], [{ id: 1 }]);
+    const rewritten = await base.rewriteFiles({
+      removeDataFiles: [file.path],
+      addDataFiles: [await data('same-sequence', [1, 2])],
+    }, {
+      retries: 1,
+      validateFromSnapshot: head(base),
+      dataSequenceNumber,
+    });
+    assert.equal((await rewritten.planFiles())[0].dataSequenceNumber,
+      dataSequenceNumber);
+    assert.deepEqual(await rows(rewritten), [2]);
+    assert.equal(head(await deleted.refresh()), head(rewritten));
+
+    const other = await fixture(t, 2, {
+      'commit.retry.min-wait-ms': '0',
+    });
+    const otherBase = await other.table.append([{ id: 1 }, { id: 2 }]);
+    const [{ file: otherFile }] = await otherBase.planFiles();
+    const otherDeleted = await otherBase.deleteEqual(['id'], [{ id: 1 }]);
+    await assert.rejects(
+      otherBase.rewriteFiles({
+        removeDataFiles: [otherFile.path],
+        addDataFiles: [await other.data('new-sequence', [1, 2])],
+      }, {
+        retries: 1,
+        validateFromSnapshot: head(otherBase),
+      }),
+      { icebergCode: 'COMMIT_CONFLICT',
+        message: /New delete file may affect rewritten data/ },
+    );
+    assert.equal(head(await otherBase.refresh()), head(otherDeleted));
+  },
+);
+
+test('rebase permits equality deletes that still apply after a rewrite', async (t) => {
+  const { table, data } = await fixture(t, 2);
+  const base = await table.append([{ id: 1 }, { id: 2 }]);
+  const [{ file, dataSequenceNumber }] = await base.planFiles();
+  const options = { dataSequenceNumber };
+  const plan = await prepareFileDelta(
+    localFileIO,
+    base.metadata,
+    {
+      removeDataFiles: [file.path],
+      addDataFiles: [await data('rebase-same-sequence', [1, 2])],
+    },
+    options,
+    true,
+  );
+  const concurrent = await base.deleteEqual(['id'], [{ id: 1 }]);
+  const rebased = await rebaseRowChange(
+    localFileIO,
+    base.metadata,
+    concurrent.metadata,
+    plan,
+    options,
+  );
+  assert.ok(rebased);
 });
 
 test('v2 rewrites preserve visible rows and their multiplicity', async (t) => {

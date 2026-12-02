@@ -4,6 +4,12 @@ import { onFileRowCount, type ParquetReadProjection }
   from '../../../io/read-projection.js';
 import { fileReadTypeContext } from '../../../io/read-types.js';
 import { parquetColumnSizes, parquetRowGroupOffsets } from '../../layout.js';
+import {
+  markParquetFieldUnavailable,
+  parquetFieldIsUnavailable,
+  parquetHasFieldIds,
+  parquetListElement,
+} from '../../schema.js';
 import type { FileMetaData, SchemaTree } from '../../types.js';
 import {
   storedParquetField,
@@ -47,6 +53,28 @@ export function parquetPrefixGroups(
     : groups.filter(({ start }) => start < prefix);
 }
 
+function markIncompleteParquetContainers(node: SchemaTree): void {
+  for (const child of node.children) {
+    const annotation = child.element.logical_type?.type ??
+      child.element.converted_type;
+    if (child.element.field_id !== undefined && annotation === 'LIST') {
+      const element = parquetListElement(child);
+      if (element && element.element.field_id === undefined) {
+        markParquetFieldUnavailable(child);
+      }
+    } else if (child.element.field_id !== undefined && annotation === 'MAP') {
+      const entry = child.children[0];
+      if (
+        entry?.children.length === 2 &&
+        entry.children.some(({ element }) => element.field_id === undefined)
+      ) {
+        markParquetFieldUnavailable(child);
+      }
+    }
+    markIncompleteParquetContainers(child);
+  }
+}
+
 export function resolveParquetReadSchema(
   metadata: FileMetaData,
   original: SchemaTree,
@@ -56,19 +84,22 @@ export function resolveParquetReadSchema(
   if (projection[onFileRowCount]) {
     projection[onFileRowCount](BigInt(parquetFileRows(metadata).count));
   }
-  if (projection.validateStoredFieldIds || projection.nameMapping) {
+  const hasFieldIds = parquetHasFieldIds(metadata.schema);
+  if (projection.validateStoredFieldIds) {
     const storedIds = new Set(metadata.schema.slice(1).flatMap(
       ({ field_id: id }) => id === undefined ? [] : [id],
     ));
-    projection.validateStoredFieldIds?.(storedIds);
-    if (projection.nameMapping) {
-      applyParquetNameMapping(
-        original,
-        projection.nameMapping,
-        new Set(storedIds),
-        projection.identity,
-      );
-    }
+    projection.validateStoredFieldIds(storedIds);
+  }
+  if (hasFieldIds) {
+    markIncompleteParquetContainers(original);
+  } else if (projection.nameMapping) {
+    applyParquetNameMapping(
+      original,
+      projection.nameMapping,
+      new Set(),
+      projection.identity,
+    );
   }
   projection.validateStoredSchema?.(
     (path) => storedParquetField(original, path) !== undefined,
@@ -111,6 +142,9 @@ export function reportParquetFileLayout(
   if (projection.onFileLayout) {
     const fieldIds = new Set<number>();
     const visit = (node: SchemaTree): void => {
+      if (parquetFieldIsUnavailable(node)) {
+        return;
+      }
       if (node.element.field_id !== undefined) {
         fieldIds.add(node.element.field_id);
       }

@@ -67,6 +67,8 @@ export interface ManifestPlanCounts {
 export type ScanFunctionResolver = WriteDefaultFunctionResolver;
 
 export interface PlanOptions extends SnapshotSelection {
+  /** Use the schema stored on the selected snapshot when planning. */
+  useSnapshotSchema?: boolean;
   /** Verify v3 row ID allocations or native v4 leaf counts before pruning. */
   verifyManifests?: boolean;
   where?: Predicate;

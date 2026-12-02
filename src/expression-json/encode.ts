@@ -294,6 +294,12 @@ export function encodeCurrentPredicate(
   options: ExpressionEncoding = {},
 ): WirePredicate {
   const { op } = predicate;
+  if (predicate.op === 'runtime') {
+    throw new IcebergError(
+      'INVALID_ARGUMENT',
+      'Runtime predicates cannot be serialized for REST planning',
+    );
+  }
   if ('predicates' in predicate) {
     const children = predicate.predicates.map((child) =>
       encodeCurrentPredicate(schema, child, options),

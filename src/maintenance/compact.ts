@@ -5,10 +5,8 @@ import type { EncryptionOptions } from '../encryption/index.js';
 import { compactionOrder } from './compaction-order.js';
 import type { CompactionClustering } from './compaction-order.js';
 import { withReadSignal } from '../io/file-io.js';
-import {
-  CommitConflictError,
-  PartialCompactionError,
-} from '../commit/errors.js';
+import { CommitConflictError, PartialCompactionError }
+  from '../commit/errors.js';
 import type { CompactionState } from '../commit/errors.js';
 import {
   hasPartitionSources,
@@ -65,6 +63,8 @@ export interface CompactionSelection extends FileRewriteSelection {
 interface CompactionLayoutOptions {
   /** Use an existing partition spec. Defaults to the table's current spec. */
   outputSpecId?: number;
+  /** Override the table's target file size for this compaction. */
+  targetFileSizeBytes?: LongLike;
   /** Sort each rewrite group in memory before writing its files. */
   clustering?: CompactionClustering;
 }
@@ -160,6 +160,7 @@ function groupSelector(
   table: TableMetadata,
   selection: CompactionSelection,
   outputSpec: PartitionSpec,
+  targetSize: bigint,
 ) {
   const deleteThreshold = selection.deleteFileThreshold ?? 2 ** 31 - 1;
   if (!Number.isSafeInteger(deleteThreshold) || deleteThreshold < 0) {
@@ -203,7 +204,7 @@ function groupSelector(
   }
 
   const plan = fileRewritePlanner<FileScanTask>(
-    targetFileSize(table.properties),
+    targetSize,
     selection,
     ({ file, specId }) =>
       specId === outputSpec['spec-id']
@@ -244,8 +245,11 @@ async function selectCompaction(
   const { selection = options.paths === undefined ? {} : undefined, signal } =
     options;
   signal?.throwIfAborted();
-  const group =
-    !batch && selection && groupSelector(table, selection, outputSpec);
+  const targetSize = options.targetFileSizeBytes === undefined
+    ? targetFileSize(table.properties)
+    : asLong(options.targetFileSizeBytes, 'targetFileSizeBytes');
+  const group = !batch && selection &&
+    groupSelector(table, selection, outputSpec, targetSize);
   const paths = options.paths && new Set(options.paths);
   const all =
     snapshotId === null

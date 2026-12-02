@@ -15,12 +15,14 @@ import {
   selectSnapshot,
   partitionSpecsById,
 } from '../metadata/index.js';
-import type { Field, Primitive, Schema, TableMetadata }
+import type { Field, Primitive, Schema, Snapshot, TableMetadata }
   from '../metadata/index.js';
 import { compareValues, decodeSingleValue, hasBounds }
   from '../metrics/index.js';
 import { ambiguousUuidBounds } from '../values/conversion.js';
 import { bindScanPredicate } from '../predicate/index.js';
+import type { BoundPredicate } from '../predicate/types.js';
+import { scanMetadataColumns } from './metadata-columns.js';
 import {
   identityPartitionValues,
   isDirectColumnPredicate,
@@ -33,7 +35,7 @@ import { scanSchema, sourceTypeChangesForPlan }
   from './planning/manifest-pruning.js';
 import { planSnapshotFiles } from './planning/snapshot-plan.js';
 import type { FileScanTask } from './planning.js';
-import { countRows, scanRowsFromSnapshotTasks } from './index.js';
+import { countRows, scanRows, scanRowsFromSnapshotTasks } from './index.js';
 import { primitiveValue } from '../values/index.js';
 
 export type ScanAggregate =
@@ -271,10 +273,11 @@ export async function aggregateRows(
     ? scanSchema(metadata, snapshot, options)
     : schemaFor(metadata);
   const aggregates = bindAggregates(schema, requests, options.caseSensitive);
+  const metadataColumns = scanMetadataColumns(metadata, schema, options);
   const predicate =
     options.where &&
     bindScanPredicate(
-      schema,
+      metadataColumns?.schema ?? schema,
       options.where,
       false,
       options.caseSensitive,
@@ -283,6 +286,21 @@ export async function aggregateRows(
   if (!snapshot || !aggregates.length) {
     return aggregates.map((item) => item.value);
   }
+  if (metadataColumns?.hasPredicate) {
+    if (aggregates.every(({ op, path }) => op === 'count' && !path)) {
+      const count = await countRows(io, metadata, options);
+      return aggregates.map(() => count);
+    }
+    io = withReadSignal(
+      withReadBudget(io, options.readLimits?.inFlightReadBytes), signal,
+    );
+    await aggregateMetadataRows(io, metadata, options, aggregates);
+    return aggregates.map((item) =>
+      item.value instanceof Uint8Array
+        ? Uint8Array.from(item.value)
+        : item.value,
+    );
+  }
   if (aggregates.every(({ op, path }) => op === 'count' && !path)) {
     const count = await countRows(io, metadata, options);
     return aggregates.map(() => count);
@@ -290,6 +308,23 @@ export async function aggregateRows(
   io = withReadSignal(
     withReadBudget(io, options.readLimits?.inFlightReadBytes), signal,
   );
+  await aggregatePlannedFiles(
+    io, metadata, schema, snapshot, options, aggregates, predicate,
+  );
+  return aggregates.map((item) =>
+    item.value instanceof Uint8Array ? Uint8Array.from(item.value) : item.value,
+  );
+}
+
+async function aggregatePlannedFiles(
+  io: FileIO,
+  metadata: TableMetadata,
+  schema: Schema,
+  snapshot: Snapshot,
+  options: CountRowsOptions,
+  aggregates: readonly BoundAggregate[],
+  predicate: BoundPredicate | undefined,
+): Promise<void> {
   const sourceTypeChanges = sourceTypeChangesForPlan(metadata, schema);
   const tasks = await planSnapshotFiles(
     io,
@@ -308,7 +343,7 @@ export async function aggregateRows(
   const fallback: FileScanTask[] = [];
   const direct = options.where && isDirectColumnPredicate(options.where);
   for (const task of tasks) {
-    signal?.throwIfAborted();
+    options.signal?.throwIfAborted();
     const { file, specId } = task;
     const spec = specs.get(specId);
     if (!spec) {
@@ -356,9 +391,22 @@ export async function aggregateRows(
   if (fallback.length) {
     await aggregateScannedRows(io, metadata, options, fallback, aggregates);
   }
-  return aggregates.map((item) =>
-    item.value instanceof Uint8Array ? Uint8Array.from(item.value) : item.value,
+}
+
+async function aggregateMetadataRows(
+  io: FileIO,
+  metadata: TableMetadata,
+  options: CountRowsOptions,
+  aggregates: readonly BoundAggregate[],
+): Promise<void> {
+  const columns = aggregates.flatMap(({ path }) =>
+    path ? [path.map((field) => field.name)] : [],
   );
+  for await (const row of scanRows(io, metadata, { ...options, columns })) {
+    for (const aggregate of aggregates) {
+      add(aggregate, rowValue(aggregate, row));
+    }
+  }
 }
 
 function requiresRowAggregation(

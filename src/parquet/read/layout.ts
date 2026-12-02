@@ -5,6 +5,7 @@ import type { ParquetReadProjection } from '../../io/read-projection.js';
 import { parquetDecoderElement } from './values.js';
 import {
   parquetChildById,
+  parquetFieldIsUnavailable,
   parquetListElement,
   parquetPhysicalName,
   parquetSchema,
@@ -93,6 +94,9 @@ export function projectedParquetLeaves(
     node: SchemaTree,
     selected?: ReadonlySet<SchemaTree>,
   ): void => {
+    if (parquetFieldIsUnavailable(node)) {
+      return;
+    }
     if (node.children.length) {
       for (const child of node.children) {
         include(child, selected);
@@ -344,7 +348,6 @@ function temporalParquetPrimitive(
     case 'TIME':
       if (
         logical?.type === 'TIME' &&
-        !logical.isAdjustedToUTC &&
         (logical.unit === 'MICROS' || logical.unit === 'MILLIS')
       ) {
         return 'time';

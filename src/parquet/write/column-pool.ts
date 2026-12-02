@@ -21,6 +21,14 @@ export const parquetWriteWorkerCapacity = isMainThread
 const workers: WriterThread[] = [];
 let unavailable = false;
 let startingGroupWorkers = false;
+const workerStateWaiters = new Set<() => void>();
+
+function notifyWorkerState(): void {
+  for (const resolve of workerStateWaiters) {
+    resolve();
+  }
+  workerStateWaiters.clear();
+}
 
 export function hasIdleParquetWriteWorkers(requested: number): boolean {
   if (parquetWriteWorkerCapacity <= 0) {
@@ -44,12 +52,14 @@ export function hasIdleParquetWriteWorkers(requested: number): boolean {
       (message: ParquetWriteResult | { ready: true } | undefined) => {
         if (message && 'ready' in message) {
           slot.ready = true;
+          notifyWorkerState();
           return;
         }
         const resolve = slot.resolve;
         slot.resolve = undefined;
         worker.unref();
         resolve?.(message);
+        notifyWorkerState();
       },
     );
     worker.on('error', () => {
@@ -57,15 +67,36 @@ export function hasIdleParquetWriteWorkers(requested: number): boolean {
         unavailable = true;
       }
       slot.ready = false;
+      notifyWorkerState();
     });
     worker.on('exit', () => {
       const index = workers.indexOf(slot);
       workers.splice(index, 1);
       slot.resolve?.(undefined);
+      notifyWorkerState();
     });
     worker.unref();
   }
   return workers.some((slot) => slot.ready && !slot.resolve);
+}
+
+export async function waitForIdleParquetWriteWorkers(
+  requested: number,
+): Promise<boolean> {
+  const limit = Math.min(requested, parquetWriteWorkerCapacity);
+  if (limit < 1) {
+    return false;
+  }
+  hasIdleParquetWriteWorkers(limit);
+  const idleCount = () =>
+    workers.filter((slot) => slot.ready && !slot.resolve).length;
+  while (!unavailable && idleCount() < limit) {
+    await new Promise<void>((resolve) => workerStateWaiters.add(resolve));
+    if (!unavailable && workers.length < limit) {
+      hasIdleParquetWriteWorkers(limit);
+    }
+  }
+  return idleCount() > 0;
 }
 
 function send(
@@ -108,6 +139,7 @@ export function encodePartitionInWorker(
   prepare: () => ColumnFragmentInput | undefined,
   startWorkers: boolean,
   workerLimit: number,
+  copyInt32Columns = true,
 ): Promise<EncodedParquetPartition | undefined> | undefined {
   if (parquetWriteWorkerCapacity <= 0) {
     return;
@@ -133,6 +165,11 @@ export function encodePartitionInWorker(
   const input = prepare();
   if (!input) {
     return;
+  }
+  if (!copyInt32Columns) {
+    return send(slot, { ...input, fullFile: true }, []).then(
+      (result) => (result && 'layout' in result ? result : undefined),
+    );
   }
   const columns: ColumnFragmentInput['columns'] = [];
   const buffers: ArrayBuffer[] = [];

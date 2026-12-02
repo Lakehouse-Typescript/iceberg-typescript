@@ -78,16 +78,18 @@ export async function liveFiles(
   return files;
 }
 
-function deleteCouldAffectRewrite(
+export function deleteCouldAffectRewrite(
   deletion: LiveFile,
   target: LiveFile,
   spec: PartitionSpec | undefined,
+  replacementSequence: bigint,
 ): boolean {
   const { file } = deletion;
   const samePartition = deletePartitionMismatch(target, deletion) === undefined;
   const lastSequence = deleteAppliesThrough(file.content, deletion.sequence);
   if (file.content === FileContent.EqualityDeletes) {
-    return target.sequence <= lastSequence &&
+    return (target.sequence <= lastSequence) !==
+      (replacementSequence <= lastSequence) &&
       (samePartition || globalEqualityDelete(
         file.content, spec !== undefined && isUnpartitioned(spec),
       ));
@@ -101,6 +103,7 @@ function snapshotHistoryChecks(
   operation: string | undefined,
   options: RowDeltaOptions,
   rewrites: readonly LiveFile[],
+  rewriteDataSequenceNumber: bigint,
   vectorTargets: ReadonlySet<string>,
   required: ReadonlySet<string>,
 ) {
@@ -112,6 +115,7 @@ function snapshotHistoryChecks(
       operation !== 'replace' && operation !== 'delete',
     checkDeletes: checkConflictingDeletes ||
       (changesDeletes && rewrites.length > 0),
+    rewriteDataSequenceNumber,
     checkRemoved: options.validateDeletedFiles === true &&
       required.size > 0 && operation !== 'replace',
     checkVectors: vectorTargets.size > 0 && operation !== 'append',
@@ -163,11 +167,13 @@ function validateChangedFiles(
   checks: ReturnType<typeof snapshotHistoryChecks> & {
     required: ReadonlySet<string>;
     rewrites: readonly LiveFile[];
+    rewriteDataSequenceNumber: bigint;
     vectorTargets: ReadonlySet<string>;
   },
 ): void {
   const {
-    required, rewrites, vectorTargets, checkData, checkDeletes, checkRemoved,
+    required, rewrites, rewriteDataSequenceNumber, vectorTargets,
+    checkData, checkDeletes, checkRemoved,
     checkVectors, checkConflictingDeletes,
   } = checks;
   if (checkRemoved) {
@@ -203,7 +209,9 @@ function validateChangedFiles(
     if (
       checkDeletes &&
       file.content !== FileContent.Data &&
-      rewrites.some((target) => deleteCouldAffectRewrite(item, target, spec))
+      rewrites.some((target) => deleteCouldAffectRewrite(
+        item, target, spec, rewriteDataSequenceNumber,
+      ))
     ) {
       throw new CommitConflictError(
         `New delete file may affect rewritten data ${history}: ${file.path}`,
@@ -306,6 +314,9 @@ export async function validateHistory(
   }
   const history = from === undefined
     ? 'in branch history' : `since snapshot ${from}`;
+  const rewriteDataSequenceNumber = options.dataSequenceNumber === undefined
+    ? (table['last-sequence-number'] ?? 0n) + 1n
+    : asLong(options.dataSequenceNumber, 'data sequence number');
   let currentManifests: readonly ManifestFile[] | undefined = headManifests;
   for (const [i, snapshot] of ancestry.slice(0, index).entries()) {
     options.signal?.throwIfAborted();
@@ -313,6 +324,7 @@ export async function validateHistory(
       snapshot.summary?.operation,
       options,
       rewrites,
+      rewriteDataSequenceNumber,
       vectorTargets,
       required,
     );

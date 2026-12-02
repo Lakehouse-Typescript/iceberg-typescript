@@ -32,7 +32,26 @@ const outer = {
 };
 const input = { 'old.record': { inner: { 'old.key': '123.456' } } };
 
-test('maps missing Parquet IDs in structs, lists, and maps', async () => {
+function removeParquetFieldIds(bytes, ids) {
+  bytes = Buffer.from(bytes);
+  const trailer = Buffer.from(bytes.subarray(-8));
+  const size = trailer.readUInt32LE(0);
+  const start = bytes.length - size - trailer.length;
+  const footer = readCompactStruct({
+    view: new DataView(bytes.buffer, bytes.byteOffset + start, size),
+    offset: 0,
+  });
+  for (const field of footer.field_2) {
+    if (ids === undefined || ids.has(field.field_9)) {
+      delete field.field_9;
+    }
+  }
+  const encoded = compactStruct(footer);
+  trailer.writeUInt32LE(encoded.length);
+  return Buffer.concat([bytes.subarray(0, start), encoded, trailer]);
+}
+
+test('maps names in Parquet files without field IDs', async () => {
   const shape = schema([
     outer,
     { id: 9, name: 'count', type: 'int', required: true },
@@ -54,26 +73,11 @@ test('maps missing Parquet IDs in structs, lists, and maps', async () => {
   const rows = [{
     ...input, count: 8, list: [21, null], map: new Map([['value', 34]]),
   }];
-  const bytes = Buffer.from(encodeParquet(shape, rows));
-  const trailer = Buffer.from(bytes.subarray(-8));
-  const size = trailer.readUInt32LE(0);
-  const start = bytes.length - size - trailer.length;
-  const footer = readCompactStruct({
-    view: new DataView(bytes.buffer, bytes.byteOffset + start, size),
-    offset: 0,
-  });
-  for (const field of footer.field_2) {
-    if ([3, 5, 8, 9].includes(field.field_9)) {
-      delete field.field_9;
-    }
-  }
-  const encoded = compactStruct(footer);
-  trailer.writeUInt32LE(encoded.length);
-  const file = Buffer.concat([bytes.subarray(0, start), encoded, trailer]);
+  const file = removeParquetFieldIds(encodeParquet(shape, rows));
   const nameMapping = [
     { names: ['count'], 'field-id': 9 },
     {
-      names: ['renamed.record'], 'field-id': 1,
+      names: ['old.record', 'renamed.record'], 'field-id': 1,
       fields: [{
         names: ['inner'], 'field-id': 2,
         fields: [{ names: ['old.key'], 'field-id': 3 }],
@@ -85,7 +89,10 @@ test('maps missing Parquet IDs in structs, lists, and maps', async () => {
     },
     {
       names: ['map'], 'field-id': 6,
-      fields: [{ names: ['value'], 'field-id': 8 }],
+      fields: [
+        { names: ['key'], 'field-id': 7 },
+        { names: ['value'], 'field-id': 8 },
+      ],
     },
   ];
   assert.deepEqual(await decodeParquet(file, shape, { nameMapping }), rows);
@@ -114,6 +121,62 @@ test('maps missing Parquet IDs in structs, lists, and maps', async () => {
   await assert.rejects(
     decodeParquet(file, shape, { nameMapping: conflicting }),
     /name mapping would duplicate field ID 7/,
+  );
+});
+
+test('ignores name mappings for files with partial field IDs', async () => {
+  const shape = schema([
+    { id: 1, name: 'id', type: 'long', required: true },
+    {
+      id: 2, name: 'tags', required: false,
+      type: {
+        type: 'list', 'element-id': 3, element: 'string',
+        'element-required': false,
+      },
+    },
+    {
+      id: 4, name: 'props', required: false,
+      type: {
+        type: 'map', 'key-id': 5, key: 'string', 'value-id': 6, value: 'int',
+        'value-required': false,
+      },
+    },
+    { id: 9, name: 'added', type: 'string', required: false },
+  ]);
+  const rows = [
+    {
+      id: 1n, tags: ['east', 'coastal'],
+      props: new Map([['pop', 8_336_817]]), added: 'mapped',
+    },
+    {
+      id: 2n, tags: ['west', null],
+      props: new Map([['area', 1_572], ['pop', null]]), added: 'mapped',
+    },
+  ];
+  const file = removeParquetFieldIds(
+    encodeParquet(shape, rows), new Set([3, 5, 6, 9]),
+  );
+  const nameMapping = [
+    { names: ['id'], 'field-id': 1 },
+    {
+      names: ['tags'], 'field-id': 2,
+      fields: [{ names: ['element'], 'field-id': 3 }],
+    },
+    {
+      names: ['props'], 'field-id': 4,
+      fields: [
+        { names: ['key'], 'field-id': 5 },
+        { names: ['value'], 'field-id': 6 },
+      ],
+    },
+    { names: ['added'], 'field-id': 9 },
+  ];
+  assert.deepEqual(
+    await decodeParquet(file, shape, { nameMapping }),
+    [
+      { id: 1n, tags: null, props: null, added: null },
+      { id: 2n, tags: null, props: null, added: null },
+    ],
   );
 });
 

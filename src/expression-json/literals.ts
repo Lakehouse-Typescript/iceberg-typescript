@@ -3,6 +3,7 @@ import { isIcebergPrimitive, validateIcebergType } from '../metadata/schema.js';
 import { array, isArray, isRecord, object } from '../metadata/values.js';
 import type { IcebergType } from '../metadata/index.js';
 import type { LiteralExpression } from '../predicate/types.js';
+import { floatingFromInteger } from '../values/floating.js';
 
 function literalType(value: unknown): IcebergType {
   if (typeof value === 'string' && !isIcebergPrimitive(value)) {
@@ -77,26 +78,6 @@ export function parseLiterals(raw: unknown): LiteralExpression[] {
   }));
 }
 
-function floatFromInteger(value: bigint): number {
-  const magnitude = value < 0n ? -value : value;
-  if (magnitude >= 1n << 128n) {
-    return value < 0n ? -Infinity : Infinity;
-  }
-  const shift = BigInt(magnitude.toString(2).length - 24);
-  if (shift <= 0n) {
-    return Number(value);
-  }
-  // Round directly to the float significand to avoid rounding through a double
-  // first.
-  const significand = magnitude >> shift;
-  const remainder = magnitude - (significand << shift);
-  const halfway = 1n << (shift - 1n);
-  const roundUp =
-    remainder > halfway || (remainder === halfway && (significand & 1n) === 1n);
-  const rounded = (significand + BigInt(roundUp)) << shift;
-  return Math.fround(Number(value < 0n ? -rounded : rounded));
-}
-
 export function typedWireLiteral(
   literal: LiteralExpression,
 ): LiteralExpression {
@@ -115,10 +96,10 @@ function typedWireValue(type: IcebergType, value: unknown): unknown {
       return value;
     }
     let numeric: number;
-    if (type === 'double') {
-      numeric = Number(value);
-    } else if (typeof value === 'bigint') {
-      numeric = floatFromInteger(value);
+    if (typeof value === 'bigint') {
+      numeric = floatingFromInteger(type, value);
+    } else if (type === 'double') {
+      numeric = value;
     } else {
       numeric = Math.fround(value);
     }

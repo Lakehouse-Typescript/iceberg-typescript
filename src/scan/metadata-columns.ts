@@ -43,6 +43,9 @@ function visitExpression(expression: ValueExpression, visit: Visit): void {
 }
 
 function visitPredicate(predicate: Predicate, visit: Visit): void {
+  if (predicate.op === 'runtime') {
+    return;
+  }
   if ('column' in predicate) {
     visit(predicate.column);
   } else if ('predicates' in predicate) {

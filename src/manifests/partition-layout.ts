@@ -1,16 +1,16 @@
 import type {
+  DeepReadonly,
+  Field,
   Schema,
   PartitionSpec,
   TableMetadata,
   Primitive,
-  Field,
 } from '../metadata/index.js';
 import {
   transformSourceIds,
   singleTransformSource,
 } from '../metadata/layout.js';
 import { schemaFor, indexSchema } from '../metadata/schema.js';
-import { fieldPath } from '../metadata/fields.js';
 import type { TransformResolver } from '../partition/runtime-transform.js';
 import {
   isKnownTransform,
@@ -21,22 +21,50 @@ import { bindRuntimeTransform } from '../partition/runtime-transform.js';
 import { IcebergError } from '../errors.js';
 
 export function hasPartitionSources(
-  schema: Schema,
-  spec: PartitionSpec,
+  schema: Schema | DeepReadonly<Schema>,
+  spec: PartitionSpec | DeepReadonly<PartitionSpec>,
 ): boolean {
   return spec.fields.every(
     (field) =>
       field.transform === 'void' ||
       transformSourceIds(field).every((source) =>
-        fieldPath(schema.fields, source),
+        hasFieldId(schema.fields, source),
       ),
   );
+}
+
+function hasFieldId(
+  fields: readonly (Field | DeepReadonly<Field>)[],
+  id: number,
+): boolean {
+  for (const field of fields) {
+    if (field.id === id) {
+      return true;
+    }
+    const type = field.type;
+    if (
+      typeof type !== 'string' &&
+      type.type === 'struct' &&
+      hasFieldId(type.fields, id)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function retainedSchemaForPartitionSpec(
   table: TableMetadata,
   spec: PartitionSpec,
-): Schema | undefined {
+): Schema | undefined;
+export function retainedSchemaForPartitionSpec(
+  table: DeepReadonly<TableMetadata>,
+  spec: DeepReadonly<PartitionSpec>,
+): DeepReadonly<Schema> | undefined;
+export function retainedSchemaForPartitionSpec(
+  table: TableMetadata | DeepReadonly<TableMetadata>,
+  spec: PartitionSpec | DeepReadonly<PartitionSpec>,
+): Schema | DeepReadonly<Schema> | undefined {
   return [schemaFor(table), ...(table.schemas ?? []).toReversed()].find(
     (schema) => hasPartitionSources(schema, spec),
   );

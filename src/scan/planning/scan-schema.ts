@@ -3,25 +3,30 @@ import type {
   DeepReadonly, Field, Schema, Snapshot, SnapshotSelection, TableMetadata,
 } from '../../metadata/index.js';
 
+type ScanSchemaOptions = SnapshotSelection & { useSnapshotSchema?: boolean };
+
 export function scanSchema(
   metadata: TableMetadata,
   snapshot: Snapshot,
-  options: SnapshotSelection,
+  options: ScanSchemaOptions,
 ): Schema;
 export function scanSchema(
   metadata: DeepReadonly<TableMetadata>,
   snapshot: DeepReadonly<Snapshot>,
-  options: SnapshotSelection,
+  options: ScanSchemaOptions,
 ): DeepReadonly<Schema>;
 export function scanSchema(
   metadata: TableMetadata | DeepReadonly<TableMetadata>,
   snapshot: Snapshot | DeepReadonly<Snapshot>,
-  options: SnapshotSelection,
+  options: ScanSchemaOptions,
 ): Schema | DeepReadonly<Schema> {
   const asOfSchema =
-    options.snapshotId !== undefined ||
-    options.asOf !== undefined ||
-    (options.ref !== undefined && metadata.refs?.[options.ref]?.type === 'tag');
+    options.useSnapshotSchema ?? (
+      options.snapshotId !== undefined ||
+      options.asOf !== undefined ||
+      (options.ref !== undefined &&
+        metadata.refs?.[options.ref]?.type === 'tag')
+    );
   return schemaFor(
     metadata,
     asOfSchema

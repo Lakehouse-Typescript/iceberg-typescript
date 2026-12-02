@@ -64,7 +64,11 @@ export function parseMetadataJson(source: string | Uint8Array): unknown {
       (error instanceof Error && 'code' in error &&
         typeof error.code === 'string' && error.code.startsWith('Z_'))
     ) {
-      throw withIcebergErrorCode(error, 'INVALID_METADATA');
+      throw new IcebergError(
+        'INVALID_METADATA',
+        'Malformed table metadata',
+        { cause: error },
+      );
     }
     throw error;
   }

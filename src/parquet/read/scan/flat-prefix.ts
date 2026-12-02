@@ -7,7 +7,11 @@ import type { Row } from '../../../rows/index.js';
 import { offsetIndex } from '../../page-index/reader.js';
 import type { IndexRead } from '../../page-index/reader.js';
 import type { PageLocation } from '../../page-index.js';
-import { parquetChildById, parquetSchema } from '../../schema.js';
+import {
+  parquetChildById,
+  parquetHasFieldIds,
+  parquetSchema,
+} from '../../schema.js';
 import { readCompactStruct } from '../../thrift.js';
 import { coalesceParquetPageReads } from '../ranges.js';
 import type { FileMetaData, ColumnMetaData, SchemaElement, RowGroup }
@@ -53,7 +57,7 @@ function prefixColumns(
   tailOffset: number, tail: Buffer, nameMapping?: NameMappingField[],
 ): PrefixColumn[] | undefined {
   const tree = parquetSchema(metadata);
-  if (nameMapping) {
+  if (nameMapping && !parquetHasFieldIds(metadata.schema)) {
     const storedIds = new Set(metadata.schema.slice(1).flatMap(
       ({ field_id: id }) => id === undefined ? [] : [id],
     ));

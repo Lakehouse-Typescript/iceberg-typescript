@@ -146,6 +146,13 @@ export class TableScan<
     return this.withScanOptions({ limit });
   }
 
+  /** Set the advisory row target sent to a REST planner. */
+  minRowsRequested(
+    minRowsRequested: LongLike,
+  ): TableScan<TRow, Options, TOutput, Executor> {
+    return this.withScanOptions({ minRowsRequested });
+  }
+
   /** Set the maximum number of rows in each batch output. */
   batchSize(batchSize: number): TableScan<TRow, Options, TOutput, Executor> {
     return this.withScanOptions({ batchSize });

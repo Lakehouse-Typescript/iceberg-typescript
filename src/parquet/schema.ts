@@ -4,6 +4,20 @@ import type { SchemaElement, SchemaTree } from './types.js';
 const maxSchemaDepth = 128;
 export const maxSchemaElements = 100_000;
 
+const unavailableFields = new WeakSet<SchemaTree>();
+
+export function markParquetFieldUnavailable(field: SchemaTree): void {
+  unavailableFields.add(field);
+}
+
+export function parquetFieldIsUnavailable(field: SchemaTree): boolean {
+  return unavailableFields.has(field);
+}
+
+export function parquetHasFieldIds(schema: readonly SchemaElement[]): boolean {
+  return schema.some((element) => element.field_id !== undefined);
+}
+
 export function parquetSchema({
   schema,
 }: {
@@ -73,7 +87,8 @@ export function parquetChildById(
   if (matches.length > 1) {
     throw new IcebergError('CORRUPT_DATA', `Duplicate Parquet field ID ${id}`);
   }
-  return matches[0];
+  const match = matches[0];
+  return match && !unavailableFields.has(match) ? match : undefined;
 }
 
 export function parquetListElement<

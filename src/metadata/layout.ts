@@ -6,8 +6,17 @@ import {
   partitionParameter,
 } from '../values/partition.js';
 import type {
-  FormatVersion, PartitionFieldInput, PartitionSpec, SortField, SortOrder,
-  IcebergType, Primitive, Schema, TableMetadata, TransformSource,
+  DeepReadonly,
+  FormatVersion,
+  PartitionFieldInput,
+  PartitionSpec,
+  SortField,
+  SortOrder,
+  IcebergType,
+  Primitive,
+  Schema,
+  TableMetadata,
+  TransformSource,
 } from './types.js';
 import {
   MAX_USER_FIELD_ID, array, integer, metadataId, object,
@@ -145,7 +154,16 @@ export function isUnpartitioned(spec: PartitionSpec): boolean {
   return spec.fields.every((field) => field.transform === 'void');
 }
 
-export function specsFor(metadata: TableMetadata): PartitionSpec[] {
+export function specsFor(metadata: TableMetadata): PartitionSpec[];
+export function specsFor(
+  metadata: DeepReadonly<TableMetadata>,
+): readonly DeepReadonly<PartitionSpec>[];
+export function specsFor(
+  metadata: TableMetadata | DeepReadonly<TableMetadata>,
+): readonly (PartitionSpec | DeepReadonly<PartitionSpec>)[];
+export function specsFor(
+  metadata: TableMetadata | DeepReadonly<TableMetadata>,
+): readonly (PartitionSpec | DeepReadonly<PartitionSpec>)[] {
   return (
     metadata['partition-specs'] ?? [
       {
@@ -161,7 +179,16 @@ export function specsFor(metadata: TableMetadata): PartitionSpec[] {
 
 export function partitionSpecsById(
   metadata: TableMetadata,
-): Map<number, PartitionSpec> {
+): Map<number, PartitionSpec>;
+export function partitionSpecsById(
+  metadata: DeepReadonly<TableMetadata>,
+): ReadonlyMap<number, DeepReadonly<PartitionSpec>>;
+export function partitionSpecsById(
+  metadata: TableMetadata | DeepReadonly<TableMetadata>,
+): ReadonlyMap<number, PartitionSpec | DeepReadonly<PartitionSpec>>;
+export function partitionSpecsById(
+  metadata: TableMetadata | DeepReadonly<TableMetadata>,
+): Map<number, PartitionSpec | DeepReadonly<PartitionSpec>> {
   return new Map(specsFor(metadata).map((spec) => [spec['spec-id'], spec]));
 }
 

@@ -376,7 +376,7 @@ export class DataFileBuffer {
     } else {
       const groups = final ? this.groups : this.writers.order(this.groups);
       const pending = final && this.partitionWorkers
-        ? encodePartitionGroups(
+        ? await encodePartitionGroups(
             this.settings, this.groups, this.writers, this.bufferedBytes,
           )
         : undefined;

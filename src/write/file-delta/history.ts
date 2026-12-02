@@ -259,7 +259,8 @@ function validationIndex(
 ): number {
   if (from === undefined) {
     if (ancestry.at(-1)?.['parent-snapshot-id'] != null) {
-      throw new CommitConflictError(
+      throw new IcebergError(
+        'INVALID_OPERATION',
         'Cannot determine rewrite history. Supply the planning snapshot.',
       );
     }

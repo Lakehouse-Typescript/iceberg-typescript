@@ -158,7 +158,10 @@ Node.js, Bun, and Deno find the feature suites under the test directory.
   write `SHA256SUMS`, and verify the npm archives in fresh Node consumers.
   Use `npm run ci -- package bun release` or replace `bun` with `deno` to
   check the same archives across runtimes.
-- **`npm test`**. Lint, build, check public types, and run the Node.js suite.
+- **`npm test`**. Lint, build, check public types, run Node.js tests, and verify
+  88% line coverage across executable source code.
+- **`npm run test:coverage`**. Run the consolidated Node.js suite, enforce the
+  source coverage target, and generate an HTML report in `coverage/`.
 - **`npm run lint`**. Check source and the 80-character line limit.
 - **`npm run test:package`**. Install both packages in fresh projects, check
   sizes, types, the README quickstart, and table round trips. Add S3 and Arrow

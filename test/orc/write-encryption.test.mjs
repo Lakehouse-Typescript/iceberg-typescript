@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createCipheriv, randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +8,23 @@ import { LocalTable } from '../../dist/entrypoints/table.js';
 import { encodeEncryptedOrc } from '../../dist/entrypoints/orc.js';
 import { decodeOrc } from '../../dist/orc/index.js';
 import { orcLayout } from '../../dist/orc/read/file-tail.js';
+import {
+  decryptOrcStream,
+  encryptedColumnSizes,
+  encryptedStripeRanges,
+  orcEncryption,
+  orcKeyCache,
+  orcKeyLocation,
+  orcStreamIv,
+  resolveOrcKeys,
+  resolveOrcKeysSync,
+  selectStripeKeys,
+  stripeEncryption,
+  stripeStatisticsCipher,
+} from '../../dist/orc/read/encryption.js';
+import { Stream } from '../../dist/orc/schema.js';
 import { Proto } from '../../dist/orc/wire.js';
+import { OrcProtoWriter } from '../../dist/orc/write/wire.js';
 import {
   define,
   field,
@@ -277,3 +293,253 @@ test(
     );
   },
 );
+
+test('selects ORC encryption variants and validates wrapped column keys', () => {
+  const encryptedKey = Buffer.of(11, 12, 13);
+  const key = Buffer.alloc(32, 7);
+  const keyMessage = new OrcProtoWriter()
+    .text(1, 'primary')
+    .uint(2, 3)
+    .uint(3, 2);
+  const stream = new OrcProtoWriter()
+    .uint(1, 1)
+    .uint(2, Stream.StripeStatistics)
+    .uint(3, 4);
+  const variant = new OrcProtoWriter()
+    .uint(1, 1)
+    .uint(2, 0)
+    .bytes(3, encryptedKey)
+    .bytes(5, Buffer.of(1))
+    .message(4, stream);
+  const metadata = new OrcProtoWriter()
+    .message(2, keyMessage)
+    .message(3, variant)
+    .uint(4, 17);
+  const footer = new Proto(new OrcProtoWriter().message(10, metadata).finish());
+  const types = [{ children: [1] }, { children: [] }];
+  const file = orcEncryption(footer, types, true, true);
+
+  assert.equal(file.provider, 17);
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(file.variants[0]).filter(([name]) =>
+      name !== 'stripeStatistics')),
+    {
+      root: 1,
+      last: 1,
+      keyId: 0,
+      name: 'primary',
+      version: 3,
+      algorithm: 'aes-256-ctr',
+      footerKey: encryptedKey,
+      fileStatistics: Buffer.of(1),
+    },
+  );
+  assert.ok(file.variants[0].stripeStatistics);
+  assert.equal(orcEncryption(new Proto(Buffer.alloc(0)), types, true, true),
+    undefined);
+  assert.throws(
+    () => orcEncryption(
+      new Proto(new OrcProtoWriter()
+        .message(10, new OrcProtoWriter().message(
+          3,
+          new OrcProtoWriter().uint(1, 1).uint(2, 0),
+        ))
+        .finish()),
+      types,
+      true,
+      true,
+    ),
+    { icebergCode: 'CORRUPT_DATA' },
+  );
+  assert.throws(
+    () => orcEncryption(footer, [{ children: [4] }], true, true),
+    { icebergCode: 'CORRUPT_DATA' },
+  );
+
+  const stripe = stripeEncryption(
+    new Proto(new OrcProtoWriter().uint(6, 5).bytes(7, encryptedKey).finish()),
+    file,
+  );
+  assert.deepEqual(stripe, { id: 5, wrappedKeys: [encryptedKey] });
+  assert.deepEqual(
+    stripeEncryption(new Proto(Buffer.alloc(0)), file, stripe),
+    { id: 6, wrappedKeys: [encryptedKey] },
+  );
+  assert.throws(
+    () => stripeEncryption(new Proto(new OrcProtoWriter().uint(6, 0).finish()),
+      file),
+    { icebergCode: 'CORRUPT_DATA' },
+  );
+
+  let calls = 0;
+  const resolve = orcKeyCache((request) => {
+    calls++;
+    assert.equal(request.name, 'primary');
+    assert.equal(request.location, undefined);
+    return key;
+  });
+  const selected = resolveOrcKeysSync(
+    selectStripeKeys(file, stripe, new Map([[1, true]]), {
+      keyProvider: resolve,
+    }),
+    resolve,
+  );
+  assert.deepEqual([...selected.columns], [[1, 0]]);
+  assert.equal(selected.ciphers.get(0).stripeId, 5);
+  assert.equal(calls, 1);
+  assert.equal(
+    resolveOrcKeysSync(
+      selectStripeKeys(file, stripe, new Map([[1, false]]), {
+        missingKey: 'masked',
+      }),
+      orcKeyCache(),
+    ).masked.has(1),
+    true,
+  );
+  assert.throws(
+    () => resolveOrcKeysSync(
+      selectStripeKeys(file, stripe, new Map([[1, true]]), {
+        missingKey: 'masked',
+      }),
+      orcKeyCache(),
+    ),
+    { icebergCode: 'ENCRYPTION_FAILED' },
+  );
+  assert.throws(
+    () => resolveOrcKeysSync(
+      selectStripeKeys(file, stripe, new Map([[1, true]]), {
+        keyProvider: () => Buffer.alloc(16),
+      }),
+      orcKeyCache(),
+    ),
+    { icebergCode: 'ENCRYPTION_FAILED' },
+  );
+  assert.throws(
+    () => stripeEncryption(
+      new Proto(new OrcProtoWriter().bytes(7, Buffer.alloc(0)).finish()),
+      file,
+    ),
+    { icebergCode: 'CORRUPT_DATA' },
+  );
+});
+
+test('reads encrypted ORC statistics ranges and advances stream ciphers', async () => {
+  const encryptedKey = Buffer.of(21, 22);
+  const key = Buffer.alloc(32, 9);
+  const descriptor = (column, kind, length) => new OrcProtoWriter()
+    .uint(1, kind)
+    .uint(2, column)
+    .uint(3, length);
+  const stripeStatistics = new Proto(new OrcProtoWriter()
+    .bytes(3, encryptedKey)
+    .message(4, descriptor(1, Stream.StripeStatistics, 4))
+    .message(4, descriptor(2, Stream.Data, 2))
+    .finish());
+  const variant = {
+    root: 1,
+    last: 1,
+    keyId: 0,
+    name: 'primary',
+    version: 1,
+    algorithm: 'aes-256-ctr',
+    footerKey: encryptedKey,
+    stripeStatistics,
+  };
+  const file = { provider: 4, variants: [variant] };
+  assert.deepEqual(
+    [...encryptedStripeRanges(file, 10, 16).get(0)],
+    [[1, { offset: 10, length: 4 }]],
+  );
+  assert.throws(
+    () => encryptedStripeRanges(file, 10, 15),
+    { icebergCode: 'CORRUPT_DATA' },
+  );
+  assert.throws(
+    () => encryptedStripeRanges({
+      provider: 4,
+      variants: [{
+        ...variant,
+        stripeStatistics: new Proto(new OrcProtoWriter()
+          .bytes(3, encryptedKey)
+          .message(4, descriptor(1, Stream.StripeStatistics, 4))
+          .message(4, descriptor(1, Stream.StripeStatistics, 1))
+          .finish()),
+      }],
+    }, 10, 15),
+    { icebergCode: 'CORRUPT_DATA' },
+  );
+
+  const cipher = resolveOrcKeysSync(
+    stripeStatisticsCipher(file, 0, 5),
+    orcKeyCache(() => key),
+  );
+  assert.equal(cipher.stripeId, 6);
+  const plain = Buffer.from('encrypted ORC payload');
+  const offset = 19;
+  const iv = orcStreamIv(1, Stream.Data, cipher.stripeId, offset);
+  const writer = createCipheriv(cipher.algorithm, key, iv);
+  writer.update(Buffer.alloc(offset % 16));
+  const encrypted = Buffer.concat([writer.update(plain), writer.final()]);
+  assert.deepEqual(
+    decryptOrcStream(encrypted, 1, Stream.Data, cipher, offset),
+    plain,
+  );
+  assert.equal(
+    resolveOrcKeysSync(
+      stripeStatisticsCipher(file, 0, 0xffffff),
+      orcKeyCache(() => key),
+    ),
+    undefined,
+  );
+
+  const localKey = Buffer.alloc(32, 3);
+  const plainStatistics = new OrcProtoWriter()
+    .message(1, new OrcProtoWriter().uint(11, 4096))
+    .finish();
+  const statisticsIv = orcStreamIv(1, Stream.FileStatistics, 3);
+  const statisticsCipher = createCipheriv(
+    'aes-256-ctr', localKey, statisticsIv,
+  );
+  const encryptedStatistics = Buffer.concat([
+    statisticsCipher.update(plainStatistics),
+    statisticsCipher.final(),
+  ]);
+  const statisticsFile = {
+    provider: 4,
+    variants: [{ ...variant, fileStatistics: encryptedStatistics }],
+  };
+  const sizes = resolveOrcKeysSync(
+    encryptedColumnSizes(
+      statisticsFile,
+      2,
+      new Map([[1, true]]),
+      { codec: 0, blockSize: 256 },
+    ),
+    orcKeyCache(() => localKey),
+  );
+  assert.deepEqual([...sizes], [[1, 4096n]]);
+
+  const options = orcKeyLocation({
+    keyProvider(request) {
+      assert.equal(request.location, 'warehouse/table');
+      return key;
+    },
+  }, 'warehouse/table');
+  assert.equal(options.keyProvider({
+    name: 'primary',
+    version: 1,
+    algorithm: 'aes-256-ctr',
+    provider: 4,
+    encryptedKey,
+  }), key);
+  const asyncResult = await resolveOrcKeys(
+    (function* () {
+      return yield {
+        identity: 'primary',
+        key: { encryptedKey, name: 'primary' },
+      };
+    })(),
+    orcKeyCache(async () => key),
+  );
+  assert.equal(asyncResult, key);
+});

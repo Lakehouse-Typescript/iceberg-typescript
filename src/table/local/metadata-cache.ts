@@ -111,6 +111,34 @@ export function readTableMetadata(
   }
 }
 
+/** Cache a newly published metadata version before a later read reopens it. */
+export function cacheWrittenTableMetadata(
+  io: FileIO,
+  location: string,
+  state: TableMetadata,
+  contents: string,
+): void {
+  if (isBuiltInLocalRead(io, io.read)) {
+    return;
+  }
+  const decodedLength = Buffer.byteLength(contents);
+  if (decodedLength > remoteEntryByteLimit) {
+    return;
+  }
+  try {
+    const cached = structuredClone(state);
+    freezeMetadata(cached);
+    rememberRemoteMetadata(
+      remoteMetadataCache(io),
+      location,
+      cached,
+      Math.max(1, decodedLength * 4),
+    );
+  } catch {
+    // A cache miss only costs a later storage read.
+  }
+}
+
 async function readRemoteTableMetadata(
   io: FileIO,
   location: string,

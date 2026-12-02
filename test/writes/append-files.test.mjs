@@ -12,6 +12,8 @@ import { encodeRows } from '../../dist/entrypoints/avro.js';
 import { encodeOrc } from '../../dist/orc/write/index.js';
 import { partitionSourceBounds } from '../../dist/metrics/index.js';
 import { partitionParameter } from '../../dist/values/index.js';
+import { replacementPartitionGuard } from
+  '../../dist/write/replacement-partitions.js';
 import {
   firstSpec,
   paths,
@@ -643,6 +645,83 @@ test('rejects multi-partition raw files and malformed descriptors', async (
     await Array.fromAsync((await table.appendFiles([file])).scan()),
     [row(3, null)],
   );
+});
+
+test('guards ambiguous overflowed integer truncate partitions', () => {
+  const guardedSchema = {
+    type: 'struct',
+    'schema-id': 0,
+    fields: [
+      { id: 1, name: 'id', type: 'int', required: true },
+      { id: 2, name: 'other', type: 'int', required: true },
+    ],
+  };
+  const spec = {
+    fields: [
+      {
+        'source-id': 1, name: 'truncated_id',
+        transform: 'truncate[1073741825]',
+      },
+      {
+        'source-id': 2, name: 'truncated_other',
+        transform: 'truncate[1073741825]',
+      },
+    ],
+  };
+  const bounds = (minimum, maximum) => {
+    const lower = Buffer.alloc(4);
+    const upper = Buffer.alloc(4);
+    lower.writeInt32LE(minimum);
+    upper.writeInt32LE(maximum);
+    return {
+      lowerBounds: new Map([[1, lower]]),
+      upperBounds: new Map([[1, upper]]),
+    };
+  };
+  const target = {
+    path: 'file:///target.parquet',
+    partition: { truncated_id: 0, truncated_other: 0 },
+  };
+  const candidate = {
+    path: 'file:///candidate.parquet',
+    partition: { truncated_id: 2147483646, truncated_other: 0 },
+  };
+  const guard = replacementPartitionGuard({
+    schema: guardedSchema,
+    spec,
+    files: [target],
+  });
+
+  assert.deepEqual([...guard.fields], ['truncated_id', 'truncated_other']);
+  assert.throws(() => guard.check(candidate), {
+    icebergCode: 'INVALID_ARGUMENT',
+  });
+  assert.throws(() => guard.check({ ...candidate, ...bounds(3, 2) }), {
+    icebergCode: 'INVALID_ARGUMENT',
+  });
+  assert.doesNotThrow(() => guard.check({ ...candidate, ...bounds(1, 100) }));
+  assert.doesNotThrow(() => guard.check({
+    ...candidate,
+    partition: { ...candidate.partition, truncated_other: 1 },
+  }));
+  assert.throws(() => guard.check({
+    ...candidate,
+    ...bounds(1073741823, 1073741824),
+  }), { icebergCode: 'INVALID_ARGUMENT' });
+
+  assert.equal(replacementPartitionGuard({
+    schema: guardedSchema,
+    spec: { fields: [{ ...spec.fields[0], transform: 'truncate[8]' }] },
+    files: [target],
+  }), undefined);
+  assert.equal(replacementPartitionGuard({
+    schema: {
+      ...guardedSchema,
+      fields: [{ ...guardedSchema.fields[0], type: 'string' }],
+    },
+    spec: { fields: [spec.fields[0]] },
+    files: [target],
+  }), undefined);
 });
 
 test(

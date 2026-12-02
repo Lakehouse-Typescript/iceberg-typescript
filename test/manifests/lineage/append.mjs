@@ -8,25 +8,25 @@ import {
   FileContent,
   encodeManifest,
   readManifest,
-} from '../../dist/entrypoints/manifests.js';
-import { LocalTable } from '../../dist/entrypoints/table.js';
-import { encodeParquet } from '../../dist/entrypoints/parquet.js';
-import { encodeRows } from '../../dist/entrypoints/avro.js';
-import { localFileIO } from '../../dist/entrypoints/storage.js';
+} from '../../../dist/entrypoints/manifests.js';
+import { LocalTable } from '../../../dist/entrypoints/table.js';
+import { encodeParquet } from '../../../dist/entrypoints/parquet.js';
+import { encodeRows } from '../../../dist/entrypoints/avro.js';
+import { localFileIO } from '../../../dist/entrypoints/storage.js';
 import { parseMetadata, selectSnapshot }
-  from '../../dist/entrypoints/metadata.js';
-import { lineageFields } from '../../dist/metadata/index.js';
+  from '../../../dist/entrypoints/metadata.js';
+import { lineageFields } from '../../../dist/metadata/index.js';
 import { loadSnapshotManifests } from
-  '../../dist/manifests/snapshot-manifests.js';
-import { decodeInternalAvro, encodeAvro } from '../../dist/avro/index.js';
-import { readAvroHeader } from '../../dist/avro/container.js';
+  '../../../dist/manifests/snapshot-manifests.js';
+import { decodeInternalAvro, encodeAvro } from '../../../dist/avro/index.js';
+import { readAvroHeader } from '../../../dist/avro/container.js';
 import {
   firstSpec,
   paths,
   row,
   schema,
   sorted,
-} from './append-files-fixture.mjs';
+} from '../../writes/append-files-fixture.mjs';
 
 for (const formatVersion of [1, 2, 3, 4]) {
   test(`rewrites an unassigned v1 manifest for v${formatVersion}`, async (

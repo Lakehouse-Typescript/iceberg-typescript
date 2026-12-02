@@ -9,7 +9,6 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const npm = process.env.npm_execpath;
 const node = process.execPath;
 const concurrency = String(Math.min(8, availableParallelism()));
-const unitTests = 'test/**/*.test.mjs';
 const reference = 'interop/verification.mjs';
 const javaInterop = 'interop/java.test.mjs';
 const javaTests = [javaInterop, 'interop/postgres.test.mjs'];
@@ -73,7 +72,11 @@ function tests(...files) {
 }
 
 function nodeTests(shard = '1/1') {
-  const unit = tests('--test-shard=' + shard, unitTests);
+  const unit = run(node, [
+    join(root, 'scripts/run-unit-tests.mjs'),
+    '--shard=' + shard,
+    '--concurrency=' + concurrency,
+  ]);
   return shard.startsWith('1/') ? parallel(script('test:types'), unit) : unit;
 }
 
@@ -126,8 +129,7 @@ async function isolatedNode(job = 'fast', ...args) {
 
 const jobs = {
   fast: async () => {
-    await parallel(script('lint'), script('lint:types', '--build'));
-    await nodeTests();
+    await parallel(script('lint'), script('test:coverage'));
   },
   check: checks,
   isolated: isolatedNode,

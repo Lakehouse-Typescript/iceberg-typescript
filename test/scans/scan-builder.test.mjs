@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { TableScan } from 'iceberg-typescript/scan';
+import { IcebergTableScan, TableScan } from 'iceberg-typescript/scan';
 
 function createScan(rows) {
   let rowStreams = 0;
@@ -43,3 +43,131 @@ test('a table scan gets a fresh row stream for each async iteration', async () =
   });
   assert.deepEqual(await Array.fromAsync(mixed), [expected[1]]);
 });
+
+test('scan builders copy options and resolve mutually exclusive selections',
+  async () => {
+    const calls = [];
+    const executor = {
+      rows(options) {
+        calls.push(['rows', options]);
+        return (async function* () { yield { id: 1, enabled: true }; })();
+      },
+      rowBatches(options) {
+        calls.push(['rowBatches', options]);
+        return (async function* () { yield [{ id: 1 }]; })();
+      },
+      columns(options) {
+        calls.push(['columns', options]);
+        return (async function* () { yield { id: [1] }; })();
+      },
+      async planFiles(options) {
+        calls.push(['planFiles', options]);
+        return ['file'];
+      },
+      async planTasks(options) {
+        calls.push(['planTasks', options]);
+        return [['file']];
+      },
+    };
+    const input = {
+      columns: ['id'],
+      statsFields: ['id'],
+      where: { op: 'true' },
+      ref: 'old',
+      asOf: 5,
+      filter: (row) => row.id > 0,
+    };
+    const scan = new IcebergTableScan(executor, input);
+    input.columns.push('mutated');
+    input.statsFields.push('mutated');
+    input.where.op = 'false';
+
+    const configured = scan
+      .select(['id'])
+      .where({ op: 'false' })
+      .filter((row) => row.enabled)
+      .limit(20n)
+      .minRowsRequested(10n)
+      .batchSize(4)
+      .caseSensitive(false)
+      .useSnapshot(8n);
+    await Array.fromAsync(configured.rows());
+    const options = calls[0][1];
+    assert.deepEqual(options.columns, ['id']);
+    assert.deepEqual(options.statsFields, ['id']);
+    assert.equal(options.where.op, 'and');
+    assert.equal(options.where.predicates.length, 2);
+    assert.equal(options.snapshotId, 8n);
+    assert.equal(options.ref, undefined);
+    assert.equal(options.asOf, undefined);
+    assert.equal(options.limit, 20n);
+    assert.equal(options.minRowsRequested, 10n);
+    assert.equal(options.batchSize, 4);
+    assert.equal(options.caseSensitive, false);
+    assert.equal(options.filter({ id: 1, enabled: true }), true);
+    assert.equal(options.filter({ id: 1, enabled: false }), false);
+    assert.equal(options.filter({ id: 0, enabled: true }), false);
+
+    const byRef = configured.useRef('branch');
+    const byTimestamp = byRef.asOf(12);
+    assert.equal((await byRef.rows().next()).value.id, 1);
+    assert.equal((await byTimestamp.rows().next()).value.id, 1);
+    assert.equal(calls[1][1].snapshotId, undefined);
+    assert.equal(calls[1][1].ref, 'branch');
+    assert.equal(calls[1][1].asOf, undefined);
+    assert.equal(calls[2][1].snapshotId, undefined);
+    assert.equal(calls[2][1].ref, undefined);
+    assert.equal(calls[2][1].asOf, 12);
+
+    assert.deepEqual(await Array.fromAsync(configured.rowBatches()), [[
+      { id: 1 },
+    ]]);
+    assert.deepEqual(
+      await Array.fromAsync(configured.columns()), [{ id: [1] }],
+    );
+    assert.deepEqual(await configured.planFiles({}), ['file']);
+    assert.deepEqual(await configured.planTasks({}), [['file']]);
+    assert.deepEqual(calls.slice(-4).map(([method]) => method), [
+      'rowBatches', 'columns', 'planFiles', 'planTasks',
+    ]);
+  });
+
+test('scan iteration forwards return and throw and closes after failures',
+  async () => {
+    const returned = createScan([1, 2]).scan;
+    assert.deepEqual(await returned.next(), { value: 1, done: false });
+    assert.deepEqual(await returned.return('stop'), {
+      value: 'stop',
+      done: true,
+    });
+    assert.deepEqual(await returned.next(), { value: undefined, done: true });
+
+    const error = new Error('consumer stopped');
+    const recoveredExecutor = {
+      async *rows() {
+        try {
+          yield 1;
+        } catch (thrown) {
+          yield thrown.message;
+        }
+        yield 2;
+      },
+      rowBatches: async function* () {},
+      columns: async function* () {},
+    };
+    const recovered = new TableScan(recoveredExecutor, {});
+    assert.deepEqual(await recovered.next(), { value: 1, done: false });
+    assert.deepEqual(await recovered.throw(error), {
+      value: 'consumer stopped',
+      done: false,
+    });
+    assert.deepEqual(await recovered.next(), { value: 2, done: false });
+
+    const failed = new TableScan({
+      async *rows() { yield await Promise.reject(error); },
+      rowBatches: async function* () {},
+      columns: async function* () {},
+    }, {});
+    await assert.rejects(failed.next(), error);
+    assert.deepEqual(await failed.next(), { value: undefined, done: true });
+  });

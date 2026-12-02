@@ -66,6 +66,200 @@ function signedVarint(value) {
   return bytes;
 }
 
+function packBits(values, width) {
+  const bits = values.reduce(
+    (packed, value) => (packed << BigInt(width)) | BigInt(value),
+    0n,
+  );
+  const byteLength = Math.ceil((values.length * width) / 8);
+  const padding = byteLength * 8 - values.length * width;
+  return Buffer.from(
+    (bits << BigInt(padding)).toString(16).padStart(byteLength * 2, '0'),
+    'hex',
+  );
+}
+
+function patchedRun({
+  base,
+  count,
+  offsets,
+  patches,
+  gapWidth = 8,
+  patchWidth = 2,
+}) {
+  const widths = [
+    ...Array.from({ length: 24 }, (_, index) => index + 1),
+    26,
+    28,
+    30,
+    32,
+    40,
+    48,
+    56,
+    64,
+  ];
+  const widthCode = 0;
+  const patchWidthCode = widths.indexOf(patchWidth);
+  const combinedWidth = patchWidth + gapWidth;
+  const combinedCode = widths.find((width) => width >= combinedWidth);
+  const baseByte = base < 0n ? (1n << 7n) | -base : base;
+  const patchValues = patches.map(([skip, patch]) =>
+    (skip << patchWidth) | patch
+  );
+  const countMinusOne = count - 1;
+  return Buffer.concat([
+    Buffer.from([
+      0x80 | (widthCode << 1) | (countMinusOne >>> 8),
+      countMinusOne & 255,
+      patchWidthCode,
+      ((gapWidth - 1) << 5) | patches.length,
+      Number(baseByte),
+    ]),
+    packBits(offsets, 1),
+    packBits(patchValues, combinedCode),
+  ]);
+}
+
+test('decodes ORC patched-base runs and rejects malformed patches', () => {
+  const positive = patchedRun({
+    base: 10n,
+    count: 4,
+    offsets: [0, 1, 0, 1],
+    patches: [[2, 3]],
+  });
+  assert.deepEqual(integerRle(positive, 4, false, true), [
+    10n, 11n, 16n, 11n,
+  ]);
+  assert.deepEqual(integerRleNumbers(positive, 4, true, true), [
+    10, 11, 16, 11,
+  ]);
+
+  const negative = patchedRun({
+    base: -5n,
+    count: 3,
+    offsets: [0, 0, 1],
+    patches: [[0, 2]],
+  });
+  assert.deepEqual(integerRle(negative, 3, true, true), [-1n, -5n, -4n]);
+
+  const continuedGap = patchedRun({
+    base: 0n,
+    count: 257,
+    offsets: Array(257).fill(0),
+    patches: [[255, 0], [1, 1]],
+  });
+  const farValues = integerRle(continuedGap, 257, false, true);
+  assert.equal(farValues[256], 2n);
+  assert.equal(farValues[255], 0n);
+
+  const noPatches = Buffer.from(positive);
+  noPatches[3] &= 0xe0;
+  assert.throws(
+    () => integerRle(noPatches, 4, false, true),
+    /Invalid ORC integer patch widths/,
+  );
+
+  const invalidGap = patchedRun({
+    base: 0n,
+    count: 2,
+    offsets: [0, 0],
+    patches: [[2, 1]],
+    gapWidth: 1,
+    patchWidth: 26,
+  });
+  assert.throws(
+    () => integerRle(invalidGap, 2, false, true),
+    /Invalid ORC integer patch gap/,
+  );
+
+  const invalidLocation = patchedRun({
+    base: 0n,
+    count: 2,
+    offsets: [0, 0],
+    patches: [[2, 1]],
+  });
+  assert.throws(
+    () => integerRle(invalidLocation, 2, false, true),
+    /Invalid ORC integer patch location/,
+  );
+
+  const zeroPatch = patchedRun({
+    base: 0n,
+    count: 2,
+    offsets: [0, 0],
+    patches: [[0, 0]],
+  });
+  assert.throws(
+    () => integerRle(zeroPatch, 2, false, true),
+    /Invalid ORC integer patch location/,
+  );
+
+  const incompleteGap = patchedRun({
+    base: 0n,
+    count: 2,
+    offsets: [0, 0],
+    patches: [[255, 0]],
+  });
+  assert.throws(
+    () => integerRle(incompleteGap, 2, false, true),
+    /Incomplete ORC integer patch/,
+  );
+});
+
+test('decodes ORC fixed, wide direct, and partially sought integer runs', () => {
+  assert.deepEqual(
+    integerRle(Buffer.from([0x00, 9]), 3, true, true),
+    [-5n, -5n, -5n],
+  );
+  assert.deepEqual(
+    integerRle(Buffer.from([0x00, 10]), 3, false, true),
+    [10n, 10n, 10n],
+  );
+
+  const wideValues = [5n, (1n << 39n) - 1n];
+  const wide = Buffer.concat([
+    Buffer.from([0x40 | (28 << 1), 1]),
+    packBits(wideValues, 40),
+  ]);
+  assert.deepEqual(integerRle(wide, 2, false, true), wideValues);
+  assert.deepEqual(integerRleNumbers(wide, 2, false, true),
+    wideValues.map(Number));
+
+  const v1 = Buffer.from([253, 2, 4, 6]);
+  assert.deepEqual(integerRleNumbers(v1, 1, false, false, 1), [4]);
+  assert.throws(
+    () => integerRleNumbers(v1, 1, false, false),
+    /ORC integer run exceeds expected values/,
+  );
+  assert.throws(
+    () => integerRle(v1, 1, false, false),
+    /ORC integer run exceeds expected values/,
+  );
+
+  const firstPacked = Buffer.from([0x40, 2, 0b01011000]);
+  assert.deepEqual(integerRle(firstPacked, 3, false, true), [0n, 1n, 0n]);
+  const secondFixed = Buffer.from([
+    0xc0, 2, 20, ...signedVarint(2n),
+  ]);
+  assert.deepEqual(integerRle(secondFixed, 3, false, true), [
+    20n, 22n, 24n,
+  ]);
+  assert.deepEqual(
+    integerRleNumbers(Buffer.concat([firstPacked, secondFixed]), 1, false,
+      true, 4),
+    [22],
+  );
+  assert.throws(
+    () => integerRle(Buffer.from([0xc2, 0, 20, ...signedVarint(2n)]),
+      1, false, true),
+    /Invalid ORC integer delta run/,
+  );
+  assert.throws(
+    () => integerRle(Buffer.from([0x00, 10, 0]), 3, false, true),
+    /Unexpected bytes after ORC integer stream/,
+  );
+});
+
 test('decodes legacy ORC numeric runs with seeks and full-width values', () => {
   for (const base of [
     -(2n ** 63n),

@@ -388,7 +388,8 @@ test('rejects a stale v2 rewrite after a position delete', async (t) => {
     removeDataFiles: [survivor.path],
   };
   await assert.rejects(expired.rewriteFiles(replacement), {
-    icebergCode: 'COMMIT_CONFLICT', message: /Cannot determine rewrite history/,
+    icebergCode: 'INVALID_OPERATION',
+    message: /Cannot determine rewrite history/,
   });
   const repacked = await expired.rewriteFiles(replacement, {
     expectedSnapshotId: head(expired),

@@ -4,9 +4,28 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { markAsUntransferable } from 'node:worker_threads';
 import { parquetFixture, parquetV1Page } from './parquet-fixtures.mjs';
 import { LocalTable } from 'iceberg-typescript/table';
+import { packUtf8, packUtf8Dictionary } from '../../dist/rows/packed-utf8.js';
 import { decodeParquetBatches } from '../../dist/parquet/index.js';
+import { ParquetColumnCursor } from
+  '../../dist/parquet/read/column-batch-cursor.js';
+import {
+  excludeParquetInts,
+  readSortedParquetInts,
+  selectParquetIntegers,
+} from '../../dist/parquet/read/integer-column-selection.js';
+import {
+  collectIntegerPositions,
+  directIntBatch,
+  ParquetIntColumns,
+  sortedInt32Range,
+  takeNullableParquetInts,
+  takeParquetInts,
+} from '../../dist/parquet/read/integer-columns.js';
+import { nativeParquetAppender } from
+  '../../dist/parquet/read/native-column-appender.js';
 
 test('checks a date range before other Parquet filter columns', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'iceberg-staged-filters-'));
@@ -172,6 +191,299 @@ test(
     }
   },
 );
+
+function intPage(values, rowStart = 0, extra = {}) {
+  return {
+    rowStart,
+    rowEnd: rowStart + values.length,
+    columnData: values,
+    ...extra,
+  };
+}
+
+test('Parquet integer page helpers preserve ranges, nulls and ownership', () => {
+  const sparse = new Int32Array(2048);
+  sparse[25] = 5;
+  sparse[1500] = 8;
+  const positions = [];
+  const excluded = new Uint8Array(2048);
+  excluded[1500] = 1;
+  assert.equal(collectIntegerPositions(
+    [intPage(sparse)],
+    0,
+    sparse.length,
+    [5, 8],
+    positions,
+    excluded,
+  ), 1);
+  assert.deepEqual(positions, [25]);
+  const replay = [];
+  assert.equal(collectIntegerPositions(
+    [intPage(sparse)],
+    0,
+    sparse.length,
+    [8, 5],
+    replay,
+    undefined,
+  ), 2);
+  assert.deepEqual(replay, [25, 1500]);
+
+  const repeated = new Int32Array(2048).fill(7);
+  const repeatedPositions = [];
+  assert.equal(collectIntegerPositions(
+    [intPage(repeated)], 0, repeated.length, [7, 7], repeatedPositions,
+    undefined,
+  ), 2048);
+  assert.equal(repeatedPositions.length, 2048);
+  assert.equal(collectIntegerPositions(
+    [intPage(Int32Array.of(1, 5, 8), 4), intPage([5, 2, 8], 7)],
+    4,
+    10,
+    [5, 8],
+    undefined,
+    undefined,
+  ), 4);
+
+  const ascending = Int32Array.from(
+    { length: 2048 },
+    (_, index) => index - 1000,
+  );
+  assert.deepEqual(
+    sortedInt32Range(intPage(ascending), 100, 1900, -5, 4),
+    [995, 1004],
+  );
+  const disorder = ascending.slice();
+  [disorder[100], disorder[101]] = [disorder[101], disorder[100]];
+  assert.equal(sortedInt32Range(intPage(disorder), 0, 2048, -1, 1), undefined);
+  assert.equal(
+    sortedInt32Range(intPage(Int32Array.of(1, 2)), 0, 2, 1, 2),
+    undefined,
+  );
+
+  const first = intPage(Int32Array.of(1, 2), 0);
+  const second = intPage(Int32Array.of(3, 4), 2);
+  const joined = takeParquetInts([first, second], 1, 4, false);
+  assert.deepEqual([...joined], [2, 3, 4]);
+  assert.notEqual(joined.buffer, second.columnData.buffer);
+  const window = takeParquetInts([first], 0, 2, true);
+  assert.equal(window.buffer, first.columnData.buffer);
+  assert.equal(takeParquetInts([
+    intPage(Int32Array.of(1, 2), 0, { packedInt32: {} }),
+  ], 0, 2, true), undefined);
+  assert.throws(
+    () => takeParquetInts([
+      intPage([1, 2], 0, { decodedPrimitive: 'int' }),
+    ], 0, 2, false),
+    { icebergCode: 'CORRUPT_DATA' },
+  );
+
+  const nullable = [intPage([4, null], 0), intPage([6, 8], 2)];
+  const nullableSlice = takeNullableParquetInts(nullable, 0, 4, false);
+  assert.deepEqual([...nullableSlice.intValues], [4, 0, 6, 8]);
+  assert.equal(nullableSlice.nullCount, 1);
+  assert.equal(nullableSlice.nullBitmap[0] & 2, 0);
+  const skipped = takeNullableParquetInts(
+    nullable,
+    0,
+    4,
+    false,
+    { mask: Uint8Array.of(0, 1, 0, 0), count: 1 },
+  );
+  assert.deepEqual([...skipped.intValues], [4, 6, 8]);
+  assert.equal(skipped.nullCount, 0);
+  assert.equal(takeNullableParquetInts([
+    intPage([1], 0, { rowEnd: 2 }),
+  ], 0, 2, false), undefined);
+  assert.equal(takeNullableParquetInts([
+    intPage([1.5], 0),
+  ], 0, 1, false), undefined);
+
+  const packed = {
+    length: 3,
+    intValues: Int32Array.of(4, 0, 6),
+    nullCount: 1,
+    nullBitmap: Uint8Array.of(5),
+  };
+  const packedPage = intPage(packed.intValues, 0, { packedInt32: packed });
+  assert.equal(
+    takeNullableParquetInts([packedPage], 0, 3, true),
+    packed,
+  );
+  const packedSlice = takeNullableParquetInts(
+    [packedPage],
+    0,
+    3,
+    false,
+    { mask: Uint8Array.of(0, 1, 0), count: 1 },
+  );
+  assert.deepEqual([...packedSlice.intValues], [4, 6]);
+  assert.equal(packedSlice.nullCount, 0);
+
+  let claims = 0;
+  const direct = directIntBatch(
+    new Map([['id', [intPage(Int32Array.of(1, 2, 3, 4))]]]),
+    ['id'],
+    ['id'],
+    0,
+    4,
+    () => { claims++; return true; },
+  );
+  assert.deepEqual(direct.takeOwnedInts(4), [direct.directInts[0]]);
+  assert.equal(direct.takeOwnedInts(4), undefined);
+  assert.equal(claims, 1);
+  assert.equal(directIntBatch(
+    new Map([['id', [intPage(Int32Array.of(1, 2), 0, { packedInt32: {} })]]]),
+    ['id'], ['id'], 0, 2, () => true,
+  ), undefined);
+
+  const shared = Int32Array.of(1, 2, 3, 4);
+  assert.equal(new ParquetIntColumns(
+    ['left', 'right'], 4, [shared, shared], () => true,
+  ).takeOwnedInts(4), undefined);
+  const untransferable = Int32Array.of(1, 2);
+  markAsUntransferable(untransferable.buffer);
+  assert.equal(new ParquetIntColumns(
+    ['id'], 2, [untransferable], () => true,
+  ).takeOwnedInts(2), undefined);
+  assert.equal(new ParquetIntColumns(
+    ['id'], 2, [Int32Array.of(1, 2)], () => false,
+  ).takeOwnedInts(2), undefined);
+
+  const natives = new ParquetIntColumns(['id'], 4, [Int32Array.of(1, 2, 3, 4)]);
+  const selected = natives.takeNativeColumns(
+    2,
+    true,
+    { mask: Uint8Array.of(0, 1), count: 1 },
+  )[0];
+  assert.deepEqual([...selected.selectedInt32], [1, 2]);
+  assert.equal(selected.length, 1);
+  const copied = natives.takeNativeColumns(2, false)[0];
+  assert.deepEqual([...copied], [3, 4]);
+
+  const appended = new ParquetIntColumns(
+    ['id'], 4, [Int32Array.of(1, 2, 3, 4)],
+  );
+  const output = [[]];
+  appended.appendTo(output, 4, Uint8Array.of(0, 1, 0, 1));
+  assert.deepEqual(output, [[1, 3]]);
+  assert.throws(
+    () => new ParquetIntColumns(['id'], 1, [Int32Array.of(1)]).appendTo([], 1),
+    { icebergCode: 'INTERNAL_ERROR' },
+  );
+  const row = [];
+  new ParquetIntColumns(['id'], 1, [Int32Array.of(9)]).readRow(row);
+  assert.deepEqual(row, [9]);
+});
+
+function integerCursor(values, { type = 'int', required = true } = {}) {
+  const page = intPage(values);
+  const column = {
+    field: { name: 'value', type, required },
+    pages: [page],
+    firstPage: 0,
+    read: (row) => page.columnData[row],
+  };
+  return new ParquetColumnCursor([column], 0, values.length);
+}
+
+test('Parquet integer selection handles ranges, membership and excluded rows',
+  () => {
+    const sorted = Int32Array.from({ length: 2048 }, (_, index) => index);
+    const rangeCursor = integerCursor(sorted);
+    const rangeOutput = [[]];
+    assert.equal(selectParquetIntegers(
+      rangeCursor,
+      { index: 0, outputs: [0], lower: 100, upper: 120 },
+      rangeOutput,
+      256,
+      undefined,
+      5,
+    ), 5);
+    assert.deepEqual(rangeOutput, [[100, 101, 102, 103, 104]]);
+    assert.equal(rangeCursor.next, 256);
+
+    const pointCursor = integerCursor(Int32Array.of(1, 2, 3, 2, 1));
+    const pointOutput = [[]];
+    assert.equal(selectParquetIntegers(
+      pointCursor,
+      { index: 0, outputs: [0], points: [2, 3] },
+      pointOutput,
+      5,
+      undefined,
+      1,
+    ), 1);
+    assert.deepEqual(pointOutput, [[2]]);
+    assert.equal(pointCursor.next, 5);
+
+    const excludedCursor = integerCursor(Int32Array.of(1, 2, 3, 4, 5));
+    const excludedOutput = [[]];
+    assert.equal(selectParquetIntegers(
+      excludedCursor,
+      { index: 0, outputs: [0], lower: 2, upper: 5 },
+      excludedOutput,
+      5,
+      Uint8Array.of(0, 0, 1, 0, 0),
+      2,
+    ), 2);
+    assert.deepEqual(excludedOutput, [[2, 4]]);
+
+    const nullableCursor = integerCursor([1, null, 2, 3], {
+      required: false,
+    });
+    const nullableOutput = [[]];
+    assert.equal(selectParquetIntegers(
+      nullableCursor,
+      { index: 0, outputs: [0], lower: 2, upper: 4 },
+      nullableOutput,
+      4,
+      undefined,
+      5,
+    ), 2);
+    assert.deepEqual(nullableOutput, [[2, 3]]);
+
+    const unsupported = integerCursor(BigInt64Array.of(1n, 2n), {
+      type: 'long',
+    });
+    assert.equal(selectParquetIntegers(
+      unsupported,
+      { index: 0, outputs: [0], lower: 1, upper: 3 },
+      [[]],
+      2,
+      undefined,
+      2,
+    ), undefined);
+  });
+
+test('Parquet sorted integer batches and exclusions stop at page and match limits',
+  () => {
+    const values = Int32Array.from({ length: 1024 }, (_, index) => index);
+    const cursor = integerCursor(values);
+    const selection = { index: 0, outputs: [0], lower: 2, upper: 8 };
+    const first = readSortedParquetInts(
+      cursor, true, selection, 12, 3, undefined,
+    );
+    assert.equal(first.consumed, 5);
+    assert.deepEqual([...first.columns[0]], [2, 3, 4]);
+    const second = readSortedParquetInts(
+      cursor, true, selection, 4, 10, undefined,
+    );
+    assert.equal(second.consumed, 4);
+    assert.deepEqual([...second.columns[0]], [5, 6, 7]);
+    assert.equal(readSortedParquetInts(
+      cursor, false, selection, 4, 10, undefined,
+    ), undefined);
+
+    const exclusions = integerCursor(Int32Array.of(1, 2, 3, 2, 4));
+    const exclude = excludeParquetInts(exclusions, 0, new Set([2]));
+    assert.deepEqual(exclude(1, 4), {
+      mask: Uint8Array.of(1, 0, 1, 0),
+      count: 2,
+    });
+    assert.equal(exclude(0, 1), undefined);
+    assert.equal(excludeParquetInts(
+      integerCursor([1, 2], { required: false }), 0, new Set([2]),
+    ), undefined);
+  });
 
 test(
   'limits integer scans across identity and bucket partitions with position deletes',
@@ -445,3 +757,92 @@ test(
     }
   },
 );
+
+test('appends native Parquet integer and packed UTF-8 columns', () => {
+  const integers = [
+    intPage(Int32Array.of(1, 2), 0, { decodedPrimitive: 'int' }),
+    intPage(Int32Array.of(3, 4), 2, { decodedPrimitive: 'int' }),
+  ];
+  const appendIntegers = nativeParquetAppender('int', integers, 0, 4, 0);
+  assert.ok(appendIntegers);
+  const all = ['existing'];
+  appendIntegers(all, 0, 4);
+  assert.deepEqual(all, ['existing', 1, 2, 3, 4]);
+
+  const selected = [];
+  appendIntegers.appendPositions(selected, [0, 2, 3], 3);
+  assert.deepEqual(selected, [1, 3, 4]);
+  assert.throws(
+    () => appendIntegers.appendPositions([], [undefined], 1),
+    RangeError,
+  );
+  const excluded = [];
+  const appendRange = nativeParquetAppender('int', integers, 1, 4, 0);
+  appendRange(excluded, 1, 4, Uint8Array.of(0, 1, 0));
+  assert.deepEqual(excluded, [2, 4]);
+  assert.equal(nativeParquetAppender('boolean', integers, 0, 4, 0), undefined);
+
+  const nullableInt = {
+    rowStart: 0,
+    rowEnd: 3,
+    columnData: [],
+    decodedPrimitive: 'int',
+    hasNulls: true,
+    packedInt32: {
+      length: 3,
+      intValues: Int32Array.of(10, 20, 30),
+      nullBitmap: Uint8Array.of(0b101),
+      nullCount: 1,
+    },
+  };
+  const nullableIntegerAppender = nativeParquetAppender(
+    'int', [nullableInt], 0, 3, 0, true,
+  );
+  const nullableValues = [];
+  nullableIntegerAppender(nullableValues, 0, 3);
+  assert.deepEqual(nullableValues, [10, null, 30]);
+
+  const packed = packUtf8(['red', null, '雪'], 'label');
+  const packedPage = {
+    rowStart: 0,
+    rowEnd: packed.length,
+    columnData: [],
+    decodedStrings: true,
+    packedUtf8: packed,
+  };
+  const appendPacked = nativeParquetAppender(
+    'string', [packedPage], 0, packed.length, 0, true,
+  );
+  const packedValues = [];
+  appendPacked(packedValues, 0, packed.length);
+  assert.deepEqual(packedValues, ['red', null, '雪']);
+  const packedPositions = [];
+  appendPacked.appendPositions(packedPositions, [2, 0], 2);
+  assert.deepEqual(packedPositions, ['雪', 'red']);
+
+  const length = 4096;
+  const dictionary = packUtf8(['red', 'blue'], 'dictionary');
+  const definitions = new Uint8Array(length).fill(1);
+  definitions[1] = 0;
+  const indexes = Uint8Array.from(
+    Array.from({ length: length - 1 }, (_, index) => index % 2),
+  );
+  const dictionaryPage = packUtf8Dictionary(
+    dictionary,
+    indexes,
+    length,
+    definitions,
+    1_000_000,
+    'Parquet',
+  );
+  const appendDictionary = nativeParquetAppender('string', [{
+    rowStart: 0,
+    rowEnd: length,
+    columnData: [],
+    decodedStrings: true,
+    packedUtf8: dictionaryPage,
+  }], 0, length, 0, true);
+  const dictionaryValues = [];
+  appendDictionary.appendPositions(dictionaryValues, [2, 1, 3, 0], 4);
+  assert.deepEqual(dictionaryValues, ['blue', null, 'red', 'red']);
+});

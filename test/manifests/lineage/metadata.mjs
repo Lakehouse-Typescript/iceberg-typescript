@@ -8,7 +8,7 @@ import {
   IcebergTable,
   parseMetadata,
   stringifyIcebergJson,
-} from '../../dist/index.js';
+} from '../../../dist/index.js';
 import {
   encodeManifest,
   encodeManifestList,
@@ -17,17 +17,20 @@ import {
   ManifestContent,
   readManifest,
   readManifestList,
-} from '../../dist/entrypoints/manifests.js';
-import { LocalTable } from '../../dist/entrypoints/table.js';
-import { selectSnapshot } from '../../dist/entrypoints/metadata.js';
+} from '../../../dist/entrypoints/manifests.js';
+import { LocalTable } from '../../../dist/entrypoints/table.js';
+import { selectSnapshot } from '../../../dist/entrypoints/metadata.js';
 import {
   stageSnapshot,
-} from '../../dist/catalog/rest/transaction/stage-snapshot.js';
-import { encodeRows } from '../../dist/entrypoints/avro.js';
-import { decodeInternalAvro, encodeAvro } from '../../dist/avro/container.js';
-import { lineageFields } from '../../dist/metadata/index.js';
+} from '../../../dist/catalog/rest/transaction/stage-snapshot.js';
+import { encodeRows } from '../../../dist/entrypoints/avro.js';
+import {
+  decodeInternalAvro,
+  encodeAvro,
+} from '../../../dist/avro/container.js';
+import { lineageFields } from '../../../dist/metadata/index.js';
 import { checkRowIdAllocation } from
-  '../../dist/write/snapshot/prepare-manifest-list.js';
+  '../../../dist/write/snapshot/prepare-manifest-list.js';
 
 const schema = {
   type: 'struct',

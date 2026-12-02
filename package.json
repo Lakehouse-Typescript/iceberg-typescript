@@ -5,11 +5,17 @@
   "keywords": [
     "apache-iceberg",
     "iceberg",
-    "data-lake",
-    "lakehouse",
-    "iceberg-catalog",
     "parquet",
-    "typescript"
+    "lakehouse",
+    "data-lake",
+    "data-engineering",
+    "iceberg-rest-catalog",
+    "catalog",
+    "typescript",
+    "node",
+    "bun",
+    "deno",
+    "iceberg-catalog"
   ],
   "bin": {
     "iceberg-ts": "./dist/cli.js",
@@ -173,10 +179,13 @@
     "lint:names": "node scripts/check-names.mjs",
     "lint:code": "oxlint . --disable-nested-config",
     "lint:lines": "node scripts/check-line-length.mjs",
-    "pretest": "npm run lint && npm run lint:types -- --build",
-    "test": "npm run test:types && node --test \"test/**/*.test.mjs\"",
+    "pretest": "npm run lint",
+    "test": "npm run test:coverage",
     "lint:types": "node scripts/check-types.mjs",
     "test:types": "tsc -p test/types/tsconfig.json",
+    "test:unit": "node scripts/run-unit-tests.mjs",
+    "pretest:coverage": "npm run lint:types -- --build && npm run test:types",
+    "test:coverage": "node scripts/run-coverage.mjs",
     "test:package": "node scripts/test-package.mjs",
     "pretest:catalogs": "npm run build",
     "test:catalogs": "node --test interop/rest-catalogs.test.mjs",
@@ -212,17 +221,13 @@
     "@smithy/protocol-http": "^5.6.2",
     "@smithy/signature-v4": "^5.7.5",
     "apache-arrow": "^21.2.0",
-    "google-auth-library": "^11.3.4",
-    "jose": "^6.2.19"
+    "google-auth-library": "^11.3.4"
   },
   "peerDependenciesMeta": {
     "@aws-sdk/client-sts": {
       "optional": true
     },
     "@cedar-policy/cedar-wasm": {
-      "optional": true
-    },
-    "jose": {
       "optional": true
     },
     "@aws-sdk/client-s3": {
@@ -272,9 +277,9 @@
     "apache-arrow": "21.2.0",
     "brotli": "2.1.0",
     "buffer": "6.0.3",
+    "c8": "^12.0.0",
     "esbuild": "0.28.2",
     "google-auth-library": "11.3.4",
-    "jose": "6.2.19",
     "miniflare": "4.20260730.0",
     "oxlint": "1.95.0",
     "pako": "3.0.3",

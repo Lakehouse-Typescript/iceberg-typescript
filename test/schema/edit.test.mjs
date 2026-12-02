@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { LocalTable } from '../../dist/entrypoints/table.js';
+import { SchemaUpdate } from '../../dist/schema-update/index.js';
 import {
   RestCatalog,
   parseIcebergJson,
@@ -44,6 +45,126 @@ async function create(t, formatVersion = 3) {
   t.after(() => rm(root, { recursive: true, force: true }));
   return LocalTable.create(root, schema, { formatVersion });
 }
+
+test('schema editor applies direct nested edits and validates edge cases', () => {
+  const update = new SchemaUpdate(schema, 10, 3);
+  update.caseSensitive(false)
+    .renameColumn('detail', 'DETAIL')
+    .addColumn('age', 'int', {
+      parent: 'detail', required: true, defaultValue: 7,
+    })
+    .updateColumn('DETAIL.age', 'long')
+    .makeColumnOptional('DETAIL.age')
+    .makeColumnOptional('items.element')
+    .makeColumnOptional('lookup.value')
+    .updateColumnDoc('DETAIL.age', 'Age in years')
+    .updateColumnDoc('DETAIL.age', null)
+    .updateColumnDefault('DETAIL.age', 8)
+    .updateColumnDefault('DETAIL.age', null)
+    .setIdentifierFields(['ID'])
+    .setIdentifierFields([])
+    .moveFirst('lookup')
+    .moveAfter('id', 'items');
+  const proposal = update.proposal();
+  assert.deepEqual(proposal.fields.map(({ name }) => name), [
+    'lookup', 'DETAIL', 'items', 'id',
+  ]);
+  assert.equal(proposal.fields[1].type.fields.at(-1).type, 'long');
+  assert.equal(proposal.fields[1].type.fields.at(-1).required, false);
+  assert.equal(proposal.fields[1].type.fields.at(-1).doc, undefined);
+  assert.equal(proposal.fields[1].type.fields.at(-1)['write-default'],
+    undefined);
+  assert.equal(proposal['identifier-field-ids'], undefined);
+  assert.equal(proposal.fields[2].type['element-required'], false);
+  assert.equal(proposal.fields[0].type['value-required'], false);
+  assert.equal(proposal.fields[3].type, 'long');
+
+  assert.throws(
+    () => new SchemaUpdate(schema, 10, 3).addColumn('bad', 'int', {
+      parent: 'id',
+    }),
+    /must identify a struct/,
+  );
+  assert.throws(
+    () => new SchemaUpdate(schema, 10, 3).updateColumnDefault('id', undefined),
+    /Pass a default value or null/,
+  );
+  assert.throws(
+    () => new SchemaUpdate(schema, 10, 3).updateColumn('id', 'string'),
+    /Cannot promote column/,
+  );
+  assert.throws(
+    () => new SchemaUpdate(schema, 10, 3).updateColumn('lookup.key', 'long'),
+    /Cannot edit map keys/,
+  );
+  assert.throws(
+    () => new SchemaUpdate(schema, 10, 3).moveBefore('id', 'id'),
+    /Choose two distinct columns/,
+  );
+  assert.throws(
+    () => new SchemaUpdate(schema, 10, 3).caseSensitive(false)
+      .addColumn('ID', 'int'),
+    /duplicate/,
+  );
+
+  const duplicateNames = {
+    ...schema,
+    fields: [...schema.fields, field(11, 'DETAIL')],
+  };
+  assert.throws(
+    () => new SchemaUpdate(duplicateNames, 11, 3)
+      .caseSensitive(false).proposal(),
+    /Ambiguous case-insensitive column/,
+  );
+});
+
+test('schema union handles unknown types and preserves map keys', () => {
+  const unknownSchema = {
+    ...struct(field(1, 'id', 'int'), field(2, 'future', 'unknown')),
+    'schema-id': 0,
+  };
+  const incoming = {
+    ...unknownSchema,
+    fields: [
+      field(1, 'id', 'int'),
+      field(2, 'future', struct(field(90, 'nested', 'long'))),
+    ],
+  };
+  const union = new SchemaUpdate(unknownSchema, 2, 3)
+    .unionByNameWith(incoming).proposal();
+  assert.deepEqual(union.fields[1].type, struct(field(3, 'nested', 'long')));
+
+  const alreadyKnown = {
+    ...unknownSchema,
+    fields: [field(1, 'id', 'int'), field(2, 'future', 'long')],
+  };
+  assert.equal(new SchemaUpdate(alreadyKnown, 2, 3)
+    .unionByNameWith(unknownSchema).proposal().fields[1].type, 'long');
+
+  const map = {
+    type: 'struct',
+    'schema-id': 0,
+    fields: [field(1, 'lookup', {
+      type: 'map',
+      'key-id': 2,
+      key: 'int',
+      'value-id': 3,
+      value: 'long',
+      'value-required': false,
+    })],
+  };
+  const changedKey = {
+    ...map,
+    fields: [{
+      ...map.fields[0],
+      type: { ...map.fields[0].type, key: 'long' },
+    }],
+  };
+  assert.throws(
+    () => new SchemaUpdate(map, 3, 3).unionByNameWith(changedKey),
+    /Cannot change a map key/,
+  );
+});
 
 test('v2 promotes list elements and map values with stable IDs', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'iceberg-collection-promotion-'));

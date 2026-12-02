@@ -2,8 +2,18 @@ import { scanArrow, scanArrowIPC } from 'iceberg-typescript/arrow';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RecordBatch, tableFromIPC, TimeUnit } from 'apache-arrow';
+import { Field } from 'apache-arrow/schema';
+import {
+  Int32, List, Map_, Struct, Utf8,
+} from 'apache-arrow/type';
+import { Vector } from 'apache-arrow/vector';
 import { IcebergTable } from 'iceberg-typescript';
 import { localFileIO } from 'iceberg-typescript/storage';
+import { arrowData } from '../../dist/arrow/data.js';
+import {
+  arrowNestedData, arrowPackedStruct, arrowUtf8List,
+} from '../../dist/arrow/nested-data.js';
+import { packUtf8, validity } from '../../dist/rows/packed-utf8.js';
 import { field, local } from './arrow-fixture.mjs';
 
 const bytes = (value) => Uint8Array.from(value);
@@ -441,3 +451,179 @@ test(
     assert.equal(reads.size, 1);
   },
 );
+
+test('Arrow nested readers combine packed and decoded lists and structs', () => {
+  const listField = new Field(
+    'tags',
+    new List(new Field('element', new Utf8(), true)),
+    true,
+  );
+  const packed = {
+    length: 2,
+    elementId: 14,
+    valueOffsets: new Int32Array([0, 1, 1]),
+    nullCount: 1,
+    nullBitmap: Uint8Array.of(1),
+    elements: packUtf8(['x'], 'tags'),
+  };
+  const lists = arrowUtf8List(
+    listField,
+    [
+      { length: 2, lists: [{ packed, start: 0, end: 2 }] },
+      [['z']],
+    ],
+    3,
+  );
+  const listVector = new Vector([lists]);
+  const listValues = Array.from(listVector, (value) =>
+    value === null ? null : Array.from(value),
+  );
+  assert.deepEqual(
+    listValues,
+    [['x'], null, ['z']],
+  );
+  assert.deepEqual(Array.from(lists.valueOffsets), [0, 1, 1, 2]);
+
+  const recordField = new Field(
+    'record',
+    new Struct([
+      new Field('name', new Utf8(), true),
+      new Field('id', new Int32(), true),
+    ]),
+    true,
+  );
+  const decoded = arrowPackedStruct(
+    recordField,
+    [[{ name: 'a', id: 1 }, null, { name: 'b', id: 2 }]],
+    3,
+    arrowData,
+  );
+  assert.deepEqual(
+    Array.from(new Vector([decoded]), (value) => value?.name ?? null),
+    ['a', null, 'b'],
+  );
+  const packedNames = packUtf8(['left', 'right'], 'name');
+  const packedStruct = arrowPackedStruct(
+    recordField,
+    [{
+      length: 2,
+      struct: [
+        {
+          length: 2,
+          spans: [{ packed: packedNames, start: 0, end: 2 }],
+        },
+        new Int32Array([10, 20]),
+      ],
+      nullCount: 1,
+      nullBitmap: Uint8Array.of(1),
+    }],
+    2,
+    arrowData,
+  );
+  assert.deepEqual(
+    Array.from(new Vector([packedStruct]), (value) => value?.name ?? null),
+    ['left', null],
+  );
+  assert.throws(
+    () => arrowPackedStruct(
+      recordField,
+      [{ length: 1, struct: [], nullCount: 0 }],
+      1,
+      arrowData,
+    ),
+    { icebergCode: 'CORRUPT_DATA' },
+  );
+  assert.throws(
+    () => arrowPackedStruct(
+      recordField,
+      [new Int32Array([1])],
+      1,
+      arrowData,
+    ),
+    { icebergCode: 'CORRUPT_DATA' },
+  );
+});
+
+test('Arrow nested decoded values retain list, map, and struct shapes', () => {
+  const read = (field, values, signal) => arrowData(field, values, signal);
+  const structField = new Field(
+    'person',
+    new Struct([
+      new Field('name', new Utf8(), true),
+      new Field('age', new Int32(), true),
+    ]),
+    true,
+  );
+  const people = [{ name: 'Ada', age: 37 }, null, { name: 'Lin', age: 42 }];
+  const peopleData = arrowNestedData(
+    structField,
+    people,
+    validity(people),
+    read,
+  );
+  const peopleVector = new Vector([peopleData]);
+  assert.equal(peopleVector.get(0).name, 'Ada');
+  assert.equal(peopleVector.get(1), null);
+  assert.equal(peopleVector.get(2).age, 42);
+
+  const listField = new Field(
+    'tags',
+    new List(new Field('element', new Utf8(), true)),
+    true,
+  );
+  const tags = [['α', 'β'], null, []];
+  const tagsData = arrowNestedData(listField, tags, validity(tags), read);
+  assert.deepEqual(
+    Array.from(new Vector([tagsData]), (value) =>
+      value === null ? null : Array.from(value),
+    ),
+    [['α', 'β'], null, []],
+  );
+
+  const mapField = new Field(
+    'labels',
+    new Map_(new Field(
+      'entries',
+      new Struct([
+        new Field('key', new Utf8(), false),
+        new Field('value', new Int32(), true),
+      ]),
+      false,
+    )),
+    true,
+  );
+  const labels = [new Map([['x', 1], ['y', 2]]), null, new Map()];
+  const labelsData = arrowNestedData(
+    mapField,
+    labels,
+    validity(labels),
+    read,
+  );
+  assert.deepEqual(
+    Array.from(new Vector([labelsData]), (value) =>
+      value === null ? null : [...value],
+    ),
+    [[['x', 1], ['y', 2]], null, []],
+  );
+  assert.equal(
+    arrowNestedData(
+      new Field('number', new Int32(), true),
+      [1],
+      validity([1]),
+      read,
+    ),
+    undefined,
+  );
+  assert.throws(
+    () => arrowNestedData(listField, [{ bad: true }], validity([{}]), read),
+    { icebergCode: 'INVALID_ARGUMENT' },
+  );
+  assert.throws(
+    () => arrowNestedData(mapField, [42], validity([42]), read),
+    { icebergCode: 'CORRUPT_DATA' },
+  );
+  assert.throws(
+    () => arrowUtf8List(structField, [], 0),
+    { icebergCode: 'CORRUPT_DATA' },
+  );
+});

@@ -347,3 +347,67 @@ test(
     await access(new URL(descriptor['statistics-path']));
   },
 );
+
+test('REST writes and scans partition statistics through catalog routes',
+  async (t) => {
+    const table = await createTable(t);
+    const populated = await table.append([
+      { id: 1n, region: 'north' },
+      { id: 2n, region: 'south' },
+    ]);
+    let metadata = populated.metadata;
+    const identifier = { namespace: ['db'], name: 'stats' };
+    const response = () => new Response(stringifyIcebergJson({
+      metadata,
+      'metadata-location': populated.metadataLocation,
+    }));
+    const rest = await RestCatalog.connect('http://catalog.invalid', {
+      allowLocalFileIO: true,
+      fileIO: () => localFileIO,
+      async fetch(url, request) {
+        if (url.pathname === '/v1/config') {
+          return Response.json({});
+        }
+        if (request.method === 'POST') {
+          const { updates } = parseIcebergJson(request.body);
+          const partitionUpdate = updates.find(
+            (item) => item.action === 'set-partition-statistics',
+          );
+          const tableUpdate = updates.find(
+            (item) => item.action === 'set-statistics',
+          );
+          if (partitionUpdate) {
+            metadata = {
+              ...metadata,
+              'partition-statistics': [
+                partitionUpdate['partition-statistics'],
+              ],
+            };
+          } else {
+            assert.ok(tableUpdate);
+            metadata = {
+              ...metadata,
+              statistics: [tableUpdate.statistics],
+            };
+          }
+        }
+        return response();
+      },
+    });
+
+    const written = await rest.writePartitionStatistics(identifier, {
+      format: 'avro',
+    });
+    assert.equal(written.metadata['partition-statistics'].length, 1);
+    assert.equal(
+      written.metadata['partition-statistics'][0]['snapshot-id'],
+      snapshotId(populated),
+    );
+    const distinct = await rest.writeDistinctValueStatistics(identifier, [1]);
+    assert.equal(distinct.metadata.statistics.length, 1);
+    const rows = await Array.fromAsync(
+      rest.scanPartitionStatistics(identifier),
+    );
+    assert.equal(rows.length, 2);
+  },
+);

@@ -63,7 +63,15 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node: ${{ matrix.node }}
-      - run: npm run ci -- node "$MODE" "$SHARD"
+      - if: matrix.node == '22.15.0'
+        run: npm run test:coverage
+        env:
+          ICEBERG_POSTGRES_TEST_URL: >-
+            postgresql://iceberg:iceberg@127.0.0.1:${{
+            job.services.postgres.ports['5432'] }}/iceberg
+          ICEBERG_CI_JUNIT: ${{ runner.temp }}/node.xml
+      - if: matrix.node != '22.15.0'
+        run: npm run ci -- node "$MODE" "$SHARD"
         env:
           ICEBERG_POSTGRES_TEST_URL: >-
             postgresql://iceberg:iceberg@127.0.0.1:${{

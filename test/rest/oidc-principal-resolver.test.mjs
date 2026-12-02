@@ -227,7 +227,14 @@ test('OIDC resolver verifies each supported public-key algorithm', async (t) => 
   const ec384 = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
   const ec512 = generateKeyPairSync('ec', { namedCurve: 'secp521r1' });
   const ed25519 = generateKeyPairSync('ed25519');
-  const ed448 = generateKeyPairSync('ed448');
+  let ed448;
+  try {
+    ed448 = generateKeyPairSync('ed448');
+  } catch (error) {
+    if (error?.code !== 'ERR_OSSL_EVP_UNSUPPORTED_ALGORITHM') {
+      throw error;
+    }
+  }
   const definitions = [
     { algorithm: 'RS256', kid: 'rs256', pair: rsa },
     { algorithm: 'RS384', kid: 'rs384', pair: rsa },
@@ -239,9 +246,13 @@ test('OIDC resolver verifies each supported public-key algorithm', async (t) => 
     { algorithm: 'ES384', kid: 'es384', pair: ec384 },
     { algorithm: 'ES512', kid: 'es512', pair: ec512 },
     { algorithm: 'EdDSA', kid: 'ed25519', pair: ed25519 },
-    { algorithm: 'EdDSA', kid: 'ed448', pair: ed448 },
     { algorithm: 'Ed25519', kid: 'ed25519-specific', pair: ed25519 },
-    { algorithm: 'Ed448', kid: 'ed448-specific', pair: ed448 },
+    ...(ed448
+      ? [
+        { algorithm: 'EdDSA', kid: 'ed448', pair: ed448 },
+        { algorithm: 'Ed448', kid: 'ed448-specific', pair: ed448 },
+      ]
+      : []),
   ];
   const jwks = {
     keys: definitions.map(({ algorithm, kid, pair }) => ({

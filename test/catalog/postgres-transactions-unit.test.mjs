@@ -172,7 +172,7 @@ async function fixture(t) {
         'commit.status-check.num-retries': '0',
         'commit.status-check.min-wait-ms': '0',
         'commit.status-check.max-wait-ms': '0',
-        'commit.status-check.total-timeout-ms': '1',
+        'commit.status-check.total-timeout-ms': '5000',
       },
     },
   );

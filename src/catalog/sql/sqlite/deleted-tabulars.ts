@@ -220,9 +220,7 @@ export class SQLiteCatalogDeletedTabulars
         name: string(row.table_name, 'deleted table name'),
       };
       try {
-        const reservedLocations = await this.otherTableLocations(
-          this.objectKey(identifier),
-        );
+        const key = this.objectKey(identifier);
         await purgeMetastoreTable(
           this.io,
           metadataLocation,
@@ -242,11 +240,14 @@ export class SQLiteCatalogDeletedTabulars
               .all(deletedId, deletedId);
             return references().shares(pointers);
           }),
-          this.warehouse,
-          (filesRemoved) => this.removePurgedTabular(deletedId, {
-            ...identifier,
-          }, filesRemoved),
-          reservedLocations,
+          {
+            warehouse: this.warehouse,
+            finish: (filesRemoved) => this.removePurgedTabular(deletedId, {
+              ...identifier,
+            }, filesRemoved),
+            assertNoReservedLocationOverlap: (locations) =>
+              this.assertNoOverlappingReservedLocations(key, locations),
+          },
         );
         result.purged++;
       } catch {

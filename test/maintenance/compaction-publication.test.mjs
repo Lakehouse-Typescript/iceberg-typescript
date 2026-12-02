@@ -150,6 +150,48 @@ test('commits at most the requested number of REST compaction batches', async (
   );
 });
 
+test('plans REST maintenance operations without publishing empty rewrites',
+  async (t) => {
+    const table = await createTable(t, 3);
+    const identifier = { namespace: ['test'], name: 'table' };
+    const requests = [];
+    const catalog = await RestCatalog.connect('http://catalog.invalid', {
+      fileIO: () => localFileIO,
+      async fetch(url, request) {
+        if (url.pathname === '/v1/config') {
+          return new Response('{}');
+        }
+        requests.push([request.method, url.pathname]);
+        if (request.method === 'GET') {
+          return new Response(stringifyIcebergJson({
+            metadata: table.metadata,
+            'metadata-location': table.metadataLocation,
+          }));
+        }
+        throw new Error('An empty maintenance plan should not commit');
+      },
+    });
+
+    assert.deepEqual((await catalog.planCompaction(identifier)).groups, []);
+    const compacted = await catalog.compact(identifier);
+    assert.equal(compacted.metadataLocation, table.metadataLocation);
+    const positionDeletes = await catalog.rewritePositionDeleteFiles(
+      identifier,
+    );
+    assert.equal(positionDeletes.metadataLocation, table.metadataLocation);
+    const equalityDeletes = await catalog.convertEqualityDeletes(identifier);
+    assert.equal(equalityDeletes.metadataLocation, table.metadataLocation);
+    const metrics = await catalog.repairFileMetrics(identifier);
+    assert.equal(metrics.table.metadataLocation, table.metadataLocation);
+    const manifests = await catalog.rewriteManifests(identifier, {
+      rewriteIf: () => false,
+    });
+    assert.equal(manifests.metadataLocation, table.metadataLocation);
+    assert.ok(requests.length > 0);
+    assert.ok(requests.every(([method]) => method === 'GET'));
+  },
+);
+
 test('cleans staged files from earlier compaction groups on failure', async (
   t) => {
   let table = await createTable(t, 3);

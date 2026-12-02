@@ -82,16 +82,18 @@ export async function hasSharedPurgeMetadata(
       purgeAliasCandidate('previous_metadata_location') + ')',
     [references.remotePaths, references.checkLocal, excludeDeletedId ?? null],
   );
+  let batchSize = 128;
   for (;;) {
     const { rows } = await client.query(
-      'FETCH FORWARD 128 FROM iceberg_purge_pointers',
+      `FETCH FORWARD ${batchSize} FROM iceberg_purge_pointers`,
     );
     if (references.shares(rows)) {
       return true;
     }
-    if (rows.length < 128) {
+    if (rows.length < batchSize) {
       return false;
     }
+    batchSize = 2048;
   }
 }
 
@@ -404,9 +406,7 @@ export class PostgreSQLCatalogDeletedTabulars
         name: string(row.table_name, 'deleted table name'),
       };
       try {
-        const reservedLocations = await this.otherTableLocations(
-          this.key(identifier),
-        );
+        const key = this.key(identifier);
         await purgeMetastoreTable(
           this.io,
           metadataLocation,
@@ -416,11 +416,18 @@ export class PostgreSQLCatalogDeletedTabulars
               ? hasSharedPurgeMetadata(client, references(), deletedId)
               : false
           ),
-          this.warehouse,
-          (filesRemoved) => this.removePurgedTabular(deletedId, {
-            ...identifier,
-          }, filesRemoved),
-          reservedLocations,
+          {
+            warehouse: this.warehouse,
+            finish: (filesRemoved) => this.removePurgedTabular(deletedId, {
+              ...identifier,
+            }, filesRemoved),
+            assertNoReservedLocationOverlap: (locations) =>
+              this.assertNoOverlappingReservedLocations(
+                key,
+                undefined,
+                locations,
+              ),
+          },
         );
         result.purged++;
       } catch {

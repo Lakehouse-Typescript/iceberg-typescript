@@ -8,7 +8,11 @@ import type { Namespace, TableIdentifier } from '../types.js';
 export type CatalogMaintenancePolicyType =
   | 'system.snapshot-expiry'
   | 'system.orphan-file-removal'
-  | 'system.data-compaction';
+  | 'system.data-compaction'
+  | 'system.manifest-rewrite'
+  | 'system.position-delete-rewrite'
+  | 'system.equality-delete-conversion'
+  | 'system.dangling-delete-removal';
 
 export type CatalogMaintenancePolicyScope =
   | { type: 'warehouse' }
@@ -90,7 +94,11 @@ export function normalizeMaintenancePolicyType(
   if (
     value === 'system.snapshot-expiry' ||
     value === 'system.orphan-file-removal' ||
-    value === 'system.data-compaction'
+    value === 'system.data-compaction' ||
+    value === 'system.manifest-rewrite' ||
+    value === 'system.position-delete-rewrite' ||
+    value === 'system.equality-delete-conversion' ||
+    value === 'system.dangling-delete-removal'
   ) {
     return value;
   }
@@ -291,46 +299,83 @@ function validateConfig(
         'INVALID_ARGUMENT', 'Unknown maintenance policy setting ' + key,
       );
     }
-    const booleanKey = key === 'disable-min-age-check' ||
-      key === 'clean-expired-metadata' || key === 'dry-run';
-    if (booleanKey) {
-      if (typeof value !== 'boolean') {
-        throw catalogError(
-          'INVALID_ARGUMENT', 'Invalid maintenance policy setting ' + key,
-        );
-      }
-      continue;
-    }
-    if (key === 'cleanup-level') {
-      if (typeof value !== 'string' || !validCleanupLevel(value)) {
-        throw catalogError(
-          'INVALID_ARGUMENT', 'Invalid maintenance policy setting ' + key,
-        );
-      }
-      continue;
-    }
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) ||
-        value < 1) {
-      throw catalogError(
-        'INVALID_ARGUMENT', 'Invalid maintenance policy setting ' + key,
-      );
-    }
-    if (key === 'interval-ms' && value < minimumMaintenanceIntervalMs) {
-      throw catalogError(
-        'INVALID_ARGUMENT', 'Maintenance interval must be at least 1 minute',
-      );
-    }
-    if (
-      (key === 'max-snapshot-age-ms' || key === 'older-than-ms') &&
-      value < minimumSafeMaintenanceAgeMs &&
-      config['disable-min-age-check'] !== true
-    ) {
-      throw catalogError(
-        'INVALID_ARGUMENT',
-        'Maintenance retention must be at least 24 hours',
-      );
-    }
+    validateConfigValue(key, value, config);
   }
+}
+
+const booleanSettings = new Set([
+  'clean-expired-metadata',
+  'disable-min-age-check',
+  'dry-run',
+  'refresh-statistics',
+  'rewrite-all',
+]);
+
+const choiceSettings = new Map<string, ReadonlySet<unknown>>([
+  ['content', new Set(['data', 'deletes', 'all'])],
+  ['rewrite-job-order', new Set([
+    'none', 'bytes-asc', 'bytes-desc', 'files-asc', 'files-desc',
+  ])],
+]);
+
+function validateConfigValue(
+  key: string,
+  value: unknown,
+  config: Readonly<Record<string, unknown>>,
+): void {
+  if (booleanSettings.has(key)) {
+    if (typeof value !== 'boolean') {
+      throw invalidSetting(key);
+    }
+    return;
+  }
+  if (key === 'cleanup-level') {
+    if (typeof value !== 'string' || !validCleanupLevel(value)) {
+      throw invalidSetting(key);
+    }
+    return;
+  }
+  const choices = choiceSettings.get(key);
+  if (choices) {
+    if (!choices.has(value)) {
+      throw invalidSetting(key);
+    }
+    return;
+  }
+  validateNumericSetting(key, value, config);
+}
+
+function validateNumericSetting(
+  key: string,
+  value: unknown,
+  config: Readonly<Record<string, unknown>>,
+): asserts value is number {
+  if (
+    typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1
+  ) {
+    throw invalidSetting(key);
+  }
+  if (key === 'interval-ms' && value < minimumMaintenanceIntervalMs) {
+    throw catalogError(
+      'INVALID_ARGUMENT', 'Maintenance interval must be at least 1 minute',
+    );
+  }
+  if (
+    (key === 'max-snapshot-age-ms' || key === 'older-than-ms') &&
+    value < minimumSafeMaintenanceAgeMs &&
+    config['disable-min-age-check'] !== true
+  ) {
+    throw catalogError(
+      'INVALID_ARGUMENT',
+      'Maintenance retention must be at least 24 hours',
+    );
+  }
+}
+
+function invalidSetting(key: string): Error {
+  return catalogError(
+    'INVALID_ARGUMENT', 'Invalid maintenance policy setting ' + key,
+  );
 }
 
 function allowedConfigKeys(
@@ -360,6 +405,24 @@ function allowedConfigKeys(
         'min-input-files',
         'max-files-to-rewrite',
       ]);
+    case 'system.manifest-rewrite':
+      return new Set([
+        'interval-ms',
+        'target-size-bytes',
+        'content',
+        'refresh-statistics',
+      ]);
+    case 'system.position-delete-rewrite':
+      return new Set([
+        'interval-ms',
+        'min-input-files',
+        'max-files-to-rewrite',
+        'rewrite-all',
+        'rewrite-job-order',
+      ]);
+    case 'system.equality-delete-conversion':
+    case 'system.dangling-delete-removal':
+      return new Set(['interval-ms']);
   }
 }
 

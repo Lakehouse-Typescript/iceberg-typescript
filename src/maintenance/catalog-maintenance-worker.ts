@@ -4,7 +4,6 @@ import type { CatalogMaintenancePolicyStore }
   from '../catalog/sql/maintenance-policies.js';
 import {
   defaultMaintenanceIntervalMs,
-  defaultOrphanFileAgeMs,
   normalizeMaintenancePolicyScope,
   normalizeMaintenancePolicyType,
 } from '../catalog/sql/maintenance-policies.js';
@@ -18,8 +17,6 @@ import type {
   CatalogMaintenanceChangeStore,
 } from '../catalog/sql/maintenance-changes.js';
 import type { LocalTable } from '../table/local-table.js';
-import { GC_ENABLED } from '../table/properties.js';
-import type { SnapshotCleanupLevel } from './expiration-files.js';
 import {
   runCatalogTaskWorker,
 } from './task-worker.js';
@@ -34,6 +31,15 @@ import {
   reconcileCatalogMaintenance,
   reconcileTrackedCatalogMaintenance,
 } from './catalog-maintenance-scheduler.js';
+import {
+  processDataCompaction,
+  processDanglingDeleteRemoval,
+  processEqualityDeleteConversion,
+  processManifestRewrite,
+  processOrphanFileRemoval,
+  processPositionDeleteRewrite,
+  processSnapshotExpiry,
+} from './catalog-maintenance-operations.js';
 export { reconcileCatalogMaintenance }
   from './catalog-maintenance-scheduler.js';
 
@@ -203,73 +209,20 @@ async function processMaintenanceTask(
   const table = await catalog.loadTable(scope.identifier, { signal });
   const now = Date.now();
   switch (type) {
-    case 'system.snapshot-expiry': {
-      const ageMs = optionalNumber(policy.config['max-snapshot-age-ms']);
-      const retainLast = optionalNumber(
-        policy.config['min-snapshots-to-keep'],
-      );
-      const cleanExpiredMetadata = policy.config['clean-expired-metadata'];
-      const cleanupLevel = policy.config['cleanup-level'];
-      if (cleanupLevel !== undefined && !isSnapshotCleanupLevel(cleanupLevel)) {
-        throw new IcebergError(
-          'INVALID_METADATA', 'Invalid stored snapshot cleanup level',
-        );
-      }
-      if (
-        cleanupLevel !== undefined && cleanupLevel !== 'none' &&
-        !garbageCollectionEnabled(table)
-      ) {
-        return { skipped: 'gc-disabled' };
-      }
-      const updated = await table.expireSnapshots({
-        ...(ageMs !== undefined && { olderThan: now - ageMs }),
-        ...(retainLast !== undefined && { retainLast }),
-        ...(typeof cleanExpiredMetadata === 'boolean' && {
-          cleanExpiredMetadata,
-        }),
-        ...(cleanupLevel !== undefined && { cleanupLevel }),
-        signal,
-      });
-      return { metadataLocation: updated.metadataLocation };
-    }
-    case 'system.orphan-file-removal': {
-      const ageMs = numberSetting(
-        policy.config['older-than-ms'], defaultOrphanFileAgeMs,
-      );
-      const dryRun = policy.config['dry-run'] !== false;
-      if (!dryRun && !garbageCollectionEnabled(table)) {
-        return { skipped: 'gc-disabled' };
-      }
-      const result = await table.removeOrphanFiles({
-        olderThan: now - ageMs,
-        dryRun,
-        trustedLocation: table.metadata.location,
-        signal,
-      });
-      return result;
-    }
-    case 'system.data-compaction': {
-      const targetFileSizeBytes = optionalNumber(
-        policy.config['target-file-size-bytes'],
-      );
-      const minInputFiles = optionalNumber(
-        policy.config['min-input-files'],
-      );
-      const maxFilesToRewrite = optionalNumber(
-        policy.config['max-files-to-rewrite'],
-      );
-      const updated = await table.compact({
-        ...(targetFileSizeBytes !== undefined && {
-          targetFileSizeBytes,
-        }),
-        selection: {
-          ...(minInputFiles !== undefined && { minInputFiles }),
-          ...(maxFilesToRewrite !== undefined && { maxFilesToRewrite }),
-        },
-        signal,
-      });
-      return { metadataLocation: updated.metadataLocation };
-    }
+    case 'system.snapshot-expiry':
+      return processSnapshotExpiry(table, policy.config, signal, now);
+    case 'system.orphan-file-removal':
+      return processOrphanFileRemoval(table, policy.config, signal, now);
+    case 'system.data-compaction':
+      return processDataCompaction(table, policy.config, signal);
+    case 'system.manifest-rewrite':
+      return processManifestRewrite(table, policy.config, signal);
+    case 'system.position-delete-rewrite':
+      return processPositionDeleteRewrite(table, policy.config, signal);
+    case 'system.equality-delete-conversion':
+      return processEqualityDeleteConversion(table, signal);
+    case 'system.dangling-delete-removal':
+      return processDanglingDeleteRemoval(table, signal);
   }
 }
 
@@ -342,34 +295,11 @@ async function ensureMaintenanceReconcileTask(
   });
 }
 
-function optionalNumber(value: unknown): number | undefined {
-  if (value === undefined) {
-    return;
-  }
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
-    throw new IcebergError(
-      'INVALID_METADATA', 'Invalid stored maintenance policy number',
-    );
-  }
-  return value;
-}
-
-function garbageCollectionEnabled(table: LocalTable): boolean {
-  return (table.metadata.properties?.[GC_ENABLED] ?? 'true').toLowerCase() ===
-    'true';
-}
-
 function record(value: unknown): Record<string, unknown> {
   if (!isRecord(value)) {
     throw new IcebergError('INVALID_ARGUMENT', 'Invalid maintenance task');
   }
   return value;
-}
-
-function isSnapshotCleanupLevel(
-  value: unknown,
-): value is SnapshotCleanupLevel {
-  return value === 'none' || value === 'metadata-only' || value === 'all';
 }
 
 async function scheduleLoop(

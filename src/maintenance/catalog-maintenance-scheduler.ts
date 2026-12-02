@@ -24,6 +24,10 @@ const maintenancePolicyTypes: readonly CatalogMaintenancePolicyType[] = [
   'system.snapshot-expiry',
   'system.orphan-file-removal',
   'system.data-compaction',
+  'system.manifest-rewrite',
+  'system.position-delete-rewrite',
+  'system.equality-delete-conversion',
+  'system.dangling-delete-removal',
 ];
 
 export async function reconcileCatalogMaintenance(

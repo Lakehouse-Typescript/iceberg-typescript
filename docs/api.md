@@ -1,7 +1,8 @@
 # API
 
-Follow the [quickstart] to create your first table. The searchable
-[API reference] lists each function, its inputs, its outputs, and its types.
+Start with the [quickstart] to create and read a table. This guide shows how
+to use the main APIs. The searchable [API reference] lists every function,
+its inputs, outputs, and types.
 
 Use the same `iceberg-typescript` package in Node.js, browsers, and Workers.
 Your build tool selects the browser version for you.

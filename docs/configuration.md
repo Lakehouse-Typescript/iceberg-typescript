@@ -252,16 +252,14 @@ Import `FileIO` and `WritableFileIO` from `iceberg-typescript/storage`.
 
 ## Browsers and Cloudflare Workers
 
-Use `iceberg-typescript` to connect to a REST catalog from your browser
-or Worker. You can append Parquet, Avro, or ORC data and read snapshots as
-rows, columns, or Arrow batches. The module works with Workers' standard
-runtime and a strict browser content security policy.
+Use `iceberg-typescript` in a browser or Worker to read and write a table
+through a REST catalog. You need the catalog URL, an access token, and HTTP
+access to the table files. The examples below read rows or append data.
 
-Choose a runtime with Web Crypto, `JSON.rawJSON`, and access to source text in
-`JSON.parse`. Serve browser pages over HTTPS or use localhost while you
-develop. To follow both examples, start with an `analytics.events` table
-with a required `long` field named `event_id`. For the round trip, use the
-same REST catalog, table, and underlying R2 bucket.
+Use a browser or Worker runtime with Web Crypto, `JSON.rawJSON`, and access to
+source text in `JSON.parse`. Serve browser pages over HTTPS or use localhost
+while you develop. The examples use an `analytics.events` table with a
+required `long` field named `event_id`.
 
 ### Browser
 

@@ -1,8 +1,9 @@
 # iceberg-typescript
 
-Read and write Apache Iceberg tables with JavaScript or TypeScript.
-This package supports v1–v3 tables. Opt in to use the pinned v4 draft.
-Use it in Node.js, Bun, Deno, browsers, and Cloudflare Workers. See the
+Apache Iceberg is a format for storing large datasets as tables. This package
+lets JavaScript and TypeScript apps read and write those tables. It supports
+Iceberg v1, v2, and v3, plus the current v4 draft when you opt in.
+Run it in Node.js, Bun, Deno, a browser, or a Cloudflare Worker. See the
 [feature guide](docs/feature-status.md) for details.
 
 ## Quickstart
@@ -42,6 +43,40 @@ try {
 
 Run it with `node example.mjs`. See the [API guide](docs/api.md) for more
 examples.
+
+## Browser quickstart
+
+Read an existing table from a browser through a REST catalog. The table must
+have a `long` column named `event_id`, and its files must be available over
+HTTPS. Replace the URL, token, and warehouse with your values.
+
+```js
+import { createHttpFileIO, RestCatalog } from 'iceberg-typescript';
+
+async function readEventIds({ catalogUrl, token, warehouse }) {
+  const fileIO = createHttpFileIO();
+  const catalog = await RestCatalog.connect(catalogUrl, {
+    token,
+    warehouse,
+    fileIO: () => fileIO,
+  });
+
+  const table = { namespace: ['analytics'], name: 'events' };
+  for await (const row of catalog.scan(table, { columns: ['event_id'] })) {
+    console.log(row.event_id);
+  }
+}
+
+await readEventIds({
+  catalogUrl: 'https://catalog.example.com',
+  token: '<short-lived token from your backend>',
+  warehouse: 'analytics',
+});
+```
+
+Pass a short-lived, read-only token from your backend. Configure the catalog
+and file host to allow your app's origin. For signed file URLs, browser writes,
+and a complete setup, see [browser and Worker setup](docs/configuration.md#browsers-and-cloudflare-workers).
 
 ## Connect a catalog
 

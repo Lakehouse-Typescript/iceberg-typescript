@@ -18,10 +18,10 @@ On this page
 
 ## Source layout
 
-Paths in this section are relative to the source checkout. Start at
-`src/index.ts` for the server or `src/web/index.ts` for the web. Both
-share scan and commit code. `scripts/build-web.mjs` bundles the web
-adapters and uses the output paths in `package.json`.
+Paths in this section are relative to the repository root. Start at
+`src/index.ts` for the server or `src/web/index.ts` for the web build. Both
+use the same scan and commit code. `scripts/build-web.mjs` bundles the web
+adapters. The output paths are in `package.json`.
 
 - **Table handles and metadata**. `src/table/` owns table access and
   snapshot operations. `src/metadata/table-metadata.ts` validates metadata.
@@ -34,13 +34,13 @@ adapters and uses the output paths in `package.json`.
   `src/manifests/v4/`, and `src/manifests/compat/java-preview.ts`.
 - **Scans**. Start at `src/scan/index.ts`. File planning and task grouping
   live in `src/scan/planning/`. The task group planner splits files into
-  ranges and groups those ranges for processing. `src/io/read-data-file.ts`
+  ranges and groups those ranges for processing. `src/io/read/data-file.ts`
   reads files for scans, overlays, and write preparation.
 - **Writes**. `src/write/snapshot/prepare.ts` builds snapshot metadata.
   `src/commit/` handles retries and outcomes. The catalogs and
   `src/table/local/metadata.ts` supply their own publishers.
 - **Codecs and storage**. Start at `src/parquet/`, `src/avro/`, or
-  `src/orc/`. The storage interface lives in `src/io/file-io.ts`.
+  `src/orc/`. The storage interface lives in `src/io/files/file-io.ts`.
 - **Catalogs**. `src/catalog/sql/` contains SQLite and PostgreSQL.
   `src/catalog/rest/catalog.ts` is the REST entry point.
 
@@ -93,9 +93,9 @@ These properties map to their existing Iceberg fields on disk and on the wire.
 
 1. Choose the result you need. Rows, column batches, Arrow, and exact counts
    all use the same scan engine.
-2. The planner selects a snapshot, reads its manifests, prunes files with
-   partition values and metrics, and attaches applicable deletes. Server-planned
-   REST tasks enter the same engine.
+2. The planner selects a snapshot and reads its manifests. It uses partition
+   values and metrics to skip files, then attaches applicable deletes.
+   Server-planned REST tasks use the same engine.
 3. Task preparation selects the fields needed for output, filtering, deletes,
    and lineage. The file reader can prune ranges or apply supported predicates
    during decoding.
@@ -111,11 +111,11 @@ separate from the values callers receive.
 ## Commit path
 
 1. The write prepares data or delete files and describes the change as a
-   `PreparedChange`. The snapshot code writes the manifests and assembles the
-   next metadata state.
-2. The directory-backed table claims its next numbered metadata version with an
-   atomic hard link. SQLite and PostgreSQL publish through the catalog pointer.
-   REST sends requirements and updates to the catalog.
+   `PreparedChange`. Snapshot code writes the manifests and builds the next
+   metadata state.
+2. A directory-backed table claims its next metadata version with an atomic
+   hard link. SQLite and PostgreSQL publish through a catalog pointer. REST
+   sends requirements and updates to the catalog.
 3. Where the operation supports retrying, refresh and revalidate the metadata
    after a confirmed conflict before reusing staged files. When the publisher
    confirms a commit didn't go through, it can clean up files from that
@@ -155,7 +155,7 @@ Node.js, Bun, and Deno find the feature suites under the test directory.
 - **`npm run ci -- workflows`**. Validate the GitHub Actions workflow on
   Linux or use an installed `actionlint` on your platform.
 - **`npm run ci -- release`**. Build both npm archives and the source maps,
-  write `SHA256SUMS`, and verify the npm archives in fresh Node consumers.
+  write `SHA256SUMS`, then verify the archives in fresh Node.js projects.
   Use `npm run ci -- package bun release` or replace `bun` with `deno` to
   check the same archives across runtimes.
 - **`npm test`**. Lint, build, check public types, run Node.js tests, and verify
@@ -163,9 +163,9 @@ Node.js, Bun, and Deno find the feature suites under the test directory.
 - **`npm run test:coverage`**. Run the consolidated Node.js suite, enforce the
   source coverage target, and generate an HTML report in `coverage/`.
 - **`npm run lint`**. Check source and the 80-character line limit.
-- **`npm run test:package`**. Install both packages in fresh projects, check
-  sizes, types, the README quickstart, and table round trips. Add S3 and Arrow
-  peers for feature tests. Pass `-- bun` or `-- deno` to run the consumers
+- **`npm run test:package`**. Install both packages in fresh projects. Check
+  package sizes, types, the README quickstart, and table round trips. Add S3
+  and Arrow peers for feature tests. Pass `-- bun` or `-- deno` to run consumers
   with that runtime. The Bun job installs with Bun and runs the
   [Bun quickstart](bun.md), including SQLite commits in Bun and Node.js.
 - **`npm run test:web`**. Check REST commits and scans in Chromium with HTTP
@@ -204,14 +204,18 @@ functions within 120 lines, and files within 500 lines. Function and file
 sizes count the lines of code. Run `npm run lint:types` for the
 project-specific TypeScript rules.
 
-Pull request CI runs the unit and reference fixture suites on Linux, checks
-Java and external REST catalogs, and exercises one set of packed archives
-across Node.js, Bun, Deno, Chromium, and workerd. The `Required checks` job
-reports the combined result across four parallel Java shards and the other
-jobs. Use `ICEBERG_JAVA_TEST_SHARD=1/4 npm run ci -- java` to run one shard
-locally. Scheduled, manually dispatched, and version-tag
-runs also check Node.js 26, macOS and Windows package consumers, Java REST,
-Spark, storage emulators, and Java table exchange on Bun and Deno.
+Pull request CI runs the Node.js unit suite in two shards. Node.js 22 coverage
+runs in four shards, then CI merges the results and checks the 88% target. CI
+also checks Java, reference fixtures, and external REST catalogs. It installs
+the package in Node.js, Bun, Deno, Chromium, and workerd.
+
+The `Required checks` job combines the four parallel Java shards with the
+other jobs. Use `ICEBERG_JAVA_TEST_SHARD=1/4 npm run ci -- java` to run one
+Java shard locally.
+
+Scheduled, manual, and version-tag runs check Node.js 26 and package
+consumers on macOS and Windows. They also check Java REST, Spark, storage
+emulators, and Java table exchange on Bun and Deno.
 
 Use `npm run ci -- bun` and `npm run ci -- deno` with those runtimes on
 `PATH`. Use `npm run ci -- deno-permissions` to check execution under scoped
@@ -283,24 +287,29 @@ for the REST integration tests. Set `ICEBERG_S3MOCK_JAR`,
 for the corresponding object storage tests.
 
 Set `ICEBERG_REST_NATIVE_LINEAGE=1` with a fixture that returns
-`data-sequence-number` on planned data files to verify server-only v3 lineage
-against the catalog's raw plan. The scheduled Java REST job applies the
-fixture patch in `.github/iceberg-java-1.12.0-rest-scan-lineage.patch`
-before building the patched fixture and enables this check. It also runs the
-stock fixture with `ICEBERG_REST_NATIVE_LINEAGE=0` to verify the diagnostic
-when a server-only scan needs a sequence number the plan did not supply.
+`data-sequence-number` for planned data files. This checks server-only v3
+lineage against the catalog's raw plan. The scheduled Java REST job applies
+`.github/iceberg-java-1.12.0-rest-scan-lineage.patch` before it builds the
+fixture, then enables this check.
+
+The job also runs the unpatched fixture with
+`ICEBERG_REST_NATIVE_LINEAGE=0`. This checks the error shown when a
+server-only scan needs a sequence number that the plan does not include.
 
 Run `npm run ci -- java-rest` for the REST and SQLite suites with the
 fixture JAR. Run `npm run ci -- storage` with the JAR and all three storage
 emulators to exercise Java's S3, GCS, and Azure integrations.
 
 For the Spark round trip, run `npm run ci -- spark release` with
-`ICEBERG_REST_FIXTURE_JAR`, `ICEBERG_SPARK_SQL` pointing to Spark's
-`bin/spark-sql` and `ICEBERG_SPARK_RUNTIME_JAR` pointing to its Iceberg
-runtime. Use JDK 21. Run `scripts/download-spark-fixtures.sh` with Bash
-from an empty fixture directory to get Spark 4.1.4 and the matching
-Iceberg 1.12.0 runtime. The suite installs the checked archive, shares a
-temporary warehouse with Spark, and checks SQL reads and deletes.
+`ICEBERG_REST_FIXTURE_JAR`, `ICEBERG_SPARK_SQL`, and
+`ICEBERG_SPARK_RUNTIME_JAR` set. Point `ICEBERG_SPARK_SQL` to Spark's
+`bin/spark-sql` and `ICEBERG_SPARK_RUNTIME_JAR` to its Iceberg runtime. Use
+JDK 21.
+
+Run `scripts/download-spark-fixtures.sh` with Bash from an empty fixture
+directory. It downloads Spark 4.1.4 and the matching Iceberg 1.12.0 runtime.
+The suite installs the checked archive, shares a temporary warehouse with
+Spark, and checks SQL reads and deletes.
 
 For the catalog tests, set `ICEBERG_SILO_BIN` to the Silo executable. Set
 `ICEBERG_POLARIS_BIN` to Polaris's `bin/server` script and use JDK 21. Set

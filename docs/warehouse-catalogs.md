@@ -1,8 +1,8 @@
 # Projects and warehouses
 
-A project groups related warehouses. Each warehouse has a unique, stable ID
-(UUID) and its own storage location. The registry stores a reference to your
-storage credentials. Your app uses that reference to load secrets when it
+A project groups related warehouses. Each warehouse has its own storage
+location and a unique, stable ID (UUID). The registry stores a reference to
+your storage credentials. Your app uses the reference to load secrets when it
 opens storage or sends temporary credentials to a client.
 
 The first-party catalog and registry implementations are in
@@ -23,9 +23,10 @@ On this page
 
 ## Create a project and warehouse
 
-This PostgreSQL example assumes your app has opened a `pg` pool, provides
-`fileIOForCredentialReference` for its secret store, and supplies the
-authorization and credential-vending callbacks for its deployment.
+This PostgreSQL example needs an open `pg` pool. It also needs three
+deployment callbacks: `fileIOForCredentialReference` to load secrets,
+authorization to check access, and credential vending to send temporary
+storage credentials.
 
 ```ts
 import {
@@ -78,10 +79,10 @@ const handler = createIcebergRestWarehouseHandler({
 });
 ```
 
-The shared OAuth token endpoint is served at `/v1/oauth/tokens`. Configure its
-issuer in `serverOptions.issueOAuthToken`; it can use the requested scope to
-issue tokens for the warehouse permissions enforced by each warehouse's
-`authorize` callback.
+The shared OAuth token endpoint is `/v1/oauth/tokens`. Set its issuer with
+`serverOptions.issueOAuthToken`. The issuer can use the requested scope to
+issue tokens for the permissions checked by each warehouse's `authorize`
+callback.
 
 ### Manage projects and warehouses
 
@@ -178,8 +179,9 @@ await runDeletedTabularPurgeWorker(catalog, { signal: shutdown.signal });
 
 SQLite and PostgreSQL save tasks so workers can resume them after a restart.
 Workers renew their claim while they work. After a failure, a task can run
-again up to ten times. The wait between tries grows to at most one hour. The
-management authorizer receives `deleted-tabular.list`,
+again up to ten times. The wait between tries grows to at most one hour.
+
+The management authorizer receives `deleted-tabular.list`,
 `deleted-tabular.undrop`, `deleted-tabular.purge`, `task.create`, `task.list`,
 `task.read`, `task.cancel`, and `task.stats` actions. Queue statistics report
 ready and delayed work, running work, completed work, and the oldest ready
@@ -260,15 +262,17 @@ const shutdown = new AbortController();
 await runCatalogMaintenanceWorker(catalog, { signal: shutdown.signal });
 ```
 
-The worker queues an initial reconciliation when it starts. SQLite and
-PostgreSQL record table commits and policy changes in a durable change log, so
-routine checks process only pending changes. Other catalog implementations
-use the periodic table scan. After a task succeeds, the worker queues its next
-run at the policy interval. A full reconciliation runs once a day by default
-and can be adjusted with `fullReconcileIntervalMs`. Tasks resume after a
+The worker queues a reconciliation when it starts. SQLite and PostgreSQL log
+table commits and policy changes. Routine checks then process only pending
+changes. Other catalogs use a periodic table scan.
+
+After a task succeeds, the worker queues its next run at the policy interval.
+By default, a full reconciliation runs once a day. Set
+`fullReconcileIntervalMs` to change this interval. Tasks resume after a
 restart. Before a task changes a table, it checks the current policy again.
-Set `idleTimeoutMs` to drain ready work and exit after the queue stays idle;
-omit it for a continuous worker. This option also works with
+
+Set `idleTimeoutMs` to process ready work and exit after the queue is idle.
+Omit it to keep the worker running. This option also works with
 `runDeletedTabularPurgeWorker`.
 
 ## Route REST requests to a warehouse

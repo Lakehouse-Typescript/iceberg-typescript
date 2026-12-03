@@ -1,7 +1,7 @@
 # Command line
 
-Use Node.js 22.15 or later. Install the package in your project, or install
-it once for your whole machine.
+Use Node.js 22.15 or later. You can install the CLI in a project or install
+it for your whole machine.
 
 - **In a project:** run `npx iceberg-typescript` or `npx iceberg-ts`.
 - **Installed for your machine:** run `iceberg-typescript` or `iceberg-ts`.
@@ -9,11 +9,10 @@ it once for your whole machine.
 The examples use `iceberg-typescript`. Add `npx` when you installed it in your
 project.
 
-If you work from the repository, run `npm ci` and `npm run build` there. Then
-run `node dist/cli.js --help`, `bun dist/cli.js --help`, or
-`deno run dist/cli.js --help` to see the commands. For Deno, allow the command
-to read environment variables, read and write files, and use the network when
-needed.
+From a repository checkout, run `npm ci` and `npm run build`. Then use
+`node dist/cli.js --help`, `bun dist/cli.js --help`, or
+`deno run dist/cli.js --help` to see the commands. For Deno, allow access to
+environment variables, files, and the network as needed.
 
 ```sh
 iceberg-typescript --help
@@ -33,9 +32,9 @@ On this page
 ## Connect to a table
 
 Pass a local table directory, a metadata JSON path, or a table name with a
-catalog connection. A metadata JSON path opens that exact metadata version
-as a read-only table.
-Use `--table-location` for v4 metadata with a catalog-managed location.
+catalog connection. A metadata JSON path opens that exact version as a
+read-only table. For v4 metadata with a catalog-managed location, use
+`--table-location`.
 
 ```sh
 iceberg-typescript schema ./warehouse/events
@@ -225,8 +224,8 @@ and filesystem access available to the process.
 
 ## Read and write
 
-Run this in a scratch directory to create an Iceberg v2 table, append a row,
-and update it. The CLI defaults to v2.
+Run this in a scratch directory to create an Iceberg v2 table, add a row, and
+update it. The CLI uses v2 by default.
 
 ```sh
 cat > schema.json <<'JSON'
@@ -275,12 +274,11 @@ table directory throughout the example. Add `--format-version 4` to
 Install `apache-arrow` alongside the CLI to export an Arrow IPC stream with
 `iceberg-typescript arrow ./events > events.arrow`.
 
-Use `--snapshot`, `--ref`, or `--as-of` to select a point in time. Time
-arguments accept milliseconds since the Unix epoch, a UTC date in `YYYY-MM-DD`
-form, or an ISO date-time with `Z` or an explicit offset. Use `schema`,
-`columns`, or `info` to inspect that selection. Branches show the current
-table schema. Tags, snapshot IDs, and timestamps show the schema associated
-with the selected snapshot.
+Use `--snapshot`, `--ref`, or `--as-of` to select a point in time. For time,
+pass milliseconds since the Unix epoch, a UTC date in `YYYY-MM-DD` form, or an
+ISO date-time with `Z` or an explicit offset. Use `schema`, `columns`, or
+`info` to inspect the selection. Branches show the current table schema. Tags,
+snapshot IDs, and timestamps show the schema for the selected snapshot.
 
 Use `appends`, `changes`, or `append-file-plan` with `--from` and `--to` to
 select a snapshot range. Decimal values select snapshot IDs; pass a tag name
@@ -291,13 +289,14 @@ catalog planner automatically. Pass `--planning server` to request server
 planning explicitly, or `--planning client` when the table permits client
 planning.
 
-Use `--json` for a JSON document and `--output ndjson` to stream records.
-Check the exit status before using streamed output. A command can print some
-rows before it exits with an error.
-Output uses decimal strings for 64-bit integer values and tagged objects for
-binary, map, and non-finite number values.
-Supply long row values as integer literals or `{"$long":"9007199254740993"}`.
-Use `{"$binary":"AQI="}` for bytes and `{"$map":[["key",1]]}` for a map.
+Use `--json` to print one JSON document. Use `--output ndjson` to stream
+records. Check the exit status before using streamed output. A command may
+print some rows before it exits with an error.
+
+The CLI prints 64-bit integers as decimal strings. It uses tagged objects for
+binary values, maps, and non-finite numbers. Supply a long row value as an
+integer literal or as `{"$long":"9007199254740993"}`. Use
+`{"$binary":"AQI="}` for bytes and `{"$map":[["key",1]]}` for a map.
 
 Use `--lossless` with JSON or NDJSON to emit 64-bit integers as `$long` tags
 when piping rows to a table with a compatible schema.
@@ -320,8 +319,8 @@ and merge keys. Commands that accept options can also use
 transforms, and other runtime callbacks.
 
 Use `transaction TABLE --input steps.json` to publish ordered operations in
-one commit. Each step names a supported transaction method, and its `args`
-array supplies that method's positional arguments. Supported methods are
+one commit. Each step names a transaction method. Its `args` array holds the
+method's positional arguments. Available methods:
 `append`, `appendFiles`, `appendManifests`, `replacePartitions`, `deleteWhere`,
 `deletePositions`, `deleteEqual`, `updateWhere`, `mergeInto`, `overwriteFiles`,
 `rowDelta`, `rewriteFiles`, `removeFiles`, `removeDanglingDeletes`,
@@ -336,9 +335,9 @@ array supplies that method's positional arguments. Supported methods are
 ]
 ```
 
-For one atomic publish across catalog tables, pass
+To publish changes to several catalog tables atomically, pass
 `transaction --input participants.json` with an array of
-`{"table":"db.events","steps":[...]}` objects. Use a catalog that supports
+`{"table":"db.events","steps":[...]}` objects. The catalog must support
 multi-table transactions.
 
 ## Inspect and maintain
@@ -349,7 +348,7 @@ multi-table transactions.
   `history`, `refs`, `metadata_log_entries`, `files`, `data_files`,
   `delete_files`, `entries`, `manifests`, `all_manifests`, `all_files`,
   `all_data_files`, `all_delete_files`, `all_entries`, `partitions`, and
-  `position_deletes`. The direct scan commands `snapshots`, `history`, `refs`,
+  `position_deletes`. Direct scan shortcuts are `snapshots`, `history`, `refs`,
   `manifests`, `entries`, `partitions`, `delete-files`, `position-deletes`,
   and `metadata-log-entries` are shortcuts. `files TABLE` plans live scan
   tasks; use `inspect TABLE files` to read the `files` metadata table.
@@ -386,12 +385,13 @@ Run `iceberg-typescript --help` for the complete command list and
 `iceberg-typescript COMMAND --help` for each command's arguments and options.
 
 Use `create-function FUNCTION --input DEFINITIONS` with a JSON array of
-overloads in SQLite or PostgreSQL. Each overload includes `parameters`,
-`returnType`, and SQL `representations`. Use
-`replace-function FUNCTION SIGNATURE --input IMPLEMENTATION` to publish new
-representations for one overload and `rollback-function FUNCTION SIGNATURE
-VERSION` to select a previous version. Pass the overload's `definition-id`
-from `function-info` as the signature.
+overloads in SQLite or PostgreSQL. Each overload has `parameters`,
+`returnType`, and SQL `representations`.
+
+Use `replace-function FUNCTION SIGNATURE --input IMPLEMENTATION` to publish
+new representations for one overload. Use `rollback-function FUNCTION
+SIGNATURE VERSION` to select an earlier version. Pass the overload's
+`definition-id` from `function-info` as the signature.
 
 Set snapshot reference retention when creating or updating a ref with
 `set-ref`. Use `--max-ref-age-ms` for tags and named branches. Branches also

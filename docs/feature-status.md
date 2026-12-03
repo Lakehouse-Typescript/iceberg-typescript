@@ -1,6 +1,6 @@
 # Feature status
 
-First find your table's Iceberg version (v1, v2, v3, or the v4 draft).
+Find your table's Iceberg version first: v1, v2, v3, or the v4 draft.
 Then check its data file format and catalog in the tables below.
 
 On this page
@@ -25,19 +25,20 @@ On this page
 V3 also adds nanosecond timestamps, `unknown`, multi-argument transforms, and
 table encryption keys.
 
-V1–v3 use Avro manifests and manifest lists. Legacy v1 snapshots can also list
-manifest paths directly. When scanning snapshots, the reader uses each
-snapshot's partition layout. Legacy manifests may leave out a spec ID. In
-those cases, the inferred ID can depend on which snapshots the scan includes.
+V1–v3 use Avro manifests and manifest lists. Older v1 snapshots can also list
+manifest paths directly. When scanning, the reader uses each snapshot's
+partition layout. Older manifests may omit a spec ID. The inferred ID can
+depend on which snapshots the scan includes.
 
-Writes and upgrades validate the retained history. If every retained layout
-has a known ID, local and SQL catalog writes and upgrades can assign a new ID
-to an active legacy layout. For REST writes and upgrades, use a catalog that
-returns the table UUID. If a legacy table has no UUID, have the catalog assign
-and save one before committing through REST. For evolved v1 tables with inline
-manifests, have the catalog return the current spec ID and the partition specs
-used by retained snapshots. Reload the table through REST before writing or
-upgrading.
+Writes and upgrades check the retained history. Local and SQL catalogs can
+assign an ID to an active legacy layout when every retained layout has a known
+ID.
+
+For REST writes and upgrades, use a catalog that returns the table UUID. If a
+legacy table has no UUID, have the catalog assign and save one before a REST
+commit. For an evolved v1 table with inline manifests, the catalog must return
+the current spec ID and the partition specs used by retained snapshots.
+Reload the table through REST before writing or upgrading.
 The metadata parser keeps signed 64-bit values exact in plain and
 gzip-compressed JSON.
 
@@ -119,9 +120,9 @@ See [spatial filters](api.md#filter-spatial-data) for supported CRS and
 edge-interpolation combinations.
 
 With automatic format selection, writes use Avro for lists with `unknown`
-elements, maps with `unknown` values, and structs whose fields are all
-`unknown`. You can configure a specific format on the table or pass one with
-the write.
+elements, maps with `unknown` values, and structs where every field is
+`unknown`. Set a format on the table or pass one to the write to choose a
+different format.
 
 Use Avro for maps with `unknown` values when exchanging tables with Java 1.12.0.
 For tables exchanged with Java 1.12.0, use scalar defaults. Leave defaults
@@ -146,12 +147,13 @@ defaults.
 For browsers and Cloudflare Workers, connect to REST and use remote storage.
 [Web configuration][web setup]
 
-REST scans honor your catalog's read rules with either planning mode. When the
-catalog permits manifest reads, scans recover missing first row IDs and data
-sequence numbers from the selected snapshot or append range. For server-only
-lineage scans, choose a catalog that supplies `first-row-id` and
-`data-sequence-number` for v3 files that inherit lineage. Catalogs can send
-`data-sequence-number` on the data file or on its scan task. Snapshots from
+REST scans follow the catalog's read rules with either planning mode. If the
+catalog allows manifest reads, scans can recover missing first row IDs and
+data sequence numbers from the selected snapshot or append range.
+
+For server-only lineage scans, the catalog must supply `first-row-id` and
+`data-sequence-number` for v3 files that inherit lineage. It can return
+`data-sequence-number` on the data file or its scan task. Snapshots from
 before a v3 upgrade return null lineage.
 [Draft v4 scan planning](#scan-planning)
 
@@ -167,9 +169,9 @@ selected catalog operations. Iceberg Verification fixtures check
 snapshots, types, and transforms.
 [Verification commands]
 
-For multi-argument transforms, use consumers that support Iceberg's
-`source-ids` metadata. Supply a deterministic `transformResolver` for
-TypeScript writes. [Iceberg partition specs][partitions]
+For multi-argument transforms, use consumers that support the Iceberg
+`source-ids` metadata. TypeScript writes need a deterministic
+`transformResolver`. [Iceberg partition specs][partitions]
 
 See [Java interoperability](#java-interoperability) for the v4 layouts.
 
@@ -211,10 +213,10 @@ Relative URIs resolve against the current table location.
 
 ### Column files
 
-Use `updateWhere(where, patch, { columnFiles: true })` to write updated values
-to a column file while keeping the base data file and its row IDs. The default
-format is Parquet. Pass `format: 'avro'` or `format: 'orc'` to choose another
-format.
+Use `updateWhere(where, patch, { columnFiles: true })` to write changed values
+to a column file. The base data file and its row IDs stay in place. The
+default format is Parquet. Pass `format: 'avro'` or `format: 'orc'` to choose
+another format.
 
 Scans match column-file values to the base file by row position and Iceberg
 field ID, then apply deletes and filters. Keep nested value shapes aligned
@@ -224,8 +226,8 @@ match existing keys. To change a map key, replace the whole map.
 ### Constraints and defaults
 
 Use `constraints` at creation or `updateConstraints()` to define CHECK, UNIQUE,
-and PRIMARY KEY rules. Expressions and keys use stable field IDs. An enforced
-constraint is checked against staged data before publication. Use
+and PRIMARY KEY rules. Expressions and keys use stable field IDs. The writer
+checks enforced constraints against staged data before publishing. Use
 `validateConstraints({ names, branch })` to record results for existing rows
 and keep their data files intact.
 
@@ -240,11 +242,11 @@ assertion through `metadataLocationGuard`. When editing constraints, use
 
 ### Scan planning
 
-Native root snapshots can use client planning over manifests. Server planning
-is selected automatically when the catalog advertises
-`scan-planning-v4-column-files`. When server planning is requested explicitly
-or required by the catalog, each v4 data file's plan must include its
-`column-files` list. An empty list represents a file with no column updates.
+Native root snapshots can use client planning over manifests. The client uses
+server planning automatically when the catalog advertises
+`scan-planning-v4-column-files`. If you request server planning, or the
+catalog requires it, each v4 data file's plan must include a `column-files`
+list. An empty list means the file has no column updates.
 
 When a scan needs a subset of column statistics, the native v4 planner
 projects those fields from manifest Parquet columns. It also skips leaf
@@ -269,18 +271,18 @@ filesystem scheme and authority.
   plaintext Parquet manifests, and Puffin deletion vectors.
 - **[Iceberg Java revision `cfc80db`][Native v4 Java]** exchanges native root
   and leaf manifests, Parquet rows, and colocated deletion vectors in both
-  directions. For an upgrade with inherited data manifests only, commit a
-  native v4 snapshot and then run
-  `rewriteManifests({ refreshStatistics: true })` to make the new head
-  readable in this Java revision. For local and SQL tables with inherited
-  deletes, use `finalizeV4Upgrade()`; with REST, use
-  `catalog.finalizeV4Upgrade(id)` and configure a metadata location guard.
-  This publishes a native v4 head while preserving the original data files
-  and historical snapshots. TypeScript
-  applies inherited delete manifests in upgraded tables, including after a
-  statistics rewrite. Use the pinned
-  Java revision for the workflows covered by the fixture. Use TypeScript for
-  inherited deletes, `file` schemas, and column-file scans.
+  directions.
+  - If an upgrade has only inherited data manifests, commit a native v4
+    snapshot. Then run `rewriteManifests({ refreshStatistics: true })` so this
+    Java revision can read the new head.
+  - For local and SQL tables with inherited deletes, use
+    `finalizeV4Upgrade()`. For REST, use
+    `catalog.finalizeV4Upgrade(id)` and configure a metadata location guard.
+    This publishes a native v4 head and keeps the original files and history.
+  - TypeScript applies inherited delete manifests after an upgrade, including
+    after a statistics rewrite. Use the pinned Java revision for workflows
+    covered by the fixture. Use TypeScript for inherited deletes, `file`
+    schemas, and column-file scans.
 
 Run the native v4 fixture from a checkout. [Verification commands]
 
@@ -288,11 +290,11 @@ Run the native v4 fixture from a checkout. [Verification commands]
 
 You can read Java 1.12 preview snapshots that use plaintext Parquet manifests.
 To write the preview layout, set `write.v4.manifest-layout=java-1.12-preview`
-on a new v4 table or a table whose snapshots are all earlier versions or
-preview snapshots. The layout uses an Avro manifest list for plaintext Parquet
-manifests. Use a schema that leaves out the `file` type and write-default
-expressions.
-Keep the preview setting while the table retains preview snapshots.
+on a new v4 table. You can also set it on a table whose snapshots are all
+earlier versions or preview snapshots. The layout uses an Avro manifest list
+and plaintext Parquet manifests. Use a schema without the `file` type or
+write-default expressions. Keep this setting while the table has preview
+snapshots.
 The Java preview round trip runs as part of `npm run test:java`.
 
 [Pinned v4 draft]:

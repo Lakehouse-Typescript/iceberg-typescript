@@ -1,9 +1,8 @@
 # Platform scenarios
 
-These tests check whether this library and other engines can read each
-other's Iceberg tables. In a local copy of the repository, find the tests
-in `interop/platforms/`. Before you run a group of tests, set the environment
-variables listed for that group.
+These tests check that this library and other engines can read each other's
+Iceberg tables. The tests are in `interop/platforms/`. Before you run a group,
+set the environment variables listed for it.
 
 ```sh
 npm run test:platforms
@@ -29,9 +28,9 @@ On this page
 Set `ICEBERG_DUCKDB_BIN` to a DuckDB 1.4+ CLI. The first run installs the
 `iceberg` extension, so it needs network access.
 
-- **K1**. Long, string, decimal, double, date, timestamptz, boolean and binary
-  values written here read back exactly in DuckDB, including a long above
-  2^53 and a negative date.
+- **K1**. DuckDB reads back long, string, decimal, double, date, timestamptz,
+  boolean, and binary values exactly. This includes a long above 2^53 and a
+  negative date.
 - **K2**. DuckDB applies v2 position delete files written by
   `deletePositions()`.
 - **K3**. Each metadata version file pins its own snapshot when DuckDB opens
@@ -162,15 +161,14 @@ Scenarios:
 
 ## Emulated cloud scenarios
 
-`emulated.test.mjs` runs A1–A5, D1–D5 and G1–G5 without cloud accounts. An
-Iceberg Java 1.12 REST catalog stands in for Glue, Unity Catalog and
-BigLake. Iceberg Java makes the inserts, merge-on-read deletes, updates,
-schema changes and reads that Athena, Databricks SQL and BigQuery would make.
-A4 checks that a Glue-style federated warehouse negotiates its own catalog
-prefix.
+`emulated.test.mjs` runs A1–A5, D1–D5, and G1–G5 without cloud accounts. It
+uses an Iceberg Java 1.12 REST catalog in place of Glue, Unity Catalog, and
+BigLake. Iceberg Java performs the inserts, merge-on-read deletes, updates,
+schema changes, and reads used by Athena, Databricks SQL, and BigQuery. A4
+checks that a Glue-style federated warehouse chooses its own catalog prefix.
 
-Storage is the local file system, so this does not cover S3 or GCS
-protocols, IAM, Lake Formation or credential vending.
+These checks use the local file system. Run the cloud scenarios above to
+check S3 and GCS protocols, IAM, Lake Formation, and credential vending.
 
 ## Emulated Azure scenarios
 
@@ -195,10 +193,9 @@ cd interop && mvn -q dependency:build-classpath \
 
 ## Notes
 
-- The DuckDB, ClickHouse and emulated scenarios pass with DuckDB 2.0.1,
-  ClickHouse 26.9.40.9, Iceberg Java 1.12.0 and Azurite 3.38.0. The real
-  cloud scenarios have not been run. Engine SQL dialects and cloud
-  permissions vary, so expect to adjust a query or a grant on the first run.
+- The DuckDB, ClickHouse, and emulated scenarios use DuckDB 2.0.1,
+  ClickHouse 26.9.40.9, Iceberg Java 1.12.0, and Azurite 3.38.0. Adjust SQL
+  queries and cloud permissions to match your engine and account.
 - DuckDB 2 switches to a JSON agent mode when `AI_AGENT` or `CLAUDECODE` is
   set. The helper clears both for the DuckDB process.
 - Secrets go to the DuckDB and ClickHouse CLIs on stdin, not as arguments,

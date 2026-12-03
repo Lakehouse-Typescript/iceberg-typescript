@@ -1,11 +1,11 @@
 # Connect to an Iceberg REST catalog
 
-Use `iceberg-typescript/rest` to connect to a REST catalog from a Node.js app.
-For the first-party SQLite and PostgreSQL catalogs, see the
-[catalog guide](configuration.md#sqlite-and-postgresql-catalogs).
-To expose one of those catalogs through HTTP, see the
-[REST server guide](rest-server.md). A catalog stores table names and points
-to their data files, which can be in Amazon S3 or another S3-compatible service.
+Use `iceberg-typescript/rest` to connect to a REST catalog from Node.js.
+For SQLite or PostgreSQL, see the
+[catalog guide](configuration.md#sqlite-and-postgresql-catalogs). To expose
+one of those catalogs over HTTP, see the [REST server guide](rest-server.md).
+A catalog stores table names and points to their data files. The files can be
+in Amazon S3 or another S3-compatible service.
 
 - Install `iceberg-typescript` and `@aws-sdk/client-s3` in your app. If the
   catalog signs storage requests for you, also install
@@ -47,10 +47,10 @@ deployment needs a region override.
 
 ## Polaris
 
-Use the endpoint ending in `/api/catalog` and the Polaris catalog name as the
-warehouse. The example uses a realm-scoped service principal and requests
-temporary S3 credentials. For Polaris's built-in token broker, set
-`ICEBERG_OAUTH_TOKEN_URL` to the catalog URL followed by `/v1/oauth/tokens`.
+Use the endpoint that ends in `/api/catalog`. Set the warehouse to the Polaris
+catalog name. This example uses a realm-scoped service principal and requests
+temporary S3 credentials. For Polaris's token broker, set
+`ICEBERG_OAUTH_TOKEN_URL` to the catalog URL plus `/v1/oauth/tokens`.
 
 ```js
 const polarisRealm = { 'Polaris-Realm': env.POLARIS_REALM };
@@ -75,10 +75,10 @@ required token headers. [Polaris REST setup]
 
 ## Project Nessie
 
-Set `ICEBERG_CATALOG_URL` to the endpoint ending in `/iceberg`. To choose a
+Set `ICEBERG_CATALOG_URL` to the endpoint that ends in `/iceberg`. To choose a
 branch and warehouse, add a suffix such as `/experiments%2Fweek-1|sales`.
 Encode the reference name as one URL segment. Use a tag to read a fixed
-version or a branch when you want to write.
+version. Use a branch to write.
 
 ```js
 const catalog = await RestCatalog.connect(env.ICEBERG_CATALOG_URL, {
@@ -94,9 +94,9 @@ credentials. [Nessie REST setup]
 
 ## Gravitino
 
-Use the Gravitino Iceberg REST service URL ending in `/iceberg` and set
+Set the Gravitino Iceberg REST service URL that ends in `/iceberg`. Set
 `ICEBERG_WAREHOUSE` to the Gravitino Iceberg catalog name. The client uses the
-prefix returned by the service during connection.
+prefix returned when it connects.
 
 ```js
 const catalog = await RestCatalog.connect(env.ICEBERG_CATALOG_URL, {
@@ -115,7 +115,7 @@ a trusted local development catalog that shares your filesystem, use
 
 ## Lakekeeper
 
-Use the endpoint ending in `/catalog` and a warehouse name. For a warehouse
+Use the endpoint that ends in `/catalog` and a warehouse name. For a warehouse
 in another project, set `ICEBERG_WAREHOUSE` to `<project-id>/<warehouse>`.
 Use the token endpoint and machine client from your Lakekeeper identity
 provider.
@@ -143,10 +143,9 @@ disabled, omit the `oauth2` option. [Lakekeeper connection setup]
 
 A namespace groups tables in a catalog, like a folder. In
 `analytics.events`, `analytics` is the namespace and `events` is the table.
-Add this to your script and run `node catalog.mjs events analytics` to read
-that table. For a nested namespace, pass each part as a separate argument. The
-client chooses whether it or the catalog plans the table read, based on what
-the catalog supports.
+Add this code to your script. Run `node catalog.mjs events analytics` to read
+the table. For a nested namespace, pass each part as a separate argument.
+The client chooses who plans the read based on the catalog's features.
 
 ```js
 const [name, ...namespace] = process.argv.slice(2);
@@ -167,9 +166,9 @@ for await (const row of catalog.scan(id, { limit: 5 })) {
 }
 ```
 
-To write to a test table with a `long` column named `id`, call
+To write to a test table, give it a `long` column named `id`. Call
 `await catalog.append(id, [{ id: 1n }])` as a user or role with write access.
-Run the script again to see the saved row. See the [Table API guide].
+Run the script again to read the row. See the [Table API guide].
 
 ## Build a REST catalog server
 

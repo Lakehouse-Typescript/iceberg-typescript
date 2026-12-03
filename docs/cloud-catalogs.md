@@ -1,6 +1,6 @@
 # Connect to a managed Iceberg catalog
 
-Use Node.js to read a table that already exists in your cloud catalog.
+Use Node.js to read an existing table in a cloud catalog.
 
 1. Run `npm install iceberg-typescript` in your app.
 2. Save the connection example for your catalog as `cloud.mjs`.
@@ -15,11 +15,11 @@ On this page
 
 ## AWS Glue
 
-Use your AWS SDK credentials, such as a signed-in AWS profile or the role
-attached to your application. Set `ICEBERG_AWS_REGION` to the Glue catalog's
-region and `ICEBERG_WAREHOUSE` to its catalog ID. Give your principal access
-to the tables through Glue and Lake Formation. The example asks the catalog
-for temporary S3 credentials to read table files.
+Use your AWS SDK credentials. For example, use a signed-in AWS profile or the
+role attached to your application. Set `ICEBERG_AWS_REGION` to the Glue
+catalog's region and `ICEBERG_WAREHOUSE` to its catalog ID. Give your
+principal access to the tables through Glue and Lake Formation. This example
+asks the catalog for temporary S3 credentials to read table files.
 
 ```sh
 npm install @aws-sdk/client-s3 @aws-sdk/credential-provider-node \
@@ -48,7 +48,7 @@ or an S3 Tables namespace as the namespace argument to the scan script.
 
 Use a Lakehouse runtime catalog. By default, the example asks the catalog for
 temporary storage credentials. Set `ICEBERG_BIGLAKE_ACCESS` to `end-user` if
-the catalog uses your application's credentials to read Cloud Storage.
+the catalog uses your app's credentials to read Cloud Storage.
 Set `ICEBERG_WAREHOUSE` to
 `bl://projects/PROJECT/catalogs/CATALOG` for a multi-bucket catalog, or
 `gs://BUCKET` for a single-bucket catalog. Set `ICEBERG_BILLING_PROJECT`
@@ -136,8 +136,9 @@ compatible Delta tables for reads when Iceberg metadata conversion is enabled.
 
 ## List and scan
 
-Add this to the connection block, then run `node cloud.mjs events analytics`
-to inspect the namespace and read up to five rows from `analytics.events`.
+Add this code to the connection block. Run
+`node cloud.mjs events analytics` to list tables in the namespace and read up
+to five rows from `analytics.events`.
 
 ```js
 const [name, ...namespace] = process.argv.slice(2);
@@ -155,9 +156,9 @@ for await (const row of catalog.scan(id, { limit: 5 })) {
 }
 ```
 
-To try a write, use a disposable Iceberg v2 table with a `long` column named
-`id`. With write access, run `await catalog.append(id, [{ id: 1n }])`
-and run the scan again from a new connection.
+To try a write, use a temporary Iceberg v2 table with a `long` column named
+`id`. With write access, run `await catalog.append(id, [{ id: 1n }])`.
+Open a new connection and run the scan again to read the row.
 
 Release checks run these guides against local protocol fixtures. Enable the
 managed catalog checks to verify them against your cloud sandboxes.

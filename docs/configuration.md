@@ -1,8 +1,8 @@
 # Configuration
 
-Iceberg table data and metadata live in a warehouse (a storage location for
-table files). On your machine, you can open a table's directory directly. Use
-a catalog to find tables by name or share them with other apps and tools.
+Iceberg data and metadata live in a warehouse. A warehouse is the storage
+location for table files. On your machine, you can open a table directory
+directly. Use a catalog to find tables by name or share them with other apps.
 
 When bundling a Node.js app, keep `iceberg-typescript` as an installed runtime
 dependency. For esbuild, use `external: ['iceberg-typescript']`.
@@ -46,9 +46,10 @@ const catalog = await SQLiteCatalog.open('catalog.db', {
 
 Call `catalog.close()` when you're done with the SQLite catalog.
 
-File-backed catalogs use WAL journal mode. The default `busyTimeoutMs` is `0`,
-so a competing writer returns promptly; set a positive timeout when an
-application should wait for another writer before reporting a conflict.
+File-backed catalogs use write-ahead log (WAL) mode. The default
+`busyTimeoutMs` is `0`, so a competing writer returns right away. Set a
+positive timeout if your app should wait for another writer before reporting
+a conflict.
 
 ### PostgreSQL
 
@@ -105,30 +106,37 @@ second argument to remove its reachable files as well. For a table you're
 keeping, you can reclaim space by cleaning up snapshots.
 [Snapshot cleanup guide]
 
-For automatic metadata history cleanup, set the table property
-`write.metadata.delete-after-commit.enabled` to `true`. A PostgreSQL catalog
-with a `fileIO` that supports listing and conditional deletion queues remote
-cleanup by default, then drains it after publication outside the table lock.
-Set `remoteMetadataCleanup: 'managed'` to defer PostgreSQL queue draining to a
-maintenance job. SQLite enables the queue with the same option. The cleanup
-claim protocol coordinates catalog writers that use the TypeScript catalog
-methods; for JDBC-shared deployments, use a client-compatible maintenance
-schedule. With `initialize: false`, provision `iceberg_metadata_cleanup`
-before opening a PostgreSQL catalog whose `fileIO` supports remote cleanup.
+To clean up old metadata after a commit, set
+`write.metadata.delete-after-commit.enabled` to `true`.
+
+A PostgreSQL catalog queues remote cleanup when its `fileIO` supports listing
+and conditional deletion. By default, it drains the queue after publication,
+outside the table lock. Set `remoteMetadataCleanup: 'managed'` to let a
+maintenance job drain the queue. SQLite uses the same option to enable its
+queue.
+
+The cleanup claim protocol coordinates writers that use the TypeScript
+catalog methods. If Java JDBC clients also write to the catalog, use a
+maintenance schedule that works with those clients. With `initialize: false`,
+create `iceberg_metadata_cleanup` before opening a PostgreSQL catalog whose
+`fileIO` supports remote cleanup.
 
 Call `catalog.runMetadataCleanup({ limit: 100 })` from a maintenance job.
-Each invocation works on its catalog name's queue and uses the catalog's
-`fileIO` to check metadata references across the database or schema. Give
-that adapter access to those metadata files and to object listings and
-conditional deletion. The result reports deleted, skipped, or deferred
-objects and any failures. Run the command again to pick up files that become
-eligible and resume interrupted work. Retired paths stay reserved for
-cleanup so each pointer can continue to refer to an immutable file.
+Each call handles the queue for that catalog name. It uses the catalog's
+`fileIO` to check metadata references across the database or schema. Give the
+adapter access to those metadata files, object listings, and conditional
+deletion.
+
+The result lists deleted, skipped, and deferred objects, plus any failures.
+Run the command again to process newly eligible files or resume interrupted
+work. Retired paths stay reserved during cleanup. This lets each catalog
+pointer keep referring to an immutable file.
 
 ## REST catalog
 
-Connect with `RestCatalog.connect(endpoint, options)`. Bearer authentication
-uses HTTPS for remote endpoints and supports HTTP for loopback development.
+Connect with `RestCatalog.connect(endpoint, options)`. Use HTTPS for bearer
+authentication with a remote endpoint. HTTP is supported for local loopback
+development.
 Pass `warehouse` if your server expects a warehouse identifier. Pass `token`
 for bearer authentication, or set `oauth2` with `tokenUrl`, `clientId`, and
 `clientSecret` for a managed session. You can also use OAuth2 token exchange.
@@ -207,10 +215,10 @@ For a trusted REST catalog that shares the application's filesystem, set
 `fileIO` callback can supply its own storage policy.
 
 `timeoutMs` limits the wait for response headers and the idle time between
-chunks of a GCS or Azure object download or a successful REST GET. REST
-mutations use `timeoutMs` as a total request deadline. S3 uses `timeoutMs` for
-both connection and socket inactivity, with a 30-second default. Set
-`s3.timeoutMs` to give REST storage requests their own timeout.
+chunks when downloading a GCS or Azure object. It also limits a successful
+REST GET. For REST mutations, it sets the total request deadline. For S3, it
+limits connection and socket inactivity. The S3 default is 30 seconds. Set
+`s3.timeoutMs` to use a separate timeout for REST storage requests.
 
 In browsers and Cloudflare Workers, pass a `fileIO` callback to REST to select
 the storage adapter. Use `createHttpFileIO()` with authorized HTTP URLs or

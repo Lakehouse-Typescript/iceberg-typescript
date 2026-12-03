@@ -1,10 +1,10 @@
 # API
 
-Follow the [quickstart] to create your first table. The searchable [API
-reference] lists each function's inputs, outputs, and types.
+Follow the [quickstart] to create your first table. The searchable
+[API reference] lists each function, its inputs, its outputs, and its types.
 
 Use the same `iceberg-typescript` package in Node.js, browsers, and Workers.
-Your build tool selects the browser version automatically.
+Your build tool selects the browser version for you.
 
 On this page
 
@@ -60,11 +60,11 @@ On this page
   handles use the catalog's permissions, storage credentials, and planning.
   You can also read directly with `RestCatalog.scan(id, options)`.
 
-A table handle keeps the metadata version it opened. Local and SQL writes
+A table handle stays on the metadata version it opened. Local and SQL writes
 return an updated handle. Call `refresh()` on a catalog or local handle to
 open the latest version. In v1–v3, `updateLocation()` sends future writes to
-the new location and keeps existing file paths intact. Reopen a local table
-by its original directory, or a catalog table by its identifier.
+the new location. Existing file paths stay the same. Reopen a local table
+with its original directory, or a catalog table with its identifier.
 [Draft v4 location handling](feature-status.md#table-location)
 
 `table.metadata` and `table.schema` are cached, deeply read-only values. Clone
@@ -78,14 +78,15 @@ verify the identity of a table you load or reopen.
 
 ### Define and create a table
 
-Use `defineSchema()` for a new table. It assigns field IDs in declaration
-order and skips IDs you provide yourself anywhere in the schema. Pass `{ id }`
-to a field constructor to set an ID manually. Nested structs use a `fields`
-array. Lists use `element`, `elementId`, and `elementRequired`. Maps use
-`key`, `value`, `keyId`, `valueId`, and `valueRequired`. List elements and map
-values are optional by default. For identifier fields, pass column names in
-`{ identifierFields }`. When changing an existing schema, use the schema
-editor to keep each column's field ID.
+Use `defineSchema()` to create a table. It assigns field IDs in declaration
+order and skips IDs already set in the schema. Pass `{ id }` to a field
+constructor to set an ID yourself.
+
+For nested fields, structs use a `fields` array. Lists use `element`,
+`elementId`, and `elementRequired`. Maps use `key`, `value`, `keyId`,
+`valueId`, and `valueRequired`. List elements and map values are optional by
+default. Pass column names in `{ identifierFields }` to set identifier fields.
+When you change a schema, use the schema editor to keep each column's field ID.
 
 ```js
 import {
@@ -112,18 +113,19 @@ directly. Use `updatePartitionSpec()` to change partitioning for future writes.
 
 ### List catalog resources
 
-SQLite, PostgreSQL, and REST expose `listNamespaces()`, `listTables()`,
-`listViews()`, and `listFunctions()` array methods, plus matching
-`iterateNamespaces()`, `iterateTables()`, `iterateViews()`, and
-`iterateFunctions()` async iterators. All accept `{ limit, pageSize, signal }`.
-`limit` is a nonnegative safe integer that caps the total number of items
-returned; `pageSize` is an integer from 1 to 10,000 that controls the number of
-items fetched in one request or database page. A zero limit returns an empty
-listing immediately. REST uses the catalog's configured page size when present,
-and SQL iterators use 100 items per database page by default. SQL array methods
-use one query by default and use pages when `limit` or `pageSize` is set. The
-iterator methods fetch pages as needed, so they can stop at the requested limit
-or when the consumer stops iterating.
+SQLite, PostgreSQL, and REST have array methods named `listNamespaces()`,
+`listTables()`, `listViews()`, and `listFunctions()`. They also have matching
+async iterators named `iterateNamespaces()`, `iterateTables()`,
+`iterateViews()`, and `iterateFunctions()`. All methods accept
+`{ limit, pageSize, signal }`.
+
+`limit` is a nonnegative safe integer. It sets the maximum number of returned
+items. `pageSize` is an integer from 1 to 10,000. It sets the number of items
+fetched in each request or database page. A limit of zero returns an empty
+list. REST uses the catalog's page size when configured. SQL iterators fetch
+100 items per page by default. SQL array methods use one query by default.
+They use pages when you set `limit` or `pageSize`. Iterators fetch pages as
+needed and stop at the limit or when you stop iterating.
 
 ```ts
 const namespace = ['analytics'];
@@ -182,17 +184,16 @@ iterated directly for rows or called with `rows()`, `rowBatches()`, or
 `columns()` to select an output explicitly. On an `IcebergTable`, `planFiles()`
 and `planTasks()` plan the configured scan.
 
-`limit(n)` caps visible rows after filters and deletes. Server-planned REST
-scans request more task pages as needed to produce those rows. Use
-`minRowsRequested(n)` to give a REST planner an advisory row target for its
-initial task response; the scan's output count is unchanged by this hint.
+`limit(n)` sets the maximum number of visible rows after filters and deletes.
+Server-planned REST scans request more task pages as needed. Use
+`minRowsRequested(n)` to suggest a row target for the REST planner's first
+task response. This hint does not change the number of rows returned.
 
-For TypeScript, `SchemaRow<typeof schema>` derives the row shape from a schema
-created with `defineSchema()`. Pass that type to `scan()` to type both the
-custom `filter` callback and the rows returned by the scan. `select()` narrows
-the output to the chosen fields; nested struct paths, list elements, and map
-values keep their selected types. The filter callback continues to receive the
-complete source row.
+In TypeScript, `SchemaRow<typeof schema>` derives a row type from a schema
+created with `defineSchema()`. Pass this type to `scan()` to type the rows and
+the custom `filter` callback. `select()` narrows the output to the chosen
+fields. Nested struct paths, list elements, and map values keep their types.
+The filter callback still receives the full source row.
 
 ```ts
 import type { SchemaRow } from 'iceberg-typescript';
@@ -239,12 +240,11 @@ all matching values were null.
   same time, including the active task. For remote storage with range-read
   support, the default is 8 for unbounded scans and limits that can use file
   row counts. Local scans, filtered limits, and REST scans with vended
-  credentials default to 1. For unfiltered native-column scans on local
-  storage, automatic settings can read ahead by up to 8 small Parquet files. An
-  unbounded remote scan can queue up to 32 small plaintext Parquet files. Each
-  remote file can be up to 16 KiB and is decoded when its turn arrives.
-  Automatic remote read-ahead uses an 8 MiB buffer budget. Configure it
-  through `readLimits`.
+  credentials default to 1. On local storage, unfiltered native-column scans
+  can read ahead by up to 8 small Parquet files. An unbounded remote scan can
+  queue up to 32 small plaintext Parquet files. Each file can be up to 16 KiB.
+  The scan decodes each file when it is needed. Automatic remote read-ahead
+  uses an 8 MiB buffer budget. Set this budget in `readLimits`.
 - **`rowGroupConcurrency`**. Maximum Parquet row groups reading ahead per task.
   Defaults to 1.
 - **`signal`**. Cancels the scan. Closing the iterator also cancels pending
@@ -390,19 +390,20 @@ these filters. Avro plans can create empty projected metric Maps on first
 access.
 
 `planTasks()` groups files and Parquet ranges by estimated read cost. Use
-`iterateTaskGroups()` to process each group as soon as it is ready. Manifests
-may be read during this loop, so handle errors around the whole loop. Pass a
-group as the second argument to `scan()` or `scanColumns()`.
-If several workers scan the groups, give each worker the same metadata version,
-snapshot, and filters. The tasks carry this context so a scan can detect a
-mismatch. Use `splitScanTasks()` to split groups into individual ranges. Row
-positions and lineage always refer to the original file.
+`iterateTaskGroups()` to process each group as soon as it is ready. The loop
+may read manifests, so handle errors around the whole loop. Pass a group as the
+second argument to `scan()` or `scanColumns()`.
 
-REST scans choose between server and client planning based on advertised
-capabilities and the selected snapshot. Set `planning: 'server'` or
-`planning: 'client'` to select one explicitly. Use `catalog.scan()` or an
-equivalent catalog batch method for tables with read restrictions. The catalog's
-row filters and masks apply before caller callbacks see the result. See
+When several workers scan groups, give them the same metadata version,
+snapshot, and filters. Each task carries this information so a scan can detect
+a mismatch. Use `splitScanTasks()` to split groups into individual ranges.
+Row positions and lineage always refer to the original file.
+
+REST scans choose server or client planning based on catalog features and the
+selected snapshot. Set `planning: 'server'` or `planning: 'client'` to choose
+one explicitly. For tables with read restrictions, use `catalog.scan()` or a
+catalog batch method. The catalog applies row filters and masks before caller
+callbacks see the result. See
 [REST configuration](configuration.md#rest-catalog) and
 [draft v4 scan planning].
 
@@ -453,6 +454,10 @@ with `appendFiles()`, import `DataFileDescriptor` from `iceberg-typescript`.
   changes to prewritten files or equivalent replacements in one snapshot.
 - **`removeFiles(paths, options)`**. Remove live data files from a branch's
   snapshot.
+
+Pass `snapshotSummary` on a snapshot-producing write to add custom string
+properties to the new snapshot. These properties are combined with the
+generated operation summary.
 
 ### Import existing data files
 
@@ -562,21 +567,22 @@ the change is visible before retrying.
 
 ### Retry a write
 
-`retries` counts additional commit attempts. Where the operation accepts it,
-`retries: 0` disables commit retries. An explicit count takes precedence over
-`commit.retry.num-retries`. Append, predicate deletes, direct file overwrites,
-merges, and deletes default to ten retries with randomized waits capped at one
-second.
-They retry a conflict only when the changed files do not overlap the
-prepared operation. Predicate deletes can rebase a prepared change when it is
-still valid. With `conflict: 'delete-latest'`, they can evaluate the predicate
-against a newer snapshot. `updateWhere()` defaults to one attempt and can
-prepare the update again when retries are configured.
+`retries` sets the number of extra commit attempts. If an operation accepts
+this option, `retries: 0` disables commit retries. An explicit count takes
+precedence over `commit.retry.num-retries`. Append, predicate deletes, direct
+file overwrites, merges, and deletes default to ten retries. The wait between
+tries is randomized and capped at one second.
 
-REST transport retries have their own budget. `rest.client.max-retries`
-defaults to five retries for eligible transient failures on reads and
-mutations protected by an idempotency key. An unknown commit outcome calls
-for checking the published table before attempting the operation again.
+These operations retry a conflict only when the changed files do not overlap
+the prepared operation. Predicate deletes can rebase a prepared change when it
+is still valid. With `conflict: 'delete-latest'`, they can evaluate the
+predicate against a newer snapshot. `updateWhere()` tries once by default. It
+can prepare the update again when retries are enabled.
+
+REST transport retries have a separate limit.
+`rest.client.max-retries` defaults to five retries for eligible temporary
+failures. It applies to reads and to mutations protected by an idempotency key.
+If a commit's outcome is unknown, check the table before retrying.
 [Handle errors](#handle-errors)
 
 ## Table maintenance
@@ -743,13 +749,13 @@ A zero limit skips file reads.
 
 ## Handle errors
 
-In a `catch` block, call `getIcebergErrorCode(error)` to choose your next
-step. Import it alongside `IcebergError` and `IcebergErrorCode` from the
-root package or `iceberg-typescript/web`.
-Library errors store the category in `.icebergCode`. For more detail, look
-at `.cause`, the HTTP status, the provider's `.code`, or pending cleanup
-paths. Use a default case to handle callbacks, cancellation, and runtime
-errors.
+In a `catch` block, call `getIcebergErrorCode(error)` to choose what to do
+next. Import it with `IcebergError` and `IcebergErrorCode` from the root
+package or `iceberg-typescript/web`.
+
+Library errors store the category in `.icebergCode`. For more detail, check
+`.cause`, the HTTP status, the provider's `.code`, or pending cleanup paths.
+Use a default case for callback, cancellation, and runtime errors.
 
 - `COMMIT_CONFLICT`. Refresh and revalidate the operation before retrying.
 - `COMMIT_BASE_REPLACED`. Reopen the object and rebuild the operation

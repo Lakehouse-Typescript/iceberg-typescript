@@ -46,8 +46,8 @@ console.log(metadataLocation.startsWith('file:')
 
 Use `clickhouse local --multiquery` to run the SQL on your machine.
 Start it from a directory that contains your local Iceberg warehouse.
-The examples cast the ID to text so the exact 64-bit value remains visible
-in JSON or in another client that represents numbers as doubles.
+The examples cast IDs to text. This keeps each 64-bit value exact in JSON and
+in clients that represent numbers as doubles.
 
 ### Read a TypeScript table in ClickHouse
 
@@ -244,9 +244,9 @@ INSERT INTO lake.analytics.engine_events VALUES (2);
 ## Tested workflows
 
 The [engine interoperability suite](development.md#sql-engine-interoperability)
-executes these examples with ClickHouse 26.9.40.9 and DuckDB 2.0.1 against
-the installed npm tarball. Iceberg v2 is the common format for the examples.
-DuckDB also passes a separate direct-read check for v3 Puffin deletion vectors.
+runs these examples with ClickHouse 26.9.40.9 and DuckDB 2.0.1. It installs
+the npm package before running them. The examples use Iceberg v2.
+DuckDB also has a separate direct-read check for v3 Puffin deletion vectors.
 
 [ClickHouse Iceberg documentation] · [DuckDB Iceberg documentation]
 

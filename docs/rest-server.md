@@ -1,9 +1,8 @@
 # Build an Iceberg REST catalog server
 
 Use `iceberg-typescript/server` to let other apps connect to your catalog
-through HTTP. This guide shows how to check access, manage roles, customize
-table responses, sign storage requests, retry changes safely, and plan table
-reads.
+over HTTP. This guide explains access checks, roles, table responses, signed
+storage requests, safe retries, and scan planning.
 
 On this page
 
@@ -82,12 +81,12 @@ const configuredHandler = createIcebergRestHandler(catalog, {
 });
 ```
 
-The local example opens the catalog to its callers. For a shared catalog,
-provide an `authorize` callback and a `resolvePrincipal` callback. The resolver
-validates the caller and returns a stable principal ID before the server reads
-the request body. The resolved principal is included in each authorization
-context. RBAC and Cedar authorizers carry their configured resolver into the
-handler automatically. `allowUnauthenticated` defaults to `false`.
+The local example lets callers use the catalog. For a shared catalog, provide
+an `authorize` callback and a `resolvePrincipal` callback. The resolver checks
+the caller and returns a stable principal ID before the server reads the
+request body. The server adds this ID to each authorization context. RBAC and
+Cedar authorizers pass their configured resolver to the handler. The default
+for `allowUnauthenticated` is `false`.
 
 Pass `configuredHandler` to the same server adapter in place of the local
 `handler`.
@@ -95,10 +94,10 @@ Pass `configuredHandler` to the same server adapter in place of the local
 ## Authorize catalog requests
 
 Use `createIcebergRestRBACAuthorizer` with a PostgreSQL or SQLite grant store
-to check access with role-based access control (RBAC). A grant is a rule that
-lets a user or role perform an action on a catalog, namespace, or table. Get
-the user's identity from your sign-in provider. The store saves grants and
-roles. Your sign-in provider handles login credentials.
+to check access with role-based access control (RBAC). A grant lets a user or
+role perform an action on a catalog, namespace, or table. Get user identities
+from your sign-in provider. The store saves grants and roles. Your provider
+handles login credentials.
 
 Warehouse deployments can enable recoverable deletes with
 `softDelete: { retentionMs }`. The
@@ -130,14 +129,13 @@ group of tables, like a folder. Grants on a namespace also apply to its child
 groups and tables. An action such as `table.*` covers matching table actions.
 To use SQLite, open `SQLiteRestAuthorizationStore` with your database.
 
-Table data access has its own actions. Grant `table.data.read` for scan plans,
+Table data access has separate actions. Grant `table.data.read` for scan plans,
 read-only storage credentials, and signed `GET` or `HEAD` requests. Grant
-`table.data.write` for file-bearing commits and writes; it also permits reads.
-Metadata-only commits continue to use `table.commit`. Scan routes still require
-their matching `table.scan` action, and remote signing also requires
-`table.sign`. Requests that ask for vended credentials need a data grant.
-Credential vendors receive the maximum access allowed by these grants, and
-their `access` option can narrow it further.
+`table.data.write` for writes and commits that include files. It also allows
+reads. Metadata-only commits still use `table.commit`. Scan routes also need
+their matching `table.scan` action. Remote signing also needs `table.sign`.
+Requests for vended credentials need a data grant. Credential vendors get the
+maximum access allowed by the grants. Their `access` option can reduce it.
 
 ```ts
 await authorizationStore.grant({
@@ -156,13 +154,14 @@ With the RBAC authorizer, table and view grants follow a resource when it is
 renamed. Grants are removed when it is dropped, unregistered, or recoverably
 deleted. Apply grants again after restoring a recoverable deletion.
 
-Set `filterUnauthorizedListings: true` to apply item-level visibility to
-namespace, table, view, and function listings. A successful parent list check
-returns all of its children. When the parent list check is denied, the server
-checks each child with its corresponding `*.read` action and returns the
-visible children. The same `authorize` callback handles both checks. For
-paginated catalogs, follow `next-page-token` until it is `null`, including when
-a page contains no visible identifiers.
+Set `filterUnauthorizedListings: true` to filter namespace, table, view, and
+function listings by item access.
+
+If the parent list check succeeds, the server returns all children. If it is
+denied, the server checks each child with its matching `*.read` action and
+returns the visible children. The same `authorize` callback handles both
+checks. For paginated catalogs, follow `next-page-token` until it is `null`.
+Continue even when a page has no visible identifiers.
 
 ```ts
 const handler = createIcebergRestHandler(catalog, {
@@ -281,22 +280,23 @@ const authorize = await createIcebergRestCedarAuthorizer({
 const handler = createIcebergRestHandler(catalog, { authorize });
 ```
 
-The principal resolver supplies verified IDs and role IDs. Attribute resolvers
-can add verified identity claims, resource tags, or request details for policy
-conditions. Resources form a catalog, namespace, then table, view, or function
-hierarchy, so Cedar policies can use `resource in ...` to apply a rule to a
-parent and its descendants. The default schema exposes `kind`, `catalogId`,
-`namespace`, `name`, and an `attributes` record on each resource; the current
-request's action, method, and path are available as context. Pass `schema` to
-provide an application-specific Cedar schema. Audit decisions can be recorded
-with the same audit stores described below.
+The principal resolver supplies verified identity and role IDs. Attribute
+resolvers can add verified identity claims, resource tags, or request details
+for policy conditions.
+
+Resources have a hierarchy: catalog, namespace, then table, view, or
+function. Cedar policies can use `resource in ...` to apply a rule to a parent
+and its descendants. The default schema gives each resource `kind`,
+`catalogId`, `namespace`, `name`, and an `attributes` record. The request's
+action, method, and path are available as context. Pass `schema` to use your
+own Cedar schema. Use the audit stores below to record decisions.
 
 ## Record authorization decisions
 
-Save authorization decisions with the SQLite or PostgreSQL audit store.
-For each request, it records who made the request, the action, the catalog
-resource, the time, and whether access was allowed, denied, or had a store
-error. The server saves this record before it returns a response.
+Save authorization decisions with the SQLite or PostgreSQL audit store. For
+each request, the store records the caller, action, catalog resource, time,
+and result. The result is allowed, denied, or a store error. The server saves
+the record before it returns a response.
 
 ```ts
 import {
@@ -317,9 +317,9 @@ const authorize = createIcebergRestRBACAuthorizer({
 
 ## Read catalog change events
 
-SQLite and PostgreSQL catalogs keep an ordered event feed for table and view
-creation, metadata commits, renames, and deletion. Each event is written in the
-same database transaction as the catalog change.
+SQLite and PostgreSQL catalogs keep an ordered event feed. It records table
+and view creation, metadata commits, renames, and deletion. Each event is
+written in the same database transaction as its catalog change.
 
 Pass `loadWarehouseCatalog` to route each warehouse to its SQLite or
 PostgreSQL catalog:
@@ -339,7 +339,7 @@ GET /management/v1/warehouse/analytics/change-events?pageSize=100
 ```
 
 The response includes an `events` array and a `next-page-token`. Event IDs are
-strings, and renamed objects include both `identifier` and
+strings. Renamed objects include both `identifier` and
 `previous-identifier`. A custom server catalog can provide the same feed by
 implementing `listCatalogChangeEventsPage`.
 
@@ -347,9 +347,9 @@ Events created during authenticated REST requests also include
 `principal: { id }` and `request: { id, method, path }`. The recorded path is
 the URL path.
 
-Authorize reads with the `catalog-change.list` management action. Use the
-authorization audit store to see the principal, action, resource, and outcome
-for access decisions.
+Authorize reads with the `catalog-change.list` management action. The
+authorization audit store shows the principal, action, resource, and result
+for each access decision.
 
 ## Manage catalog roles and grants
 
@@ -428,18 +428,19 @@ changes per batch:
 
 ### Review grants and audit history
 
-List one resource's grants with a paginated `GET` request. The resource type
-defaults to `catalog`; for a namespace or object, pass each namespace part as a
-repeated `namespace` query parameter and include `name` for objects. For
+List a resource's grants with a paginated `GET` request. The resource type
+defaults to `catalog`. For a namespace or object, pass each namespace part as
+a repeated `namespace` query parameter. Also pass `name` for an object. For
 example, use `GET /management/v1/catalog/analytics/grants` with
 `resourceType=namespace` and `namespace=analytics`.
+
 The callback receives `grant.list` or `grant.apply`, the catalog ID, and the
-resource or grant set. When `resolveAuditPrincipal` is supplied, those
-management authorization decisions join the catalog decision history. Audit
-readers are checked with action `audit.list` and the catalog ID being queried.
-Filter that history with `principalId`, `action`, and `outcome`, then follow
-`next-page-token`. `SQLiteRestAuthorizationAuditStore.open(database)` provides
-the same audit API for single-host catalogs.
+resource or grant set. If you provide `resolveAuditPrincipal`, management
+authorization decisions are added to the catalog decision history. Audit
+readers need the `audit.list` action for the catalog they query. Filter the
+history with `principalId`, `action`, and `outcome`, then follow
+`next-page-token`. For a single-host catalog, use
+`SQLiteRestAuthorizationAuditStore.open(database)` for the same audit API.
 
 ## Customize catalog and table responses
 
@@ -474,9 +475,9 @@ the table and query settings have not changed.
 ### Choose which snapshots to return
 
 Table loading supports `snapshots=all` (the default) and `snapshots=refs`.
-Refs mode returns snapshots referenced by branches and tags, including the
-current snapshot for metadata without an explicit refs map, so clients can load
-older history only when needed.
+Refs mode returns snapshots referenced by branches and tags. It also returns
+the current snapshot when the metadata has no refs map. Clients can load older
+history when needed.
 
 ### Page through catalog listings
 
@@ -493,13 +494,15 @@ server catalog can implement `listNamespacesPage`, `listTablesPage`,
 
 ### Keep table storage isolated
 
-Catalog tables use a dedicated storage root beneath their namespace location.
-Set a namespace `location` when creating the namespace to choose its warehouse
-path. A custom `location` for a new table must be an empty child of that
-namespace location. The catalog checks table metadata, data, manifests,
-statistics, and snapshot files against the table root and checks for overlap
-with other table locations. This gives credential vendors and request signers
-one clear path to scope to each table.
+Catalog tables use a separate storage root under their namespace location.
+Set the namespace `location` when you create the namespace to choose its
+warehouse path. A new table's custom `location` must be an empty child of that
+namespace location.
+
+The catalog checks that table metadata, data, manifests, statistics, and
+snapshot files stay under the table root. It also checks that table locations
+do not overlap. Credential vendors and request signers can then use this
+single root to limit access to each table.
 
 For REST `stage-create`, the catalog assigns a unique location beneath the
 namespace before returning staged metadata. Regular table creation can set
@@ -594,22 +597,23 @@ const handler = createIcebergRestHandler(catalog, {
 
 The server identity needs the selected Cloud Storage role on each table bucket.
 Credential access boundaries narrow those permissions to the table prefixes.
-Set `authClient` to provide an existing Google auth client. For tables with
-artifacts in multiple GCS paths, return each path from `locations`; the access
-boundary retains each path restriction while clients receive a single GCS
-credential entry. The response includes the GCS-specific credential refresh
-endpoint for Java clients.
+Set `authClient` to provide an existing Google auth client. If a table has
+files in several GCS paths, return each path from `locations`. The access
+boundary keeps each path restriction. Clients still receive one GCS
+credential entry. The response includes the GCS credential refresh endpoint
+for Java clients.
 
 ### Vendor temporary Azure credentials
 
 Use `createAzureStorageCredentialVendor` to sign a short-lived user delegation
-SAS for each table directory. The default uses Azure DefaultAzureCredential,
-requires HTTPS, and grants read/write access for one hour on Azure Storage.
-OneLake applies its one-hour SAS cap with a clock-skew margin. Choose
-`read-only` to narrow its permissions, configure a different duration, or
-provide a `tokenCredential` or endpoint for the server's deployment. The
-server caps each credential response to the access granted by the
-authorization callback.
+SAS for each table directory. By default, it uses Azure DefaultAzureCredential
+and HTTPS. It grants read and write access for one hour on Azure Storage.
+OneLake limits SAS tokens to one hour, including a clock-skew margin.
+
+Set `access` to `read-only` to reduce permissions. You can also set a
+different duration or provide a `tokenCredential` or endpoint for your server.
+The authorization callback sets the maximum access in each credential
+response.
 
 ```sh
 bun add @azure/identity @azure/storage-blob @azure/storage-file-datalake
@@ -632,13 +636,14 @@ const handler = createIcebergRestHandler(catalog, {
 });
 ```
 
-Assign the server identity the Azure role needed to request user delegation
-keys and the data access required for the selected operations. Azure evaluates
-the role and directory SAS together, so the returned token stays within the
-table directory. Configure a duration up to just under seven days to allow for
-clock skew. OneLake locations use a directory SAS with list permission and a
-maximum one-hour lifetime. The response includes the ADLS-specific credential
-refresh endpoint for Java clients.
+Give the server identity an Azure role that can request user delegation keys.
+Also grant the data access needed for the selected operations. Azure checks
+the role and directory SAS together. The returned token stays within the table
+directory.
+
+Set a duration of just under seven days to allow for clock skew. OneLake uses
+a directory SAS with list permission and a one-hour maximum lifetime. The
+response includes the ADLS credential refresh endpoint for Java clients.
 
 For tables with artifacts in multiple Azure paths, return each path from
 `locations` together with one directory root per storage account. The helper
@@ -698,18 +703,17 @@ defaults when this signer is configured.
 
 ## Retry changes safely
 
-An idempotency store makes retries safe. It applies a request once and saves
-its response in the same operation. If a client retries with the same key and
-request content, the store returns the saved response. Use a new key when the
-request content changes. Reusing a key for different content returns
-`IdempotencyKeyReused`.
+An idempotency store applies a request once and saves its response. If a
+client retries with the same key and request content, the store returns the
+saved response. Use a new key when the request content changes. Reusing a key
+with different content returns `IdempotencyKeyReused`.
 
 The store implements `IcebergRestIdempotencyStore`. Its `run` method keeps
-successful responses and client errors with a predictable result for at least
-the advertised time. Temporary and server errors can be retried. The server
-checks access on every request, including retries. The request fingerprint
-includes the stable principal ID, so a stored response is available only to the
-caller that created it.
+successful responses and predictable client errors for at least the
+advertised time. Temporary and server errors can be retried. The server checks
+access on every request, including retries. The request fingerprint includes
+the stable principal ID. Only the caller that made the request can get its
+saved response.
 
 When the store is configured, `GET /v1/config` includes
 `idempotency-key-lifetime`, so compatible clients attach UUIDv7 keys to
@@ -720,12 +724,13 @@ than one catalog. The default lifetime is `PT30M`.
 ## Plan large scans
 
 A scan reads table files. The handler creates a scan plan and returns file
-tasks through the Iceberg REST API. Use `scanPlanStore` to return large plans
-in batches of `scanPlanBatchSize`. The store keeps the first result and maps
-task tokens to later batches until they expire. If you run several server
-copies, use shared durable storage with `IcebergRestScanPlanStore`. Clients can
-read a task again or cancel a plan early. Without a store, the handler returns
-the full plan in one response.
+tasks through the Iceberg REST API. Use `scanPlanStore` to send large plans in
+batches of `scanPlanBatchSize`. The store keeps the first result and maps task
+tokens to later batches until they expire.
+
+If you run several server copies, use shared durable storage with
+`IcebergRestScanPlanStore`. Clients can read a task again or cancel a plan
+early. Without a store, the handler returns the full plan in one response.
 
 For a PostgreSQL-backed server, create the scan plan store from the same pool
 used by the catalog:

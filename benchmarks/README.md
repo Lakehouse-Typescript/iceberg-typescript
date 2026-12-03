@@ -1,7 +1,7 @@
 # Benchmarks
 
 Compare Iceberg TypeScript with Iceberg Go, Iceberg Rust, and other Parquet
-readers. Use the same local build of Iceberg TypeScript for each comparison.
+readers. Each comparison uses the same local TypeScript build.
 
 On this page
 
@@ -75,10 +75,10 @@ https://github.com/apache/iceberg-go/tree/0cbb5affc36f
 
 ## Iceberg Rust comparison
 
-Generate 30 Iceberg v3 workloads and run them on Linux with GNU `time` and
-Rust 1.95 or later, as required by the pinned Iceberg Rust revision. For the
-largest planning cases, use a fresh fixture directory on a filesystem that
-can store about 124,000 hard-link entries per format version.
+The suite has 30 Iceberg v3 workloads. Run it on Linux with GNU `time` and
+Rust 1.95 or later. The pinned Iceberg Rust revision requires this version.
+For the largest planning cases, use a fresh fixture directory. Its filesystem
+must support about 124,000 hard-link entries per format version.
 
 ```sh
 node benchmarks/rust/fixtures.mjs "$bench_dir/rust-fixtures" \
@@ -131,10 +131,11 @@ median workload time in TypeScript. With `--require-wins`, every selected
 workload must have strictly lower median workload time and peak RSS in
 TypeScript. Use `--require-cold-wins` to require strictly lower median
 process time and peak RSS for every selected workload.
-Use `--cases id,id` to select IDs from the generated `cases.json`, `--samples`
-to change the trial count, `--ts-entry` to select a saved TypeScript build,
-`--ts-executable` to use a compatible standalone TypeScript runner, and
-`--rust-binary` to use a saved Rust runner.
+Use `--cases id,id` to select workload IDs from `cases.json`.
+Use `--samples` to change the trial count.
+Use `--ts-entry` to select a saved TypeScript build.
+Use `--ts-executable` to select a standalone TypeScript runner.
+Use `--rust-binary` to select a saved Rust runner.
 Use `--batch-size 4096` to compare both engines with a smaller Arrow batch size;
 the default is 16,384 rows.
 Use `--count-rows-only` to time batch production without iterating values. The

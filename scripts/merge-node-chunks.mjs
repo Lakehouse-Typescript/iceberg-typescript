@@ -90,7 +90,7 @@ function readPathChunks(dist, chunkDirectory, getModuleInfo) {
   const columnScan = staticModules([
     join(dist, 'scan/column-output.js'),
     join(dist, 'scan/task-read-planner.js'),
-    join(dist, 'predicate/planning-binder.js'),
+    join(dist, 'predicate/expression/binder.js'),
   ], getModuleInfo);
   for (const path of columnScan) {
     if (path.startsWith(chunkPrefix) && !table.has(path) &&

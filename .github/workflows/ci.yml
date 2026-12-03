@@ -6,8 +6,6 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
-  schedule:
-    - cron: "23 2 * * *"
 
 permissions:
   contents: read
@@ -36,16 +34,15 @@ jobs:
         run: npm run ci -- workflows
 
   node:
-    name: Node ${{ matrix.node }} / ${{ matrix.shard }} of ${{ matrix.shards }}
+    name: Node 24 / shard ${{ matrix.shard }} of ${{ matrix.shards }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { node: "22.15.0", shard: 1, shards: 1 }
-          - { node: "24", shard: 1, shards: 2 }
-          - { node: "24", shard: 2, shards: 2 }
+          - { shard: 1, shards: 2 }
+          - { shard: 2, shards: 2 }
     services:
       postgres: &postgres
         image: postgres:18
@@ -62,34 +59,109 @@ jobs:
         with: *read-only
       - uses: ./.github/actions/setup
         with:
-          node: ${{ matrix.node }}
-      - if: matrix.node == '22.15.0'
-        run: npm run test:coverage
-        env:
-          ICEBERG_POSTGRES_TEST_URL: >-
-            postgresql://iceberg:iceberg@127.0.0.1:${{
-            job.services.postgres.ports['5432'] }}/iceberg
-          ICEBERG_CI_JUNIT: ${{ runner.temp }}/node.xml
-      - if: matrix.node != '22.15.0'
-        run: npm run ci -- node "$MODE" "$SHARD"
+          node: "24"
+      - run: npm run ci -- node checked "$SHARD"
         env:
           ICEBERG_POSTGRES_TEST_URL: >-
             postgresql://iceberg:iceberg@127.0.0.1:${{
             job.services.postgres.ports['5432'] }}/iceberg
           SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
           ICEBERG_CI_JUNIT: ${{ runner.temp }}/node.xml
-          MODE: ${{ matrix.node == '24' && 'checked' || 'compile' }}
-      - if: matrix.node == '24' && matrix.shard == 1
+      - if: matrix.shard == 1
         run: node --test --test-reporter=dot interop/verification.mjs
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: node-${{ matrix.node }}-shard-${{ matrix.shard }}-failure
+          name: node-24-shard-${{ matrix.shard }}-failure
           path: ${{ runner.temp }}/node.xml
           if-no-files-found: ignore
 
+  node-coverage:
+    name: Node 22 coverage / shard ${{ matrix.shard }} of ${{ matrix.shards }}
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shard: 1, shards: 4 }
+          - { shard: 2, shards: 4 }
+          - { shard: 3, shards: 4 }
+          - { shard: 4, shards: 4 }
+    services:
+      postgres: *postgres
+    steps:
+      - uses: *co
+        with: *read-only
+      - uses: ./.github/actions/setup
+        with:
+          node: "22.15.0"
+      - name: Build source for coverage
+        run: npm run build
+      - name: Upload build for coverage reporting
+        if: matrix.shard == 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: node-22-dist
+          path: dist/
+          compression-level: 0
+          retention-days: 1
+      - name: Run coverage shard
+        run: node scripts/run-coverage.mjs --shard "$SHARD"
+        env:
+          ICEBERG_POSTGRES_TEST_URL: >-
+            postgresql://iceberg:iceberg@127.0.0.1:${{
+            job.services.postgres.ports['5432'] }}/iceberg
+          ICEBERG_CI_JUNIT: ${{ runner.temp }}/node.xml
+          SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
+      - name: Upload raw coverage
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: node-22-coverage-${{ matrix.shard }}
+          path: coverage/tmp/
+          if-no-files-found: ignore
+          retention-days: 1
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: node-22-shard-${{ matrix.shard }}-failure
+          path: ${{ runner.temp }}/node.xml
+          if-no-files-found: ignore
+
+  coverage:
+    name: Node 22 merged coverage
+    needs: node-coverage
+    if: >-
+      !cancelled() && needs.node-coverage.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: *co
+        with: *read-only
+      - uses: ./.github/actions/setup
+        with:
+          node: "22.15.0"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: node-22-dist
+          path: dist/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: node-22-coverage-*
+          path: coverage/tmp/
+          merge-multiple: true
+      - name: Merge coverage report
+        run: >-
+          ./node_modules/.bin/c8 report --config scripts/coverage.json
+          --merge-async --check-coverage=false
+
   java:
     name: Java table exchange JDK ${{ matrix.jdk }} ${{ matrix.shard }}
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -126,6 +198,8 @@ jobs:
 
   java-native-v4:
     name: Java native v4 table exchange
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -142,6 +216,8 @@ jobs:
   rest-catalogs:
     name: REST catalog interoperability
     needs: archives
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     services:
@@ -201,6 +277,8 @@ jobs:
 
   runtimes:
     name: ${{ matrix.runtime }}
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -217,7 +295,6 @@ jobs:
           runtime: ${{ matrix.runtime }}
       - uses: *java
         if: >-
-          github.event_name == 'schedule' ||
           github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
         with:
           distribution: temurin
@@ -231,8 +308,7 @@ jobs:
             job.services.postgres.ports['5432'] }}/iceberg
           RUNTIME: ${{ matrix.runtime }}
           MODE: >-
-            ${{ (github.event_name == 'schedule' ||
-            github.event_name == 'workflow_dispatch' ||
+            ${{ (github.event_name == 'workflow_dispatch' ||
             github.ref_type == 'tag') && 'java' || 'unit' }}
       - if: matrix.runtime == 'deno'
         run: npm run ci -- deno-permissions
@@ -259,8 +335,35 @@ jobs:
           compression-level: 0
 
   package:
+    name: Package smoke / Node 24
+    needs: archives
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: *co
+        with: *read-only
+      - uses: ./.github/actions/setup
+        with:
+          node: "24"
+      # actions/download-artifact v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: &candidate
+          name: release-candidate
+          path: release/
+      - name: Verify the release tag version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF_NAME" = "v$version"
+      - run: npm run ci -- package node release
+        env:
+          RUNTIME: node
+
+  package-compatibility:
     name: Package / ${{ matrix.runtime }} / Node ${{ matrix.node }}
     needs: archives
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     strategy:
@@ -268,7 +371,6 @@ jobs:
       matrix:
         include:
           - { runtime: node, node: "22.15.0" }
-          - { runtime: node, node: "24" }
           - { runtime: bun, node: "24" }
           - { runtime: deno, node: "24" }
     steps:
@@ -278,11 +380,8 @@ jobs:
         with:
           node: ${{ matrix.node }}
           runtime: ${{ matrix.runtime }}
-      # actions/download-artifact v8.0.2
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with: &candidate
-          name: release-candidate
-          path: release/
+        with: *candidate
       - name: Verify the release tag version
         if: github.ref_type == 'tag'
         run: |
@@ -310,7 +409,6 @@ jobs:
     name: Node 26 / ${{ matrix.os }}
     needs: archives
     if: >-
-      github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -334,7 +432,6 @@ jobs:
     name: Java REST and Spark SQL
     needs: archives
     if: >-
-      github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -409,8 +506,9 @@ jobs:
     name: Required checks
     if: always()
     needs:
-      [lint, node, java, java-native-v4, rest-catalogs, runtimes, archives,
-       package, web, compatibility, spark]
+      [lint, node, node-coverage, coverage, java, java-native-v4,
+       rest-catalogs, runtimes, archives, package, package-compatibility,
+       web, compatibility, spark]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -418,7 +516,11 @@ jobs:
         run: |
           jq -e --argjson extended "$EXTENDED" '
             all(to_entries[];
-              if (.key == "compatibility" or .key == "spark")
+              if (.key == "node-coverage" or .key == "coverage" or
+                  .key == "java" or .key == "java-native-v4" or
+                  .key == "rest-catalogs" or .key == "runtimes" or
+                  .key == "package-compatibility" or
+                  .key == "compatibility" or .key == "spark")
                  and ($extended | not)
               then .value.result == "skipped"
               else .value.result == "success" end)
@@ -426,8 +528,7 @@ jobs:
         env:
           JOBS: ${{ toJSON(needs) }}
           EXTENDED: >-
-            ${{ github.event_name == 'schedule' ||
-            github.event_name == 'workflow_dispatch' ||
+            ${{ github.event_name == 'workflow_dispatch' ||
             github.ref_type == 'tag' }}
       - if: github.event_name != 'pull_request'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333

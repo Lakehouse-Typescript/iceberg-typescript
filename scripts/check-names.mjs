@@ -19,8 +19,8 @@ const constructorBindings = new Set([
   'ArrayType', 'Buffer', 'HttpRequest', 'LocalTable', 'OffsetArray',
 ]);
 const nodeApiNames = new Map([
-  ['src/web/crypto.ts', new Set(['randomUUID'])],
-  ['src/web/node-api.ts', new Set(['fileURLToPath', 'pathToFileURL'])],
+  ['src/web/crypto/crypto.ts', new Set(['randomUUID'])],
+  ['src/web/runtime/node-api.ts', new Set(['fileURLToPath', 'pathToFileURL'])],
 ]);
 const acronymCase = /[a-z0-9](?:ID|UUID|URL)(?:[A-Z]|$)|Io(?:[A-Z]|$)/u;
 

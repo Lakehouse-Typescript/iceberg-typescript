@@ -8,7 +8,7 @@ import { maxMumblingBitmapPositions }
 import { sealFile } from '../../../encryption/index.js';
 import { IcebergError } from '../../../errors.js';
 import { allowsPrimitivePromotion } from '../../../table-evolution/index.js';
-import { manifestTargetSize } from '../../../maintenance/manifest-merge.js';
+import { manifestTargetSize } from '../../../maintenance/manifests/merge.js';
 import {
   EntryStatus,
   FileContent,

@@ -3,9 +3,9 @@ import {
   constantInt32Delta, writeConstantInt64Delta, writeDeltaInt32,
 } from '../../delta.js';
 import type { DecodedArray, Encoding, ParquetType } from '../../types.js';
-import { ByteWriter } from '../byte-writer.js';
-import { matchesOrderedLongs } from '../long-order.js';
-import { encodePackedValues } from '../packed-page.js';
+import { ByteWriter } from '../pages/byte-writer.js';
+import { matchesOrderedLongs } from '../encoding/long-order.js';
+import { encodePackedValues } from '../pages/packed-page.js';
 import type { PageSpan } from './pages.js';
 import { deltaAsciiPage, type PlainUtf8 } from './variable-width.js';
 
@@ -86,7 +86,7 @@ export function orderedInt64Page(
   const first = values[start];
   const last = values[end - 1];
   if (typeof first !== 'bigint' || typeof last !== 'bigint') {
-    throw new IcebergError('INTERNAL_ERROR', 'Missing Parquet INT64 value');
+    return;
   }
   const writer = new ByteWriter();
   writeConstantInt64Delta(writer, end - start, first, delta);

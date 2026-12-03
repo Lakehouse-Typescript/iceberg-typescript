@@ -4,18 +4,18 @@ export {
   decodeAvro,
   decodeInternalAvro,
   encodeAvro,
-} from './container.js';
-export type { AvroCompression, AvroContainer } from './container.js';
-export { avroNode } from './schema.js';
-export type { AvroField, AvroNode, AvroSchema } from './schema.js';
+} from './container/index.js';
+export type { AvroCompression, AvroContainer } from './container/index.js';
+export { avroNode } from './schema/index.js';
+export type { AvroField, AvroNode, AvroSchema } from './schema/index.js';
 export { jsonDefault, missingValue, valueForWrite }
-  from '../metadata/field-values.js';
+  from '../metadata/schema/field-values.js';
 export {
   AVRO_READ_WINDOW,
   decodeAvroBatches,
   decodeAvroFileBatches,
   decodeAvroFile,
-} from './table-reader.js';
+} from './table/reader.js';
 export {
   record,
   avroField,
@@ -24,12 +24,15 @@ export {
   recordFields,
   avroRecordFieldIndex,
   avroFieldReader,
-} from './record-schema.js';
+} from './records/schema.js';
 export {
   avroType,
   encodeRows,
   avroRowEncoder,
   encodeTableAvro,
-} from './table-writer.js';
-export { avroDecimalScale, avroPrimitiveType } from './primitive-type.js';
-export { decodeRows } from './projection.js';
+} from './table/writer.js';
+export {
+  avroDecimalScale,
+  avroPrimitiveType,
+} from './schema/primitive-type.js';
+export { decodeRows } from './projection/index.js';

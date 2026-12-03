@@ -1,9 +1,10 @@
+import { requiredValue } from '../../required-value.js';
 import {
   deleteAppliesThrough, deletePartitionMismatch, globalEqualityDelete,
 } from '../../deletes/applicability.js';
 import { partitionKey } from '../../values/index.js';
 import { IcebergError } from '../../errors.js';
-import type { EqualityDeleteMetrics } from '../equality-metrics.js';
+import type { EqualityDeleteMetrics } from '../metadata/equality-metrics.js';
 import type { Schema } from '../../metadata/index.js';
 import type {
   ContentFile, ContentFileDescriptor, EqualityDeleteFile,
@@ -72,10 +73,10 @@ export class ScanDeleteIndex {
     deletion: EqualityDeleteFile,
   ): boolean {
     if (!this.equalityMetrics) {
-      const metricsType = this.equalityMetricsType;
-      if (!metricsType) {
-        throw new IcebergError('INTERNAL_ERROR', 'Missing equality metrics');
-      }
+      const metricsType = requiredValue(
+        this.equalityMetricsType,
+        "matchesEquality this.equalityMetricsType value",
+      );
       this.equalityMetrics = new metricsType(
         this.schema,
         this.sourceTypeChanges(),
@@ -86,7 +87,7 @@ export class ScanDeleteIndex {
 
   prepareEquality(): Promise<void> | undefined {
     if (this.hasEquality && !this.equalityMetricsType) {
-      return import('../equality-metrics.js').then(
+      return import('../metadata/equality-metrics.js').then(
         ({ EqualityDeleteMetrics }) => {
           this.equalityMetricsType = EqualityDeleteMetrics;
         },
@@ -137,7 +138,7 @@ export class ScanDeleteIndex {
     sequence: bigint,
   ): readonly IndexedDelete[] | undefined {
     const first = entries?.[0];
-    if (!first || !entries || entries.length < 16) {
+    if (!first || entries.length < 16) {
       return entries;
     }
     let range = this.ranges.get(entries);
@@ -171,10 +172,7 @@ export class ScanDeleteIndex {
       return 0;
     }));
     const low = lowerBound(sorted.length, (index) => {
-      const entry = sorted[index];
-      if (!entry) {
-        throw new IcebergError('INTERNAL_ERROR', 'Missing indexed delete');
-      }
+      const entry = requiredValue(sorted[index], "candidates sorted element");
       return entry.applicableThrough < sequence ? -1 : 0;
     });
     // Most-match groups can be checked in manifest order without a copy or a
@@ -217,7 +215,7 @@ export class ScanDeleteIndex {
     let sharedIndex = 0;
     let specificIndex = 0;
     // Preserve manifest order across partition-wide and file-specific deletes.
-    while (true) {
+    for (;;) {
       const nextShared = shared?.[sharedIndex];
       const nextSpecific = specific?.[specificIndex];
       let entry: typeof nextShared;

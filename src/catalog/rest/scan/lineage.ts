@@ -1,7 +1,7 @@
 import { mayHaveAddedOrExistingFiles } from '../../../manifests/model.js';
 import { ManifestContent } from '../../../manifests/wire.js';
 import { catalogError } from '../../errors.js';
-import type { FileIO } from '../../../io/file-io.js';
+import type { FileIO } from '../../../io/files/file-io.js';
 import { EntryStatus, loadManifest } from '../../../manifests/index.js';
 import type { ContentFileDescriptor } from '../../../manifests/index.js';
 import { partitionSpecsById, stringifyIcebergJson }
@@ -13,7 +13,9 @@ import type {
 import {
   loadSnapshotManifests,
 } from '../../../manifests/snapshot-manifests.js';
-import type { PlannedFile, ScanSourceTask } from '../../../scan/planning.js';
+import type {
+  PlannedFile, ScanSourceTask,
+} from '../../../scan/planning/index.js';
 
 type LineageTask = Pick<
   ScanSourceTask, 'file' | 'specId' | 'dataSequenceNumber'

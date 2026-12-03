@@ -1,7 +1,7 @@
-import { stringMap } from '../../metadata/values.js';
+import { stringMap } from '../../metadata/schema/values.js';
 import { catalogError } from '../errors.js';
 import type { TableIdentifier } from '../types.js';
-import type { FileIO } from '../../io/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import {
   array,
   integer,
@@ -37,7 +37,7 @@ import type {
   RestTableResponse,
   StorageCredential,
 } from './types.js';
-import { parseStorageCredentials } from '../../io/credentials.js';
+import { parseStorageCredentials } from '../../io/locations/credentials.js';
 import { hasLegacySpecs, recoverLegacySpecs }
   from '../../manifests/legacy-specs.js';
 import { assertClientPlanning } from './scan/planning-mode.js';

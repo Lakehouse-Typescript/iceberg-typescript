@@ -1,5 +1,5 @@
-import { IcebergError } from '../../../errors.js';
-import { manifestMergeBins } from '../../../maintenance/manifest-merge.js';
+import { requiredValue } from '../../../required-value.js';
+import { manifestMergeBins } from '../../../maintenance/manifests/merge.js';
 import { EntryStatus } from '../../../manifests/index.js';
 import type {
   HistoricalPartitionLayout, ManifestEntry, ManifestFile,
@@ -88,13 +88,10 @@ export async function mergeSmallManifests(
         stager.discard(manifest.path);
       }
       if (entries.length) {
-        const [manifest] = items;
-        if (!manifest) {
-          throw new IcebergError(
-            'INTERNAL_ERROR',
-            'Missing input while merging manifests',
-          );
-        }
+        const manifest = requiredValue(
+          items[0],
+          "mergeSmallManifests items element",
+        );
         merged.push(
           ...stager.stage(
             spec,

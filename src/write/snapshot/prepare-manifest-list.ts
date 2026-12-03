@@ -10,12 +10,12 @@ import { IcebergError } from '../../errors.js';
 import type { PrewrittenManifest } from '../append/index.js';
 import type { EncryptionOptions, EncryptionWriter }
   from '../../encryption/index.js';
-import type { FileIO } from '../../io/file-io.js';
-import { fileReadSignal, readSignalSource } from '../../io/file-io.js';
-import { ByteBudgetCache } from '../../io/byte-budget-cache.js';
+import type { FileIO } from '../../io/files/file-io.js';
+import { fileReadSignal, readSignalSource } from '../../io/files/file-io.js';
+import { ByteBudgetCache } from '../../io/read/byte-budget-cache.js';
 import { checkUnassignedFileLineage }
-  from '../../io/check-data-file-lineage.js';
-import { manifestTargetSize } from '../../maintenance/manifest-merge.js';
+  from '../../io/checks/data-file-lineage.js';
+import { manifestTargetSize } from '../../maintenance/manifests/merge.js';
 import {
   EntryStatus, loadManifest, manifestKey,
 } from '../../manifests/index.js';
@@ -29,7 +29,7 @@ import { asLong, propertyInt, partitionSpecsById }
   from '../../metadata/index.js';
 import type { PartitionSpec, Snapshot, TableMetadata }
   from '../../metadata/index.js';
-import type { ManifestRewrite } from '../../maintenance/rewrite-manifests.js';
+import type { ManifestRewrite } from '../../maintenance/manifests/rewrite.js';
 import {
   loadSnapshotManifests,
   readSnapshotManifestList,

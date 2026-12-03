@@ -2,7 +2,7 @@ import { mayHaveAddedOrExistingFiles } from '../../manifests/model.js';
 import {
   deleteAppliesThrough, deletePartitionMismatch, globalEqualityDelete,
 } from '../../deletes/applicability.js';
-import type { FileIO } from '../../io/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import type { TableMetadata, PartitionSpec, Snapshot }
   from '../../metadata/index.js';
 import type { ContentFileDescriptor, ManifestFile }

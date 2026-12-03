@@ -1,4 +1,4 @@
-import { LONG_MAX } from '../metadata/values.js';
+import { LONG_MAX } from '../metadata/schema/values.js';
 const c1 = 0x87c37b91114253d5n;
 const c2 = 0x4cf5ad432745937fn;
 const seed = 9001n;
@@ -21,8 +21,8 @@ function avalanche(value: bigint): bigint {
 
 function tailWord(bytes: Buffer, start: number, end: number): bigint {
   let word = 0n;
-  for (let i = end - 1; i >= start; i--) {
-    word = (word << 8n) | BigInt(bytes.readUInt8(i));
+  for (let byteIndex = end - 1; byteIndex >= start; byteIndex--) {
+    word = (word << 8n) | BigInt(bytes.readUInt8(byteIndex));
   }
   return word;
 }

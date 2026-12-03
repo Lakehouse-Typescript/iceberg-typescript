@@ -1,3 +1,4 @@
+import { requiredValue } from '../required-value.js';
 import { arrowIcebergType } from './metadata.js';
 import { makeData, type Data } from 'apache-arrow/data';
 import type { Field } from 'apache-arrow/schema';
@@ -15,18 +16,17 @@ export function arrowBinaryData(
   const { type } = field;
   const icebergType = field.metadata.get(arrowIcebergType);
   if (type instanceof Decimal) {
-    if (!icebergType) {
-      throw new IcebergError(
-        'INTERNAL_ERROR',
-        `Missing Iceberg decimal type for ${field.name}`,
-      );
-    }
     const data = new Uint32Array(values.length * 4);
     values.forEach((value, i) => {
       if (value == null) {
         return;
       }
-      const unscaled = BigInt.asUintN(128, decimalValue(icebergType, value));
+      const unscaled = BigInt.asUintN(
+        128, decimalValue(requiredValue(
+          icebergType,
+          'Iceberg decimal type metadata for field ' + field.name,
+        ), value),
+      );
       for (let word = 0; word < 4; word++) {
         data[i * 4 + word] = Number(
           (unscaled >> BigInt(word * 32)) & 0xffffffffn,

@@ -1,4 +1,4 @@
-import { planSnapshotExpiration } from '../maintenance/expiration-plan.js';
+import { planSnapshotExpiration } from '../maintenance/expiration/plan.js';
 import { array, string } from '../metadata/index.js';
 import {
   id,

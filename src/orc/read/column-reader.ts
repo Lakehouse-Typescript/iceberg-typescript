@@ -8,11 +8,11 @@ import {
   dateToTimestamp,
 } from '../../values/index.js';
 import type { IcebergType, Field, Primitive } from '../../metadata/index.js';
-import type { OrcReadProjection } from '../../io/read-projection.js';
-import { fileFields, readFileValue } from '../../values/file.js';
+import type { OrcReadProjection } from '../../io/read/projection.js';
+import { fileFields, readFileValue } from '../../values/file-value.js';
 import { mapValue, type MapEntry } from '../../values/map.js';
-import { decimalParts } from '../../metadata/schema.js';
-import { asLong } from '../../metadata/values.js';
+import { decimalParts } from '../../metadata/schema/schema.js';
+import { asLong } from '../../metadata/schema/values.js';
 import { orcTypeAt } from './file-tail.js';
 import { orcCollectionSize } from '../read-limits.js';
 import { OrcColumnStreams } from './column-streams.js';

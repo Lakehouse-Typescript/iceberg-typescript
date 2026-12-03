@@ -14,13 +14,13 @@ export type {
   ConstraintEdit,
   ConstraintInput,
   ConstraintStatuses,
-} from '../metadata/constraints.js';
+} from '../metadata/schema/constraints.js';
 export type {
   WriteDefaultFunctionResolver,
   Predicate,
   ValueExpression,
 } from '../predicate/index.js';
-export type { ColumnReference } from '../metadata/fields.js';
+export type { ColumnReference } from '../metadata/schema/fields.js';
 export type {
   ConstraintFunctionResolver,
   ValidateConstraintsOptions,

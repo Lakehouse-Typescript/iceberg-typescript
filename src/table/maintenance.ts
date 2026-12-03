@@ -1,28 +1,29 @@
-import { writeBranchSnapshot } from '../metadata/snapshots.js';
-import { usesV4RootManifests } from '../metadata/layout.js';
+import { requiredValue } from '../required-value.js';
+import { writeBranchSnapshot } from '../metadata/snapshot/index.js';
+import { usesV4RootManifests } from '../metadata/partitioning/layout.js';
 import { resolveMetadataPath } from '../metadata/location.js';
-import { mainBranch } from '../metadata/values.js';
+import { mainBranch } from '../metadata/schema/values.js';
 import { GC_ENABLED } from './properties.js';
 import { IcebergError } from '../errors.js';
 import { commitRetryPolicy } from '../commit/retry.js';
 import type {
   CompactOptions,
   CompactionBatch,
-} from '../maintenance/compact.js';
+} from '../maintenance/compaction/index.js';
 import type {
   RewritePositionDeleteFilesOptions,
-} from '../maintenance/rewrite-position-deletes.js';
+} from '../maintenance/deletes/position-rewrite.js';
 import type { ConvertEqualityDeletesOptions }
-  from '../maintenance/convert-equality-deletes.js';
+  from '../maintenance/deletes/equality-conversion.js';
 import type {
   FileMetricsRepairReport, FileMetricsRepairResult, RepairFileMetricsOptions,
-} from '../maintenance/repair-file-metrics.js';
+} from '../maintenance/files/repair-metrics.js';
 import { encryptionWriter as assertWritableMetadata }
   from '../encryption/writer-options.js';
-import type { SnapshotFileCleanup } from '../maintenance/expiration-files.js';
+import type { SnapshotFileCleanup } from '../maintenance/expiration/files.js';
 import type {
   LocalSnapshotExpirationOptions,
-} from '../maintenance/expiration.js';
+} from '../maintenance/expiration/index.js';
 import { metadataState } from './iceberg-table.js';
 import { isLocalFileIO } from '../io/local/file-io.js';
 import { CommitConflictError } from './local/metadata.js';
@@ -31,20 +32,22 @@ import { planLocalSnapshotCleanup } from './local/snapshot-cleanup.js';
 import { asLong } from '../metadata/index.js';
 import {
   statisticsSnapshotId, tableStatisticsEntries,
-} from '../metadata/statistics.js';
+} from '../metadata/metrics/statistics.js';
 import type { PartitionStatisticsFile, TableMetadata }
   from '../metadata/index.js';
 import type {
   OrphanFileCleanupOptions,
   OrphanFileCleanupResult,
-} from '../maintenance/orphan-files.js';
+} from '../maintenance/files/orphans.js';
 import type {
   RewriteManifestsOptions,
-} from '../maintenance/rewrite-manifests.js';
+} from '../maintenance/manifests/rewrite.js';
 import { WriteControl } from '../write/control.js';
 import type { DeleteOptions } from '../write/delete/types.js';
 import type { LocalTable } from './local-table.js';
-import { LocalTableRefs } from './refs.js';
+import type { LocalTableInternal } from './local-table-internal.js';
+import { assertLocalTableInternal } from './local-table-internal.js';
+import { LocalTableStorage } from './storage.js';
 import { cleanupLocalExpiredFiles } from './setup.js';
 
 function removeExpiredSnapshots(
@@ -87,14 +90,14 @@ function removeExpiredSnapshots(
   return metadata;
 }
 
-export abstract class LocalTableMaintenance extends LocalTableRefs {
+export abstract class LocalTableMaintenance extends LocalTableStorage {
   async compact(options: CompactOptions = {}): Promise<LocalTable> {
     const self = this.localTableHandle();
     const settings = { ...options };
     const { commitPartialCompaction, planCompaction, prepareCompaction } =
-      await import('../maintenance/compact.js');
+      await import('../maintenance/compaction/index.js');
     const apply = (
-      table: LocalTable,
+      table: LocalTableInternal,
       settings: CompactOptions,
       batch?: CompactionBatch,
     ) =>
@@ -123,7 +126,7 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
       );
     }
     return (
-      (await commitPartialCompaction<LocalTable>(
+      (await commitPartialCompaction<LocalTableInternal>(
         settings,
         async () => planCompaction(
           self.io, await self.writeBase(settings.signal), settings,
@@ -139,7 +142,7 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
     const self = this.localTableHandle();
     const settings = { ...options };
     const { preparePositionDeleteRewrite } =
-      await import('../maintenance/rewrite-position-deletes.js');
+      await import('../maintenance/deletes/position-rewrite.js');
     return self.applyRowChange(
       settings,
       (io, base, root) =>
@@ -156,7 +159,7 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
       paths: [...options.paths],
     }) };
     const { prepareEqualityDeleteConversion } =
-      await import('../maintenance/convert-equality-deletes.js');
+      await import('../maintenance/deletes/equality-conversion.js');
     return self.applyRowChange(
       settings,
       (io, base, root) =>
@@ -171,7 +174,7 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
     const self = this.localTableHandle();
     const settings = { ...options };
     const { fileMetricsRepairSnapshot, planFileMetricsRepair } =
-      await import('../maintenance/repair-file-metrics.js');
+      await import('../maintenance/files/repair-metrics.js');
     if (settings.dryRun !== false) {
       const base = self[metadataState];
       const { report } = await planFileMetricsRepair(
@@ -187,12 +190,10 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
       report = plan.report;
       return plan.change;
     }, 'replan');
-    if (!report) {
-      throw new IcebergError(
-        'INTERNAL_ERROR', 'Missing file metrics repair report',
-      );
-    }
-    return { ...report, table };
+    return { ...requiredValue(
+      report,
+      "repairFileMetrics report value",
+    ), table };
   }
 
   async finalizeV4Upgrade(options: DeleteOptions = {}): Promise<LocalTable> {
@@ -201,10 +202,10 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
     const branch = options.branch ?? mainBranch;
     const { readV4Root } = await import('../manifests/v4/read-tree.js');
     const { planManifestRewrite } =
-      await import('../maintenance/rewrite-manifests.js');
+      await import('../maintenance/manifests/rewrite.js');
     const { migrateInheritedVectors } =
-      await import('../maintenance/migrate-inherited-vectors.js');
-    const finalize = async (table: LocalTable): Promise<void> => {
+      await import('../maintenance/deletes/inherited-vectors.js');
+    const finalize = async (table: LocalTableInternal): Promise<void> => {
       let base = table[metadataState];
       if (!usesV4RootManifests(base)) {
         throw new IcebergError(
@@ -239,8 +240,12 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
       if (!(await legacyPaths(parent)).size) {
         return;
       }
-      table = await table.convertEqualityDeletes(options);
-      table = await table.rewritePositionDeleteFiles(options);
+      const converted = await table.convertEqualityDeletes(options);
+      assertLocalTableInternal(converted);
+      table = converted;
+      const rewritten = await table.rewritePositionDeleteFiles(options);
+      assertLocalTableInternal(rewritten);
+      table = rewritten;
       table = await table.applyRowChange(
         options,
         (io, metadata, root) =>
@@ -265,7 +270,17 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
     return self.retryWriteCommit(
       commitRetryPolicy(self[metadataState], options),
       async (table) => table,
-      (table) => table.transaction((draft) => finalize(draft.table), options),
+      async (table) => {
+        const committed = await table.transaction(
+          (draft) => {
+            assertLocalTableInternal(draft.table);
+            return finalize(draft.table);
+          },
+          options,
+        );
+        assertLocalTableInternal(committed);
+        return committed;
+      },
       control,
     );
   }
@@ -280,7 +295,7 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
     const waitForRetry = commitRetryPolicy(self[metadataState], settings);
     const branch = settings.branch ?? mainBranch;
     const { planManifestRewrite } =
-      await import('../maintenance/rewrite-manifests.js');
+      await import('../maintenance/manifests/rewrite.js');
     return self.retryWriteCommit(
       waitForRetry,
       async (table) => {
@@ -316,8 +331,9 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
     const settings = { ...options };
     settings.signal?.throwIfAborted();
     const table = await self.refresh();
+    assertLocalTableInternal(table);
     const { removeOrphanFiles } =
-      await import('../maintenance/orphan-files.js');
+      await import('../maintenance/files/orphans.js');
     return removeOrphanFiles(
       table.io,
       table[metadataState],
@@ -362,17 +378,11 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
     );
   }
 
-  protected async prepareExpiration(
-    this: LocalTable,
+  async prepareExpiration(
+    this: LocalTableInternal,
     options: LocalSnapshotExpirationOptions,
   ) {
     const level = options.cleanupLevel ?? 'none';
-    if (level !== 'none' && level !== 'metadata-only' && level !== 'all') {
-      throw new IcebergError(
-        'INVALID_ARGUMENT',
-        'Invalid snapshot cleanup level',
-      );
-    }
     const base = this[metadataState];
     if (
       level !== 'none' &&
@@ -384,7 +394,7 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
       );
     }
     const { planSnapshotExpiration } =
-      await import('../maintenance/expiration.js');
+      await import('../maintenance/expiration/index.js');
     const { snapshotIds, refNames } = planSnapshotExpiration(base, options);
     if (
       !snapshotIds.length &&
@@ -396,7 +406,7 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
     const before = await this.writeBase(options.signal);
     const metadata = removeExpiredSnapshots(before, snapshotIds, refNames);
     const { cleanExpiredMetadata } =
-      await import('../maintenance/expiration.js');
+      await import('../maintenance/expiration/index.js');
     const cleaned =
       options.cleanExpiredMetadata &&
       (await cleanExpiredMetadata(this.io, metadata, options.encryption));
@@ -431,7 +441,7 @@ export abstract class LocalTableMaintenance extends LocalTableRefs {
       return;
     }
     const { LocalSnapshotCleanupError } =
-      await import('../maintenance/expiration-files.js');
+      await import('../maintenance/expiration/files.js');
     try {
       if ((await self.refresh()).metadataLocation !== self.metadataLocation) {
         throw new CommitConflictError(

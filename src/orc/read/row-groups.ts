@@ -205,22 +205,22 @@ function seekWindows(
       partial: end !== stream.length,
     };
   }
-  for (const window of windows) {
-    const group = window.start / stride;
-    const following = Math.ceil(window.end / stride);
-    const entry = entries[group];
-    const nextEntry = entries[following];
-    if (!entry || (!nextEntry && following !== entries.length)) {
-      throw new IcebergError('CORRUPT_DATA', 'Missing ORC row index entry');
-    }
-    const first = indexPositions(entry, group, width);
-    const next = nextEntry && indexPositions(nextEntry, following, width);
-    for (const { stream, start, comp } of slots) {
-      if (!stream) {
-        continue;
+  let selected = 0;
+  for (const [group, entry] of entries.entries()) {
+    const window = windows[selected];
+    if (window && window.start / stride === group) {
+      const following = Math.ceil(window.end / stride);
+      const nextEntry = entries[following];
+      const first = indexPositions(entry, group, width);
+      const next = nextEntry && indexPositions(nextEntry, following, width);
+      for (const { stream, start, comp } of slots) {
+        if (!stream) {
+          continue;
+        }
+        const seek = streamSeek(stream, start, comp, first, next);
+        window.seek.set(stream.key, seek);
       }
-      const seek = streamSeek(stream, start, comp, first, next);
-      window.seek.set(stream.key, seek);
+      selected++;
     }
   }
 }

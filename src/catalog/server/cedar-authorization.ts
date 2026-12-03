@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { catalogError, missingDependency } from '../errors.js';
-import { isArray } from '../../metadata/values.js';
+import { isArray } from '../../metadata/schema/values.js';
 import type {
   Schema as CedarSchema,
 } from '@cedar-policy/cedar-wasm/nodejs';

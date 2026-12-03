@@ -10,7 +10,7 @@ import { bindScanPredicate } from '../../../predicate/index.js';
 import {
   validatePositionDeletePartition,
 } from '../../../scan/planning/delete-index.js';
-import type { ScanFunctionResolver } from '../../../scan/planning.js';
+import type { ScanFunctionResolver } from '../../../scan/planning/index.js';
 import { scanContentReader } from './content-file.js';
 import type { RestFileScanTask, RestScanFile } from './types.js';
 import { positiveLong } from './wire-values.js';

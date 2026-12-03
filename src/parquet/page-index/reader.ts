@@ -4,7 +4,7 @@ import {
   OffsetIndexField,
   PageLocationField,
 } from '../thrift-fields.js';
-import { readParquetRanges } from '../read/ranges.js';
+import { readParquetRanges } from '../read/file/ranges.js';
 import {
   readCompactStruct, wireList, wireStruct, type WireStruct,
 } from '../thrift.js';
@@ -243,16 +243,17 @@ function columnIndexLists(index: WireStruct, length: number) {
 }
 
 function consistentPageCounts(
-  nil: boolean,
-  min: Uint8Array,
-  max: Uint8Array,
+  isNullPage: boolean,
+  minimum: Uint8Array,
+  maximum: Uint8Array,
   nulls: bigint | undefined,
   nans: bigint | undefined,
   length: bigint,
 ): boolean {
-  if (nil) {
+  if (isNullPage) {
     return (
-      !min.length && !max.length && (nulls === undefined || nulls === length)
+      !minimum.length && !maximum.length &&
+      (nulls === undefined || nulls === length)
     );
   }
   return nulls !== length && (nulls ?? 0n) + (nans ?? 0n) !== length;
@@ -263,37 +264,40 @@ function columnPage(
     ReturnType<typeof columnIndexLists>
   >,
   field: ParquetPageField,
-  i: number,
+  pageIndex: number,
   start: number,
   end: number,
 ): Page | undefined {
   const length = BigInt(end - start);
-  const nil = nullPages[i];
-  const min = mins[i];
-  const max = maxes[i];
-  const nulls = count(nullCounts?.[i], length);
+  const isNullPage = nullPages[pageIndex];
+  const minimum = mins[pageIndex];
+  const maximum = maxes[pageIndex];
+  const nulls = count(nullCounts?.[pageIndex], length);
   const nans = field.floating
-    ? count(nanCounts?.[i], length - (nulls ?? (nil ? length : 0n)))
+    ? count(
+        nanCounts?.[pageIndex],
+        length - (nulls ?? (isNullPage ? length : 0n)),
+      )
     : undefined;
   if (
-    typeof nil !== 'boolean' ||
-    !(min instanceof Uint8Array) ||
-    !(max instanceof Uint8Array) ||
+    typeof isNullPage !== 'boolean' ||
+    !(minimum instanceof Uint8Array) ||
+    !(maximum instanceof Uint8Array) ||
     (nullCounts !== undefined && nulls === undefined) ||
     (field.floating && nanCounts !== undefined && nans === undefined) ||
-    !consistentPageCounts(nil, min, max, nulls, nans, length)
+    !consistentPageCounts(isNullPage, minimum, maximum, nulls, nans, length)
   ) {
     return;
   }
-  const bounds = nil ? undefined : field.bounds(min, max);
-  if (!nil && !bounds) {
+  const bounds = isNullPage ? undefined : field.bounds(minimum, maximum);
+  if (!isNullPage && !bounds) {
     return;
   }
   return {
     start,
     end,
     ...(bounds && { bounds }),
-    ...(nil ? { nulls: length } : nulls !== undefined && { nulls }),
+    ...(isNullPage ? { nulls: length } : nulls !== undefined && { nulls }),
     ...(nans !== undefined && { nans }),
   };
 }
@@ -309,10 +313,10 @@ export function columnPages(
     return;
   }
   const pages: Page[] = [];
-  for (const [i, location] of locations.entries()) {
+  for (const [pageIndex, location] of locations.entries()) {
     const start = Number(location.first_row_index);
-    const end = Number(locations[i + 1]?.first_row_index ?? rows);
-    const page = columnPage(lists, field, i, start, end);
+    const end = Number(locations[pageIndex + 1]?.first_row_index ?? rows);
+    const page = columnPage(lists, field, pageIndex, start, end);
     if (!page) {
       return;
     }

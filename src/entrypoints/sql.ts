@@ -3,35 +3,35 @@
 export {
   PostgreSQLCatalog,
   PostgreSQLTransactionUnknownError,
-} from '../catalog/sql/postgres/catalog.js';
+} from '../catalog/sql/postgres/catalog/index.js';
 export { PostgreSQLRestScanPlanStore }
-  from '../catalog/sql/postgres/rest-scan-plan-store.js';
+  from '../catalog/sql/postgres/scan/plan-store.js';
 export { PostgreSQLRestAuthorizationStore }
-  from '../catalog/sql/postgres/authorization.js';
+  from '../catalog/sql/postgres/authorization/authorization.js';
 export { PostgreSQLRestAuthorizationAuditStore }
-  from '../catalog/sql/postgres/authorization-audit.js';
+  from '../catalog/sql/postgres/authorization/audit.js';
 export { PostgreSQLCatalogRegistry }
-  from '../catalog/sql/postgres/registry.js';
+  from '../catalog/sql/postgres/catalog/registry.js';
 export {
   SQLiteCatalog,
   SQLiteTransactionUnknownError,
-} from '../catalog/sql/sqlite/catalog.js';
+} from '../catalog/sql/sqlite/catalog/index.js';
 export { SQLiteRestAuthorizationStore }
-  from '../catalog/sql/sqlite/authorization.js';
+  from '../catalog/sql/sqlite/authorization/authorization.js';
 export { SQLiteRestAuthorizationAuditStore }
-  from '../catalog/sql/sqlite/authorization-audit.js';
+  from '../catalog/sql/sqlite/authorization/audit.js';
 export { SQLiteCatalogRegistry }
-  from '../catalog/sql/sqlite/registry.js';
+  from '../catalog/sql/sqlite/catalog/registry.js';
 export type { SQLiteRestAuthorizationStoreOptions }
-  from '../catalog/sql/sqlite/authorization.js';
+  from '../catalog/sql/sqlite/authorization/authorization.js';
 export type { SQLiteRestAuthorizationAuditStoreOptions }
-  from '../catalog/sql/sqlite/authorization-audit.js';
+  from '../catalog/sql/sqlite/authorization/audit.js';
 export { SQLiteRestScanPlanStore }
-  from '../catalog/sql/sqlite/rest-scan-plan-store.js';
+  from '../catalog/sql/sqlite/scan/plan-store.js';
 export type { SQLiteRestScanPlanStoreOptions }
-  from '../catalog/sql/sqlite/rest-scan-plan-store.js';
+  from '../catalog/sql/sqlite/scan/plan-store.js';
 export type { SQLiteCatalogRegistryOptions }
-  from '../catalog/sql/sqlite/registry.js';
+  from '../catalog/sql/sqlite/catalog/registry.js';
 export type {
   CatalogListOptions,
   CatalogTabularType,
@@ -57,7 +57,7 @@ export type {
   CatalogTaskStatus,
   CatalogTaskTypeStats,
   EnqueueCatalogTask,
-} from '../catalog/sql/tasks.js';
+} from '../catalog/sql/tasks/index.js';
 export type {
   CatalogApplicableMaintenancePolicy,
   CatalogMaintenancePolicy,
@@ -67,13 +67,13 @@ export type {
   CatalogMaintenancePolicyScope,
   CatalogMaintenancePolicyStore,
   CatalogMaintenancePolicyType,
-} from '../catalog/sql/maintenance-policies.js';
+} from '../catalog/sql/maintenance/policies.js';
 export type {
   CatalogMaintenanceChange,
   CatalogMaintenanceChangePage,
   CatalogMaintenanceChangePageOptions,
   CatalogMaintenanceChangeStore,
-} from '../catalog/sql/maintenance-changes.js';
+} from '../catalog/sql/maintenance/changes.js';
 export type {
   CatalogChangeEvent,
   CatalogChangeEventPage,
@@ -82,13 +82,13 @@ export type {
   CatalogChangeEventType,
   CatalogChangeEventPrincipal,
   CatalogChangeEventRequest,
-} from '../catalog/sql/catalog-change-events.js';
+} from '../catalog/sql/events/events.js';
 export { defaultCatalogChangeEventPageSize }
-  from '../catalog/sql/catalog-change-events.js';
+  from '../catalog/sql/events/events.js';
 export { runWithCatalogChangeEventContext }
-  from '../catalog/sql/catalog-change-event-context.js';
+  from '../catalog/sql/events/context.js';
 export type { CatalogChangeEventContext }
-  from '../catalog/sql/catalog-change-event-context.js';
+  from '../catalog/sql/events/context.js';
 export {
   defaultMaintenanceIntervalMs,
   defaultMaintenancePolicyPageSize,
@@ -96,11 +96,11 @@ export {
   defaultSnapshotExpirationAgeMs,
   minimumMaintenanceIntervalMs,
   minimumSafeMaintenanceAgeMs,
-} from '../catalog/sql/maintenance-policies.js';
+} from '../catalog/sql/maintenance/policies.js';
 export type {
   TableDropOptions,
   TablePurgeOptions,
-} from '../catalog/sql/purge.js';
+} from '../catalog/sql/maintenance/purge.js';
 export type {
   CreateIcebergCatalogProject,
   CreateIcebergCatalogWarehouse,
@@ -108,7 +108,7 @@ export type {
   IcebergCatalogRegistry,
   IcebergCatalogWarehouse,
   IcebergCatalogWarehouseStatus,
-} from '../catalog/sql/registry.js';
+} from '../catalog/sql/catalog/registry.js';
 export type {
   PostgreSQLCatalogOptions,
   PostgreSQLClient,
@@ -117,19 +117,19 @@ export type {
   PostgreSQLTransaction,
   PostgreSQLViewCommitOptions,
   PostgreSQLViewResponse,
-} from '../catalog/sql/postgres/catalog.js';
+} from '../catalog/sql/postgres/catalog/index.js';
 export type {
   SQLiteCatalogOptions,
   SQLiteCreateTableOptions,
   SQLiteTransaction,
   SQLiteViewCommitOptions,
   SQLiteViewResponse,
-} from '../catalog/sql/sqlite/catalog.js';
+} from '../catalog/sql/sqlite/catalog/index.js';
 
 export type {
   MetadataCleanupOptions,
   MetadataCleanupResult,
-} from '../catalog/sql/retention.js';
+} from '../catalog/sql/maintenance/retention.js';
 export type {
   MetastoreTableMetadataChange,
   MetastoreViewMetadataChange,
@@ -137,4 +137,4 @@ export type {
 
 export type { LocalTable as LocalTableInstance }
   from '../table/local-table.js';
-export { TablePurgeError } from '../catalog/sql/purge.js';
+export { TablePurgeError } from '../catalog/sql/maintenance/purge.js';

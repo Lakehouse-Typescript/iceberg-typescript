@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { IcebergError } from '../errors.js';
-import { isRecord } from '../metadata/values.js';
+import { isRecord } from '../metadata/schema/values.js';
 
 type LocalTableModule = typeof import('./local-table.js');
 type LocalTableClass = LocalTableModule['LocalTable'];

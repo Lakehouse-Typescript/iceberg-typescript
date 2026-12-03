@@ -7,20 +7,20 @@ export { IcebergTableScan, TableScan } from '../scan/builder.js';
 export { LocalTable } from '../table/local-table-entry.js';
 export type { LocalTable as LocalTableInstance, LocalTableOptions }
   from '../table/local-table.js';
-export type { FileIO, WritableFileIO } from '../io/file-io.js';
-export type { SchemaRow } from '../metadata/define-schema.js';
+export type { FileIO, WritableFileIO } from '../io/files/file-io.js';
+export type { SchemaRow } from '../metadata/schema/define-schema.js';
 export type {
   ReadonlyRow,
   Row,
   RowBatchStream,
   RowStream,
 } from '../rows/index.js';
-export type { ReadLimits } from '../io/read-limits.js';
+export type { ReadLimits } from '../io/read/limits.js';
 export type {
   PlanOptions,
   FileScanTask,
   ScanTaskContext,
-} from '../scan/planning.js';
+} from '../scan/planning/index.js';
 export type { PlanTasksOptions } from '../scan/planning/task-groups.js';
 export type {
   ColumnPartitionObservers,
@@ -28,8 +28,8 @@ export type {
   CountRowsOptions,
   RowBatchScanOptions,
   ScanOptions,
-} from '../scan/options.js';
-export type { ColumnBatch } from '../scan/output.js';
+} from '../scan/planning/options.js';
+export type { ColumnBatch } from '../scan/output/index.js';
 export type {
   AppendOptions,
   ReplacePartitionsOptions,

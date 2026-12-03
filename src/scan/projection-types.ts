@@ -1,4 +1,4 @@
-import type { ColumnReference } from '../metadata/fields.js';
+import type { ColumnReference } from '../metadata/schema/fields.js';
 import type { Row } from '../rows/index.js';
 
 type SplitPath<Path extends string> = Path extends

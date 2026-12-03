@@ -1,25 +1,27 @@
-import { positiveLongProperty } from '../../metadata/values.js';
+import { positiveLongProperty } from '../../metadata/schema/values.js';
 import { IcebergError } from '../../errors.js';
 import {
   defaultParquetPageValues, maxDecodedPageBytes, maxParquetPageField,
 } from '../format.js';
 import type { ColumnChunk } from '../types.js';
-import { parquetPageIndexProperty } from '../../metadata/column-properties.js';
-import { parquetLeafGroupWriter } from './leaf-group-writer.js';
+import {
+  parquetPageIndexProperty,
+} from '../../metadata/schema/column-properties.js';
+import { parquetLeafGroupWriter } from './column/leaf-group-writer.js';
 import {
   growRowGroupProbe,
   initialRowGroupProbe,
 } from './row-group-probes.js';
-import type { ByteWriter } from './byte-writer.js';
-import type { DataPageType } from './column.js';
+import type { ByteWriter } from './pages/byte-writer.js';
+import type { DataPageType } from './column/writer.js';
 import type { ParquetColumnCompression } from '../compression.js';
 import { writeOffsetIndex } from './file-writer.js';
 import type { ParquetWriter } from './file-writer.js';
-import type { ParquetColumnData } from './nested-values.js';
+import type { ParquetColumnData } from './column/nested-values.js';
 import { parquetSchema } from '../schema.js';
 import { bytesPerMebibyte } from '../../units/bytes.js';
 
-export { parquetLeafGroupWriter } from './leaf-group-writer.js';
+export { parquetLeafGroupWriter } from './column/leaf-group-writer.js';
 export { canEncodeWholeFlatGroup } from './row-group-probes.js';
 
 export class ParquetDataSizeLimitError extends Error {

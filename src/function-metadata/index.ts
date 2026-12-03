@@ -1,5 +1,5 @@
 import type { SqlRepresentation, VersionSelection }
-  from '../catalog/sql/definition.js';
+  from '../catalog/sql/catalog/definition.js';
 import type { LongLike, Primitive } from '../metadata/index.js';
 
 export {

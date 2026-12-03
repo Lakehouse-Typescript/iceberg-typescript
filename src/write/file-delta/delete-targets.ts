@@ -1,6 +1,6 @@
 import { validateDeletionVectorPositions }
   from '../../deletes/deletion-vector.js';
-import type { FileIO } from '../../io/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import type { ContentFileDescriptor, HistoricalPartitionLayout }
   from '../../manifests/index.js';
 import { readImportedVector } from '../../deletes/puffin-vector.js';

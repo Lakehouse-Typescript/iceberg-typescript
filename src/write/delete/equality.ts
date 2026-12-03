@@ -1,5 +1,5 @@
 import type { ReadRowField, Row } from '../../rows/index.js';
-import { mainBranch } from '../../metadata/values.js';
+import { mainBranch } from '../../metadata/schema/values.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import { IcebergError } from '../../errors.js';
 import { randomUUID } from 'node:crypto';
@@ -8,15 +8,18 @@ import {
   deletePayloadFields,
   projectDeletePayload,
 } from './payload.js';
-import { dataLocation, partitionDirectory } from '../../io/data-location.js';
+import {
+  dataLocation,
+  partitionDirectory,
+} from '../../io/locations/data-location.js';
 import type { RowDeleteOptions } from './index.js';
 import {
   equalityPartitionSource, historicalEqualityPartition,
 } from './equality-partition.js';
-import { columnPath, includePath } from '../../metadata/fields.js';
-import type { ColumnReference } from '../../metadata/fields.js';
+import { columnPath, includePath } from '../../metadata/schema/fields.js';
+import type { ColumnReference } from '../../metadata/schema/fields.js';
 import type { EncryptionWriter } from '../../encryption/index.js';
-import type { WritableFileIO } from '../../io/file-io.js';
+import type { WritableFileIO } from '../../io/files/file-io.js';
 import {
   FileContent,
   hasPartitionSources,
@@ -42,10 +45,10 @@ import type {
 import { fileMetricsWriter, hasBounds } from '../../metrics/index.js';
 import { encodeRolledFiles, targetFileSize } from '../rolling-writer.js';
 import { partitionKey } from '../../values/index.js';
-import { copyWriteRow, copyWriteValue } from '../copy-row.js';
+import { copyWriteRow, copyWriteValue } from '../rows/copy.js';
 import { writeInput } from '../control.js';
 import { requiresJavaCompatibleTruncate, validatePartitionWrite }
-  from '../../metadata/layout.js';
+  from '../../metadata/partitioning/layout.js';
 import {
   assertWritableMetadata,
   cleanupFiles,

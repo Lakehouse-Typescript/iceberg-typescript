@@ -1,4 +1,4 @@
-import type { FileIO } from '../io/file-io.js';
+import type { FileIO } from '../io/files/file-io.js';
 import type { TableMetadata, Primitive, Schema, Field }
   from '../metadata/index.js';
 import type {

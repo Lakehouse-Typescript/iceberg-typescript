@@ -49,7 +49,8 @@ export function validateTableCommitRequirements(
       case 'assert-create':
         conflict('Table already exists');
       case 'assert-table-uuid':
-        if (metadata['table-uuid'] !== requirement.uuid) {
+        if (metadata['table-uuid']?.toLowerCase() !==
+          requirement.uuid.toLowerCase()) {
           conflict('Table UUID changed');
         }
         break;

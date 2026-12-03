@@ -1,3 +1,4 @@
+import { requiredValue } from '../../required-value.js';
 import type {
   NativeStructSlice,
   NullableInt32Slice,
@@ -5,9 +6,9 @@ import type {
 import { IcebergError } from '../../errors.js';
 import { Stream, streamKey, OrcKind } from '../schema.js';
 import type { IcebergType, Field } from '../../metadata/index.js';
-import type { OrcReadProjection } from '../../io/read-projection.js';
+import type { OrcReadProjection } from '../../io/read/projection.js';
 import { ownBinaryValues, packBinaryValues }
-  from '../../io/binary-read-cache.js';
+  from '../../io/read/binary-cache.js';
 import type { PackedUtf8 } from '../../rows/packed-utf8.js';
 import { packUtf8 } from '../../rows/packed-utf8.js';
 import { orcTypeAt } from './file-tail.js';
@@ -148,7 +149,10 @@ export function packedStruct(
         continue;
       }
       const slot = row >>> 3;
-      bitmap[slot] = (bitmap[slot] ?? 0) | (1 << (row & 7));
+      bitmap[slot] = requiredValue(
+        bitmap[slot],
+        "packedStruct bitmap byte",
+      ) | (1 << (row & 7));
       present++;
     }
   }

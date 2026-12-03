@@ -1,4 +1,4 @@
-import { mainBranch } from '../metadata/values.js';
+import { mainBranch } from '../metadata/schema/values.js';
 import { ManifestContent } from '../manifests/wire.js';
 import { recordPosition, type PositionsByFile } from '../deletes/positions.js';
 import { IcebergError } from '../errors.js';
@@ -13,9 +13,9 @@ import type { Predicate } from '../predicate/index.js';
 import { writeRowsFromScan } from '../rows/batches.js';
 import {
   copyOnWrite, copyPatchedRow, patchScannedRow, planRowRewrite,
-} from './row-rewrite.js';
-import type { WritableFileIO } from '../io/file-io.js';
-import type { ScanOptions } from '../scan/options.js';
+} from './rows/rewrite.js';
+import type { WritableFileIO } from '../io/files/file-io.js';
+import type { ScanOptions } from '../scan/planning/options.js';
 import {
   scanRowsForWrite,
   scanRowsFromSnapshotTasks,
@@ -56,9 +56,6 @@ function prepareRowPatch(
   const names = schema.fields.map((field) => field.name);
   const columns = new Set(names);
   const validatePatch = (patch: RowPatch): RowPatch => {
-    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
-      throw new IcebergError('INVALID_ARGUMENT', 'Expected a row update patch');
-    }
     const entries = Object.entries(patch);
     if (!entries.length) {
       throw new IcebergError(

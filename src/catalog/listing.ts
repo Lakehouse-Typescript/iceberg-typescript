@@ -63,7 +63,7 @@ export async function* iterateCatalogPages<Value>(
   let pageToken = '';
   let count = 0;
   const seen = new Set([pageToken]);
-  while (true) {
+  for (;;) {
     normalized.signal?.throwIfAborted();
     const basePageSize = normalized.pageSize ?? defaultCatalogPageSize;
     const pageSize = normalized.limit === Infinity

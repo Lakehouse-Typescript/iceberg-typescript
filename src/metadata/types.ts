@@ -1,10 +1,10 @@
-import type { FormatVersion } from './values.js';
-import type { icebergPrimitiveNames } from './schema.js';
-import type { Constraint, ConstraintStatuses } from './constraints.js';
-import type { StatsOnlyField } from './stats-fields.js';
+import type { FormatVersion } from './schema/values.js';
+import type { icebergPrimitiveNames } from './schema/schema.js';
+import type { Constraint, ConstraintStatuses } from './schema/constraints.js';
+import type { StatsOnlyField } from './metrics/fields.js';
 import type { externalTableLocation } from './location.js';
 
-export type { FormatVersion } from './values.js';
+export type { FormatVersion } from './schema/values.js';
 export type LongLike = bigint | number;
 
 export type DeepReadonly<T> =

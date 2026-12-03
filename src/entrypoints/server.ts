@@ -11,9 +11,11 @@ export {
   createAzureStorageCredentialVendor,
   createIcebergRestCedarAuthorizer,
   createIcebergRestOidcPrincipalResolver,
-} from '../catalog/server/rest-handler.js';
-export { decodePathPart } from '../catalog/server/rest-protocol.js';
-export { tableResponse } from '../catalog/server/rest-response-shapes.js';
+} from '../catalog/server/rest/transport/handler.js';
+export { decodePathPart } from '../catalog/server/rest/transport/protocol.js';
+export {
+  tableResponse,
+} from '../catalog/server/rest/transport/response-shapes.js';
 export {
   loadTableStorageCredentials,
   matchesIfNoneMatch,
@@ -21,10 +23,10 @@ export {
   storageCredentialRefreshEndpoint,
   tableEtag,
   withStorageCredentialRefreshEndpoint,
-} from '../catalog/server/rest-table-response.js';
+} from '../catalog/server/rest/table/response.js';
 export type {
   StorageDelegationMechanisms,
-} from '../catalog/server/rest-table-response.js';
+} from '../catalog/server/rest/table/response.js';
 export {
   isStorageLocationWithin,
   normalizeStorageLocation,
@@ -32,11 +34,11 @@ export {
   storageLocationLookupKeys,
   storageLocationPrefixEntries,
   storageLocationsOverlap,
-} from '../io/storage-location.js';
+} from '../io/locations/storage-location.js';
 export type {
   NormalizedStorageLocation,
   StorageLocationPrefix,
-} from '../io/storage-location.js';
+} from '../io/locations/storage-location.js';
 export type {
   IcebergRestAuthorizer,
   IcebergRestPrincipalAwareAuthorizer,
@@ -101,7 +103,7 @@ export type {
   IcebergRestCedarAuthorizerOptions,
   IcebergRestCedarSchema,
   IcebergRestOidcPrincipalResolverOptions,
-} from '../catalog/server/rest-handler.js';
+} from '../catalog/server/rest/transport/handler.js';
 export type {
   CatalogTask,
   CatalogTaskPage,
@@ -110,7 +112,7 @@ export type {
   CatalogTaskStatus,
   CatalogTaskTypeStats,
   EnqueueCatalogTask,
-} from '../catalog/server/rest-handler.js';
+} from '../catalog/server/rest/transport/handler.js';
 export type {
   CatalogApplicableMaintenancePolicy,
   CatalogMaintenancePolicy,
@@ -120,14 +122,14 @@ export type {
   CatalogMaintenancePolicyScope,
   CatalogMaintenancePolicyStore,
   CatalogMaintenancePolicyType,
-} from '../catalog/server/rest-handler.js';
+} from '../catalog/server/rest/transport/handler.js';
 export type {
   CatalogChangeEvent,
   CatalogChangeEventPage,
   CatalogChangeEventPageOptions,
   CatalogChangeEventStore,
   CatalogChangeEventType,
-} from '../catalog/server/rest-handler.js';
+} from '../catalog/server/rest/transport/handler.js';
 export type {
   RestStorageSignRequest,
   RestStorageSignResult,

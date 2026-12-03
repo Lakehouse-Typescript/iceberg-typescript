@@ -1,7 +1,7 @@
 import { ManifestContent } from '../manifests/wire.js';
 import type { ManifestFile } from '../manifests/index.js';
 import { sameFileKeyMetadata } from '../encryption/index.js';
-import type { FileIO } from '../io/file-io.js';
+import type { FileIO } from '../io/files/file-io.js';
 import type {
   TableMetadata,
   Snapshot,
@@ -11,7 +11,7 @@ import type {
 import type { PartitionProjection } from '../partition/projection.js';
 import { snapshotAncestors } from '../metadata/index.js';
 import { loadSnapshotManifests } from '../manifests/snapshot-manifests.js';
-import type { ReadProjection } from '../io/read-projection.js';
+import type { ReadProjection } from '../io/read/projection.js';
 import {
   loadManifest,
   readManifestWithoutMetrics,
@@ -29,6 +29,7 @@ import {
   readStatisticsRow,
 } from './read-file.js';
 import {
+  applyContentFileStatistics,
   emptyStatistics,
   projectStatisticsPartition,
   updateTime,
@@ -385,9 +386,9 @@ async function applyManifestChanges(
         if (file.content !== FileContent.Data) {
           return false;
         }
-        row.data_record_count += BigInt(sign) * file.recordCount;
-        row.data_file_count += sign;
-        row.total_data_file_size_in_bytes += BigInt(sign) * file.fileSize;
+        if (applyContentFileStatistics(row, file, sign)) {
+          return false;
+        }
       }
     }
     return true;

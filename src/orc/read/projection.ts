@@ -3,7 +3,7 @@ import { type OrcType, OrcKind } from '../schema.js';
 import { type NameMappingField, firstMappedField }
   from '../../metadata/name-mapping.js';
 import { onFileRowCount, type OrcReadProjection }
-  from '../../io/read-projection.js';
+  from '../../io/read/projection.js';
 import { IcebergError } from '../../errors.js';
 import { geospatialType } from '../../geospatial/index.js';
 import {
@@ -11,11 +11,15 @@ import {
   fileReadTypeContext,
   type FileReadTypeContext,
   type ReadField,
-} from '../../io/read-types.js';
+} from '../../io/read/types.js';
 import type { Primitive, Field, Schema } from '../../metadata/index.js';
-import { fixedSize, decimalParts, indexSchema } from '../../metadata/schema.js';
+import {
+  fixedSize,
+  decimalParts,
+  indexSchema,
+} from '../../metadata/schema/schema.js';
 import { orcFieldColumns, orcTypeAt } from './file-tail.js';
-import { fileFields } from '../../values/file.js';
+import { fileFields } from '../../values/file-value.js';
 import type { OrcTail } from './file-tail.js';
 
 function mapFields(

@@ -1,5 +1,5 @@
-import { fileReadSignal, readWholeFile } from '../../../io/file-io.js';
-import type { FileIO } from '../../../io/file-io.js';
+import { fileReadSignal, readWholeFile } from '../../../io/files/file-io.js';
+import type { FileIO } from '../../../io/files/file-io.js';
 import { legacyFileSequence } from '../../../manifests/model.js';
 import type { ManifestEntry } from '../../../manifests/index.js';
 import { parseMetadata, snapshotsById } from '../../../metadata/index.js';

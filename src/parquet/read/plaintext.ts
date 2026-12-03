@@ -5,13 +5,13 @@ import {
   withRangeReadSignal,
   yieldToIO,
   type BufferRangeFile,
-} from '../../io/file-io.js';
+} from '../../io/files/file-io.js';
 import type { Schema } from '../../metadata/index.js';
-import type { ParquetReadProjection } from '../../io/read-projection.js';
-import { smallParquetRangeBytes } from '../../io/read-projection.js';
+import type { ParquetReadProjection } from '../../io/read/projection.js';
+import { smallParquetRangeBytes } from '../../io/read/projection.js';
 import {
   readAheadBufferBudget, readAheadDemand,
-} from '../../io/read-ahead-budget.js';
+} from '../../io/read/ahead-budget.js';
 import { rowsFromBatches, type RowBatch } from '../../rows/batches.js';
 import type { Row, RowStream } from '../../rows/index.js';
 import type { FileMetaData } from '../types.js';
@@ -27,19 +27,19 @@ import {
   parquetFooterLength,
   parseParquetScanFooter,
   readParquetFooter,
-} from './footer.js';
-import type { ParquetFooterLayout } from './layout.js';
+} from './file/footer.js';
+import type { ParquetFooterLayout } from './file/layout.js';
 import type { CachedParquetRead } from './scan/projection-cache.js';
 import type { ParquetMembership } from './pruning/types.js';
-import { parquetRangeCache } from './ranges.js';
+import { parquetRangeCache } from './file/ranges.js';
 import {
   checkReadLimit, hasParquetPageLimits, parquetFooterLimit,
-} from '../../io/read-limits.js';
+} from '../../io/read/limits.js';
 import { localParquetScanCache } from './scan-cache.js';
-import { openLeadingParquet } from './leading.js';
-import type { LeadingParquet } from './leading.js';
-import { decodeMergedLeadingParquet } from './leading-batches.js';
-import { parquetFooterOpening } from './opening-range.js';
+import { openLeadingParquet } from './columns/leading.js';
+import type { LeadingParquet } from './columns/leading.js';
+import { decodeMergedLeadingParquet } from './columns/leading-batches.js';
+import { parquetFooterOpening } from './file/opening-range.js';
 import {
   canDecodeReadAheadCapture,
   canReadFlatCapture,

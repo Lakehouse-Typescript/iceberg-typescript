@@ -1,6 +1,6 @@
-import { fieldDefaultKeys } from '../metadata/field-values.js';
+import { fieldDefaultKeys } from '../metadata/schema/field-values.js';
 import type { Field, IcebergType } from '../metadata/index.js';
-import { fileChildCount } from '../values/file.js';
+import { fileChildCount } from '../values/file-value.js';
 import { rekeyDefault } from './defaults.js';
 
 function assignTypeId(type: IcebergType, nextId: () => number): number {

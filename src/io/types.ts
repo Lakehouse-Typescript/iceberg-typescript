@@ -1,4 +1,4 @@
-import type { ListedFile, WritableFileIO } from './file-io.js';
+import type { ListedFile, WritableFileIO } from './files/file-io.js';
 
 export interface LocalReadIdentity {
   readonly path: string;

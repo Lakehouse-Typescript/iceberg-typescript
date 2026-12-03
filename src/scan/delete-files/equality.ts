@@ -1,19 +1,19 @@
-import { hasParquetPageLimits } from '../../io/read-limits.js';
+import { hasParquetPageLimits } from '../../io/read/limits.js';
 import type { RowBatch } from '../../rows/batches.js';
 import type { Row } from '../../rows/index.js';
 import type { Field, Schema, TableMetadata } from '../../metadata/index.js';
 import type { EqualityKeyIndex } from '../../deletes/equality-key-index.js';
-import { nestedValue, includePath } from '../../metadata/fields.js';
+import { nestedValue, includePath } from '../../metadata/schema/fields.js';
 import { IcebergError } from '../../errors.js';
 import { LocalReadCache } from '../../io/local/read-cache.js';
-import type { FileIO } from '../../io/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import type { ContentFileDescriptor } from '../../manifests/index.js';
 import type { ReadProjection, StoredFieldPath }
-  from '../../io/read-projection.js';
+  from '../../io/read/projection.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
-import { readRowBatches, readRows } from '../../io/read-data-file.js';
+import { readRowBatches, readRows } from '../../io/read/data-file.js';
 import { equalityKeyIndex } from '../../deletes/equality-key-index.js';
-import { scanRangeOpeners } from '../../io/file-io.js';
+import { scanRangeOpeners } from '../../io/files/file-io.js';
 import { sameFileKeyMetadata } from '../../encryption/index.js';
 import { bytesPerMebibyte } from '../../units/bytes.js';
 

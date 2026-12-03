@@ -1,13 +1,14 @@
+import { requiredValue } from '../required-value.js';
 import { makeData, type Data } from 'apache-arrow/data';
 import type { Field } from 'apache-arrow/schema';
 import { List, Map_, Struct, Utf8 } from 'apache-arrow/type';
 import { IcebergError } from '../errors.js';
-import { array, object } from '../metadata/values.js';
+import { array, object } from '../metadata/schema/values.js';
 import { mapEntries } from '../values/map.js';
 import { copyUtf8Spans, packUtf8, writeOffset } from '../rows/packed-utf8.js';
 import type { Utf8Span, validity } from '../rows/packed-utf8.js';
 import type { NativeColumnPart } from '../rows/batches.js';
-import type { NativeColumnBatch } from '../scan/output.js';
+import type { NativeColumnBatch } from '../scan/output/index.js';
 import { clearBit, copyNullBits, validBitmap }
   from '../rows/validity-bitmap.js';
 import type { ArrowColumns, ArrowValueType } from './schema.js';
@@ -62,8 +63,14 @@ export function arrowUtf8List(
   for (const part of parts) {
     if ('lists' in part) {
       for (const { packed, start, end } of part.lists) {
-        const first = packed.valueOffsets[start] ?? 0;
-        const last = packed.valueOffsets[end] ?? first;
+        const first = requiredValue(
+          packed.valueOffsets[start],
+          'Arrow list start offset at row ' + start,
+        );
+        const last = requiredValue(
+          packed.valueOffsets[end],
+          'Arrow list end offset at row ' + end,
+        );
         if (last > first) {
           spans.push({ packed: packed.elements, start: first, end: last });
         }
@@ -82,7 +89,10 @@ export function arrowUtf8List(
           writeOffset(
             valueOffsets,
             ++index,
-            (packed.valueOffsets[row] ?? 0) + rebase,
+            requiredValue(
+              packed.valueOffsets[row],
+              'Arrow list element offset at row ' + row,
+            ) + rebase,
           );
         }
         elements += last - first;
@@ -247,13 +257,10 @@ export function arrowNestedData(
       }
       writeOffset(valueOffsets, i + 1, elements.length);
     });
-    const element = field.type.children[0];
-    if (!element) {
-      throw new IcebergError(
-        'INTERNAL_ERROR',
-        `Missing Arrow child field for ${field.name}`,
-      );
-    }
+    const element = requiredValue(
+      field.type.children[0],
+      'Arrow nested child field for ' + field.name,
+    );
     const child = read(element, elements, signal);
     const buffers = { ...shape, valueOffsets, child };
     return type instanceof Map_

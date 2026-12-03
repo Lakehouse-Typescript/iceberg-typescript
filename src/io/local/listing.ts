@@ -3,13 +3,39 @@ import { lstatSync, realpathSync, unlinkSync } from 'node:fs';
 import { lstat, opendir, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { literalHadoopPath } from '../data-location.js';
-import type { ListedFile } from '../file-io.js';
+import { literalHadoopPath } from '../locations/data-location.js';
+import type { ListedFile } from '../files/file-io.js';
+import type { FileVersion } from '../files/file-version.js';
 import { isMissingFile, localPath, readLocal } from './path.js';
 
 function fileVersion(stats: BigIntStats): string {
   return `${stats.dev}/${stats.ino}/${stats.size}/${stats.mtimeNs}/${stats
     .ctimeNs}`;
+}
+
+export async function getLocalFileVersion(
+  location: string,
+  signal?: AbortSignal,
+): Promise<FileVersion | undefined> {
+  if (process.versions.deno) {
+    return;
+  }
+  return readLocal(location, async (path) => {
+    signal?.throwIfAborted();
+    const stats = await lstat(path, { bigint: true });
+    signal?.throwIfAborted();
+    return stats.isFile()
+      ? {
+        version: fileVersion(stats),
+        lastModifiedMs: Number(stats.mtimeMs),
+      }
+      : undefined;
+  }).catch((error: unknown) => {
+    if (isMissingFile(error)) {
+      return undefined;
+    }
+    throw error;
+  });
 }
 
 async function* listDirectory(

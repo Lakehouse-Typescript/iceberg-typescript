@@ -1,8 +1,8 @@
 import { IcebergError } from '../../../errors.js';
 import type { Schema } from '../../../metadata/index.js';
 import { onFileRowCount, type ParquetReadProjection }
-  from '../../../io/read-projection.js';
-import { fileReadTypeContext } from '../../../io/read-types.js';
+  from '../../../io/read/projection.js';
+import { fileReadTypeContext } from '../../../io/read/types.js';
 import { parquetColumnSizes, parquetRowGroupOffsets } from '../../layout.js';
 import {
   markParquetFieldUnavailable,
@@ -17,9 +17,9 @@ import {
   storedParquetType,
   type ParquetFooterLayout,
   type ParquetRowGroup,
-} from '../layout.js';
-import { applyParquetNameMapping } from '../name-mapping.js';
-import { validateParquetProjection } from '../projection-types.js';
+} from '../file/layout.js';
+import { applyParquetNameMapping } from '../projection/name-mapping.js';
+import { validateParquetProjection } from '../projection/types.js';
 
 export function parquetFileRows(
   metadata: FileMetaData,

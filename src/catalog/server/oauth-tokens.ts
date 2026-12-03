@@ -4,7 +4,7 @@ import type {
   IcebergRestOAuthTokenFailure,
   IcebergRestOAuthTokenGrant,
 } from './types.js';
-import { isRecord } from '../../metadata/values.js';
+import { isRecord } from '../../metadata/schema/values.js';
 
 const maxTokenRequestBytes = 64 * 1024;
 

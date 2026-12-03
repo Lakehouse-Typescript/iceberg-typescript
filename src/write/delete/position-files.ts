@@ -1,10 +1,14 @@
+import { requiredValue } from '../../required-value.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import { METRICS_DEFAULT } from '../../table/properties.js';
 import { randomUUID } from 'node:crypto';
-import { dataLocation, partitionDirectory } from '../../io/data-location.js';
+import {
+  dataLocation,
+  partitionDirectory,
+} from '../../io/locations/data-location.js';
 import type { PositionDeletePayload } from './payload.js';
 import { IcebergError } from '../../errors.js';
-import type { WritableFileIO } from '../../io/file-io.js';
+import type { WritableFileIO } from '../../io/files/file-io.js';
 import {
   FileContent,
   historicalPartitionLayoutKey,
@@ -16,7 +20,7 @@ import { compareValues } from '../../metrics/bounds-values.js';
 import { fileMetricsWriter } from '../../metrics/file-metrics.js';
 import { encodeRolledFiles, targetFileSize } from '../rolling-writer.js';
 import { positionDeleteSchema } from '../../scan/deletes.js';
-import type { FileScanTask } from '../../scan/planning.js';
+import type { FileScanTask } from '../../scan/planning/index.js';
 import { partitionKey } from '../../values/index.js';
 import {
   cleanupFiles,
@@ -144,13 +148,10 @@ async function writePositionDeleteGroup(
   )) {
     const target = location(`${randomUUID()}-pos.${format}`, directory);
     const [first] = batch.rows;
-    if (!first) {
-      throw new IcebergError(
-        'INVALID_ARGUMENT',
-        'Empty position delete batch',
-      );
-    }
-    const path = first.file_path;
+    const path = requiredValue(
+      first,
+      "writePositionDeleteGroup first value",
+    ).file_path;
     const single = path === batch.rows.at(-1)?.file_path;
     const measured =
       single || payload

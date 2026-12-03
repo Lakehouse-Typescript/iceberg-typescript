@@ -439,9 +439,7 @@ async function issueCredentials(
 export function createS3StorageCredentialVendor(
   options: S3StorageCredentialVendorOptions,
 ): S3StorageCredentialVendor {
-  if (
-    !options || typeof options !== 'object' || options.roleArn === undefined
-  ) {
+  if (options.roleArn === undefined) {
     throw catalogError(
       'INVALID_ARGUMENT', 'An S3 vending role ARN is required',
     );

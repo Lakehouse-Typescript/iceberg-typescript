@@ -1,9 +1,9 @@
 import { withIcebergErrorCode, IcebergError } from '../../errors.js';
 import type { CompletedPart } from '@aws-sdk/client-s3';
-import type { StagedFileWriter } from '../file-io.js';
+import type { StagedFileWriter } from '../files/file-io.js';
 import type { S3Location } from './location.js';
 import { loadS3Sdk } from './sdk.js';
-import { UploadBuffer } from '../upload-buffer.js';
+import { UploadBuffer } from '../uploads/buffer.js';
 import {
   createS3Upload,
   finishS3Upload,

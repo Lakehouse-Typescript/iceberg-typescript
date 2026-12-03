@@ -1,3 +1,4 @@
+import { requiredValue } from '../../required-value.js';
 import { isAscii, isUtf8 } from 'node:buffer';
 import { IcebergError } from '../../errors.js';
 import { Encoding, OrcKind, Stream, streamKey } from '../schema.js';
@@ -68,7 +69,10 @@ function makePackedText(
       offset = end;
       if (nullBitmap) {
         const slot = row >>> 3;
-        nullBitmap[slot] = (nullBitmap[slot] ?? 0) | (1 << (row & 7));
+        nullBitmap[slot] = requiredValue(
+          nullBitmap[slot],
+          "makePackedText null-bitmap byte",
+        ) | (1 << (row & 7));
       }
     }
     valueOffsets[row + 1] = offset;
@@ -136,8 +140,14 @@ function dictionaryIndexes(
     if (index === undefined || index < 0 || index >= items) {
       throw new IcebergError('CORRUPT_DATA', 'Invalid ORC dictionary index');
     }
-    const start = valueOffsets[index] ?? 0;
-    const stop = valueOffsets[index + 1] ?? 0;
+    const start = requiredValue(
+      valueOffsets[index],
+      "dictionaryIndexes valueOffsets boundary",
+    );
+    const stop = requiredValue(
+      valueOffsets[index + 1],
+      "dictionaryIndexes valueOffsets boundary",
+    );
     if (validated && !validated[index]) {
       const entry = data.subarray(start, stop);
       if (!isUtf8(entry)) {

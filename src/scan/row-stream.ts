@@ -1,13 +1,13 @@
-import { cancellableReadIterator } from '../io/file-io.js';
+import { cancellableReadIterator } from '../io/files/file-io.js';
 import { iterateScanRows, scanRowBatch } from '../rows/batches.js';
 import type { Row, RowBatchStream, RowStream } from '../rows/index.js';
 import type { ScanRowsItem } from '../rows/batches.js';
-import { checkBatchSize, scanNeedsCancellation } from './options.js';
+import { checkBatchSize, scanNeedsCancellation } from './planning/options.js';
 import type {
   ScanScheduling, RowBatchScanOptions, ScanOptions,
-} from './options.js';
-import { batchedRowsOutput, rowScanOutput } from './output.js';
-import type { ScanOutput } from './output.js';
+} from './planning/options.js';
+import { batchedRowsOutput, rowScanOutput } from './output/index.js';
+import type { ScanOutput } from './output/index.js';
 
 export function cancellableScan<
   T,

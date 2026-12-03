@@ -9,7 +9,7 @@ import { V4ManifestStager } from './root-manifest/stager.js';
 import type { TransactionFiles } from '../../commit/transaction-files.js';
 import type { PrewrittenManifest, PrewrittenNativeManifest }
   from '../append/types.js';
-import { manifestTargetSize } from '../../maintenance/manifest-merge.js';
+import { manifestTargetSize } from '../../maintenance/manifests/merge.js';
 import type { V4TrackedDataFile } from '../../manifests/v4/types.js';
 import { schemaFor } from '../../metadata/index.js';
 import { retainedMetadataPath } from '../../metadata/location.js';

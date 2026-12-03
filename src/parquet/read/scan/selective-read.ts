@@ -1,7 +1,7 @@
-import type { ParquetReadProjection } from '../../../io/read-projection.js';
+import type { ParquetReadProjection } from '../../../io/read/projection.js';
 import type { Row } from '../../../rows/index.js';
 import type { ParquetGroupRetention } from './group-retention.js';
-import { readAheadBufferBudget } from '../../../io/read-ahead-budget.js';
+import { readAheadBufferBudget } from '../../../io/read/ahead-budget.js';
 import type { RowBatch } from '../../../rows/batches.js';
 import type { ModularParquet } from '../../encryption.js';
 import {
@@ -23,12 +23,12 @@ import {
   parquetReadLayout,
   type ParquetReadLayout,
   type ParquetRowGroup,
-} from '../layout.js';
+} from '../file/layout.js';
 import type { CachedParquetRead } from './projection-cache.js';
 import {
   parquetRecordReader,
   type ParquetRowProjection,
-} from '../row-projection.js';
+} from '../projection/rows.js';
 import { bytesPerKibibyteBigInt } from '../../../units/bytes.js';
 
 type ParquetFilter = NonNullable<ParquetReadProjection['parquetFilter']>;

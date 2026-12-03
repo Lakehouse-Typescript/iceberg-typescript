@@ -1,15 +1,15 @@
 import { IcebergError } from '../errors.js';
-import { cleanupFileKey } from '../io/file-identity.js';
+import { cleanupFileKey } from '../io/files/identity.js';
 import {
   checkedRangeReader,
   checksRangeSize,
   cleanupFiles,
   localPathResolvers,
-} from '../io/file-io.js';
-import type { StagedFileWriter, WritableFileIO } from '../io/file-io.js';
+} from '../io/files/file-io.js';
+import type { StagedFileWriter, WritableFileIO } from '../io/files/file-io.js';
 import type { TableMetadata } from '../metadata/index.js';
 import { isStatisticsPath, tableStatisticsEntries }
-  from '../metadata/statistics.js';
+  from '../metadata/metrics/statistics.js';
 
 export class TransactionFiles {
   readonly io: WritableFileIO;

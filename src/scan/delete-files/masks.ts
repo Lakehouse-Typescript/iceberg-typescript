@@ -1,3 +1,4 @@
+import { requiredValue } from '../../required-value.js';
 import type { DeletionVector } from '../../deletes/deletion-vector.js';
 import type { ContentFileDescriptor } from '../../manifests/index.js';
 import { IcebergError } from '../../errors.js';
@@ -132,7 +133,10 @@ function excludePositionRows(
     const to = Number(end);
     const first = lowerBound(
       positions.length,
-      (index) => (positions[index] ?? 0) - from,
+      (index) => requiredValue(
+        positions[index],
+        "excludePositionRows positions position",
+      ) - from,
     );
     for (let index = first; ; index++) {
       const position = positions[index];
@@ -193,9 +197,10 @@ export function positionDeleteMask(
           : cached;
       if (splitIndexes.size === 8) {
         const oldest = splitIndexes.keys().next();
-        if (!oldest.done) {
-          splitIndexes.delete(oldest.value);
-        }
+        splitIndexes.delete(requiredValue(
+          oldest.value,
+          "positionDeleteMask oldest.value value",
+        ));
       }
       splitIndexes.set(source, indexed ?? null);
       if (indexed) {
@@ -209,7 +214,10 @@ export function positionDeleteMask(
   const reusable =
     single &&
     (single instanceof Set
-      ? single.size >= 256 && 'numeric' in (cursors[0] ?? {})
+      ? single.size >= 256 && 'numeric' in requiredValue(
+        cursors[0],
+        "positionDeleteMask cursors element",
+      )
       : single.cardinality >= 256n)
       ? single
       : undefined;
@@ -264,9 +272,10 @@ export function positionDeleteMask(
     if (key !== undefined && remembered) {
       if (remembered.size === 6) {
         const oldest = remembered.keys().next();
-        if (!oldest.done) {
-          remembered.delete(oldest.value);
-        }
+        remembered.delete(requiredValue(
+          oldest.value,
+          "positionDeleteMask oldest.value value",
+        ));
       }
       remembered.set(key, result ?? null);
     }

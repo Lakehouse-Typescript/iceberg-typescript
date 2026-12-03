@@ -1,10 +1,11 @@
-import { mainBranch } from '../metadata/values.js';
+import { mainBranch } from '../metadata/schema/values.js';
 import { IcebergError } from '../errors.js';
 import { collectDataFiles, prepareFileAppend } from './append/file-import.js';
 import type { AppendFilesOptions, DataFiles } from './append/index.js';
 import { CommitConflictError } from '../commit/errors.js';
-import type { FileIO } from '../io/file-io.js';
-import { EntryStatus, FileContent } from '../manifests/index.js';
+import type { FileIO } from '../io/files/file-io.js';
+import { EntryStatus, FileContent, ManifestContent }
+  from '../manifests/index.js';
 import type { ContentFileDescriptor } from '../manifests/index.js';
 import { asLong, indexSchema, schemaFor, selectSnapshot }
   from '../metadata/index.js';
@@ -19,7 +20,7 @@ import {
   manifestPredicatesMatch,
   matchesIdentityPartition,
   partitionPredicatesMatch,
-} from '../scan/file-match.js';
+} from '../scan/planning/file-match.js';
 import {
   changedSourceTypes,
   dataPruning,
@@ -33,7 +34,8 @@ import {
   fileIdentity,
   unusedDeletesAfterRemovingFiles,
 } from './index.js';
-import type { PreparedChange } from './index.js';
+import type { PreparedAppend, PreparedChange } from './index.js';
+import type { ContentGroup } from './types.js';
 
 export interface OverwriteFilesOptions extends Omit<
   AppendFilesOptions,
@@ -135,16 +137,13 @@ function overwriteParent(
   return parent;
 }
 
-export async function prepareFileOverwrite(
+async function captureOverwriteTargets(
   io: FileIO,
   table: TableMetadata,
   where: Predicate,
-  files: DataFiles,
   options: OverwriteFilesOptions,
-): Promise<PreparedChange | undefined> {
+) {
   const ref = options.branch ?? mainBranch;
-  options.signal?.throwIfAborted();
-  assertWritableMetadata(table, options.encryption);
   const parent = overwriteParent(table, ref, options.expectedSnapshotId);
   const matches = overwriteMatcher(table, where, options.caseSensitive);
   const removed: ContentFileDescriptor[] = [];
@@ -170,27 +169,30 @@ export async function prepareFileOverwrite(
       return true;
     },
   );
+  return { ...capture, matches, removed, parent };
+}
 
-  const descriptors = await collectDataFiles(table, files, options.signal);
-  if (descriptors.length) {
-    assertExternalDataFilesAllowed(table);
+function finishFileOverwrite(
+  capture: Awaited<ReturnType<typeof captureOverwriteTargets>>,
+  where: Predicate,
+  groups: ContentGroup[],
+  additions: ContentFileDescriptor[],
+  options: OverwriteFilesOptions,
+  validateAdditions = true,
+): PreparedChange | undefined {
+  if (validateAdditions) {
+    validateOverwriteAdditions(groups, capture.matches);
   }
-  const addition = descriptors.length
-    ? await prepareFileAppend(io, table, parent, descriptors, options)
-    : undefined;
-  if (options.validateAddedFiles ?? true) {
-    validateOverwriteAdditions(addition?.groups, matches);
-  }
-  if (!addition && !removed.length) {
+  if (!groups.length && !capture.removed.length) {
     return;
   }
 
-  const removedPaths = new Set(removed.map((file) => file.path));
+  const removedPaths = new Set(capture.removed.map((file) => file.path));
   const deletes = unusedDeletesAfterRemovingFiles(
     capture.tasks,
     removedPaths,
   ).filter((file) => file.content === FileContent.PositionDeletes);
-  removed.push(...deletes);
+  const removed = [...capture.removed, ...deletes];
   const removedIds = new Set(removed.map(fileIdentity));
   for (const [path, { entries }] of capture.loaded) {
     if (
@@ -203,7 +205,6 @@ export async function prepareFileOverwrite(
       capture.loaded.delete(path);
     }
   }
-  const additions = addition?.additions ?? [];
   const summary = removed.length
     ? fileChangeSummary(
         additions,
@@ -212,7 +213,7 @@ export async function prepareFileOverwrite(
       )
     : appendSummary(additions);
   return {
-    groups: addition?.groups ?? [],
+    groups,
     created: [],
     removed,
     prior: capture.prior,
@@ -226,4 +227,60 @@ export async function prepareFileOverwrite(
       ...(options.expectedSnapshotId !== undefined && { fixedHead: true }),
     },
   };
+}
+
+/** Prepare overwrite content from rows already written to files. */
+export async function prepareWrittenFileOverwrite(
+  io: FileIO,
+  table: TableMetadata,
+  where: Predicate,
+  written: PreparedAppend,
+  options: OverwriteFilesOptions,
+): Promise<PreparedChange | undefined> {
+  options.signal?.throwIfAborted();
+  assertWritableMetadata(table, options.encryption);
+  const capture = await captureOverwriteTargets(io, table, where, options);
+  const groups: ContentGroup[] = written.files.length
+    ? [{
+        content: ManifestContent.Data,
+        files: written.files,
+        spec: written.spec,
+      }]
+    : [];
+  return finishFileOverwrite(
+    capture,
+    where,
+    groups,
+    written.files,
+    options,
+  );
+}
+
+export async function prepareFileOverwrite(
+  io: FileIO,
+  table: TableMetadata,
+  where: Predicate,
+  files: DataFiles,
+  options: OverwriteFilesOptions,
+): Promise<PreparedChange | undefined> {
+  options.signal?.throwIfAborted();
+  assertWritableMetadata(table, options.encryption);
+  const capture = await captureOverwriteTargets(io, table, where, options);
+
+  const descriptors = await collectDataFiles(table, files, options.signal);
+  if (descriptors.length) {
+    assertExternalDataFilesAllowed(table);
+  }
+  const addition = descriptors.length
+    ? await prepareFileAppend(io, table, capture.parent, descriptors, options)
+    : undefined;
+  const additions = addition?.additions ?? [];
+  return finishFileOverwrite(
+    capture,
+    where,
+    addition?.groups ?? [],
+    additions,
+    options,
+    options.validateAddedFiles ?? true,
+  );
 }

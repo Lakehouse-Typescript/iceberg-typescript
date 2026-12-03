@@ -1,10 +1,10 @@
 import {
   compareValues, encodeSingleValue, hasBounds,
 } from '../../metrics/bounds-values.js';
-import { decimalParts } from '../../metadata/schema.js';
+import { decimalParts } from '../../metadata/schema/schema.js';
 import type { Field, Primitive, Schema } from '../../metadata/index.js';
 import type { OrcReadProjection, ReadPruning }
-  from '../../io/read-projection.js';
+  from '../../io/read/projection.js';
 import type {
   OrcEncryption,
   OrcStatisticsRange,

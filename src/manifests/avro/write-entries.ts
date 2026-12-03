@@ -1,3 +1,4 @@
+import { requiredValue } from '../../required-value.js';
 import {
   EntryStatus, FileContent, ManifestContent, manifestContentForFile,
   isEntryStatus, manifestField, manifestMetricFields,
@@ -9,9 +10,13 @@ import type {
   PartitionSpec,
 } from '../../metadata/index.js';
 import type { AvroSchema, AvroCompression } from '../../avro/index.js';
-import { record, avroField, avroFieldNames } from '../../avro/record-schema.js';
-import { avroType } from '../../avro/table-schema.js';
-import { prepareAvroWriter } from '../../avro/container.js';
+import {
+  record,
+  avroField,
+  avroFieldNames,
+} from '../../avro/records/schema.js';
+import { avroType } from '../../avro/table/schema.js';
+import { prepareAvroWriter } from '../../avro/container/index.js';
 import {
   ambiguousUuidBounds,
   uuidBytes,
@@ -20,12 +25,12 @@ import {
   primitiveValue,
 } from '../../values/index.js';
 import { decimalByteWidth } from '../../values/conversion.js';
-import { decimalParts, indexSchema } from '../../metadata/schema.js';
-import { validateSchemaVersion } from '../../metadata/field-values.js';
+import { decimalParts, indexSchema } from '../../metadata/schema/schema.js';
+import { validateSchemaVersion } from '../../metadata/schema/field-values.js';
 import { qualifiedMetadataPath } from '../../metadata/location.js';
 import { stringifyIcebergJson } from '../../metadata/json.js';
 import { IcebergError } from '../../errors.js';
-import { wireSchema } from '../../metadata/wire-schema.js';
+import { wireSchema } from '../../metadata/schema/wire-schema.js';
 import { avroMetrics } from './file-metrics.js';
 import { intMap, list, bytesForAvro } from './field-encoding.js';
 import type { ContentFileDescriptor, ManifestEntry } from '../model.js';
@@ -133,9 +138,10 @@ function manifestWriter(
   if (key.length <= 4096) {
     if (manifestWriters.size === 32) {
       const first = manifestWriters.keys().next();
-      if (!first.done) {
-        manifestWriters.delete(first.value);
-      }
+      manifestWriters.delete(requiredValue(
+        first.value,
+        "manifestWriter first.value value",
+      ));
     }
     manifestWriters.set(key, writer);
   }

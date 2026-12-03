@@ -1,5 +1,5 @@
 import { IcebergError } from '../errors.js';
-import { isArray, object } from '../metadata/values.js';
+import { isArray, object } from '../metadata/schema/values.js';
 import type { SchemaTree } from '../parquet/types.js';
 import { binary } from '../values/index.js';
 import type { Variant } from './index.js';

@@ -1,25 +1,26 @@
+import { requiredValue } from '../../../required-value.js';
 import type { Field, Schema } from '../../../metadata/index.js';
 import { IcebergError } from '../../../errors.js';
-import { combineReadSignals } from '../../../io/file-io.js';
-import type { BufferRangeFile } from '../../../io/file-io.js';
+import { combineReadSignals } from '../../../io/files/file-io.js';
+import type { BufferRangeFile } from '../../../io/files/file-io.js';
 import { readAheadBufferBudget, readAheadDemand }
-  from '../../../io/read-ahead-budget.js';
-import { rowIdField, sequenceField } from '../../../metadata/columns.js';
-import { missingValue } from '../../../metadata/field-values.js';
+  from '../../../io/read/ahead-budget.js';
+import { rowIdField, sequenceField } from '../../../metadata/schema/columns.js';
+import { missingValue } from '../../../metadata/schema/field-values.js';
 import { parquetNativeColumns } from '../../../metadata/name-mapping.js';
-import type { ParquetReadProjection } from '../../../io/read-projection.js';
+import type { ParquetReadProjection } from '../../../io/read/projection.js';
 import type { RowBatch } from '../../../rows/batches.js';
 import { rowTemplate } from '../../../rows/wide-row-factory.js';
 import type { ColumnData, FileMetaData, SchemaElement } from '../../types.js';
-import { parquetChunkRows } from '../chunk-rows.js';
-import { parquetChunkColumn } from '../column-page-values.js';
-import { decodeFlatParquetRun } from '../pages.js';
-import type { FlatParquetRange } from '../pages.js';
+import { parquetChunkRows } from '../file/chunk-rows.js';
+import { parquetChunkColumn } from '../columns/page-values.js';
+import { decodeFlatParquetRun } from '../pages/index.js';
+import type { FlatParquetRange } from '../pages/index.js';
 import { decodeFlatParquetInWorker } from '../worker-pool.js';
 import {
   coalesceParquetPageReads, readParquetRanges,
-} from '../ranges.js';
-import { parquetCompressors, parquetPrimitiveReader } from '../values.js';
+} from '../file/ranges.js';
+import { parquetCompressors, parquetPrimitiveReader } from '../values/index.js';
 import { smallFlatRanges } from './flat-ranges.js';
 import { bytesPerMebibyteBigInt } from '../../../units/bytes.js';
 
@@ -243,13 +244,14 @@ export async function readProjectedFlatParquet(
     const reads = plan.ranges.map((range) => {
       const sourceIndex = readRanges.findIndex(({ start, end }) =>
         start <= range.offset && end >= range.end);
-      const source = readRanges[sourceIndex];
-      const buffer = fetched.buffers[sourceIndex];
-      if (!source || !buffer) {
-        throw new IcebergError(
-          'INTERNAL_ERROR', 'Missing coalesced Parquet page range',
-        );
-      }
+      const source = requiredValue(
+        readRanges[sourceIndex],
+        "readProjectedFlatParquet readRanges element",
+      );
+      const buffer = requiredValue(
+        fetched.buffers[sourceIndex],
+        "readProjectedFlatParquet buffers element",
+      );
       const bytes = buffer.subarray(
         range.offset - source.start, range.end - source.start,
       );

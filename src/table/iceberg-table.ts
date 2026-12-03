@@ -1,5 +1,5 @@
-import { tableScanOutput } from '../scan/table-output.js';
-import type { ColumnOutput, LazyColumnOutput } from '../scan/table-output.js';
+import { tableScanOutput } from '../scan/output/table.js';
+import type { ColumnOutput, LazyColumnOutput } from '../scan/output/table.js';
 import { IcebergTableScan } from '../scan/builder.js';
 import type {
   DataFileDescriptor,
@@ -8,17 +8,17 @@ import type {
 import type {
   ChangelogEntry,
   ChangelogScanOptions,
-} from '../scan/changelog.js';
+} from '../scan/changes/changelog.js';
 import type {
   CompactionPlan,
   CompactionPlanOptions,
-} from '../maintenance/compact.js';
-import { deferredRead, yieldToIO } from '../io/file-io.js';
-import type { FileIO } from '../io/file-io.js';
+} from '../maintenance/compaction/index.js';
+import { deferredRead, yieldToIO } from '../io/files/file-io.js';
+import type { FileIO } from '../io/files/file-io.js';
 import type {
   IncrementalAppendPlanOptions,
   IncrementalAppendScanOptions,
-} from '../scan/incremental.js';
+} from '../scan/changes/incremental.js';
 import {
   isBuiltInLocalRead,
   isLocalFileIO,
@@ -26,7 +26,7 @@ import {
 } from '../io/local/file-io.js';
 import type { ManifestFile } from '../manifests/index.js';
 import { parseMetadata, schemaFor } from '../metadata/index.js';
-import { frozenSnapshot } from '../metadata/frozen-snapshot.js';
+import { frozenSnapshot } from '../metadata/snapshot/frozen.js';
 import type {
   LongLike,
   DeepReadonly,
@@ -50,13 +50,13 @@ import type { ScanAggregate, ScanAggregateValue } from '../scan/aggregates.js';
 import {
   registerLocalScanManifestCache,
   scanManifestCacheFor,
-} from '../scan/manifest-cache.js';
-import type { ScanManifestCache } from '../scan/manifest-cache.js';
+} from '../scan/metadata/manifest-cache.js';
+import type { ScanManifestCache } from '../scan/metadata/manifest-cache.js';
 import { openRemoteManifestList, registerRemoteManifestListCache }
   from '../scan/planning/manifest-list-cache.js';
 import {
   prefersRangeReadAhead, scanNeedsCancellation,
-} from '../scan/options.js';
+} from '../scan/planning/options.js';
 import type {
   ColumnPartitionObservers,
   ColumnScanOptions,
@@ -64,15 +64,15 @@ import type {
   RowBatchScanOptions,
   ScanScheduling,
   ScanOptions,
-} from '../scan/options.js';
-import type { ColumnBatch } from '../scan/output.js';
+} from '../scan/planning/options.js';
+import type { ColumnBatch } from '../scan/output/index.js';
 import type { Row, RowBatchStream, RowStream } from '../rows/index.js';
-import type { FileScanTask, PlanOptions } from '../scan/planning.js';
+import type { FileScanTask, PlanOptions } from '../scan/planning/index.js';
 import type { PlanTasksOptions } from '../scan/planning/task-groups.js';
 import type {
   SnapshotFileDiff,
   SnapshotFileDiffOptions,
-} from '../scan/snapshot-file-diff.js';
+} from '../scan/changes/snapshot-diff.js';
 import type {
   DistinctValueStatisticsOptions,
   ReadTableStatisticsOptions,
@@ -179,7 +179,9 @@ export class IcebergTable<Location extends string | undefined = string> {
   async planCompaction(
     options?: CompactionPlanOptions,
   ): Promise<CompactionPlan> {
-    const { planCompaction } = await import('../maintenance/compact.js');
+    const { planCompaction } = await import(
+      '../maintenance/compaction/index.js'
+    );
     return planCompaction(this.io, this.state, options);
   }
 
@@ -292,7 +294,7 @@ export class IcebergTable<Location extends string | undefined = string> {
       return;
     }
     const { runLocalColumnPartitions } =
-      await import('../scan/column-partitions.js');
+      await import('../scan/output/partitions.js');
     return runLocalColumnPartitions<Result>(
       this, location, options, program, input, observers,
     );
@@ -314,7 +316,7 @@ export class IcebergTable<Location extends string | undefined = string> {
           await yieldToIO();
         }
         const { scanWithColumnOutput } =
-          await import('../scan/column-output.js');
+          await import('../scan/output/columns.js');
         const scan = scanWithColumnOutput(
           opening?.io ?? this.io, this.state, settings, output, tasks,
         );
@@ -369,7 +371,7 @@ export class IcebergTable<Location extends string | undefined = string> {
   async planAppendFiles(
     options?: IncrementalAppendPlanOptions,
   ): Promise<FileScanTask[]> {
-    const { planAppendFiles } = await import('../scan/incremental.js');
+    const { planAppendFiles } = await import('../scan/changes/incremental.js');
     return planAppendFiles(this.io, this.state, options);
   }
 
@@ -377,7 +379,7 @@ export class IcebergTable<Location extends string | undefined = string> {
     options: IncrementalAppendScanOptions<TRow> = {},
   ): RowStream {
     return deferredRead(options, async (settings) =>
-      (await import('../scan/incremental.js')).scanAppends<TRow>(
+      (await import('../scan/changes/incremental.js')).scanAppends<TRow>(
         this.io,
         this.state,
         settings,
@@ -389,7 +391,7 @@ export class IcebergTable<Location extends string | undefined = string> {
     options: ChangelogScanOptions = {},
   ): AsyncGenerator<ChangelogEntry, void, unknown> {
     return deferredRead(options, async (settings) =>
-      (await import('../scan/changelog.js')).scanChanges(
+      (await import('../scan/changes/changelog.js')).scanChanges(
         this.io,
         this.state,
         settings,
@@ -402,7 +404,9 @@ export class IcebergTable<Location extends string | undefined = string> {
     to: LongLike,
     options?: SnapshotFileDiffOptions,
   ): Promise<SnapshotFileDiff> {
-    const { diffSnapshotFiles } = await import('../scan/snapshot-file-diff.js');
+    const { diffSnapshotFiles } = await import(
+      '../scan/changes/snapshot-diff.js'
+    );
     return diffSnapshotFiles(this.io, this.state, from, to, options);
   }
 

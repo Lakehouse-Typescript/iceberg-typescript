@@ -1,6 +1,6 @@
 import { IcebergError } from '../../errors.js';
-import { fileReadSignal, type FileIO } from '../../io/file-io.js';
-import type { ReadLimits } from '../../io/read-limits.js';
+import { fileReadSignal, type FileIO } from '../../io/files/file-io.js';
+import type { ReadLimits } from '../../io/read/limits.js';
 import { EntryStatus, ManifestContent } from '../../manifests/model.js';
 import type { ManifestReadDescriptor } from '../../manifests/model.js';
 import { loadManifest } from '../../manifests/read-manifest.js';

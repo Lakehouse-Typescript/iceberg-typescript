@@ -1,5 +1,6 @@
 import { IcebergError } from '../errors.js';
-import { checkReadLimit } from '../io/read-limits.js';
+import { requiredValue } from '../required-value.js';
+import { checkReadLimit } from '../io/read/limits.js';
 const lz4FrameMagic = 0x184d2204;
 const blockSize = 1 << 16;
 const xxhashPrime1 = 0x9e3779b1;
@@ -178,7 +179,7 @@ export function decodeLz4Frame(
     throw new IcebergError('CORRUPT_DATA', 'Invalid LZ4 header checksum');
   }
   const code = descriptor >>> 4;
-  if (code < 4 || code > 7) {
+  if (code < 4) {
     throw new IcebergError('CORRUPT_DATA', 'Invalid LZ4 frame size');
   }
   checkReadLimit(size, limit, resource);
@@ -259,7 +260,10 @@ function compressBlock(input: Buffer, latest: Int32Array): Buffer {
   while (position <= input.length - 12) {
     const word = input.readUInt32LE(position);
     const slot = Math.imul(word, xxhashPrime1) >>> 16;
-    const previous = latest[slot] ?? -1;
+    const previous = requiredValue(
+      latest[slot],
+      `LZ4 hash-table slot ${slot}`,
+    );
     latest[slot] = position;
     if (
       previous < 0 ||
@@ -353,9 +357,6 @@ export function decodeHadoopLz4(input: Uint8Array, length: number): Buffer {
       position = next;
       offset += size;
     }
-  }
-  if (position !== length) {
-    throw new IcebergError('CORRUPT_DATA', 'Incomplete Hadoop LZ4 block');
   }
   return output;
 }

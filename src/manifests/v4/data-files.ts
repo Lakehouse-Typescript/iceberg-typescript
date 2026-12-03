@@ -3,7 +3,7 @@ import { IcebergError } from '../../errors.js';
 import { EntryStatus, FileContent } from '../index.js';
 import type { NormalizedManifestEntry, DataFile } from '../index.js';
 import { isUnpartitioned, specsFor } from '../../metadata/index.js';
-import { fieldPath } from '../../metadata/fields.js';
+import { fieldPath } from '../../metadata/schema/fields.js';
 import type { PartitionSpec, TableMetadata } from '../../metadata/index.js';
 import { resolveMetadataPath } from '../../metadata/location.js';
 import { isKnownTransform } from '../../values/index.js';

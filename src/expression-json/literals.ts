@@ -1,8 +1,11 @@
 import { IcebergError } from '../errors.js';
-import { isIcebergPrimitive, validateIcebergType } from '../metadata/schema.js';
-import { array, isArray, isRecord, object } from '../metadata/values.js';
+import {
+  isIcebergPrimitive,
+  validateIcebergType,
+} from '../metadata/schema/schema.js';
+import { array, isArray, isRecord, object } from '../metadata/schema/values.js';
 import type { IcebergType } from '../metadata/index.js';
-import type { LiteralExpression } from '../predicate/types.js';
+import type { LiteralExpression } from '../predicate/expression/types.js';
 import { floatingFromInteger } from '../values/floating.js';
 
 function literalType(value: unknown): IcebergType {

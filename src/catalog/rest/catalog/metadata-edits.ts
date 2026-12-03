@@ -1,5 +1,5 @@
 import type { TableLayoutUpdate } from '../commit-types.js';
-import type { UpgradeFormatVersion } from '../../../metadata/values.js';
+import type { UpgradeFormatVersion } from '../../../metadata/schema/values.js';
 import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
 import {
@@ -11,8 +11,12 @@ import { partitionSpecKey, schemaFor } from '../../../metadata/index.js';
 import type { PartitionFieldInput, Schema, SortField }
   from '../../../metadata/index.js';
 import { legacyAbsoluteMetadataPath } from '../../../metadata/location.js';
-import { validateLegacyWriteSchemas } from '../../../metadata/field-values.js';
-import { tableStatisticsEntries } from '../../../metadata/statistics.js';
+import {
+  validateLegacyWriteSchemas,
+} from '../../../metadata/schema/field-values.js';
+import {
+  tableStatisticsEntries,
+} from '../../../metadata/metrics/statistics.js';
 import type { SchemaEdit } from '../../../schema-update/index.js';
 import { confirmRestCommit } from '../errors.js';
 import type {

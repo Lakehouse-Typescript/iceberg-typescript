@@ -1,6 +1,6 @@
 import { IcebergError } from '../errors.js';
-import { namedField } from '../metadata/fields.js';
-import type { ColumnReference } from '../metadata/fields.js';
+import { namedField } from '../metadata/schema/fields.js';
+import type { ColumnReference } from '../metadata/schema/fields.js';
 import type {
   Field,
   IcebergType,

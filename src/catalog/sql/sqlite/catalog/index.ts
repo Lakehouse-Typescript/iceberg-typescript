@@ -1,0 +1,340 @@
+import { catalogError } from '../../../errors.js';
+
+import { fileURLToPath } from 'node:url';
+import {
+  replaceFunctionDefinition,
+  rollbackFunctionDefinition,
+} from '../../../../function-metadata/index.js';
+import type {
+  CreateFunctionMetadataOptions,
+  FunctionDataType,
+  FunctionDefinitionInput,
+  FunctionImplementationInput,
+  FunctionMetadata,
+} from '../../../../function-metadata/index.js';
+import {
+  updateMetastoreObject,
+  readMetastoreFunctionMetadata,
+  readMetastoreViewMetadata,
+} from '../../catalog/metadata.js';
+import type {
+  LocalFunctionCommitOptions,
+  LocalFunctionResponse,
+} from '../../catalog/function.js';
+import { createMetastoreFunctionMetadata } from '../../catalog/function.js';
+import type { TableIdentifier } from '../../../types.js';
+import {
+  createMetastoreViewMetadata,
+  retainMetastoreViewVersions,
+  replaceMetastoreViewMetadata,
+  rollbackMetastoreViewMetadata,
+} from '../../catalog/view.js';
+import {
+  metastoreDirectory,
+  metastoreLocation,
+} from '../../locations/location.js';
+import { viewId } from '../../../view.js';
+import type { ViewDefinition, ViewMetadata } from '../../../view.js';
+import type { MetastoreViewMetadataChange } from '../../types.js';
+import { storageTransactionKey } from '../database.js';
+import type {
+  CatalogObjectKey,
+  SQLiteCatalogOptions,
+  SQLiteViewResponse,
+  SQLiteViewCommitOptions,
+} from '../database.js';
+import { SQLiteCatalogTaskQueue } from '../tasks/queue.js';
+import {
+  createSQLiteCatalogChangeEventAttributionTrigger,
+  createSQLiteCatalogChangeEventTriggers,
+} from '../events/schema.js';
+import { currentCatalogChangeEventContext } from
+  '../../events/context.js';
+import { createCleanupTable } from '../../maintenance/retention.js';
+
+export { SQLiteTransactionUnknownError } from '../database.js';
+export type {
+  SQLiteCatalogOptions,
+  SQLiteCreateTableOptions,
+  SQLiteViewResponse,
+  SQLiteViewCommitOptions,
+  SQLiteTransaction,
+} from '../database.js';
+
+export class SQLiteCatalog extends SQLiteCatalogTaskQueue {
+  static async open(
+    database: string | URL,
+    options: SQLiteCatalogOptions,
+  ): Promise<SQLiteCatalog> {
+    const name = options.name ?? 'iceberg';
+    if (typeof name !== 'string' || !name || name.includes('\0')) {
+      throw catalogError(
+        'INVALID_ARGUMENT',
+        'Invalid SQLite catalog name',
+      );
+    }
+    const warehouse = metastoreDirectory(
+      options.warehouse,
+      options.fileIO !== undefined,
+    );
+    const timeout = options.busyTimeoutMs ?? 0;
+    if (!Number.isInteger(timeout) || timeout < 0 || timeout > 0x7fffffff) {
+      throw catalogError(
+        'INVALID_ARGUMENT',
+        'Invalid SQLite catalog busy timeout',
+      );
+    }
+    const { DatabaseSync } = await import('node:sqlite');
+    const filename =
+      database instanceof URL ? fileURLToPath(database) : database;
+    const db = new DatabaseSync(filename);
+    try {
+      db.function('iceberg_catalog_change_principal_id', () =>
+        currentCatalogChangeEventContext()?.principal.id ?? null);
+      db.function('iceberg_catalog_change_request_id', () =>
+        currentCatalogChangeEventContext()?.request.id ?? null);
+      db.function('iceberg_catalog_change_request_method', () =>
+        currentCatalogChangeEventContext()?.request.method ?? null);
+      db.function('iceberg_catalog_change_request_path', () =>
+        currentCatalogChangeEventContext()?.request.path ?? null);
+      db.exec('PRAGMA busy_timeout = ' + timeout);
+      if (filename !== ':memory:') {
+        const result = db.prepare('PRAGMA journal_mode = WAL').get();
+        if (result?.journal_mode !== 'wal') {
+          throw catalogError(
+            'SERVICE_UNAVAILABLE',
+            'SQLite could not enable WAL journal mode',
+          );
+        }
+      }
+      const catalog = new SQLiteCatalog(
+        db,
+        storageTransactionKey(db, filename),
+        name,
+        warehouse,
+        options.strictNamespaces ?? false,
+        options.fileIO,
+      );
+      if (catalog.storageTransaction) {
+        await catalog.storageTransaction.catch(() => {});
+      }
+      const { initializeSQLiteCatalogSchema } =
+        await import('./schema.js');
+      catalog.withTransaction(() =>
+        initializeSQLiteCatalogSchema(
+          db,
+          name,
+          () => catalog.hasRecordType(),
+        ),
+      );
+      createSQLiteCatalogChangeEventAttributionTrigger(db);
+      if (options.remoteMetadataCleanup === 'managed') {
+        catalog.withTransaction(() => db.exec(createCleanupTable));
+      }
+      return catalog;
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+  }
+
+  upgradeSchema(): boolean {
+    return this.withTransaction(() => {
+      if (this.hasRecordType()) {
+        return false;
+      }
+      this.db.exec(
+        'ALTER TABLE iceberg_tables ADD COLUMN iceberg_type VARCHAR(5)',
+      );
+      createSQLiteCatalogChangeEventTriggers(this.db, true);
+      return true;
+    });
+  }
+
+  renameView(from: TableIdentifier, to: TableIdentifier): void {
+    this.renameObject(from, to, 'view');
+  }
+
+  dropView(id: TableIdentifier): boolean {
+    return this.dropObject(id, 'view');
+  }
+
+  async loadView(
+    id: TableIdentifier,
+    { expectedUuid }: { expectedUuid?: string } = {},
+  ): Promise<SQLiteViewResponse> {
+    const view = await this.readMetadata(
+      this.objectKey(id),
+      'view',
+      readMetastoreViewMetadata,
+    );
+    if (
+      expectedUuid !== undefined &&
+      expectedUuid.toLowerCase() !== view.metadata['view-uuid'].toLowerCase()
+    ) {
+      throw catalogError(
+        'COMMIT_BASE_REPLACED',
+        'View UUID changed while refreshing metadata',
+      );
+    }
+    return view;
+  }
+
+  async createView(
+    id: TableIdentifier,
+    options: ViewDefinition,
+  ): Promise<SQLiteViewResponse> {
+    this.objectFilter('view');
+    const key = this.objectKey(id);
+    const dir = metastoreLocation(this.warehouse, ...id.namespace, id.name);
+    const metadata = createMetastoreViewMetadata(id.namespace, options, dir);
+    const metadataLocation = await this.writeObjectMetadata(
+      0,
+      metadata,
+      (location) => this.insertObject(key, 'view', location),
+    );
+    return { metadata, metadataLocation };
+  }
+
+  async registerView(
+    id: TableIdentifier,
+    metadataLocation: string | URL,
+  ): Promise<SQLiteViewResponse> {
+    this.objectFilter('view');
+    const key = this.objectKey(id);
+    const location =
+      metadataLocation instanceof URL
+        ? metadataLocation.href
+        : metadataLocation;
+    const metadata = await readMetastoreViewMetadata(this.io, location);
+    metastoreDirectory(metadata.location, this.storage !== undefined);
+    this.insertObject(key, 'view', location, true);
+    return { metadata, metadataLocation: location };
+  }
+
+  async replaceView(
+    id: TableIdentifier,
+    options: ViewDefinition,
+    commit: SQLiteViewCommitOptions = {},
+  ): Promise<SQLiteViewResponse> {
+    const namespace = [...id.namespace];
+    const definition = structuredClone(options);
+    return this.updateView(this.objectKey(id), commit, (metadata) =>
+      replaceMetastoreViewMetadata(namespace, metadata, definition),
+    );
+  }
+
+  async commitViewMetadata(
+    change: MetastoreViewMetadataChange,
+  ): Promise<SQLiteViewResponse> {
+    const metadata = retainMetastoreViewVersions(
+      structuredClone(change.metadata),
+    );
+    return this.updateView(
+      this.objectKey(change.identifier),
+      { expectedMetadataLocation: change.expectedMetadataLocation },
+      () => metadata,
+    );
+  }
+
+  async rollbackView(
+    id: TableIdentifier,
+    versionId: number,
+    commit: SQLiteViewCommitOptions = {},
+  ): Promise<SQLiteViewResponse> {
+    viewId(versionId, 'view version ID');
+    return this.updateView(this.objectKey(id), commit, (metadata) =>
+      rollbackMetastoreViewMetadata(metadata, versionId),
+    );
+  }
+
+  private async updateView(
+    key: CatalogObjectKey,
+    { expectedMetadataLocation }: SQLiteViewCommitOptions,
+    update: (metadata: ViewMetadata) => ViewMetadata,
+  ): Promise<SQLiteViewResponse> {
+    const base = await this.readMetadata(
+      key,
+      'view',
+      readMetastoreViewMetadata,
+    );
+    return updateMetastoreObject(
+      base, expectedMetadataLocation, 'View', update,
+      (version, metadata) =>
+        this.writeObjectMetadata(version, metadata, (location) =>
+          this.swapPointer(key, 'view', base.metadataLocation, location),
+        ),
+    );
+  }
+
+  loadFunction(id: TableIdentifier): Promise<LocalFunctionResponse> {
+    return this.readMetadata(
+      this.objectKey(id),
+      'function',
+      readMetastoreFunctionMetadata,
+    );
+  }
+
+  async createFunction(
+    id: TableIdentifier,
+    definitions: readonly FunctionDefinitionInput[],
+    options: CreateFunctionMetadataOptions = {},
+  ): Promise<LocalFunctionResponse> {
+    const key = this.objectKey(id);
+    const metadata = createMetastoreFunctionMetadata(
+      this.warehouse, id, this.storage !== undefined, definitions, options,
+    );
+    const metadataLocation = await this.writeObjectMetadata(
+      0,
+      metadata,
+      (path) => this.insertObject(key, 'function', path),
+    );
+    return { metadata, metadataLocation };
+  }
+
+  replaceFunction(
+    id: TableIdentifier,
+    signature: string | readonly FunctionDataType[],
+    input: FunctionImplementationInput,
+    options: LocalFunctionCommitOptions = {},
+  ): Promise<LocalFunctionResponse> {
+    const key = structuredClone(signature);
+    const implementation = structuredClone(input);
+    const { now } = options;
+    return this.updateFunction(this.objectKey(id), options, (metadata) =>
+      replaceFunctionDefinition(metadata, key, implementation, now),
+    );
+  }
+
+  rollbackFunction(
+    id: TableIdentifier,
+    signature: string | readonly FunctionDataType[],
+    versionId: number,
+    options: LocalFunctionCommitOptions = {},
+  ): Promise<LocalFunctionResponse> {
+    const key = structuredClone(signature);
+    const { now } = options;
+    return this.updateFunction(this.objectKey(id), options, (metadata) =>
+      rollbackFunctionDefinition(metadata, key, versionId, now),
+    );
+  }
+
+  private async updateFunction(
+    key: CatalogObjectKey,
+    { expectedMetadataLocation }: LocalFunctionCommitOptions,
+    update: (metadata: FunctionMetadata) => FunctionMetadata,
+  ): Promise<LocalFunctionResponse> {
+    const base = await this.readMetadata(
+      key,
+      'function',
+      readMetastoreFunctionMetadata,
+    );
+    return updateMetastoreObject(
+      base, expectedMetadataLocation, 'Function', update,
+      (version, metadata) =>
+        this.writeObjectMetadata(version, metadata, (location) =>
+          this.swapPointer(key, 'function', base.metadataLocation, location),
+        ),
+    );
+  }
+}

@@ -1,6 +1,6 @@
 import type { Field } from '../../../metadata/index.js';
 import type { FileMetaData, RowGroup } from '../../types.js';
-import type { FlatParquetRange } from '../pages.js';
+import type { FlatParquetRange } from '../pages/index.js';
 import { simpleParquetField } from './simple-field.js';
 
 export function smallFlatRanges(

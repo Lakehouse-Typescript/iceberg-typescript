@@ -5,8 +5,8 @@ import {
   fileReadSignal,
   readSignalSource,
   readWholeFile,
-} from '../../io/file-io.js';
-import type { FileIO } from '../../io/file-io.js';
+} from '../../io/files/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import {
   isBuiltInLocalRead,
 } from '../../io/local/file-io.js';
@@ -25,7 +25,7 @@ import { readManifestBatches } from '../../manifests/read-batches.js';
 import type {
   ContentFile, ManifestFile, ManifestReadDescriptor, NormalizedManifestEntry,
 } from '../../manifests/index.js';
-import { validateSnapshotOperation } from '../../metadata/snapshots.js';
+import { validateSnapshotOperation } from '../../metadata/snapshot/index.js';
 import { isUnpartitioned, partitionSpecsById, specsFor }
   from '../../metadata/index.js';
 import type {
@@ -35,9 +35,9 @@ import type {
   TableMetadata,
 } from '../../metadata/index.js';
 import type { ScanDeleteIndex } from './delete-index.js';
-import { readSharedManifestList } from '../manifest-cache.js';
-import { copyManifestDataFile } from '../manifest-file-copy.js';
-import type { ScanManifestCache } from '../manifest-cache.js';
+import { readSharedManifestList } from '../metadata/manifest-cache.js';
+import { copyManifestDataFile } from '../metadata/manifest-file-copy.js';
+import type { ScanManifestCache } from '../metadata/manifest-cache.js';
 import type { manifestFilters } from './manifest-filters.js';
 import { planIdentityRange } from './identity-range.js';
 import { sourceTypeChangesForPlan } from './scan-schema.js';

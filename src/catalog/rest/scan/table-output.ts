@@ -1,8 +1,8 @@
 import {
   hasLegacySpecs, recoverLegacySpecs,
 } from '../../../manifests/legacy-specs.js';
-import { withReadSignal, type FileIO } from '../../../io/file-io.js';
-import { withReadBudget } from '../../../io/read-budget.js';
+import { withReadSignal, type FileIO } from '../../../io/files/file-io.js';
+import { withReadBudget } from '../../../io/read/budget.js';
 import type { Schema, Snapshot, TableMetadata }
   from '../../../metadata/index.js';
 import { scanPlanningOptions } from './table-options.js';
@@ -13,18 +13,18 @@ import type { RestTableAccess, TableRoute } from '../table-access.js';
 import type { RequestScope } from '../transport/transport.js';
 import type { RestTableResponse } from '../types.js';
 import { scanRestOutput } from '../../../scan/index.js';
-import { trackScanPlan } from '../../../scan/metrics.js';
+import { trackScanPlan } from '../../../scan/metadata/metrics.js';
 import {
   resolveScanMetadataColumns, scanMetadataColumns,
   type ScanMetadataColumns,
-} from '../../../scan/metadata-columns.js';
-import type { ScanOutput } from '../../../scan/output.js';
-import type { ScanRowLimit } from '../../../scan/options.js';
+} from '../../../scan/metadata/columns.js';
+import type { ScanOutput } from '../../../scan/output/index.js';
+import type { ScanRowLimit } from '../../../scan/planning/options.js';
 import type {
   FileScanTask,
   ManifestPlanCounts,
-} from '../../../scan/planning.js';
-import type { ScanTaskPlan } from '../../../scan/task-types.js';
+} from '../../../scan/planning/index.js';
+import type { ScanTaskPlan } from '../../../scan/tasks/types.js';
 import type {
   DeferredRestScanPlan, RestAppendRange, RestFileScanTask, RestScanOptions,
 } from './types.js';
@@ -179,8 +179,7 @@ export async function readClientScan<Options extends RestScanOptions, T>(
     settings.readLimits?.inFlightReadBytes,
   );
   if (hasLegacySpecs(table.metadata)) {
-    const snapshots = source.partitionSnapshots ??
-      (source.snapshot ? [source.snapshot] : []);
+    const snapshots = source.partitionSnapshots ?? [source.snapshot];
     const metadata = await recoverLegacySpecs(io, table.metadata, {
       ...settings, snapshots,
     });

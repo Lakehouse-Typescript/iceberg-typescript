@@ -1,4 +1,5 @@
 import type { BoundingBox, GeospatialStatistics } from '../parquet/types.js';
+import { requiredValue } from '../required-value.js';
 import type { GeographyAlgorithm } from './index.js';
 import {
   ellipsoidalLatitudes,
@@ -285,11 +286,14 @@ export class GeospatialMetrics {
         if (this.geography) {
           checkGeographyCoordinate(axis, value);
         }
-        const low = this.min[axis];
-        const high = this.max[axis];
-        if (low === undefined || high === undefined) {
-          throw new InvalidWkb('Invalid WKB coordinate axis');
-        }
+        const low = requiredValue(
+          this.min[axis],
+          `Geospatial lower bound for axis ${axis}`,
+        );
+        const high = requiredValue(
+          this.max[axis],
+          `Geospatial upper bound for axis ${axis}`,
+        );
         this.min[axis] = Number.isNaN(low) ? value : Math.min(low, value);
         this.max[axis] = Number.isNaN(high) ? value : Math.max(high, value);
         if (axis === 0) {
@@ -314,8 +318,12 @@ export class GeospatialMetrics {
         this.longitude?.add(...interval);
       }
       this.types.add(type);
-      this.fullGeography ||=
-        this.geography && !this.canBoundEdges() && hasEdges;
+      if (
+        !this.fullGeography && this.geography && !this.canBoundEdges() &&
+        hasEdges
+      ) {
+        this.fullGeography = true;
+      }
     } catch (error) {
       if (!(error instanceof InvalidWkb)) {
         throw error;

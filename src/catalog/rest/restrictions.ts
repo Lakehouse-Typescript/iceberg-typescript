@@ -1,3 +1,4 @@
+import { requiredValue } from '../../required-value.js';
 import { catalogError } from '../errors.js';
 import { createHash, randomBytes } from 'node:crypto';
 import {
@@ -12,9 +13,9 @@ import {
 import type { IcebergType, Schema } from '../../metadata/index.js';
 import { encodeSingleValue } from '../../metrics/index.js';
 import { bindPredicate } from '../../predicate/index.js';
-import type { ScanFunctionResolver } from '../../scan/planning.js';
+import type { ScanFunctionResolver } from '../../scan/planning/index.js';
 import { parseRestPredicate } from '../../expression-json/decode.js';
-import type { ScanReadRestrictions } from '../../scan/tasks.js';
+import type { ScanReadRestrictions } from '../../scan/tasks/processing.js';
 import {
   canonicalTemporalLiteral,
   dateToTimestamp,
@@ -156,17 +157,14 @@ function compileMask(
         if (value == null) {
           return null;
         }
-        const parts = /^([+-]?\d+)-(\d\d)-/.exec(
+        const parts = requiredValue(
+          /^([+-]?\d+)-(\d\d)-/.exec(
           canonicalTemporalLiteral(type, value),
+          ),
+          "compileMask lookup result",
         );
-        const year = parts?.[1];
-        const month = parts?.[2];
-        if (year === undefined || month === undefined) {
-          throw catalogError(
-            'INVALID_RESPONSE',
-            'Invalid date for temporal mask',
-          );
-        }
+        const year = requiredValue(parts[1], "compileMask parts element");
+        const month = requiredValue(parts[2], "compileMask parts element");
         const days = parseDate(
           `${year}-${action === 'truncate-to-year' ? '01' : month}-01`,
         );

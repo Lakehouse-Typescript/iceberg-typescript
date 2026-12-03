@@ -1,9 +1,10 @@
+import { requiredValue } from '../../../required-value.js';
 import { IcebergError } from '../../../errors.js';
-import { jsonDefault } from '../../../metadata/field-values.js';
+import { jsonDefault } from '../../../metadata/schema/field-values.js';
 import { runtimeCodeGeneration } from '../../../runtime/codegen.js';
 import type { Row } from '../../../rows/index.js';
 import { primitiveValue } from '../../../values/index.js';
-import { copyWriteValue } from '../../../write/copy-row.js';
+import { copyWriteValue } from '../../../write/rows/copy.js';
 import {
   arrayReaderBody, packedReaderBody, scalarRowCode,
 } from './shape-code.js';
@@ -41,10 +42,13 @@ function finishPackedRow(
   const index = run.length;
   let copies: Map<object, object> | undefined;
   for (let slot = position; slot < columns.length; slot++) {
-    const target = columns[order?.[slot] ?? slot];
-    if (!target) {
-      throw new IcebergError('INTERNAL_ERROR', 'Missing Parquet column buffer');
-    }
+    const target = requiredValue(
+      columns[order ? requiredValue(
+      order[slot],
+      "finishPackedRow order element",
+      ) : slot],
+      "finishPackedRow columns column",
+    );
     const { field, data } = target;
     if (!(slot === position ? own : Object.hasOwn(row, field.name))) {
       delete data[index];
@@ -113,14 +117,17 @@ function reorderedPackedReader(fieldNames: readonly string[]) {
       return false;
     }
     for (let position = 0; position < keys.length; position++) {
-      const key = keys[position];
-      const data = packed[order[position] ?? -1];
-      if (key === undefined || !data) {
-        throw new IcebergError(
-          'INTERNAL_ERROR',
-          'Missing packed Parquet column',
-        );
-      }
+      const key = requiredValue(
+        keys[position],
+        "reorderedPackedReader keys element",
+      );
+      const data = requiredValue(
+        packed[requiredValue(
+        order[position],
+        "reorderedPackedReader order element",
+        )],
+        "reorderedPackedReader packed element",
+      );
       const own = position === 0 || Object.hasOwn(row, key);
       const value = own ? row[key] : undefined;
       if (typeof value !== 'number' || (value | 0) !== value) {
@@ -159,8 +166,11 @@ export function shapeWriter(
     }
   }
   const oldest = shapeWriters.keys().next();
-  if (shapeWriters.size === 64 && !oldest.done) {
-    shapeWriters.delete(oldest.value);
+  if (shapeWriters.size === 64) {
+    shapeWriters.delete(requiredValue(
+      oldest.value,
+      "shapeWriter oldest.value value",
+    ));
   }
   shapeWriters.set(key, writer);
   return writer;

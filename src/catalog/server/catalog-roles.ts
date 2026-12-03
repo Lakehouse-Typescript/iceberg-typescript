@@ -1,5 +1,5 @@
 import { catalogError } from '../errors.js';
-import { isRecord } from '../../metadata/values.js';
+import { isRecord } from '../../metadata/schema/values.js';
 
 const maxCatalogRoleIdLength = 256;
 const maxIdentityRoleIdLength = 1024;

@@ -1,8 +1,8 @@
 import { IcebergError } from '../errors.js';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { fieldPath } from '../metadata/fields.js';
-import { fileFields } from '../values/file.js';
+import { fieldPath } from '../metadata/schema/fields.js';
+import { fileFields } from '../values/file-value.js';
 import {
   array,
   integer,
@@ -156,21 +156,16 @@ export function orcTableWriteEncryption(
   if (!policy && !options) {
     return;
   }
-  if (!options?.generateKey) {
+  const keyGenerator = options?.generateKey;
+  if (!keyGenerator) {
     throw new IcebergError(
       'ENCRYPTION_FAILED',
       'ORC table encryption policy requires orcEncryption.generateKey',
     );
   }
-  if (!policy && !('keys' in options)) {
-    throw new IcebergError(
-      'INVALID_ARGUMENT',
-      'ORC encryption requires key definitions without a table policy',
-    );
-  }
   if (
     policy &&
-    'keys' in options &&
+    options && 'keys' in options &&
     (options.provider !== policy.provider ||
       !isDeepStrictEqual(sortedKeys(options.keys), sortedKeys(policy.keys)))
   ) {
@@ -179,11 +174,15 @@ export function orcTableWriteEncryption(
       'ORC encryption keys do not match the table policy',
     );
   }
-  const configuration = policy ?? ('keys' in options ? options : undefined);
-  if (!configuration) {
+  let configuration: OrcColumnEncryptionOptions;
+  if (policy) {
+    configuration = { ...policy, generateKey: keyGenerator };
+  } else if (options && 'keys' in options) {
+    configuration = options;
+  } else {
     throw new IcebergError(
-      'ENCRYPTION_FAILED',
-      'Missing ORC encryption configuration',
+      'INVALID_ARGUMENT',
+      'ORC encryption requires key definitions without a table policy',
     );
   }
   const privateFields = orcPrivateFields(schema, configuration.keys);
@@ -201,7 +200,7 @@ export function orcTableWriteEncryption(
   }
   const generated = new Set<string>();
   const generateKey: KeyGenerator = async (request) => {
-    const result = await options.generateKey(request);
+    const result = await keyGenerator(request);
     const fingerprint = createHash('sha256').update(result.key).digest('hex');
     if (generated.has(fingerprint)) {
       throw new IcebergError(

@@ -1,8 +1,8 @@
+import { requiredValue } from '../required-value.js';
 import { Data } from 'apache-arrow/data';
 import { RecordBatch } from 'apache-arrow/recordbatch';
 import { Int32 } from 'apache-arrow/type';
-import { IcebergError } from '../errors.js';
-import type { NativeColumnBatch } from '../scan/output.js';
+import type { NativeColumnBatch } from '../scan/output/index.js';
 import { arrowData } from './data.js';
 import type { ArrowBatch, ArrowValueType, scanArrowLayout } from './schema.js';
 
@@ -30,13 +30,10 @@ export function arrowBatchWriter(
 
   function general(batch: NativeColumnBatch): ArrowBatch {
     const children = fields.map((field) => {
-      const values = batch.rowCount ? batch.columns[field.name] : [];
-      if (values?.length !== batch.rowCount) {
-        throw new IcebergError(
-          'INTERNAL_ERROR',
-          `Missing Arrow batch values for ${field.name}`,
-        );
-      }
+      const values = batch.rowCount ? requiredValue(
+        batch.columns[field.name],
+        'Arrow batch values for ' + field.name,
+      ) : [];
       return arrowData(field, values, signal);
     });
     return recordBatch(batch.rowCount, children);
@@ -90,13 +87,10 @@ export function arrowBatchWriter(
   ): ArrowBatch {
     signal?.throwIfAborted();
     const children = fields.map((field, index) => {
-      const input = arrays[index];
-      if (!input) {
-        throw new IcebergError(
-          'INTERNAL_ERROR',
-          `Missing Arrow batch values for ${field.name}`,
-        );
-      }
+      const input = requiredValue(
+        arrays[index],
+        'Arrow integer input for ' + field.name,
+      );
       const values =
         owned?.[index] ??
         new Int32Array(input.subarray(offset, offset + batchSize));

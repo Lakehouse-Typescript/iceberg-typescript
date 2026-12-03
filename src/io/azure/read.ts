@@ -2,7 +2,7 @@ import { buffer } from 'node:stream/consumers';
 import type { ObjectStoreReadOperations } from '../types.js';
 import { azureLocation } from './location.js';
 import { IcebergError } from '../../errors.js';
-import { checkedRangeReader } from '../file-io.js';
+import { checkedRangeReader } from '../files/file-io.js';
 import { readCloudRange } from '../http/cloud-range.js';
 import type { azureSender } from './request.js';
 

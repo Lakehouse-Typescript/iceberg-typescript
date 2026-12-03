@@ -1,5 +1,5 @@
 import type { ManifestContent } from '../manifests/wire.js';
-import type { WriteFormat } from '../io/formats.js';
+import type { WriteFormat } from '../io/files/formats.js';
 import type {
   BranchCommitOptions, SnapshotWriteOptions,
 } from './control.js';
@@ -59,10 +59,12 @@ export interface AppendOptions extends SnapshotWriteOptions,
   BranchCommitOptions, AppendFileLayout, AppendEncryption, AppendPublication,
   AppendEvaluation {}
 
-export type { WriteFormat } from '../io/formats.js';
+export type { WriteFormat } from '../io/files/formats.js';
 
 export interface ReplacePartitionsOptions extends AppendOptions {
   conflict?: 'fail' | 'replace-latest';
+  /** Replace rows matching this filter, including when the input is empty. */
+  overwriteByRowFilter?: Predicate;
 }
 
 export interface PreparedAppend {

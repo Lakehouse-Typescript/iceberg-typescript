@@ -1,7 +1,7 @@
 import { ColumnCryptoMetaDataField } from '../thrift-fields.js';
 import type { ParquetPageLimits } from '../read/limits.js';
 import { IcebergError } from '../../errors.js';
-import type { BufferRangeFile } from '../../io/file-io.js';
+import type { BufferRangeFile } from '../../io/files/file-io.js';
 import type { ParquetGroupRetention } from '../read/scan/group-retention.js';
 import { parquetPageAt } from '../page-index.js';
 import type {
@@ -9,7 +9,7 @@ import type {
 } from '../page-index.js';
 import {
   ownParquetRange, readParquetRanges, type ParquetRangeRead,
-} from '../read/ranges.js';
+} from '../read/file/ranges.js';
 import type { ColumnMetaData, RowGroup } from '../types.js';
 import { chunkRange, type CryptoContext } from './modules.js';
 import { openColumn, openColumnPage } from './open-column.js';

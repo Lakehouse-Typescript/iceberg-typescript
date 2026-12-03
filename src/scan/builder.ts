@@ -1,14 +1,15 @@
-import type { ColumnReference } from '../metadata/fields.js';
+import type { ColumnReference } from '../metadata/schema/fields.js';
 import type { LongLike } from '../metadata/index.js';
 import type { Row, RowBatchStream, RowStream } from '../rows/index.js';
 import type { Predicate } from '../predicate/index.js';
 import type { ProjectedRow } from './projection-types.js';
-import type { ColumnBatch } from './output.js';
+import type { ColumnBatch } from './output/index.js';
+import { assertScanPredicateDepth } from './predicate-depth.js';
 import type {
   ColumnScanOptions,
   ScanOptions,
-} from './options.js';
-import type { FileScanTask, PlanOptions } from './planning.js';
+} from './planning/options.js';
+import type { FileScanTask, PlanOptions } from './planning/index.js';
 import type { PlanTasksOptions } from './planning/task-groups.js';
 
 export interface TableScanExecutor<
@@ -324,6 +325,7 @@ function copyOptions<
     Object.assign(copy, { statsFields: [...copy.statsFields] });
   }
   if (copy.where !== undefined) {
+    assertScanPredicateDepth(copy.where);
     Object.assign(copy, { where: structuredClone(copy.where) });
   }
   return copy;

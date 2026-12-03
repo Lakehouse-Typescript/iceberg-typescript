@@ -1,7 +1,7 @@
-import { INT_MAX } from '../metadata/values.js';
+import { INT_MAX } from '../metadata/schema/values.js';
 import { IcebergError } from '../errors.js';
-import { valueForWrite } from '../metadata/field-values.js';
-import { fieldPath } from '../metadata/fields.js';
+import { valueForWrite } from '../metadata/schema/field-values.js';
+import { fieldPath } from '../metadata/schema/fields.js';
 import type { Partition } from '../manifests/index.js';
 import type { Row } from '../rows/index.js';
 import {
@@ -21,7 +21,7 @@ import type { TransformResolver } from './runtime-transform.js';
 import { legacyPartitionFieldIdStart } from './field-ids.js';
 import {
   validatePartitionNames, validatePartitionWrite,
-} from '../metadata/layout.js';
+} from '../metadata/partitioning/layout.js';
 import {
   applyTransform,
   isKnownTransform,
@@ -104,7 +104,7 @@ export function validateSpec(
   const ids = new Set<number>();
   const names = new Set<string>();
   const bindable: PartitionField[] = [];
-  for (const [i, field] of spec.fields.entries()) {
+  for (const [fieldIndex, field] of spec.fields.entries()) {
     const id = field['field-id'];
     if (
       typeof field.name !== 'string' ||
@@ -114,7 +114,7 @@ export function validateSpec(
       id < legacyPartitionFieldIdStart ||
       id > INT_MAX ||
       ids.has(id) ||
-      (version === 1 && id !== legacyPartitionFieldIdStart + i)
+      (version === 1 && id !== legacyPartitionFieldIdStart + fieldIndex)
     ) {
       throw new IcebergError(
         'INVALID_ARGUMENT',

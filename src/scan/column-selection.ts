@@ -1,6 +1,7 @@
+import { requiredValue } from '../required-value.js';
 import type { Row } from '../rows/index.js';
 import { IcebergError } from '../errors.js';
-import { fieldPath, nestedValue } from '../metadata/fields.js';
+import { fieldPath, nestedValue } from '../metadata/schema/fields.js';
 import type { Field } from '../metadata/index.js';
 import type { BoundPredicate, IntegerMembership } from '../predicate/index.js';
 import type {
@@ -32,13 +33,13 @@ function filterFieldIds(
   const ids = new Set<number>();
   for (const filter of filters) {
     for (const id of filter?.fieldIds ?? []) {
-      const head = fieldPath(fields, id)?.[0];
-      if (!head) {
-        throw new IcebergError(
-          'INTERNAL_ERROR',
-          `Missing scan column for filter field ID ${id}`,
-        );
-      }
+      const head = requiredValue(
+        requiredValue(
+        fieldPath(fields, id),
+        "filterFieldIds lookup result",
+        )[0],
+        "filterFieldIds fieldPath(fields, id)! element",
+      );
       ids.add(head.id);
     }
   }
@@ -259,13 +260,10 @@ export function columnSelection(
   ): void {
     let targetIndex = 0;
     for (const { index, field, reshape } of outputColumns) {
-      const target = targets[targetIndex++];
-      if (!target) {
-        throw new IcebergError(
-          'INTERNAL_ERROR',
-          `Missing scan result column for ${field.name}`,
-        );
-      }
+      const target = requiredValue(
+        targets[targetIndex++],
+        "appendProjection targets element",
+      );
       const value = input[index];
       target.push(reshape ? publicValue(field.type, value) : value);
     }

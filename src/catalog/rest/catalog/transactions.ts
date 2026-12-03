@@ -1,18 +1,26 @@
 import { assertNoReadRestrictions } from './restriction-shape.js';
 import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
-import { validateTableConstraints } from '../../../metadata/constraints.js';
-import type { TableDefinitionOptions } from '../../../metadata/create.js';
+import {
+  validateTableConstraints,
+} from '../../../metadata/schema/constraints.js';
+import type {
+  TableDefinitionOptions,
+} from '../../../metadata/initial-metadata.js';
 import { validateSchemaVersion, validateWriteTypes }
-  from '../../../metadata/field-values.js';
-import { validateLegacyTableLayout } from '../../../metadata/schema-json.js';
+  from '../../../metadata/schema/field-values.js';
+import {
+  validateLegacyTableLayout,
+} from '../../../metadata/schema/schema-json.js';
 import { selectSnapshot } from '../../../metadata/index.js';
 import type { Schema, TableMetadata } from '../../../metadata/index.js';
 import { legacyAbsoluteMetadataPath } from '../../../metadata/location.js';
-import { tableStatisticsEntries } from '../../../metadata/statistics.js';
+import {
+  tableStatisticsEntries,
+} from '../../../metadata/metrics/statistics.js';
 import { defaultFormatVersion, formatVersionProperty, tableCreationVersion }
-  from '../../../metadata/values.js';
-import { wireSchema } from '../../../metadata/wire-schema.js';
+  from '../../../metadata/schema/values.js';
+import { wireSchema } from '../../../metadata/schema/wire-schema.js';
 import { RestCatalogError } from '../errors.js';
 import { assertClientPlanning } from '../scan/planning-mode.js';
 import { restPathSegment } from '../transport/transport.js';
@@ -26,7 +34,7 @@ import type {
   MultiTableWork,
   SingleTableWork,
 } from '../transaction/publisher.js';
-import { isWritableFileIO } from '../../../io/file-io.js';
+import { isWritableFileIO } from '../../../io/files/file-io.js';
 import { WriteControl } from '../../../write/control.js';
 import type {
   BranchCommitOptions,
@@ -35,7 +43,7 @@ import type {
 import {
   requiresJavaCompatibleTruncate, validatePartitionWrite,
   validateSortOrderWrite,
-} from '../../../metadata/layout.js';
+} from '../../../metadata/partitioning/layout.js';
 import { validateSpec } from '../../../partition/spec.js';
 import { CatalogViews } from './views.js';
 import { catalogCreationProperties } from '../transport/paths.js';

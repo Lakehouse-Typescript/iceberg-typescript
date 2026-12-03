@@ -4,10 +4,10 @@ import type {
   WriteDefaultFunctionResolver,
 } from '../../predicate/index.js';
 import type { LongLike, SnapshotSelection } from '../../metadata/index.js';
-import type { ColumnReference } from '../../metadata/fields.js';
-import type { ScanMetricsReporter } from '../metrics.js';
+import type { ColumnReference } from '../../metadata/schema/fields.js';
+import type { ScanMetricsReporter } from '../metadata/metrics.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
-import type { ReadLimits } from '../../io/read-limits.js';
+import type { ReadLimits } from '../../io/read/limits.js';
 
 export interface PlannedFile<
   File extends ContentFileDescriptor = ContentFileDescriptor,

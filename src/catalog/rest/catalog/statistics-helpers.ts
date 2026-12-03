@@ -1,7 +1,7 @@
-import { mainBranch } from '../../../metadata/values.js';
+import { mainBranch } from '../../../metadata/schema/values.js';
 import {
   isStatisticsPath, statisticsSnapshotId, tableStatisticsEntries,
-} from '../../../metadata/statistics.js';
+} from '../../../metadata/metrics/statistics.js';
 import type {
   PartitionStatisticsFile, TableMetadata,
 } from '../../../metadata/index.js';

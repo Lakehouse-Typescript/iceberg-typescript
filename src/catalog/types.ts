@@ -19,6 +19,10 @@ export interface DeletedCatalogTabular {
   id: string;
   type: CatalogTabularType;
   identifier: TableIdentifier;
+  /** Retained storage root used by catalog location-safety checks. */
+  location?: string;
+  /** Retained metadata pointer used by catalog storage-safety checks. */
+  metadataLocation?: string;
   deletedAt: number;
   expiresAt: number;
 }
@@ -49,6 +53,7 @@ export type ListTablesOptions = CatalogListOptions;
 export interface ListTableLocationsOptions {
   signal?: AbortSignal | undefined;
   overlappingLocation?: string | undefined;
+  identifier?: TableIdentifier | undefined;
 }
 
 export interface NamespacePropertyUpdate {

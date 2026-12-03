@@ -1,7 +1,7 @@
-import { IcebergError } from '../../errors.js';
-import type { ParquetColumnData } from './nested-values.js';
+import { requiredValue } from '../../required-value.js';
+import type { ParquetColumnData } from './column/nested-values.js';
 import type { SchemaTree } from '../types.js';
-import { estimateValueSize } from './dictionary.js';
+import { estimateValueSize } from './encoding/dictionary.js';
 import type { WriteSizes } from './size.js';
 import type { WrittenRowGroup } from './types.js';
 import { bytesPerMebibyte } from '../../units/bytes.js';
@@ -25,13 +25,10 @@ function flatGroupFits(
   }
   let bytes = textEstimate ?? 0;
   for (const [index, column] of columns.entries()) {
-    const leaf = tree.children[index];
-    if (!leaf) {
-      throw new IcebergError(
-        'INTERNAL_ERROR',
-        `Missing schema for Parquet column ${column.name}`,
-      );
-    }
+    const leaf = requiredValue(
+      tree.children[index],
+      "flatGroupFits children element",
+    );
     const { element, children } = leaf;
     const { type, type_length: typeLength } = element;
     if (children.length || !type) {

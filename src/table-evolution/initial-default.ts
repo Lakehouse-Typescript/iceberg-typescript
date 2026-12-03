@@ -1,4 +1,7 @@
-import { jsonDefault, readBinaryDefault } from '../metadata/field-values.js';
+import {
+  jsonDefault,
+  readBinaryDefault,
+} from '../metadata/schema/field-values.js';
 import {
   decimalParts, fixedSize, isArray, object, stringifyIcebergJson,
 } from '../metadata/index.js';
@@ -18,8 +21,10 @@ function sameInitialItems(
     isArray(before) &&
     isArray(after) &&
     before.length === after.length &&
-    before.every((value, i) =>
-      sameInitialDefault(beforeType, afterType, value, after[i]),
+    before.every((value, elementIndex) =>
+      sameInitialDefault(
+        beforeType, afterType, value, after[elementIndex],
+      ),
     )
   );
 }

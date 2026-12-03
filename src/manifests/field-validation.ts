@@ -1,5 +1,9 @@
 import { binary } from '../values/index.js';
-import { asLong, nullableInt, nullableLong } from '../metadata/values.js';
+import {
+  asLong,
+  nullableInt,
+  nullableLong,
+} from '../metadata/schema/values.js';
 import { isEntryStatus, type EntryStatus } from './wire.js';
 import { IcebergError } from '../errors.js';
 

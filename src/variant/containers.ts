@@ -1,3 +1,4 @@
+import { requiredValue } from '../required-value.js';
 import { IcebergError } from '../errors.js';
 import { decodeUtf8 } from '../values/index.js';
 import type { Variant } from './index.js';
@@ -242,13 +243,7 @@ export function encodeContainer(values: Uint8Array[], ids?: number[]): Buffer {
   let offset = 0;
   for (const [index, value] of values.entries()) {
     if (ids) {
-      const id = ids[index];
-      if (id === undefined) {
-        throw new IcebergError(
-          'INTERNAL_ERROR',
-          'Missing Variant object member ID',
-        );
-      }
+      const id = requiredValue(ids[index], "encodeContainer ids element");
       result.writeUIntLE(id, 1 + countWidth + index * idWidth, idWidth);
     }
     result.writeUIntLE(offset, offsets + index * offsetWidth, offsetWidth);

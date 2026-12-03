@@ -2,12 +2,12 @@ import { GC_ENABLED } from '../properties.js';
 import { IcebergError } from '../../errors.js';
 import type {
   SnapshotFileCleanup,
-} from '../../maintenance/expiration-files.js';
+} from '../../maintenance/expiration/files.js';
 import { isLocalFileIO, localFileIO } from '../../io/local/file-io.js';
-import { cleanupFileKey } from '../../io/file-identity.js';
+import { cleanupFileKey } from '../../io/files/identity.js';
 import { localCleanupTarget } from '../../io/local/path.js';
 import type { TableMetadata } from '../../metadata/index.js';
-import type { FileIO } from '../../io/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
 
 /**
  * Returns deletion paths for files reachable only from expired snapshots.
@@ -22,7 +22,7 @@ export async function planLocalSnapshotCleanup(
   io: FileIO = localFileIO,
 ): Promise<string[]> {
   const { planSnapshotFileCleanup, retainedSnapshotFiles } =
-    await import('../../maintenance/expiration-files.js');
+    await import('../../maintenance/expiration/files.js');
   const selected = new Map<string, string>();
   const protectedTargets = new Set<string>();
   for (const request of requests) {

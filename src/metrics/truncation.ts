@@ -1,5 +1,5 @@
 import type { Primitive } from '../metadata/index.js';
-import { INT_MAX } from '../metadata/values.js';
+import { INT_MAX } from '../metadata/schema/values.js';
 import { decodeUtf8 } from '../values/index.js';
 
 export type MetricsMode = 'none' | 'counts' | 'full' | { truncate: number };
@@ -38,13 +38,13 @@ export function truncateBound(
       prefix.byteOffset,
       prefix.byteLength,
     );
-    for (let i = prefix.length - 1; i >= 0; i--) {
-      const byte = view.getUint8(i);
+    for (let prefixIndex = prefix.length - 1; prefixIndex >= 0; prefixIndex--) {
+      const byte = view.getUint8(prefixIndex);
       if (byte === 255) {
         continue;
       }
-      view.setUint8(i, byte + 1);
-      return prefix.subarray(0, i + 1);
+      view.setUint8(prefixIndex, byte + 1);
+      return prefix.subarray(0, prefixIndex + 1);
     }
     return null;
   }
@@ -57,13 +57,19 @@ export function truncateBound(
     if (!upper) {
       return Buffer.from(prefix.join(''));
     }
-    for (let i = prefix.length - 1; i >= 0; i--) {
-      const code = prefix[i]?.codePointAt(0);
+    for (
+      let prefixIndex = prefix.length - 1;
+      prefixIndex >= 0;
+      prefixIndex--
+    ) {
+      const code = prefix[prefixIndex]?.codePointAt(0);
       if (code === undefined || code === 0x10ffff) {
         continue;
       }
-      prefix.length = i + 1;
-      prefix[i] = String.fromCodePoint(code === 0xd7ff ? 0xe000 : code + 1);
+      prefix.length = prefixIndex + 1;
+      prefix[prefixIndex] = String.fromCodePoint(
+        code === 0xd7ff ? 0xe000 : code + 1,
+      );
       return Buffer.from(prefix.join(''));
     }
     return null;

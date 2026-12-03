@@ -1,8 +1,8 @@
 import { crc32 } from 'node:zlib';
 import { writePlain } from '../../plain.js';
 import type { DecodedArray, ParquetType } from '../../types.js';
-import { ByteWriter } from '../byte-writer.js';
-import { writePageHeader } from '../page-header.js';
+import { ByteWriter } from '../pages/byte-writer.js';
+import { writePageHeader } from '../pages/page-header.js';
 import type { ColumnEncoder } from '../types.js';
 import { maxParquetPageField } from '../../format.js';
 

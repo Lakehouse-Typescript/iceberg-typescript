@@ -1,10 +1,10 @@
 import type { Schema } from '../../metadata/index.js';
-import { rowIdField, sequenceField } from '../../metadata/columns.js';
-import type { ParquetReadProjection } from '../../io/read-projection.js';
-import { onFileRowCount } from '../../io/read-projection.js';
-import { readAheadDemand } from '../../io/read-ahead-budget.js';
+import { rowIdField, sequenceField } from '../../metadata/schema/columns.js';
+import type { ParquetReadProjection } from '../../io/read/projection.js';
+import { onFileRowCount } from '../../io/read/projection.js';
+import { readAheadDemand } from '../../io/read/ahead-budget.js';
 import type { FileMetaData } from '../types.js';
-import { hasParquetPageLimits } from '../../io/read-limits.js';
+import { hasParquetPageLimits } from '../../io/read/limits.js';
 
 export function readsWholeFile(
   metadata: FileMetaData,

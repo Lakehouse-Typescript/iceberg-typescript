@@ -1,7 +1,7 @@
-import { IcebergError } from '../errors.js';
-import { withReadSignal } from '../io/file-io.js';
-import type { FileIO } from '../io/file-io.js';
-import { readBudgetLimit } from '../io/read-budget.js';
+import { requiredValue } from '../required-value.js';
+import { withReadSignal } from '../io/files/file-io.js';
+import type { FileIO } from '../io/files/file-io.js';
+import { readBudgetLimit } from '../io/read/budget.js';
 import { bytesPerMebibyte } from '../units/bytes.js';
 
 export type ManifestRead<T> = { length: bigint } & (
@@ -50,10 +50,10 @@ export async function* readManifestBatches<T>(
       const limit = refill === 'rolling' || !pending.length
         ? maxReaders : pending.length;
       while (next < manifests.length && pending.length < limit) {
-        const candidate = manifests[next];
-        if (!candidate) {
-          throw new IcebergError('INTERNAL_ERROR', 'Missing manifest read');
-        }
+        const candidate = requiredValue(
+          manifests[next],
+          "readManifestBatches manifests element",
+        );
         if (pending.length && bytes + candidate.length > maxBytes) {
           break;
         }
@@ -65,10 +65,10 @@ export async function* readManifestBatches<T>(
         bytes += candidate.length;
         next++;
       }
-      const read = await pending.shift();
-      if (!read) {
-        throw new IcebergError('INTERNAL_ERROR', 'Missing manifest read');
-      }
+      const read = await requiredValue(
+        pending.shift(),
+        "readManifestBatches lookup result",
+      );
       if ('error' in read) {
         throw read.error;
       }

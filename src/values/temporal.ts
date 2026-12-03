@@ -1,5 +1,5 @@
 import { IcebergError } from '../errors.js';
-import { asLong, string } from '../metadata/values.js';
+import { asLong, string } from '../metadata/schema/values.js';
 import type { IcebergType, Primitive } from '../metadata/index.js';
 import { bloomInteger, floorDivide, int32 } from './conversion.js';
 import {

@@ -1,5 +1,5 @@
 import { IcebergError } from '../errors.js';
-import { ByteWriter } from './write/byte-writer.js';
+import { ByteWriter } from './write/pages/byte-writer.js';
 
 export const enum Compact {
   True = 1,
@@ -73,20 +73,22 @@ function readByte(reader: CompactReader): number {
 
 function readVarInt(reader: CompactReader): number {
   let value = 0;
-  for (let shift = 0; shift <= 28; shift += 7) {
+  for (let shift = 0; shift < 28; shift += 7) {
     const byte = readByte(reader);
-    if (shift === 28 && byte > 0x0f) {
-      throw new IcebergError(
-        'CORRUPT_DATA',
-        'Parquet Thrift varint exceeds 32 bits',
-      );
-    }
     value |= (byte & 0x7f) << shift;
     if (byte < 128) {
       return value >>> 0;
     }
   }
-  throw new IcebergError('CORRUPT_DATA', 'Invalid Parquet Thrift varint');
+  const byte = readByte(reader);
+  if (byte > 0x0f) {
+    throw new IcebergError(
+      'CORRUPT_DATA',
+      'Parquet Thrift varint exceeds 32 bits',
+    );
+  }
+  value |= byte << 28;
+  return value >>> 0;
 }
 
 function readSignedInt(reader: CompactReader): number {

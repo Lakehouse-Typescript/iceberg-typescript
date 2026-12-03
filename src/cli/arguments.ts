@@ -6,7 +6,7 @@ import type { ParseArgsConfig } from 'node:util';
 import { IcebergError } from '../errors.js';
 import { asLong, object, parseIcebergJson } from '../metadata/index.js';
 import type { FormatVersion } from '../metadata/index.js';
-import { positiveLongProperty } from '../metadata/values.js';
+import { positiveLongProperty } from '../metadata/schema/values.js';
 
 export const connectionOptions = [
   'catalog',

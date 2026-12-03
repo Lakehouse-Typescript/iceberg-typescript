@@ -1,7 +1,7 @@
 import { withIcebergErrorCode, IcebergError } from '../../errors.js';
 import type { IncomingMessage } from 'node:http';
 import { buffer } from 'node:stream/consumers';
-import type { StagedFileWriter } from '../file-io.js';
+import type { StagedFileWriter } from '../files/file-io.js';
 import { discardGcsResponse, GcsFileIOError } from './request.js';
 import type { GcsRequest } from './request.js';
 import type { GcsLocation } from './file-io.js';
@@ -9,8 +9,8 @@ import { isRecord } from '../../metadata/index.js';
 import {
   isRetryableUploadError,
   waitForUploadRetry,
-} from '../upload-retry.js';
-import { UploadBuffer } from '../upload-buffer.js';
+} from '../uploads/retry.js';
+import { UploadBuffer } from '../uploads/buffer.js';
 import { bytesPerKibibyte, bytesPerMebibyte } from '../../units/bytes.js';
 
 const alignment = 256 * bytesPerKibibyte;

@@ -5,8 +5,8 @@ import {
   dataPlanningPredicate,
   scanMetadataColumns,
   type ScanMetadataColumns,
-} from '../../../scan/metadata-columns.js';
-import { scanLimit } from '../../../scan/options.js';
+} from '../../../scan/metadata/columns.js';
+import { scanLimit } from '../../../scan/planning/options.js';
 import type { RestScanOptions } from './types.js';
 
 export function selectScanOutput(

@@ -1,5 +1,5 @@
 import { catalogError } from '../../errors.js';
-import { jsonDefault } from '../../../metadata/field-values.js';
+import { jsonDefault } from '../../../metadata/schema/field-values.js';
 import {
   partitionTypes,
   retainedSchemaForPartitionSpec,

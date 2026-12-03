@@ -178,7 +178,7 @@ async function retryRequest(
   let retries = 0;
   let priorOutcomeUnknown = false;
   try {
-    while (true) {
+    for (;;) {
       if (
         'response' in attempt &&
         session?.canRefresh &&

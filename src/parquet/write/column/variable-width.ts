@@ -1,9 +1,10 @@
+import { requiredValue } from '../../../required-value.js';
 import { utf8Length } from '../../../values/utf8-length.js';
 import { IcebergError } from '../../../errors.js';
 import { writeDeltaAscii } from '../../delta.js';
 import type { DecodedArray } from '../../types.js';
-import { ByteWriter } from '../byte-writer.js';
-import { compareParquetBytes } from '../values.js';
+import { ByteWriter } from '../pages/byte-writer.js';
+import { compareParquetBytes } from './values.js';
 import type { Bounds } from './bounds.js';
 import type { PageSpan } from './pages.js';
 import { bytesPerMebibyte } from '../../../units/bytes.js';
@@ -104,17 +105,14 @@ function writeUtf8Page(
   let upper = -1;
   let upperLength = 0;
   for (let index = start; index < end; index++) {
-    const length = lengths[index];
-    if (length === undefined) {
-      throw new IcebergError('INTERNAL_ERROR', 'Missing Parquet string length');
-    }
+    const length = requiredValue(lengths[index], "writeUtf8Page lengths value");
     if (length < 0) {
       continue;
     }
-    const value = values[index];
-    if (value == null) {
-      throw new IcebergError('INTERNAL_ERROR', 'Missing Parquet string value');
-    }
+    const value = requiredValue(
+      values[index],
+      `Parquet UTF-8 page value at index ${index}`,
+    );
     view.setUint32(offset, length, true);
     offset += 4;
     bytes.write(value, offset, length, 'utf8');
@@ -166,17 +164,14 @@ export function plainUtf8Page(
   let lower: string | undefined;
   let upper: string | undefined;
   for (let index = start; index < end; index++) {
-    const length = lengths[index];
-    if (length === undefined) {
-      throw new IcebergError('INTERNAL_ERROR', 'Missing Parquet string length');
-    }
+    const length = requiredValue(lengths[index], "plainUtf8Page lengths value");
     if (length < 0) {
       continue;
     }
-    const value = values[index];
-    if (value == null) {
-      throw new IcebergError('INTERNAL_ERROR', 'Missing Parquet string value');
-    }
+    const value = requiredValue(
+      values[index],
+      `Parquet UTF-8 page value at index ${index}`,
+    );
     let prefix = prefixes.get(length);
     if (prefix === undefined) {
       prefix = String.fromCharCode(
@@ -241,12 +236,6 @@ export function plainBinaryPage(
         upper = value;
       }
     }
-  }
-  if (offset !== bytes.length) {
-    throw new IcebergError(
-      'INTERNAL_ERROR',
-      'Invalid Parquet binary page size',
-    );
   }
   if (bounds) {
     bounds.nulls = nullCount;

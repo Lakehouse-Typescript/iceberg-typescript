@@ -1,4 +1,4 @@
-import { isArray } from '../metadata/values.js';
+import { isArray } from '../metadata/schema/values.js';
 
 export type MapEntry<Key = unknown, Value = unknown> =
   readonly [key: Key, value: Value];

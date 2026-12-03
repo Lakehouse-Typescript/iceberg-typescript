@@ -1,8 +1,9 @@
+import { requiredValue } from '../../../required-value.js';
 import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
-import { scanChanges } from '../../../scan/changelog.js';
-import type { ChangelogEntry } from '../../../scan/changelog.js';
-import { cancellableReadIterator } from '../../../io/file-io.js';
+import { scanChanges } from '../../../scan/changes/changelog.js';
+import type { ChangelogEntry } from '../../../scan/changes/changelog.js';
+import { cancellableReadIterator } from '../../../io/files/file-io.js';
 import {
   assertClientPlanning,
   assertServerPlan,
@@ -15,7 +16,7 @@ import {
   appendSnapshots,
   planAppendFiles,
   selectIncrementalSnapshots,
-} from '../../../scan/incremental.js';
+} from '../../../scan/changes/incremental.js';
 import { assertTableUuid, schemaFor, selectSnapshot }
   from '../../../metadata/index.js';
 import type { Schema, Snapshot }
@@ -56,9 +57,9 @@ import {
   type CatalogScan,
   type TableScanOutput,
 } from './table-output.js';
-import type { ScanMetadataColumns } from '../../../scan/metadata-columns.js';
-import type { ScanOutput } from '../../../scan/output.js';
-import { ScanRowLimit } from '../../../scan/options.js';
+import type { ScanMetadataColumns } from '../../../scan/metadata/columns.js';
+import type { ScanOutput } from '../../../scan/output/index.js';
+import { ScanRowLimit } from '../../../scan/planning/options.js';
 import {
   planSnapshotReadFiles, planSnapshotReadStream,
 } from '../../../scan/planning/file-plans.js';
@@ -329,13 +330,8 @@ export class RestTableScan {
     let rows: AsyncGenerator<T, void, unknown>;
     if (mode === 'server') {
       rows = this.readRemoteRows(context, required, missingPartitionTypes);
-    } else if (mode === 'client') {
-      rows = await readClientScan(context, missingPartitionTypes);
     } else {
-      throw catalogError(
-        'INVALID_ARGUMENT',
-        `Unknown REST scan planning mode ${mode}`,
-      );
+      rows = await readClientScan(context, missingPartitionTypes);
     }
     for await (const row of rows) {
       settings.signal?.throwIfAborted();
@@ -393,11 +389,11 @@ export class RestTableScan {
         missingPartitionTypes,
         !!settings.lineage || !!context.selected?.lineageFields.length,
       );
-      if (!plan) {
-        throw catalogError('INTERNAL_ERROR', 'Missing REST scan plan');
-      }
       yield* await readServerScan(
-        { ...context, source }, plan, false, rowLimit,
+        { ...context, source }, requiredValue(
+          plan,
+          "readServerSegments plan value",
+        ), false, rowLimit,
       );
       if (rowLimit?.remaining === 0) {
         return;

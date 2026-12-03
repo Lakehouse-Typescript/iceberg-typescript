@@ -1,8 +1,8 @@
-import { isDataFormat } from '../../io/formats.js';
-import { dataLocation } from '../../io/data-location.js';
+import { isDataFormat } from '../../io/files/formats.js';
+import { dataLocation } from '../../io/locations/data-location.js';
 import { IcebergError } from '../../errors.js';
-import { fieldPath } from '../../metadata/fields.js';
-import type { WritableFileIO } from '../../io/file-io.js';
+import { fieldPath } from '../../metadata/schema/fields.js';
+import type { WritableFileIO } from '../../io/files/file-io.js';
 import { partitionTypes, type ContentFileDescriptor }
   from '../../manifests/index.js';
 import {
@@ -11,7 +11,7 @@ import {
 } from '../../metadata/index.js';
 import type { Schema, TableMetadata } from '../../metadata/index.js';
 import { bindPredicate, type Predicate } from '../../predicate/index.js';
-import type { ScanOptions } from '../../scan/options.js';
+import type { ScanOptions } from '../../scan/planning/options.js';
 import { planFiles } from '../../scan/index.js';
 import { validateStoredValue } from '../../expressions/stored-expression.js';
 import { readAlignedRows } from './read.js';

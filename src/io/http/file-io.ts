@@ -6,8 +6,8 @@ import {
   combineReadSignals,
   contentRangeSize,
   storageHttpErrorCode,
-} from '../file-io.js';
-import type { FileIO, WritableFileIO } from '../file-io.js';
+} from '../files/file-io.js';
+import type { FileIO, WritableFileIO } from '../files/file-io.js';
 import { httpReadRequest } from './read-request.js';
 import {
   httpReadTooLarge, maxHttpReadBytes, type HttpFileResponse,

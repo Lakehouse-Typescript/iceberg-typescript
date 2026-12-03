@@ -4,7 +4,7 @@ import {
   type UpgradeFormatVersion,
   mainBranch,
   nextMetadataTimestamp,
-} from '../metadata/values.js';
+} from '../metadata/schema/values.js';
 import { ENCRYPTION_KEY_ID } from './properties.js';
 import { IcebergError } from '../errors.js';
 import {
@@ -14,21 +14,21 @@ import {
 } from '../commit/retry.js';
 import type { ValidateConstraintsOptions }
   from '../write/constraint-validation.js';
-import { planConstraintEdits } from '../metadata/constraints.js';
-import type { ConstraintEdit } from '../metadata/constraints.js';
-import type { StatsOnlyFieldInput } from '../metadata/stats-fields.js';
+import { planConstraintEdits } from '../metadata/schema/constraints.js';
+import type { ConstraintEdit } from '../metadata/schema/constraints.js';
+import type { StatsOnlyFieldInput } from '../metadata/metrics/fields.js';
 import type { EncryptionWriteOptions } from '../encryption/index.js';
 import { defaultPartitionSpec } from '../partition/spec.js';
 import { metadataState } from './iceberg-table.js';
-import type { FileIO } from '../io/file-io.js';
+import type { FileIO } from '../io/files/file-io.js';
 import { writeMetadataArtifact } from '../io/local/file-io.js';
 import { localFileLocation } from '../metadata/location.js';
 import { CommitConflictError } from './local/metadata.js';
 import {
   validateSortOrderWrite, validateV4LayoutChange, v4ManifestLayoutProperty,
-} from '../metadata/layout.js';
+} from '../metadata/partitioning/layout.js';
 import { schemaFor, sortOrderKey, specsFor } from '../metadata/index.js';
-import { schemaDefinition } from '../metadata/wire-schema.js';
+import { schemaDefinition } from '../metadata/schema/wire-schema.js';
 import type {
   PartitionFieldInput, Schema, SortOrder, TableMetadata,
 } from '../metadata/index.js';
@@ -38,11 +38,11 @@ import { WriteControl } from '../write/control.js';
 import {
   metastoreDirectory,
   metastoreLocation,
-} from '../catalog/sql/location-base.js';
+} from '../catalog/sql/locations/base.js';
 import type { SnapshotWriteOptions, WriteOptions } from '../write/control.js';
 import { rowOrdering } from '../write/sort.js';
 import type { LocalTable } from './local-table.js';
-import { LocalTableStatistics } from './statistics.js';
+import { LocalTableStorage } from './storage.js';
 import { tablePath, cleanupFailedCommit } from './setup.js';
 
 async function retainsPreviewManifests(
@@ -63,7 +63,7 @@ async function retainsPreviewManifests(
   return false;
 }
 
-export abstract class LocalTableEvolution extends LocalTableStatistics {
+export abstract class LocalTableEvolution extends LocalTableStorage {
   async updateProperties(
     updates: Record<string, string>,
     removals: readonly string[] = [],
@@ -139,7 +139,7 @@ export abstract class LocalTableEvolution extends LocalTableStatistics {
         base['format-version'] >= 3 ? resolve : undefined,
       );
       if (existing && order['order-id'] === base['default-sort-order-id']) {
-        return base;
+        return undefined;
       }
       validateSortOrderWrite(schemaFor(base), order, base['format-version']);
       return {
@@ -185,7 +185,7 @@ export abstract class LocalTableEvolution extends LocalTableStatistics {
       'schema-id': Math.max(...prior.map((item) => item['schema-id'])) + 1,
     };
     const { planColumnPropertyChanges } =
-      await import('../metadata/column-properties.js');
+      await import('../metadata/schema/column-properties.js');
     const changes = planColumnPropertyChanges(
       before,
       schema,
@@ -227,7 +227,7 @@ export abstract class LocalTableEvolution extends LocalTableStatistics {
       settings.retries === undefined
         ? noCommitRetry
         : commitRetryPolicy(self[metadataState], settings);
-    const start: LocalTable = self;
+    const start = self;
     const { prepareConstraintValidation } =
       await import('../write/constraint-validation.js');
     return retryCommitConflicts(
@@ -259,7 +259,7 @@ export abstract class LocalTableEvolution extends LocalTableStatistics {
     const self = this.localTableHandle();
     const base = self[metadataState];
     const { appendStatsOnlyFields } =
-      await import('../metadata/stats-fields.js');
+      await import('../metadata/metrics/fields.js');
     const updated = appendStatsOnlyFields(base, fields);
     return updated === base ? self : self.save(self.nextMetadata(updated));
   }
@@ -378,6 +378,6 @@ export abstract class LocalTableEvolution extends LocalTableStatistics {
     const { upgradeTableMetadata } =
       await import('../table-evolution/index.js');
     const metadata = upgradeTableMetadata(recovered, formatVersion);
-    return metadata === base ? self : self.save(self.nextMetadata(metadata));
+    return self.save(self.nextMetadata(metadata));
   }
 }

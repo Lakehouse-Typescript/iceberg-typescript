@@ -11,8 +11,8 @@ import type {
 } from '../../../manifests/index.js';
 import type { Field, PartitionSpec, Primitive, TableMetadata }
   from '../../../metadata/index.js';
-import { schemaFor } from '../../../metadata/schema.js';
-import { fieldPath } from '../../../metadata/fields.js';
+import { schemaFor } from '../../../metadata/schema/schema.js';
+import { fieldPath } from '../../../metadata/schema/fields.js';
 import { relativizeMetadataPath, retainedMetadataPath }
   from '../../../metadata/location.js';
 import type { V4SnapshotManifestOptions } from '../root-manifest.js';

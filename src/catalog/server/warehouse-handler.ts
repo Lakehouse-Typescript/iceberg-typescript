@@ -2,14 +2,14 @@ import { catalogError } from '../errors.js';
 import type {
   IcebergCatalogRegistry,
   IcebergCatalogWarehouse,
-} from '../sql/registry.js';
-import { createIcebergRestHandler } from './rest-handler.js';
+} from '../sql/catalog/registry.js';
+import { createIcebergRestHandler } from './rest/transport/handler.js';
 import { issueOAuthToken } from './oauth-tokens.js';
 import {
   decodePathPart,
   errorResponse,
   normalizedBasePath,
-} from './rest-protocol.js';
+} from './rest/transport/protocol.js';
 import type {
   IcebergRestServerCatalog,
   IcebergRestServerOptions,
@@ -43,8 +43,7 @@ export function createIcebergRestWarehouseHandler(
   options: IcebergRestWarehouseHandlerOptions,
 ): (request: Request) => Promise<Response> {
   if (
-    !options || typeof options !== 'object' ||
-    !options.registry || typeof options.loadCatalog !== 'function'
+    !options.registry
   ) {
     throw catalogError(
       'INVALID_ARGUMENT', 'Invalid REST warehouse handler configuration',

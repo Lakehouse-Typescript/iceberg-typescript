@@ -1,4 +1,4 @@
-import { IcebergError } from '../../../errors.js';
+import { requiredValue } from '../../../required-value.js';
 import type { FlatColumn } from './types.js';
 
 const scalarChecks = new Map([
@@ -26,7 +26,10 @@ export function scalarRowCode(
       const checkOwn = index === 0 ? '' : `if (hasOwn(row, ${name})) `;
       const data = `data${index}`;
       const required = `required${index}`;
-      const type = columns[index]?.field.type;
+      const type = requiredValue(
+        columns[index],
+        "scalarRowCode columns column",
+      ).field.type;
       const canonical =
         typeof type === 'string'
           ? (scalarChecks.get(type) ?? 'false')
@@ -109,13 +112,7 @@ export function packedReaderBody(
   const packedReads = (order?: readonly number[]) =>
     (order ?? names.map((_, position) => position))
       .map((column, position) => {
-        const name = names[column];
-        if (name === undefined) {
-          throw new IcebergError(
-            'INTERNAL_ERROR',
-            'Missing packed Parquet field name',
-          );
-        }
+        const name = requiredValue(names[column], "packedReads names element");
         return (
           '{\n        const own = ' +
           `${position === 0 ? 'true' : `hasOwn(row, ${name})`}` +

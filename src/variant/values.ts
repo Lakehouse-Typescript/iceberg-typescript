@@ -7,7 +7,7 @@ import {
   variantDecimalDigits,
 } from './scalar.js';
 import { IcebergError } from '../errors.js';
-import { decimalParts, fixedSize } from '../metadata/schema.js';
+import { decimalParts, fixedSize } from '../metadata/schema/schema.js';
 import type { Primitive } from '../metadata/index.js';
 import {
   binary,

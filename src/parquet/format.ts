@@ -1,5 +1,8 @@
 import { endianness } from 'node:os';
-import { INT_MAX, stringValues as enumNames } from '../metadata/values.js';
+import {
+  INT_MAX,
+  stringValues as enumNames,
+} from '../metadata/schema/values.js';
 import { cipherOverhead } from '../encryption/framing.js';
 import { bytesPerMebibyte } from '../units/bytes.js';
 

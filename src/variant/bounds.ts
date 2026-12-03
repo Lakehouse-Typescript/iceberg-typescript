@@ -1,4 +1,4 @@
-import { string } from '../metadata/values.js';
+import { string } from '../metadata/schema/values.js';
 import type { Primitive } from '../metadata/index.js';
 import { binary } from '../values/index.js';
 import {

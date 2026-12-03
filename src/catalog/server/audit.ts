@@ -1,6 +1,9 @@
 import { catalogError } from '../errors.js';
-import { isRecord } from '../../metadata/values.js';
-import { catalogPage, decodeCatalogPageToken } from '../sql/page-token.js';
+import { isRecord } from '../../metadata/schema/values.js';
+import {
+  catalogPage,
+  decodeCatalogPageToken,
+} from '../sql/pagination/page-token.js';
 import type {
   IcebergRestAuthorizationAuditEvent,
   IcebergRestAuthorizationAuditQuery,
@@ -15,11 +18,6 @@ const maxAuditPageSize = 1000;
 export function normalizeAuthorizationAuditQuery(
   query: IcebergRestAuthorizationAuditQuery,
 ): IcebergRestAuthorizationAuditQuery {
-  if (!query || typeof query !== 'object') {
-    throw catalogError(
-      'INVALID_ARGUMENT', 'Invalid authorization audit query',
-    );
-  }
   if (typeof query.catalogId !== 'string' || !query.catalogId.trim()) {
     throw catalogError('INVALID_ARGUMENT', 'Invalid audit catalog ID');
   }
@@ -73,6 +71,8 @@ export function normalizeAuthorizationAuditEvent(
     id: event.id,
     occurredAt: event.occurredAt,
     catalogId: event.catalogId,
+    ...(event.projectId !== undefined && { projectId: event.projectId }),
+    ...(event.warehouseId !== undefined && { warehouseId: event.warehouseId }),
     principal: {
       id: event.principal.id,
       ...(event.principal.roles !== undefined && {
@@ -166,6 +166,12 @@ export function authorizationAuditEventJson(
     'event-id': normalized.id,
     'occurred-at': new Date(normalized.occurredAt).toISOString(),
     'catalog-id': normalized.catalogId,
+    ...(normalized.projectId !== undefined && {
+      'project-id': normalized.projectId,
+    }),
+    ...(normalized.warehouseId !== undefined && {
+      'warehouse-id': normalized.warehouseId,
+    }),
     principal: {
       id: normalized.principal.id,
       ...(normalized.principal.roles !== undefined && {
@@ -198,10 +204,16 @@ function isAuditEvent(
     return false;
   }
   const { id, occurredAt, catalogId, action, outcome } = value;
+  const projectId = value['projectId'];
+  const warehouseId = value['warehouseId'];
   return typeof id === 'string' && uuidPattern.test(id) &&
     typeof occurredAt === 'number' && Number.isSafeInteger(occurredAt) &&
     occurredAt >= 0 && occurredAt <= 8.64e15 &&
     typeof catalogId === 'string' && Boolean(catalogId.trim()) &&
+    (projectId === undefined || typeof projectId === 'string' &&
+      Boolean(projectId.trim())) &&
+    (warehouseId === undefined || typeof warehouseId === 'string' &&
+      Boolean(warehouseId.trim())) &&
     typeof action === 'string' && Boolean(action.trim()) &&
     action.length <= 255 &&
     (outcome === 'allowed' || outcome === 'denied' || outcome === 'error') &&

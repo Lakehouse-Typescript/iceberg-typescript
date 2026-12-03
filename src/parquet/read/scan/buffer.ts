@@ -1,7 +1,7 @@
 import { IcebergError } from '../../../errors.js';
-import type { BufferRangeFile } from '../../../io/file-io.js';
+import type { BufferRangeFile } from '../../../io/files/file-io.js';
 import type { AsyncBuffer } from '../../types.js';
-import { isOwnedLeadingView } from '../leading-marker.js';
+import { isOwnedLeadingView } from '../pages/leading-marker.js';
 
 export type ParquetBuffer = AsyncBuffer & { ranges?: BufferRangeFile };
 

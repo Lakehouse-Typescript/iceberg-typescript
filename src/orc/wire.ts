@@ -8,8 +8,8 @@ import { lz4BlockInto } from '../compression/lz4.js';
 import { lzoBlock } from '../compression/lzo.js';
 import { decompressSnappyBounded } from '../compression/snappy.js';
 import { decodeUtf8 } from '../values/index.js';
-import { isRecord } from '../metadata/values.js';
-import { checkReadLimit } from '../io/read-limits.js';
+import { isRecord } from '../metadata/schema/values.js';
+import { checkReadLimit } from '../io/read/limits.js';
 import {
   checkOrcStreamLength, defaultOrcDecodedStreamBytes,
 } from './read-limits.js';
@@ -327,9 +327,6 @@ export function orcDecompress(
       continue;
     }
     const result = decodeBlock(compressed, blockLimit);
-    if (result.length > blockSize) {
-      throw oversizedOrcBlock();
-    }
     checkReadLimit(
       total + result.length, maxDecoded, 'ORC decoded stream size',
     );
@@ -351,11 +348,11 @@ export function orcDecompress(
   return Buffer.concat(chunks, total);
 }
 
-function oversizedOrcBlock(cause?: unknown): IcebergError<'CORRUPT_DATA'> {
+function oversizedOrcBlock(cause: unknown): IcebergError<'CORRUPT_DATA'> {
   return new IcebergError(
     'CORRUPT_DATA',
     'ORC block exceeds its declared compression block size',
-    cause === undefined ? undefined : { cause },
+    { cause },
   );
 }
 

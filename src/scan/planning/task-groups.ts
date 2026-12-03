@@ -1,16 +1,19 @@
 import { IcebergError } from '../../errors.js';
-import { cancellableReadIterator, withReadSignal } from '../../io/file-io.js';
+import {
+  cancellableReadIterator,
+  withReadSignal,
+} from '../../io/files/file-io.js';
 import { asLong, selectSnapshot } from '../../metadata/index.js';
 import type { LongLike, TableMetadata } from '../../metadata/index.js';
-import type { FileIO } from '../../io/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import { iterateFileTaskBatches, planFiles } from './file-plans.js';
 import { parquetSplitOffsets } from './splits.js';
-import { bindScanTasks, scanTaskContext } from '../task-context.js';
+import { bindScanTasks, scanTaskContext } from '../tasks/context.js';
 import type {
   FileScanRange,
   FileScanTask,
   PlanOptions,
-} from '../planning.js';
+} from './index.js';
 import { bytesPerMebibyteBigInt } from '../../units/bytes.js';
 
 export interface PlanTasksOptions extends PlanOptions {

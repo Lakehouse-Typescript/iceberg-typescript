@@ -1,5 +1,5 @@
-import { ByteBudgetCache } from '../../io/byte-budget-cache.js';
-import { ownBinaryValues } from '../../io/binary-read-cache.js';
+import { ByteBudgetCache } from '../../io/read/byte-budget-cache.js';
+import { ownBinaryValues } from '../../io/read/binary-cache.js';
 import {
   isolateCachedBuffers,
   parquetCacheBudget,
@@ -11,12 +11,12 @@ import type {
 } from './scan-cache-columns.js';
 import { isArray, isRecord } from '../../metadata/index.js';
 import type { parquetNativeColumns } from '../../metadata/name-mapping.js';
-import type { ParquetReadProjection } from '../../io/read-projection.js';
-import type { ParquetFooter } from './footer.js';
+import type { ParquetReadProjection } from '../../io/read/projection.js';
+import type { ParquetFooter } from './file/footer.js';
 import type { WireStruct } from '../thrift.js';
-import { parquetUtf8Chunk } from './pages.js';
+import { parquetUtf8Chunk } from './pages/index.js';
 import type { ColumnData, FileMetaData } from '../types.js';
-import type { ParquetFooterLayout } from './layout.js';
+import type { ParquetFooterLayout } from './file/layout.js';
 import { bytesPerKibibyte, bytesPerMebibyte } from '../../units/bytes.js';
 
 type ParquetCacheEntry =

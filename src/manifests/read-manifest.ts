@@ -1,7 +1,7 @@
 import { IcebergError } from '../errors.js';
-import type { FileIO } from '../io/file-io.js';
-import { readWholeFile } from '../io/file-io.js';
-import type { ReadLimits } from '../io/read-limits.js';
+import type { FileIO } from '../io/files/file-io.js';
+import { readWholeFile } from '../io/files/file-io.js';
+import type { ReadLimits } from '../io/read/limits.js';
 import type { PartitionSpec, Schema, TableMetadata }
   from '../metadata/index.js';
 import { decodeAvroManifest, readAvroManifestSchema }

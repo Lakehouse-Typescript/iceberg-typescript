@@ -6,9 +6,9 @@ import type {
   AppendFilesOptions, DataFiles, ManifestPaths,
 } from '../../../write/append/index.js';
 import { prepareCompaction, type CompactOptions }
-  from '../../../maintenance/compact.js';
+  from '../../../maintenance/compaction/index.js';
 import { prepareRemoveDanglingDeletes }
-  from '../../../maintenance/dangling-deletes.js';
+  from '../../../maintenance/deletes/dangling.js';
 import {
   prepareExplicitPositionDeletes, preparePredicateDelete, prepareRemoveFiles,
 } from '../../../write/delete/index.js';
@@ -19,12 +19,12 @@ import {
   prepareEqualityDelete, type EqualityDeleteOptions,
 } from '../../../write/delete/equality.js';
 import { catalogError } from '../../errors.js';
-import type { ColumnReference } from '../../../metadata/fields.js';
+import type { ColumnReference } from '../../../metadata/schema/fields.js';
 import { prepareFileDelta } from '../../../write/file-delta/prepare.js';
 import type {
   FileDelta, RewriteFilesOptions, RowDeltaOptions,
 } from '../../../write/file-delta/index.js';
-import type { FileIO, WritableFileIO } from '../../../io/file-io.js';
+import type { FileIO, WritableFileIO } from '../../../io/files/file-io.js';
 import { IcebergTable } from '../../../table/iceberg-table.js';
 import { stringifyIcebergJson } from '../../../metadata/index.js';
 import type {
@@ -37,17 +37,17 @@ import type { Predicate } from '../../../predicate/index.js';
 import type { RestTableResponse } from '../types.js';
 import type {
   RewriteManifestsOptions,
-} from '../../../maintenance/rewrite-manifests.js';
+} from '../../../maintenance/manifests/rewrite.js';
 import {
   appendDraftManifests, finalizeRestV4Upgrade, rewriteDraftManifests,
 } from './operations.js';
 import {
   preparePositionDeleteRewrite, type RewritePositionDeleteFilesOptions,
-} from '../../../maintenance/rewrite-position-deletes.js';
+} from '../../../maintenance/deletes/position-rewrite.js';
 import {
   prepareEqualityDeleteConversion, type ConvertEqualityDeletesOptions,
-} from '../../../maintenance/convert-equality-deletes.js';
-import type { RowWriteOperation } from '../../../write/row-write-plan.js';
+} from '../../../maintenance/deletes/equality-conversion.js';
+import type { RowWriteOperation } from '../../../write/rows/plan.js';
 import type { SchemaEdit } from '../../../schema-update/index.js';
 import { proposeSchemaEdit } from '../../../schema-update/index.js';
 import { TransactionFiles } from '../../../commit/transaction-files.js';

@@ -1,7 +1,7 @@
 import { catalogError } from '../errors.js';
 import {
   checkedRangeReader, checksRangeSize, type CoreWritableFileIO,
-} from '../../io/file-io.js';
+} from '../../io/files/file-io.js';
 
 type RemoteOperations = Omit<Required<CoreWritableFileIO>, 'createWriter'>;
 

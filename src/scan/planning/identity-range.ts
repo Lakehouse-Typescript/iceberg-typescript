@@ -1,7 +1,7 @@
 import { types } from 'node:util';
 import { isPlainPredicate, ownPredicateValue }
-  from '../../predicate/plain-predicate.js';
-import { columnPath } from '../../metadata/fields.js';
+  from '../../predicate/expression/plain-predicate.js';
+import { columnPath } from '../../metadata/schema/fields.js';
 import type { PartitionSpec, Schema, TableMetadata }
   from '../../metadata/index.js';
 import type { manifestFilters } from './manifest-filters.js';

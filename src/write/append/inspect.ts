@@ -1,5 +1,6 @@
+import { requiredValue } from '../../required-value.js';
 import type { Row } from '../../rows/index.js';
-import type { FileIO } from '../../io/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import type {
   Field, IcebergType, PartitionSpec, Schema, SortOrder, TableMetadata,
 } from '../../metadata/index.js';
@@ -7,9 +8,13 @@ import { schemaForPartitionSpec, rowPartitioner } from '../index.js';
 import { schemaFor, isUnpartitioned, lineageFields, transformSourceIds }
   from '../../metadata/index.js';
 import { usesV4RootManifests, validateSortOrderWrite }
-  from '../../metadata/layout.js';
-import { fieldPath, includePath, nestedValue } from '../../metadata/fields.js';
-import { missingValue } from '../../metadata/field-values.js';
+  from '../../metadata/partitioning/layout.js';
+import {
+  fieldPath,
+  includePath,
+  nestedValue,
+} from '../../metadata/schema/fields.js';
+import { missingValue } from '../../metadata/schema/field-values.js';
 import {
   defaultNameMappingProperty,
   parseNameMapping,
@@ -23,13 +28,13 @@ import { IcebergError } from '../../errors.js';
 import { fileMetricsCollector } from '../../metrics/index.js';
 import {
   avroImportSchema, onFileRowCount, validateImportDefaults, type ReadProjection,
-} from '../../io/read-projection.js';
+} from '../../io/read/projection.js';
 import { prepareImportDefaultCheck, type ImportDefaultCheck }
   from './import-defaults.js';
-import { fileReadTypeContext } from '../../io/read-types.js';
-import { readRows } from '../../io/read-data-file.js';
-import { fileRowCountCheck } from '../../io/check-data-file-count.js';
-import { identityPartitionValues } from '../../scan/file-match.js';
+import { fileReadTypeContext } from '../../io/read/types.js';
+import { readRows } from '../../io/read/data-file.js';
+import { fileRowCountCheck } from '../../io/checks/data-file-count.js';
+import { identityPartitionValues } from '../../scan/planning/file-match.js';
 import { partitionKey } from '../../values/index.js';
 import type {
   DescribeDataFileOptions,
@@ -51,7 +56,10 @@ export async function describeDataFile(
     io,
     dataFileLocation(path),
   );
-  const pathname = locationKey.split(/[?#]/, 1)[0] ?? '';
+  const pathname = requiredValue(
+    locationKey.split(/[?#]/, 1)[0],
+    "describeDataFile split(/[?#]/, 1) element",
+  );
   const format = dataFormat(
     options.format ??
       pathname.slice(pathname.lastIndexOf('.') + 1).toUpperCase(),
@@ -344,10 +352,10 @@ function sortOrderCheck(
   version: TableMetadata['format-version'],
 ) {
   validateSortOrderWrite(schema, order, version);
-  const ordering = rowOrdering(schema, order, resolve);
-  if (!ordering) {
-    return;
-  }
+  const ordering = requiredValue(
+    rowOrdering(schema, order, resolve),
+    "sortOrderCheck lookup result",
+  );
   let previous: readonly unknown[] | undefined;
   return (row: Row): void => {
     const key = ordering.key(row);

@@ -22,7 +22,7 @@ export {
 export type {
   LocalFunctionCommitOptions,
   LocalFunctionResponse,
-} from '../catalog/sql/function.js';
+} from '../catalog/sql/catalog/function.js';
 export type {
   CreateFunctionMetadataOptions,
   FunctionDataType,

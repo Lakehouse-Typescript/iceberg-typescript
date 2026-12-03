@@ -1,8 +1,8 @@
-import { INT_MAX } from '../../metadata/values.js';
+import { INT_MAX } from '../../metadata/schema/values.js';
 import { boundMetrics, countMetrics } from '../../manifests/wire.js';
-import { isDataFormat } from '../../io/formats.js';
+import { isDataFormat } from '../../io/files/formats.js';
 import { IcebergError } from '../../errors.js';
-import { validateSortOrderWrite } from '../../metadata/layout.js';
+import { validateSortOrderWrite } from '../../metadata/partitioning/layout.js';
 import type {
   TableMetadata,
   PartitionSpec,

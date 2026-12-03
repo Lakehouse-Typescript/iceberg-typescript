@@ -4,15 +4,15 @@ import {
   manifestField,
   ManifestContent,
 } from '../wire.js';
-import { manifestFileFormat } from '../../io/formats.js';
+import { manifestFileFormat } from '../../io/files/formats.js';
 import { IcebergError } from '../../errors.js';
-import type { ReadLimits } from '../../io/read-limits.js';
-import type { IntegerRange } from '../../predicate/types.js';
-import { decodeInternalAvro } from '../../avro/container.js';
+import type { ReadLimits } from '../../io/read/limits.js';
+import type { IntegerRange } from '../../predicate/expression/types.js';
+import { decodeInternalAvro } from '../../avro/container/index.js';
 import {
   asLong, integer, nullableInt, nullableLong, object, string,
-} from '../../metadata/values.js';
-import { schemaFor } from '../../metadata/schema.js';
+} from '../../metadata/schema/values.js';
+import { schemaFor } from '../../metadata/schema/schema.js';
 import type { Schema, PartitionSpec, TableMetadata }
   from '../../metadata/index.js';
 import { isKnownTransform } from '../../values/index.js';
@@ -20,7 +20,7 @@ import type { AvroContainer, AvroNode } from '../../avro/index.js';
 import {
   avroFieldReader,
   avroRecordFieldIndex,
-} from '../../avro/record-schema.js';
+} from '../../avro/records/schema.js';
 import { v4VectorDataLocations } from '../v4/types.js';
 import { legacyAbsoluteMetadataPath } from '../../metadata/location.js';
 import type {

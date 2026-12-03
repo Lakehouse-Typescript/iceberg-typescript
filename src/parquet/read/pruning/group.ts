@@ -2,9 +2,12 @@ import type { ParquetPageLimits } from '../limits.js';
 import type { ParquetPruningStatistics } from '../../layout.js';
 import type { ColumnMetaData, RowGroup, SchemaTree } from '../../types.js';
 import { orderedParquetBounds } from '../../layout.js';
-import { parquetVariantGroupRanges } from '../variant-pruning.js';
+import { parquetVariantGroupRanges } from '../projection/variant-pruning.js';
 import type { PredicateMetrics } from '../../../predicate/index.js';
-import { parquetBloomProbe, mightContainParquetValue } from '../bloom.js';
+import {
+  parquetBloomProbe,
+  mightContainParquetValue,
+} from '../encoding/bloom.js';
 import type { Primitive } from '../../../metadata/index.js';
 import { decodeParquetDictionary } from '../../dictionary.js';
 import {
@@ -12,7 +15,7 @@ import {
   parquetDecodedValueReader,
   parquetDecoderElement,
   parquetPrimitiveReader,
-} from '../values.js';
+} from '../values/index.js';
 import { int32, primitiveValue } from '../../../values/index.js';
 import { encodeSingleValue } from '../../../metrics/bounds-values.js';
 import { encodeGeospatialBound } from '../../../geospatial/metrics.js';

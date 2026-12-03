@@ -3,7 +3,10 @@ import { IcebergError } from '../../errors.js';
 import {
   readParquetDictionaryPage, type ParquetDictionaryReader,
 } from '../dictionary.js';
-import { readParquetBloom, type ParquetBloomReader } from '../read/bloom.js';
+import {
+  readParquetBloom,
+  type ParquetBloomReader,
+} from '../read/encoding/bloom.js';
 import { Module, moduleAAD, unframe } from './modules.js';
 import { openColumnPage } from './open-column.js';
 import type { ReaderOptions } from './read-group.js';

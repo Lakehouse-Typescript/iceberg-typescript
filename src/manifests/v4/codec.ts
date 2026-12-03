@@ -2,13 +2,13 @@ import { plainMagic } from '../../parquet/format.js';
 import { manifestField } from '../wire.js';
 import { IcebergError } from '../../errors.js';
 import type { Field, Schema } from '../../metadata/index.js';
-import type { ReadLimits } from '../../io/read-limits.js';
+import type { ReadLimits } from '../../io/read/limits.js';
 import { overlayColumnRows } from '../../rows/column-file-overlay.js';
 import {
   parquetFooterLength,
   parseParquetFooter,
-} from '../../parquet/read/footer.js';
-import { storedParquetType } from '../../parquet/read/layout.js';
+} from '../../parquet/read/file/footer.js';
+import { storedParquetType } from '../../parquet/read/file/layout.js';
 import { parquetChildById, parquetSchema } from '../../parquet/schema.js';
 import { encodeParquetMetadata } from '../../parquet/write/index.js';
 import { decodeParquetRows } from '../../parquet/index.js';

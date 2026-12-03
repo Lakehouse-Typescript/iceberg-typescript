@@ -1,10 +1,10 @@
 import { IcebergError } from '../../errors.js';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { unvalidatedConstraints } from '../../metadata/constraints.js';
-import type { ConstraintStatuses } from '../../metadata/constraints.js';
+import { unvalidatedConstraints } from '../../metadata/schema/constraints.js';
+import type { ConstraintStatuses } from '../../metadata/schema/constraints.js';
 import { sealFile, wrapSnapshotKey } from '../../encryption/index.js';
 import type { EncryptionWriter } from '../../encryption/index.js';
-import type { FileIO, WritableFileIO } from '../../io/file-io.js';
+import type { FileIO, WritableFileIO } from '../../io/files/file-io.js';
 import { writeMetadataArtifact } from '../../io/local/file-io.js';
 import { colocatedDeletionFile, encodeManifestList }
   from '../../manifests/index.js';
@@ -22,10 +22,12 @@ import type {
   Snapshot,
   TableMetadata,
 } from '../../metadata/index.js';
-import { validateSnapshotOperation } from '../../metadata/snapshots.js';
-import { nextMetadataTimestamp } from '../../metadata/values.js';
-import { validateLegacyWriteSchemas } from '../../metadata/field-values.js';
-import type { ManifestRewrite } from '../../maintenance/rewrite-manifests.js';
+import { validateSnapshotOperation } from '../../metadata/snapshot/index.js';
+import { nextMetadataTimestamp } from '../../metadata/schema/values.js';
+import {
+  validateLegacyWriteSchemas,
+} from '../../metadata/schema/field-values.js';
+import type { ManifestRewrite } from '../../maintenance/manifests/rewrite.js';
 import type { PrewrittenManifest } from '../append/index.js';
 import type { TransformResolver } from '../../partition/runtime-transform.js';
 import { loadSnapshotManifests } from '../../manifests/snapshot-manifests.js';
@@ -42,7 +44,7 @@ import { isStoredValueExpression }
   from '../../expressions/stored-expression.js';
 import type { TransactionFiles } from '../../commit/transaction-files.js';
 import type { SnapshotEngineSummary } from '../control.js';
-import { childLocation } from '../../io/data-location.js';
+import { childLocation } from '../../io/locations/data-location.js';
 import type {
   ContentGroup, RowChangeValidation, SnapshotFileChanges, StagedChangeFiles,
 } from '../types.js';
@@ -69,6 +71,7 @@ export interface SnapshotPreparationContext {
 
 interface PrepareSnapshotOptions extends SnapshotPreparationContext {
   engine?: SnapshotEngineSummary | undefined;
+  snapshotSummary?: Readonly<Record<string, string>> | undefined;
 }
 
 interface PreparedSnapshot {
@@ -219,6 +222,7 @@ interface NextSnapshot {
 async function prepareRootManifestCommit(
   {
     io, table, parent, root, content, encryption, files, engine,
+    snapshotSummary: customSummary,
     transformResolver,
   }: PrepareSnapshotOptions,
   { schemaId, snapshotId, parentId, sequence, time }: NextSnapshot,
@@ -281,6 +285,7 @@ async function prepareRootManifestCommit(
     summary: snapshotSummary(
       parent,
       {
+        ...customSummary,
         ...summary,
         ...vectorSummary,
         ...engine,
@@ -327,6 +332,7 @@ function registerImportedDependencies(
 async function prepareManifestListCommit(
   {
     io, table, parent, root, content, encryption, files, engine,
+    snapshotSummary: customSummary,
     transformResolver,
   }: PrepareSnapshotOptions,
   { schemaId, snapshotId, parentId, sequence, time }: NextSnapshot,
@@ -397,6 +403,7 @@ async function prepareManifestListCommit(
     summary: snapshotSummary(
       parent,
       {
+        ...customSummary,
         ...summary,
         ...manifestSummary,
         ...engine,

@@ -2,7 +2,7 @@ import type { Row } from '../../rows/index.js';
 import { equalKey } from '../../deletes/equality-key-index.js';
 import { mapEntries, mapValue } from '../../values/map.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
-import { withReadSignal, type FileIO } from '../../io/file-io.js';
+import { withReadSignal, type FileIO } from '../../io/files/file-io.js';
 import { FileContent, type ContentFileDescriptor }
   from '../../manifests/index.js';
 import { ManifestContent } from '../../manifests/wire.js';
@@ -13,10 +13,10 @@ import type {
   IcebergType, Snapshot, TableMetadata,
 } from '../../metadata/index.js';
 import type { OrcKeyOptions } from '../../orc/read/encryption.js';
-import { readRows } from '../../io/read-data-file.js';
+import { readRows } from '../../io/read/data-file.js';
 import { IcebergError } from '../../errors.js';
 import { scanPlannedRowsWithPosition } from '../../scan/index.js';
-import type { ScanOptions } from '../../scan/options.js';
+import type { ScanOptions } from '../../scan/planning/options.js';
 import { planSnapshotFiles } from '../../scan/planning/snapshot-plan.js';
 import { decodeVariant } from '../../variant/decode.js';
 import type { VariantValue } from '../../variant/index.js';

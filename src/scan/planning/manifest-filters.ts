@@ -1,11 +1,12 @@
+import { requiredValue } from '../../required-value.js';
 import { partitionTypeChange } from '../../table-evolution/partition-type.js';
 import type { ContentFileDescriptor, ManifestFile }
   from '../../manifests/index.js';
 import type { Field, PartitionSpec, Schema, TableMetadata }
   from '../../metadata/index.js';
-import { bindPlanningPredicate } from '../../predicate/planning-binder.js';
+import { bindPlanningPredicate } from '../../predicate/expression/binder.js';
 import type { BoundPredicate, IntegerRange, PredicateMetrics }
-  from '../../predicate/types.js';
+  from '../../predicate/expression/types.js';
 import type { statsFieldsForPruning }
   from '../../derived-file-metrics/pruning.js';
 import { allowsPrimitivePromotion } from '../../values/index.js';
@@ -131,6 +132,10 @@ function outsideIntegerRange(
 }
 
 function intBound(bytes: Uint8Array): number {
-  return (bytes[0] ?? 0) | ((bytes[1] ?? 0) << 8) |
-    ((bytes[2] ?? 0) << 16) | ((bytes[3] ?? 0) << 24);
+  return (
+    requiredValue(bytes[0], 'integer bound byte 0') |
+    (requiredValue(bytes[1], 'integer bound byte 1') << 8) |
+    (requiredValue(bytes[2], 'integer bound byte 2') << 16) |
+    (requiredValue(bytes[3], 'integer bound byte 3') << 24)
+  );
 }

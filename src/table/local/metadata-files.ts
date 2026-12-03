@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { IcebergError, hasErrorCode } from '../../errors.js';
 import { localPath } from '../../io/local/path.js';
-import { checkReadLimit } from '../../io/read-limits.js';
+import { checkReadLimit } from '../../io/read/limits.js';
 import { maxGzipMetadataBytes } from '../../metadata/gzip.js';
 import { localFileLocation } from '../../metadata/location.js';
 import { parseMetadata } from '../../metadata/index.js';

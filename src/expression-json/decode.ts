@@ -2,10 +2,10 @@ import { IcebergError } from '../errors.js';
 import {
   builtInFunctionName, parseFunctionReference, type FunctionReference,
 } from '../expressions/function.js';
-import { columnPath } from '../metadata/fields.js';
+import { columnPath } from '../metadata/schema/fields.js';
 import {
   array, integer, isRecord, object, string,
-} from '../metadata/values.js';
+} from '../metadata/schema/values.js';
 import type { Schema } from '../metadata/index.js';
 import type { Predicate, ValueExpression } from '../predicate/index.js';
 import { isStoredPredicate } from '../expressions/stored-expression.js';

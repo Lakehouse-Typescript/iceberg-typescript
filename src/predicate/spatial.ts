@@ -5,8 +5,8 @@ import {
 import { GeospatialMetrics } from '../geospatial/metrics.js';
 import { isWgs84 } from '../geospatial/ellipsoid.js';
 import { binary } from '../values/index.js';
-import type { BoundColumn } from './column.js';
-import type { BoundPredicate, SpatialPredicate } from './types.js';
+import type { BoundColumn } from './columns/index.js';
+import type { BoundPredicate, SpatialPredicate } from './expression/types.js';
 
 export function bindSpatial(
   column: BoundColumn,
@@ -22,8 +22,8 @@ export function bindSpatial(
   }
   const geography = type.type === 'GEOGRAPHY';
   const wgs84Edges = geography && isWgs84(type.crs);
-  const bounds = predicate.bounds && { ...predicate.bounds };
-  if (!bounds || !validBox(bounds, geography)) {
+  const bounds = { ...predicate.bounds };
+  if (!validBox(bounds, geography)) {
     throw new IcebergError('INVALID_ARGUMENT', 'Invalid spatial bounding box');
   }
   const { xmin, xmax, ymin, ymax } = bounds;

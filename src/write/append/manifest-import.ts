@@ -1,6 +1,6 @@
 import { ManifestContent } from '../../manifests/wire.js';
-import { withReadSignal, type FileIO } from '../../io/file-io.js';
-import { checkFileAttachments } from '../../io/check-file-attachments.js';
+import { withReadSignal, type FileIO } from '../../io/files/file-io.js';
+import { checkFileAttachments } from '../../io/checks/file-attachments.js';
 import { v4VectorDataLocations } from '../../manifests/v4/types.js';
 import type { TableMetadata, Snapshot, Primitive }
   from '../../metadata/index.js';
@@ -12,14 +12,14 @@ import { IcebergError } from '../../errors.js';
 import {
   decodeInternalAvro,
   updateAvroHeaderMetadata,
-} from '../../avro/container.js';
-import type { AvroContainer } from '../../avro/container.js';
+} from '../../avro/container/index.js';
+import type { AvroContainer } from '../../avro/container/index.js';
 import { encodeManifestEntries, EntryStatus, manifestEntries }
   from '../../manifests/index.js';
 import {
   avroFieldReader,
   avroRecordFieldIndex,
-} from '../../avro/record-schema.js';
+} from '../../avro/records/schema.js';
 import { manifestPartitionSummaries } from '../../metrics/summary.js';
 import { ambiguousUuidBounds } from '../../values/conversion.js';
 import type {

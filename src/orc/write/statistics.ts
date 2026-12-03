@@ -1,4 +1,4 @@
-import { LONG_MAX, LONG_MIN } from '../../metadata/values.js';
+import { LONG_MAX, LONG_MIN } from '../../metadata/schema/values.js';
 import { OrcProtoWriter } from './wire.js';
 
 export interface OrcIntegerBounds {

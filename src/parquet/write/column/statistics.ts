@@ -1,6 +1,6 @@
 import type { DecodedArray, ParquetType } from '../../types.js';
 import type { ColumnEncoder, PageColumnIndex } from '../types.js';
-import { parquetStatistic } from '../values.js';
+import { parquetStatistic } from './values.js';
 import {
   booleanBounds, Bounds, compare, floatingBounds, int32Bounds,
 } from './bounds.js';

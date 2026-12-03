@@ -1,4 +1,4 @@
-import { jitteredBackoff } from '../runtime/retry-timing.js';
+import { jitteredCommitBackoff } from '../runtime/retry-timing.js';
 import { IcebergError } from '../errors.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { CommitConflictError } from './errors.js';
@@ -41,7 +41,7 @@ export function commitRetryPolicy(
     ) {
       return false;
     }
-    const wait = jitteredBackoff(attempt, minWait, maxWait);
+    const wait = jitteredCommitBackoff(attempt, minWait, maxWait);
     if (wait > 0) {
       try {
         await delay(wait, undefined, {

@@ -1,3 +1,4 @@
+import { requiredValue } from '../../required-value.js';
 import { orcMagic, orcMagicText, orcSoftwareVersion } from '../constants.js';
 import { IcebergError } from '../../errors.js';
 import { AesGcmFileWriter } from '../../encryption/index.js';
@@ -64,13 +65,10 @@ function columnStatistics(
   }));
   for (const stripe of stripes) {
     for (const [index, value] of stripe.entries()) {
-      const merged = stats[index];
-      if (!merged) {
-        throw new IcebergError(
-          'INTERNAL_ERROR',
-          'Invalid ORC stripe statistics',
-        );
-      }
+      const merged = requiredValue(
+        stats[index],
+        "columnStatistics stats element",
+      );
       mergeColumnStatistics(merged, value);
     }
   }
@@ -130,10 +128,7 @@ export class OrcFileWriter {
     if (rows.length === 0) {
       return Buffer.alloc(0);
     }
-    const root = this.columns[0];
-    if (!root) {
-      throw new IcebergError('INTERNAL_ERROR', 'Missing ORC file schema');
-    }
+    const root = requiredValue(this.columns[0], "append columns column");
     const parts: Uint8Array[] = this.stripes.length ? [] : [orcMagic];
     const accepted: StripeLayout[] = [];
     const ends = [rows.length];
@@ -319,13 +314,10 @@ export class OrcFileWriter {
       ),
     );
     const allStats = stripes.map((stripe) => {
-      if (!stripe.encryptedStats) {
-        throw new IcebergError(
-          'INTERNAL_ERROR',
-          'Missing ORC encrypted stripe statistics',
-        );
-      }
-      return stripe.encryptedStats;
+      return requiredValue(
+        stripe.encryptedStats,
+        "encryptedStatistics stripe.encryptedStats value",
+      );
     });
     const totals = columnStatistics(allStats, this.columns.length);
     const keyIds = new Map<string, number>();
@@ -352,23 +344,17 @@ export class OrcFileWriter {
         .bytes(3, footer.encryptedKey);
       const fileStats = new OrcProtoWriter();
       for (let column = root; column <= last; column++) {
-        const total = totals[column];
-        if (!total) {
-          throw new IcebergError(
-            'INTERNAL_ERROR',
-            'Missing ORC encrypted file statistics',
-          );
-        }
+        const total = requiredValue(
+          totals[column],
+          "encryptedStatistics totals element",
+        );
         fileStats.message(1, orcColumnStatistics(total));
         const columnStats = new OrcProtoWriter();
         for (const layout of allStats) {
-          const stats = layout[column];
-          if (!stats) {
-            throw new IcebergError(
-              'INTERNAL_ERROR',
-              'Missing ORC encrypted column statistics',
-            );
-          }
+          const stats = requiredValue(
+            layout[column],
+            "encryptedStatistics layout element",
+          );
           columnStats.message(1, orcColumnStatistics(stats));
         }
         const encrypted = encryptOrcStream(
@@ -456,10 +442,10 @@ export function prepareOrcColumnEncryption(
   schema: Schema,
   options: OrcColumnEncryptionOptions,
 ): Promise<OrcWriteEncryption> {
-  const root = orcWriteSchema(schema)[0];
-  if (!root) {
-    throw new IcebergError('INTERNAL_ERROR', 'Missing ORC file schema');
-  }
+  const root = requiredValue(
+    orcWriteSchema(schema)[0],
+    "prepareOrcColumnEncryption orcWriteSchema(schema) element",
+  );
   return prepareOrcWriteEncryption(root, options);
 }
 
@@ -479,10 +465,10 @@ export async function encodeEncryptedOrc(
 }
 
 function encodeOrcWith(writer: OrcFileWriter, rows: readonly unknown[]) {
-  const data = writer.append(rows);
-  if (!data) {
-    throw new IcebergError('INTERNAL_ERROR', 'Could not encode ORC rows');
-  }
+  const data = requiredValue(
+    writer.append(rows),
+    "encodeOrcWith lookup result",
+  );
   const { bytes, ...layout } = writer.finish();
   return { bytes: Buffer.concat([data, bytes]), ...layout };
 }

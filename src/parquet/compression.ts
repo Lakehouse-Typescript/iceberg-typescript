@@ -7,7 +7,7 @@ import {
   parquetColumnLevelPrefix,
   parquetDeleteColumnCodecPrefix,
   parquetDeleteColumnLevelPrefix,
-} from '../metadata/column-properties.js';
+} from '../metadata/schema/column-properties.js';
 import { compressZstd, compressionLevel } from '../compression/index.js';
 import { encodeHadoopLz4, encodeLz4Block } from '../compression/lz4.js';
 

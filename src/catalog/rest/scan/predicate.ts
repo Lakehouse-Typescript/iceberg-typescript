@@ -1,4 +1,4 @@
-import type { ColumnPredicate } from '../../../predicate/types.js';
+import type { ColumnPredicate } from '../../../predicate/expression/types.js';
 import { catalogError } from '../../errors.js';
 import {
   encodeCurrentPredicate,
@@ -9,14 +9,14 @@ import {
   comparisons,
   isComparison,
 } from '../../../expression-json/operators.js';
-import { columnPath } from '../../../metadata/fields.js';
+import { columnPath } from '../../../metadata/schema/fields.js';
 import type { Field, Primitive, Schema } from '../../../metadata/index.js';
 import {
   bindScanPredicate,
   isOutsideFiniteFloatRange,
   type Predicate,
 } from '../../../predicate/index.js';
-import { wireDefault } from '../../../metadata/wire-schema.js';
+import { wireDefault } from '../../../metadata/schema/wire-schema.js';
 import { primitiveValue, transformType } from '../../../values/index.js';
 import type { RestPlanningOptions } from './types.js';
 
@@ -211,12 +211,6 @@ export function wirePredicate(
   }
   if (encoding === undefined || encoding === 'legacy') {
     return legacyPredicate(schema, predicate, redact, caseSensitive);
-  }
-  if (encoding !== 'current') {
-    throw catalogError(
-      'INVALID_ARGUMENT',
-      'Invalid REST predicate encoding',
-    );
   }
   try {
     return encodeCurrentPredicate(schema, predicate, {

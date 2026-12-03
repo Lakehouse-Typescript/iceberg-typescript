@@ -1,7 +1,7 @@
 import type { Field, Primitive, Schema, TableMetadata }
   from '../metadata/index.js';
 import { indexSchema, specsFor } from '../metadata/index.js';
-import { statsOnlyFieldType } from '../metadata/stats-fields.js';
+import { statsOnlyFieldType } from '../metadata/metrics/fields.js';
 import { hasBounds } from '../metrics/bounds-values.js';
 import { parseStoredValueExpression } from '../expression-json/decode.js';
 import { bindStoredRowValue, statsTransformKey } from '../predicate/index.js';

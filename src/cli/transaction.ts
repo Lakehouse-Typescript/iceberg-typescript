@@ -1,4 +1,6 @@
-import type { MetastoreTransaction } from '../catalog/sql/transaction.js';
+import type {
+  MetastoreTransaction,
+} from '../catalog/sql/transactions/transaction.js';
 import { array, object, string } from '../metadata/index.js';
 import type { DeepReadonly, Schema } from '../metadata/index.js';
 import type {

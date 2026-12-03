@@ -1,7 +1,7 @@
 import { openEncryptedRange, readEncrypted } from '../encryption/index.js';
 import { IcebergError } from '../errors.js';
 import { openRangeFile, type BufferRangeFile, type FileIO }
-  from '../io/file-io.js';
+  from '../io/files/file-io.js';
 import type { ContentFileDescriptor } from '../manifests/model.js';
 import { resolveMetadataPath } from '../metadata/location.js';
 import { openPuffin } from '../puffin/index.js';

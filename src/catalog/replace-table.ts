@@ -1,9 +1,11 @@
 import { formatVersionProperty, mainBranch, tableCreationVersion }
-  from '../metadata/values.js';
+  from '../metadata/schema/values.js';
 import { ENCRYPTION_KEY_ID } from '../table/properties.js';
 import { catalogError } from './errors.js';
 import { isDeepStrictEqual } from 'node:util';
-import { planColumnPropertyChanges } from '../metadata/column-properties.js';
+import {
+  planColumnPropertyChanges,
+} from '../metadata/schema/column-properties.js';
 import {
   allowsFieldEvolution,
   evolveSchema,
@@ -12,9 +14,9 @@ import {
   upgradeTableMetadata,
 } from '../table-evolution/index.js';
 import { fieldDefaultKeys, validateSchemaVersion, validateWriteTypes }
-  from '../metadata/field-values.js';
-import { fileChildCount } from '../values/file.js';
-import { indexedSchema } from '../metadata/schema.js';
+  from '../metadata/schema/field-values.js';
+import { fileChildCount } from '../values/file-value.js';
+import { indexedSchema } from '../metadata/schema/schema.js';
 import {
   MAX_USER_FIELD_ID,
   indexSchema,
@@ -37,11 +39,11 @@ import type {
 import {
   schemaDefinition,
   validateNewSchemaDefaults,
-} from '../metadata/wire-schema.js';
+} from '../metadata/schema/wire-schema.js';
 import { rekeyDefault } from '../schema-update/index.js';
 import { defaultPartitionSpec } from '../partition/spec.js';
 import { validatePartitionNames, validateSortOrderWrite }
-  from '../metadata/layout.js';
+  from '../metadata/partitioning/layout.js';
 import { rowOrdering } from '../write/sort.js';
 
 class ReplacementFields {
@@ -198,15 +200,13 @@ function retainV1PartitionSlots(
       field['source-id'] === old['source-id'] &&
       partitionTransformKey(field.transform) ===
         partitionTransformKey(old.transform);
-    const named = pending.findIndex(
+    const named = pending.find(
       (field) => field.name === old.name && equivalent(field),
     );
-    const index = named >= 0 ? named : pending.findIndex(equivalent);
-    if (index >= 0) {
-      const [field] = pending.splice(index, 1);
-      if (field) {
-        return field;
-      }
+    const match = named ?? pending.find(equivalent);
+    if (match) {
+      pending.splice(pending.indexOf(match), 1);
+      return match;
     }
     let name = names.has(old.name)
       ? old.name + '_' + old['field-id']

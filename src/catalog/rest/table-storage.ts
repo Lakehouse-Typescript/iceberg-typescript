@@ -1,7 +1,7 @@
 import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
 import { catalogError } from '../errors.js';
-import type { CoreWritableFileIO, FileIO } from '../../io/file-io.js';
+import type { CoreWritableFileIO, FileIO } from '../../io/files/file-io.js';
 import { localFileIO } from '../../io/local/file-io.js';
 import type {
   RestCatalogOptions,

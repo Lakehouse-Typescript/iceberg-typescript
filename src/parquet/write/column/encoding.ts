@@ -1,12 +1,15 @@
 import { encodePlainFixed } from '../../plain.js';
 import type { DecodedArray, Encoding, ParquetType } from '../../types.js';
 import { writeLengthPrefixedRle } from '../../hybrid-encoding.js';
-import { ByteWriter } from '../byte-writer.js';
-import { buildDictionary, encodeDictionaryPage } from '../dictionary.js';
-import { encodeParquetAlp } from '../alp.js';
-import type { PageData } from '../nested-values.js';
+import { ByteWriter } from '../pages/byte-writer.js';
+import {
+  buildDictionary,
+  encodeDictionaryPage,
+} from '../encoding/dictionary.js';
+import { encodeParquetAlp } from '../encoding/alp.js';
+import type { PageData } from './nested-values.js';
 import type { ColumnEncoder } from '../types.js';
-import { parquetPhysicalValues } from '../values.js';
+import { parquetPhysicalValues } from './values.js';
 import type { Bounds } from './bounds.js';
 import {
   adaptiveDeltaPage, orderedInt32Delta, orderedInt64Delta, orderedInt64Page,
@@ -15,7 +18,7 @@ import {
   constantIntegerColumn, encodeConstantDictionaryPage, writeDictionaryPage,
 } from './dictionary.js';
 import type { PageSpan } from './pages.js';
-import { checkParquetPageLimit } from '../page-limits.js';
+import { checkParquetPageLimit } from '../pages/page-limits.js';
 import {
   deltaAsciiPage, plainBinaryPage, plainUtf8Lengths, plainUtf8Page, utf8Values,
   type PlainUtf8,
@@ -47,7 +50,7 @@ function columnOptimizations(
       : undefined;
   const constant =
     type === 'INT32' && levels === 0 && !column.encoding &&
-    (column.dictionarySize === undefined || column.dictionarySize >= 4)
+    column.dictionarySize >= 4
       ? constantIntegerColumn(input)
       : undefined;
   return { orderedDelta, longDelta, constant };
@@ -132,8 +135,7 @@ export function prepareColumnEncoding(
     writer, column, input, type, allPresent, utf8, optimizations,
   );
   const decimal = element.converted_type === 'DECIMAL';
-  let encoding: Encoding = column.encoding ??
-    (type === 'BOOLEAN' && values.length > 16 ? 'RLE' : 'PLAIN');
+  let encoding: Encoding = column.encoding ?? 'PLAIN';
   if (byteStreamSplit && column.encoding !== 'ALP') {
     encoding = 'BYTE_STREAM_SPLIT';
   }

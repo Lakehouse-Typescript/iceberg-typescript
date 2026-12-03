@@ -1,4 +1,4 @@
-import type { Predicate } from '../predicate/types.js';
+import type { Predicate } from '../predicate/expression/types.js';
 export { comparisons, isComparison, predicateSyntax, type PredicateSyntax }
   from '../expressions/stored-expression.js';
 

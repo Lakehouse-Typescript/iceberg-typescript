@@ -1,5 +1,5 @@
 import type { Schema } from '../../metadata/index.js';
-import type { OrcReadProjection } from '../../io/read-projection.js';
+import type { OrcReadProjection } from '../../io/read/projection.js';
 import type { OrcLayout, OrcTail, StripeInfo } from './file-tail.js';
 import { Stream } from '../schema.js';
 import type { StripeKeys } from './encryption.js';

@@ -1,7 +1,7 @@
 import { IcebergError } from '../errors.js';
-import { INT_MAX, array, integer, object, string } from './values.js';
-import { indexSchema } from './schema.js';
-import { schemaMembers } from './fields.js';
+import { INT_MAX, array, integer, object, string } from './schema/values.js';
+import { indexSchema } from './schema/schema.js';
+import { schemaMembers } from './schema/fields.js';
 import { parseIcebergJson } from './json.js';
 import type { IcebergType, Schema } from './index.js';
 

@@ -1,15 +1,15 @@
 import { IcebergError } from '../errors.js';
 import type { IcebergType, Primitive, Schema } from '../metadata/index.js';
-import { bindColumn, bindPrefix, bindSpecial } from './column.js';
-import { bindComparison } from './column-comparison.js';
+import { bindColumn, bindPrefix, bindSpecial } from './columns/index.js';
+import { bindComparison } from './columns/comparison.js';
 import { bindSpatial } from './spatial.js';
-import { bindExpressionPredicate } from './expression-predicate.js';
-import { valueBinder } from './expression-values.js';
-import { bindCompound, bindNegation } from './compound.js';
+import { bindExpressionPredicate } from './expression/predicate.js';
+import { valueBinder } from './expression/values.js';
+import { bindCompound, bindNegation } from './expression/compound.js';
 import type {
   BoundPredicate, BoundValue,
   ExpressionBinding, Predicate, ValueExpression, WriteDefaultFunctionResolver,
-} from './types.js';
+} from './expression/types.js';
 
 const predicateOperators = new Set([
   'runtime', 'and', 'or', 'not',
@@ -19,7 +19,7 @@ const predicateOperators = new Set([
   'bbox-intersects',
 ]);
 
-export { isOutsideFiniteFloatRange } from './column-comparison.js';
+export { isOutsideFiniteFloatRange } from './columns/comparison.js';
 export { statsTransformKey } from './statistics.js';
 export type {
   BoundPredicate,
@@ -33,7 +33,7 @@ export type {
   ValueRange,
   VariantField,
   WriteDefaultFunctionResolver,
-} from './types.js';
+} from './expression/types.js';
 
 function bindValues(schema: Schema, binding: ExpressionBinding) {
   return valueBinder(schema, binding, (predicate) =>
@@ -138,9 +138,6 @@ function bindPredicateWith(
 }
 
 function validatePredicateInput(input: Predicate): Predicate {
-  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Expected a predicate object');
-  }
   if (!predicateOperators.has(String(input.op))) {
     throw new IcebergError(
       'INVALID_ARGUMENT',

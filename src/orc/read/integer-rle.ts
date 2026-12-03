@@ -166,8 +166,6 @@ function readPatched(source: Bytes, width: number, count: number): bigint[] {
   return values.map((value) => base + value);
 }
 
-const unchangedNumber = (value: number): number => value;
-
 export function readV2(
   source: Bytes,
   control: number,
@@ -201,9 +199,7 @@ export function readV2(
   const count = (((control & 1) << 8) | source.byte()) + 1;
   if (mode === 1) {
     if (width <= 32) {
-      return numbers
-        ? unpackSmall(source, width, count, signed, unchangedNumber)
-        : unpackSmall(source, width, count, signed, BigInt);
+      return unpackSmall(source, width, count, signed, BigInt);
     }
     const values = unpack(source, width, count);
     return output(signed ? values.map(zigzag) : values);

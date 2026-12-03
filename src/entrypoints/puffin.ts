@@ -1,8 +1,8 @@
 /** @module iceberg-typescript/puffin */
 
 export { encodePuffin, openPuffin } from '../puffin/index.js';
-export type { RangeFile } from '../io/file-io.js';
-export type { PuffinReadLimitOptions } from '../io/read-limits.js';
+export type { RangeFile } from '../io/files/file-io.js';
+export type { PuffinReadLimitOptions } from '../io/read/limits.js';
 export type {
   PuffinBlob,
   PuffinBlobMetadata,

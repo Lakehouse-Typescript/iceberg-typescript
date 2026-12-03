@@ -1,5 +1,5 @@
 import { catalogError } from '../../errors.js';
-import type { CoreWritableFileIO } from '../../../io/file-io.js';
+import type { CoreWritableFileIO } from '../../../io/files/file-io.js';
 import {
   GcsFileIOError,
   gcsDirectory,
@@ -12,9 +12,9 @@ import type { GcsFileIOOptions, GcsLocation } from '../../../io/gcs/file-io.js';
 import type { RestFileIOContext, RestTableResponse } from '../types.js';
 import { restStorageFileIO } from '../storage-file-io.js';
 import { storageCredentialScopes, withStorageCredentialRefresh }
-  from '../../../io/credentials.js';
+  from '../../../io/locations/credentials.js';
 import type { StorageBinding, StorageProperties }
-  from '../../../io/credentials.js';
+  from '../../../io/locations/credentials.js';
 
 export interface RestGcsOptions extends Omit<GcsFileIOOptions, 'signal'> {
   anonymous?: boolean;

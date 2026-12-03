@@ -5,7 +5,8 @@
  * Entries are keyed by location and checked against the file's bytes, so a
  * rewritten file is parsed again.
  */
-import type { FileIO } from '../../io/file-io.js';
+import { requiredValue } from '../../required-value.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import {
   consumeLocalMetadata,
   isBuiltInLocalRead,
@@ -42,9 +43,15 @@ interface RemoteMetadataEntry {
   weight: number;
 }
 
+interface PendingRemoteMetadataRead {
+  readonly promise: Promise<Uint8Array>;
+  readers: number;
+  invalidated: boolean;
+}
+
 interface RemoteMetadataCache {
   entries: Map<string, RemoteMetadataEntry>;
-  pendingReads: Map<string, Promise<Uint8Array>>;
+  pendingReads: Map<string, PendingRemoteMetadataRead>;
   weight: number;
 }
 
@@ -139,6 +146,26 @@ export function cacheWrittenTableMetadata(
   }
 }
 
+export function forgetRemoteTableMetadata(
+  io: FileIO,
+  location: string,
+): void {
+  const cache = remoteMetadataCaches.get(io);
+  if (!cache) {
+    return;
+  }
+  const entry = cache.entries.get(location);
+  if (entry) {
+    cache.entries.delete(location);
+    cache.weight -= entry.weight;
+  }
+  const pendingRead = cache.pendingReads.get(location);
+  if (pendingRead) {
+    pendingRead.invalidated = true;
+    cache.pendingReads.delete(location);
+  }
+}
+
 async function readRemoteTableMetadata(
   io: FileIO,
   location: string,
@@ -156,42 +183,48 @@ async function readRemoteTableMetadata(
     assertTableUuid(cached, options?.expectedUuid);
     return { ...cached };
   }
-
   let pendingRead = cache.pendingReads.get(location);
   if (!pendingRead) {
-    pendingRead = load();
+    pendingRead = { promise: load(), readers: 0, invalidated: false };
     cache.pendingReads.set(location, pendingRead);
   }
+  pendingRead.readers += 1;
+  try {
+    const bytes = await pendingRead.promise;
+    const cachedAfterRead = getRemoteMetadata(cache, location);
+    if (cachedAfterRead) {
+      assertTableUuid(cachedAfterRead, options?.expectedUuid);
+      return { ...cachedAfterRead };
+    }
 
-  const bytes = await pendingRead.finally(() => {
-    if (cache.pendingReads.get(location) === pendingRead) {
+    const uncompressed = gunzipMetadata(bytes);
+    const state = parseMetadata(uncompressed ?? bytes);
+    assertTableUuid(state, options?.expectedUuid);
+    const decodedLength = uncompressed?.byteLength ?? bytes.byteLength;
+    if (
+      bytes.byteLength <= remoteEntryByteLimit &&
+      decodedLength <= remoteEntryByteLimit &&
+      !pendingRead.invalidated
+    ) {
+      freezeMetadata(state);
+      rememberRemoteMetadata(
+        cache,
+        location,
+        state,
+        Math.max(1, decodedLength * 4),
+      );
+      return { ...state };
+    }
+    return { ...state };
+  } finally {
+    pendingRead.readers -= 1;
+    if (
+      pendingRead.readers === 0 &&
+      cache.pendingReads.get(location) === pendingRead
+    ) {
       cache.pendingReads.delete(location);
     }
-  });
-  const cachedAfterRead = getRemoteMetadata(cache, location);
-  if (cachedAfterRead) {
-    assertTableUuid(cachedAfterRead, options?.expectedUuid);
-    return { ...cachedAfterRead };
   }
-
-  const uncompressed = gunzipMetadata(bytes);
-  const state = parseMetadata(uncompressed ?? bytes);
-  assertTableUuid(state, options?.expectedUuid);
-  const decodedLength = uncompressed?.byteLength ?? bytes.byteLength;
-  if (
-    bytes.byteLength <= remoteEntryByteLimit &&
-    decodedLength <= remoteEntryByteLimit
-  ) {
-    freezeMetadata(state);
-    rememberRemoteMetadata(
-      cache,
-      location,
-      state,
-      Math.max(1, decodedLength * 4),
-    );
-    return { ...state };
-  }
-  return state;
 }
 
 function remoteMetadataCache(io: FileIO): RemoteMetadataCache {
@@ -199,7 +232,7 @@ function remoteMetadataCache(io: FileIO): RemoteMetadataCache {
   if (!cache) {
     cache = {
       entries: new Map<string, RemoteMetadataEntry>(),
-      pendingReads: new Map<string, Promise<Uint8Array>>(),
+      pendingReads: new Map<string, PendingRemoteMetadataRead>(),
       weight: 0,
     };
     remoteMetadataCaches.set(io, cache);
@@ -226,9 +259,6 @@ function rememberRemoteMetadata(
   state: TableMetadata,
   weight: number,
 ): void {
-  if (weight > remoteByteLimit) {
-    return;
-  }
   const previous = cache.entries.get(location);
   if (previous) {
     cache.weight -= previous.weight;
@@ -240,22 +270,23 @@ function rememberRemoteMetadata(
     cache.entries.size > remoteEntryLimit ||
     cache.weight > remoteByteLimit
   ) {
-    const oldest = cache.entries.keys().next();
-    if (oldest.done) {
-      break;
-    }
-    const removed = cache.entries.get(oldest.value);
-    cache.entries.delete(oldest.value);
-    cache.weight -= removed?.weight ?? 0;
+    const key = requiredValue(
+      cache.entries.keys().next().value,
+      "rememberRemoteMetadata cache.entries.keys().next().value value",
+    );
+    const removed = requiredValue(
+      cache.entries.get(key),
+      "rememberRemoteMetadata lookup result",
+    );
+    cache.entries.delete(key);
+    cache.weight -= removed.weight;
   }
 }
 
 function remember(location: string, entry: MetadataEntry): void {
   if (entries.size >= entryLimit) {
     const oldest = entries.keys().next();
-    if (!oldest.done) {
-      entries.delete(oldest.value);
-    }
+    entries.delete(requiredValue(oldest.value, "remember oldest.value value"));
   }
   entries.set(location, entry);
 }

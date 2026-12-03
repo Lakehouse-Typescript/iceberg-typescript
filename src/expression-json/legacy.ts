@@ -1,12 +1,12 @@
 import { IcebergError } from '../errors.js';
-import { jsonDefault } from '../metadata/field-values.js';
-import { columnPath, fieldPath } from '../metadata/fields.js';
-import { integer, object, string } from '../metadata/values.js';
+import { jsonDefault } from '../metadata/schema/field-values.js';
+import { columnPath, fieldPath } from '../metadata/schema/fields.js';
+import { integer, object, string } from '../metadata/schema/values.js';
 import type { IcebergType, Schema } from '../metadata/index.js';
 import type { Predicate } from '../predicate/index.js';
 import { transformType } from '../values/index.js';
 import { parseLiteral, parseLiterals } from './literals.js';
-import type { LiteralExpression } from '../predicate/types.js';
+import type { LiteralExpression } from '../predicate/expression/types.js';
 import { setPredicate, type PredicateSyntax } from './operators.js';
 
 function legacyTerm(

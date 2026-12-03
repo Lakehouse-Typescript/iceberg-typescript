@@ -151,13 +151,13 @@ function readRunContainer(
   };
   const container: Container = {
     cardinality,
-    contains: (val) =>
+    contains: (value) =>
       sortedContains(runs, (index) => {
         const range = rangeAt(index);
-        if (val < (range & 0xffff)) {
+        if (value < (range & 0xffff)) {
           return 1;
         }
-        if (val > range >>> 16) {
+        if (value > range >>> 16) {
           return -1;
         }
         return 0;
@@ -222,7 +222,7 @@ function readArrayContainer(
   }
   const container: Container = {
     cardinality,
-    contains: (val) => sortedContains(cardinality, (j) => at(j) - val),
+    contains: (value) => sortedContains(cardinality, (j) => at(j) - value),
     markRows(start, end, offset, mask) {
       let added = 0;
       for (
@@ -268,8 +268,8 @@ function readBitsetContainer(
   if (endOffset > bytes.length) {
     throw new IcebergError('CORRUPT_DATA', 'Truncated Roaring bitset');
   }
-  const set = (val: number): boolean =>
-    Boolean(bytes.readUInt8(data + (val >> 3)) & (1 << (val & 7)));
+  const set = (value: number): boolean =>
+    Boolean(bytes.readUInt8(data + (value >> 3)) & (1 << (value & 7)));
   let realCount = 0;
   for (let j = data; j < endOffset; j++) {
     let value = bytes.readUInt8(j);

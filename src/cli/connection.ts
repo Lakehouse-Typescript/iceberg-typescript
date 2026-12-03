@@ -3,8 +3,10 @@ import { isAbsolute, resolve } from 'node:path';
 import { env } from 'node:process';
 import { pathToFileURL } from 'node:url';
 import type { TableIdentifier } from '../catalog/types.js';
-import type { PostgreSQLCatalog } from '../catalog/sql/postgres/catalog.js';
-import type { SQLiteCatalog } from '../catalog/sql/sqlite/catalog.js';
+import type {
+  PostgreSQLCatalog,
+} from '../catalog/sql/postgres/catalog/index.js';
+import type { SQLiteCatalog } from '../catalog/sql/sqlite/catalog/index.js';
 import {
   isArray,
   isRecord,
@@ -14,8 +16,8 @@ import {
 } from '../metadata/index.js';
 import { hasLocationScheme } from '../metadata/location.js';
 import { isMissingFile, localPath } from '../io/local/path.js';
-import { isWritableFileIO } from '../io/file-io.js';
-import type { FileIO } from '../io/file-io.js';
+import { isWritableFileIO } from '../io/files/file-io.js';
+import type { FileIO } from '../io/files/file-io.js';
 import { RestCatalog } from '../catalog/rest/catalog.js';
 import type { RestCatalogOptions } from '../catalog/rest/types.js';
 import type { RestTable } from '../catalog/rest/table.js';
@@ -234,7 +236,7 @@ export class Connection {
         );
       }
       const { SQLiteCatalog } =
-        await import('../catalog/sql/sqlite/catalog.js');
+        await import('../catalog/sql/sqlite/catalog/index.js');
       const catalog = await SQLiteCatalog.open(sqlite, {
         warehouse,
         ...(fileIO && { fileIO }),

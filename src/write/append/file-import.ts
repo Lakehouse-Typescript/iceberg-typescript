@@ -1,8 +1,8 @@
 import { mayHaveAddedOrExistingFiles } from '../../manifests/model.js';
 import { ManifestContent } from '../../manifests/wire.js';
-import { withReadSignal, type FileIO } from '../../io/file-io.js';
+import { withReadSignal, type FileIO } from '../../io/files/file-io.js';
 import { checkUnassignedFileLineage }
-  from '../../io/check-data-file-lineage.js';
+  from '../../io/checks/data-file-lineage.js';
 import type {
   PartitionSpec,
   Primitive,
@@ -30,7 +30,7 @@ import {
   EntryStatus,
   retainedSchemaForPartitionSpec,
 } from '../../manifests/index.js';
-import { decodeInternalAvro } from '../../avro/container.js';
+import { decodeInternalAvro } from '../../avro/container/index.js';
 import type {
   AppendFilesOptions,
   ResolvedDataFile,
@@ -40,7 +40,7 @@ import { specFor, descriptor } from './descriptors.js';
 import { resolveFileLocation, dataFileLocation } from './locations.js';
 import { mergeRetiredPartitionType } from './manifest-layout.js';
 import { requiresJavaCompatibleTruncate, validatePartitionWrite }
-  from '../../metadata/layout.js';
+  from '../../metadata/partitioning/layout.js';
 import { verifyImportedDataFile } from './inspect.js';
 
 export { collectDataFiles } from './descriptors.js';

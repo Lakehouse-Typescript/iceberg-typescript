@@ -3,12 +3,12 @@ import { needsCatalogSpecRepair }
 import {
   type UpgradeFormatVersion,
   mainBranch,
-} from '../../../metadata/values.js';
+} from '../../../metadata/schema/values.js';
 import { ENCRYPTION_KEY_ID } from '../../../table/properties.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   planColumnPropertyChanges,
-} from '../../../metadata/column-properties.js';
+} from '../../../metadata/schema/column-properties.js';
 import type { ConstraintFunctionResolver }
   from '../../../write/constraint-validation.js';
 import { catalogCommitConflictError, catalogError } from '../../errors.js';
@@ -23,8 +23,8 @@ import type {
 } from '../../../metadata/index.js';
 import {
   validateSortOrderWrite, validateV4LayoutChange, v4ManifestLayoutProperty,
-} from '../../../metadata/layout.js';
-import { schemaDefinition } from '../../../metadata/wire-schema.js';
+} from '../../../metadata/partitioning/layout.js';
+import { schemaDefinition } from '../../../metadata/schema/wire-schema.js';
 import { widenRetainedFloatDefaults } from '../../../schema-update/defaults.js';
 import type { TableUpdate } from '../types.js';
 import { snapshotUpdates, type stageSnapshot } from './stage-snapshot.js';
@@ -452,15 +452,15 @@ export class RestDraftMetadata {
       next['last-sequence-number'] = snapshot['sequence-number'];
     }
     if (snapshot['first-row-id'] !== undefined) {
-      const added = snapshot['added-rows'];
-      if (added === undefined) {
+      const addedRows = snapshot['added-rows'];
+      if (addedRows === undefined) {
         throw catalogError(
           'INTERNAL_ERROR',
-          'Missing added rows for staged snapshot',
+          'Snapshot with a first row ID must include added rows',
         );
       }
       next['next-row-id'] = asLong(
-        snapshot['first-row-id'] + added,
+        snapshot['first-row-id'] + addedRows,
         'next row ID',
       );
     }

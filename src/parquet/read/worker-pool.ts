@@ -1,3 +1,4 @@
+import { requiredValue } from '../../required-value.js';
 import type { ParquetPageLimits } from './limits.js';
 import { addAbortListener } from 'node:events';
 import { availableParallelism } from 'node:os';
@@ -11,10 +12,10 @@ import type {
 import {
   parquetPackedInt32Chunk,
   parquetUtf8Chunk,
-} from './pages.js';
-import type { FlatParquetRange } from './pages.js';
+} from './pages/index.js';
+import type { FlatParquetRange } from './pages/index.js';
 import type { ColumnData } from '../types.js';
-import { parquetUniformBinaryChunk } from './binary-page.js';
+import { parquetUniformBinaryChunk } from './pages/binary.js';
 import { bytesPerMebibyte } from '../../units/bytes.js';
 
 interface PendingDecode {
@@ -68,7 +69,7 @@ function revive(pages: readonly WorkerPage[]): ColumnData[] | undefined {
       columnData,
       structParentValidity,
     } = page;
-    let chunk: ColumnData | undefined;
+    let chunk: ColumnData;
     if (packedUtf8) {
       chunk = parquetUtf8Chunk(columnName, rowStart, rowEnd, packedUtf8);
     } else if (packedInt32) {
@@ -78,10 +79,10 @@ function revive(pages: readonly WorkerPage[]): ColumnData[] | undefined {
         columnName, rowStart, rowEnd, uniformBinary,
       );
     } else {
-      chunk = columnData && { ...page, columnData };
-    }
-    if (!chunk) {
-      return;
+      chunk = { ...page, columnData: requiredValue(
+        columnData,
+        "revive columnData value",
+      ) };
     }
     if (structParentValidity) {
       chunk.structParentValidity = structParentValidity;
@@ -143,10 +144,7 @@ function openDecoder(wide?: boolean): void {
     if (!decoder.ready && !decoder.stopping) {
       workersUnavailable = true;
     }
-    const index = decoders.indexOf(decoder);
-    if (index >= 0) {
-      decoders.splice(index, 1);
-    }
+    decoders.splice(decoders.indexOf(decoder), 1);
     release(decoder)?.resolve(undefined);
   });
   worker.unref();

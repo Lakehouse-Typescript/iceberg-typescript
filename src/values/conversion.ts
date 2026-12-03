@@ -1,7 +1,7 @@
 import { IcebergError } from '../errors.js';
 import { geospatialType, projJsonProperty } from '../geospatial/index.js';
-import { decimalParts, fixedSize } from '../metadata/schema.js';
-import { integer, isUuid, string } from '../metadata/values.js';
+import { decimalParts, fixedSize } from '../metadata/schema/schema.js';
+import { integer, isUuid, string } from '../metadata/schema/values.js';
 import type { FormatVersion } from '../metadata/index.js';
 import {
   denseLookupSpanPerMember,

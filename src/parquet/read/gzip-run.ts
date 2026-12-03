@@ -1,5 +1,5 @@
 import type { Compressors } from '../types.js';
-import type { ColumnRead } from './chunk-plan.js';
+import type { ColumnRead } from './file/chunk-plan.js';
 import type { ParquetPageLimits } from './limits.js';
 
 export function prepareParquetGzip(

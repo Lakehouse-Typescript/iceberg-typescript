@@ -8,7 +8,7 @@ import {
 import { missingDependency } from '../errors.js';
 import type { DeepReadonly, Field, TableMetadata } from '../metadata/index.js';
 import type { ScanAggregate } from '../scan/aggregates.js';
-import type { ScanOptions } from '../scan/options.js';
+import type { ScanOptions } from '../scan/planning/options.js';
 import type { MetadataTableType } from '../metadata-tables/index.js';
 import { scanSchema } from '../scan/planning/scan-schema.js';
 import {

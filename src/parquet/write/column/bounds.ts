@@ -1,7 +1,8 @@
+import { requiredValue } from '../../../required-value.js';
 import { IcebergError } from '../../../errors.js';
 import type { DecodedArray } from '../../types.js';
 import type { ChunkStatistics } from '../types.js';
-import { compareParquetBytes, type ParquetBound } from '../values.js';
+import { compareParquetBytes, type ParquetBound } from './values.js';
 import type { PageSpan } from './pages.js';
 
 type Bound = ParquetBound;
@@ -106,7 +107,7 @@ export function int32Bounds(
   let upper = -Infinity;
   if (values instanceof Int32Array) {
     for (let index = start; index < end; index++) {
-      const value = values[index] ?? NaN;
+      const value = requiredValue(values[index], "int32Bounds values element");
       if (value < lower) {
         lower = value;
       }

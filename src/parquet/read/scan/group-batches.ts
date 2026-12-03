@@ -1,6 +1,6 @@
 import { parquetNativeColumns } from '../../../metadata/name-mapping.js';
-import type { ParquetReadProjection } from '../../../io/read-projection.js';
-import { readAheadBufferBudget } from '../../../io/read-ahead-budget.js';
+import type { ParquetReadProjection } from '../../../io/read/projection.js';
+import { readAheadBufferBudget } from '../../../io/read/ahead-budget.js';
 import type { ModularParquet } from '../../encryption.js';
 import type { ColumnData as ParquetChunk, RowGroup } from '../../types.js';
 import type { ParquetBuffer } from './buffer.js';
@@ -13,13 +13,13 @@ import {
 } from './group-stream.js';
 import { parquetIndexSource } from './index-source.js';
 import type { ParquetGroupRetention } from './group-retention.js';
-import type { ParquetReadLayout, ParquetRowGroup } from '../layout.js';
+import type { ParquetReadLayout, ParquetRowGroup } from '../file/layout.js';
 import type {
   CachedParquetRead,
   ParquetProjectionCache,
 } from './projection-cache.js';
-import type { planParquetPruning } from '../pruning.js';
-import type { ParquetRowProjection } from '../row-projection.js';
+import type { planParquetPruning } from '../projection/pruning.js';
+import type { ParquetRowProjection } from '../projection/rows.js';
 import { cachedParquetChunks } from '../scan-cache.js';
 import type { selectiveParquetReader } from './selective-read.js';
 

@@ -39,6 +39,8 @@ interface AccessToken {
   refreshToken?: string;
 }
 
+type SessionSettings = RestOAuth2Options & { tokenHeaders: Headers };
+
 function positiveLifetime(
   value: number,
   maximum = Number.MAX_SAFE_INTEGER,
@@ -127,7 +129,7 @@ async function responseJson(
 export class RestOAuth2Session {
   readonly canRefresh: boolean;
   #url: URL;
-  #settings: RestOAuth2Options;
+  #settings: SessionSettings;
   #fetch: typeof fetch;
   #timeoutMs: number;
   #lifetime: number;
@@ -243,7 +245,7 @@ export class RestOAuth2Session {
         subjectToken,
         subjectTokenType,
         actorToken: async () => (await this.token()).value,
-        ...(tokenHeaders !== undefined && { tokenHeaders }),
+        tokenHeaders,
         ...(scope !== undefined && { scope }),
         ...(audience !== undefined && { audience }),
         ...(resource !== undefined && { resource }),

@@ -1,7 +1,7 @@
 import { IcebergError } from '../errors.js';
-import { jsonDefault } from '../metadata/field-values.js';
+import { jsonDefault } from '../metadata/schema/field-values.js';
 import type { IcebergType } from '../metadata/types.js';
-import { isArray, isRecord, object } from '../metadata/values.js';
+import { isArray, isRecord, object } from '../metadata/schema/values.js';
 import { equalKey } from './equality-key.js';
 import { mapEntries, mapValue, type MapEntry } from './map.js';
 import { primitiveValue } from './primitive.js';

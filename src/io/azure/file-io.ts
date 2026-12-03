@@ -15,9 +15,9 @@ import {
   isAzureStorageHost,
 } from './location.js';
 import type { AzureLocation } from './location.js';
-import { combineReadSignals } from '../file-io.js';
+import { combineReadSignals } from '../files/file-io.js';
 import type { ObjectStoreFileIO } from '../types.js';
-import type { StagedFileWriter } from '../file-io.js';
+import type { StagedFileWriter } from '../files/file-io.js';
 
 import { azureListingOperations } from './listing.js';
 import { azureReadOperations } from './read.js';

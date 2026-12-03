@@ -8,8 +8,8 @@ import {
   localPathResolvers,
   scanRangeOpeners,
   withReadSignal,
-} from '../io/file-io.js';
-import type { WritableFileIO } from '../io/file-io.js';
+} from '../io/files/file-io.js';
+import type { WritableFileIO } from '../io/files/file-io.js';
 import type { OrcKeyOptions } from '../orc/read/encryption.js';
 import type { TransformResolver } from '../partition/runtime-transform.js';
 
@@ -35,6 +35,7 @@ export interface BranchCommitOptions {
 export interface SnapshotWriteOptions extends WriteOptions {
   engineName?: string | undefined;
   engineVersion?: string | undefined;
+  snapshotSummary?: Readonly<Record<string, string>> | undefined;
   constraintFunctions?: ConstraintFunctionResolver | undefined;
   orc?: OrcKeyOptions;
   transformResolver?: TransformResolver | undefined;
@@ -98,6 +99,7 @@ async function* abortableInput<T>(
 export class WriteControl {
   readonly signal: AbortSignal | undefined;
   readonly snapshotEngine: SnapshotEngineSummary | undefined;
+  readonly snapshotSummary: Readonly<Record<string, string>> | undefined;
   readonly constraintFunctions: ConstraintFunctionResolver | undefined;
   readonly orc: OrcKeyOptions | undefined;
   readonly transformResolver: TransformResolver | undefined;
@@ -112,6 +114,26 @@ export class WriteControl {
     this.constraintFunctions = options.constraintFunctions;
     this.orc = options.orc;
     this.transformResolver = options.transformResolver;
+    const summary = options.snapshotSummary;
+    let snapshotSummary: Readonly<Record<string, string>> | undefined;
+    if (summary !== undefined) {
+      if (summary === null || typeof summary !== 'object' ||
+        Array.isArray(summary)) {
+        throw withIcebergErrorCode(
+          new TypeError('snapshotSummary must be a string map'),
+          'INVALID_ARGUMENT',
+        );
+      }
+      const entries = Object.entries(summary);
+      if (entries.some(([, value]) => typeof value !== 'string')) {
+        throw withIcebergErrorCode(
+          new TypeError('snapshotSummary values must be strings'),
+          'INVALID_ARGUMENT',
+        );
+      }
+      snapshotSummary = Object.freeze(Object.fromEntries(entries));
+    }
+    this.snapshotSummary = snapshotSummary;
     const { engineName, engineVersion } = options;
     if (engineName !== undefined && typeof engineName !== 'string') {
       throw withIcebergErrorCode(

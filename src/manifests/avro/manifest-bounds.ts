@@ -1,10 +1,17 @@
-import type { AvroHeader, AvroRecordDecoder } from '../../avro/container.js';
-import { readAvroCollection } from '../../avro/datum.js';
-import type { AvroCursor } from '../../avro/datum.js';
-import type { AvroField, AvroNode, AvroSchema } from '../../avro/schema.js';
-import { isArray } from '../../metadata/values.js';
-import { isDataFormat } from '../../io/formats.js';
-import type { IntegerRange } from '../../predicate/types.js';
+import type {
+  AvroHeader,
+  AvroRecordDecoder,
+} from '../../avro/container/index.js';
+import { readAvroCollection } from '../../avro/records/datum.js';
+import type { AvroCursor } from '../../avro/records/datum.js';
+import type {
+  AvroField,
+  AvroNode,
+  AvroSchema,
+} from '../../avro/schema/index.js';
+import { isArray } from '../../metadata/schema/values.js';
+import { isDataFormat } from '../../io/files/formats.js';
+import type { IntegerRange } from '../../predicate/expression/types.js';
 import { EntryStatus, FileContent, manifestField, manifestMetricFields }
   from '../wire.js';
 import { invalidIntBound, probeMetricArray } from './file-metrics.js';
@@ -20,20 +27,29 @@ interface FileProbe {
   rows: bigint | undefined;
 }
 
-function checkedRecord(schema: AvroSchema | undefined): AvroNode | undefined {
-  if (schema && typeof schema !== 'string' && !isArray(schema) &&
-      schema.type === 'record' && schema.fields) {
+type CheckedRecord = AvroNode & { fields: AvroField[] };
+
+function isCheckedRecord(schema: AvroSchema): schema is CheckedRecord {
+  return typeof schema === 'object' && schema !== null &&
+    !Array.isArray(schema) && schema.type === 'record' &&
+    Array.isArray(schema.fields);
+}
+
+function checkedRecord(
+  schema: AvroSchema | undefined,
+): CheckedRecord | undefined {
+  if (schema && isCheckedRecord(schema)) {
     return schema;
   }
 }
 
 function checkedFields(
-  record: AvroNode, bind: (field: AvroField) => Check | undefined,
+  record: CheckedRecord, bind: (field: AvroField) => Check | undefined,
   required: readonly number[],
 ): Check | undefined {
   const ids = new Set<number>();
   const checks: Check[] = [];
-  for (const field of record.fields ?? []) {
+  for (const field of record.fields) {
     const id = field['field-id'];
     const check = bind(field);
     if (id === undefined || ids.has(id) || !check) {
@@ -120,7 +136,7 @@ function fileCheck(
       return type === 'string'
         ? (cursor) => isDataFormat(cursor.readString()) : undefined;
     case ids.partition:
-      return checkedRecord(type)?.fields?.length === 0 ? () => true : undefined;
+      return checkedRecord(type)?.fields.length === 0 ? () => true : undefined;
     case ids.recordCount:
       if (type === 'long' && lineage) {
         return (cursor) => {

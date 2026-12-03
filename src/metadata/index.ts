@@ -1,7 +1,7 @@
 export {
   buildInitialMetadata,
   type CreateMetadataOptions,
-} from './create.js';
+} from './initial-metadata.js';
 export { parseIcebergJson, stringifyIcebergJson } from './json.js';
 export {
   isUnpartitioned,
@@ -15,7 +15,7 @@ export {
   transformSourceIds,
   usesV4RootManifests,
   v4ManifestLayoutProperty,
-} from './layout.js';
+} from './partitioning/layout.js';
 export {
   decimalParts,
   fixedSize,
@@ -26,7 +26,8 @@ export {
   schemaFor,
   validateIcebergType,
   validateSchema,
-} from './schema.js';
+  validateViewSchema,
+} from './schema/schema.js';
 export {
   isSnapshotAncestor,
   selectSnapshot,
@@ -34,8 +35,8 @@ export {
   snapshotsById,
   storedSnapshotRef,
   type SnapshotSelection,
-} from './snapshots.js';
-export { statisticsBlobMetadata } from './statistics.js';
+} from './snapshot/index.js';
+export { statisticsBlobMetadata } from './metrics/statistics.js';
 export {
   assertTableUuid,
   metadataVersionErrorCode,
@@ -85,4 +86,4 @@ export {
   propertyInt,
   string,
   type UpgradeFormatVersion,
-} from './values.js';
+} from './schema/values.js';

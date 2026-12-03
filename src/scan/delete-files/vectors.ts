@@ -1,3 +1,4 @@
+import { requiredValue } from '../../required-value.js';
 import { openVectorPuffin, puffinVectorBlob }
   from '../../deletes/puffin-vector.js';
 import { openPuffin, type PuffinFile } from '../../puffin/index.js';
@@ -8,17 +9,17 @@ import type { DeletionVector } from '../../deletes/deletion-vector.js';
 import { resolveMetadataPath } from '../../metadata/location.js';
 import { v4VectorDataLocations } from '../../manifests/v4/types.js';
 import type { ContentFileDescriptor } from '../../manifests/index.js';
-import type { FileIO, ScanRangeFile } from '../../io/file-io.js';
+import type { FileIO, ScanRangeFile } from '../../io/files/file-io.js';
 import {
   scanRangeOpeners,
   readSignalSource,
   openRangeFile,
-} from '../../io/file-io.js';
+} from '../../io/files/file-io.js';
 import { IcebergError } from '../../errors.js';
-import { checkReadLimit, readLimit } from '../../io/read-limits.js';
-import { readBudgetLimit } from '../../io/read-budget.js';
+import { checkReadLimit, readLimit } from '../../io/read/limits.js';
+import { readBudgetLimit } from '../../io/read/budget.js';
 import { sameFileKeyMetadata } from '../../encryption/key-metadata.js';
-import { prefersRangeReadAhead } from '../options.js';
+import { prefersRangeReadAhead } from '../planning/options.js';
 import { bytesPerKibibyteBigInt, bytesPerMebibyte } from '../../units/bytes.js';
 
 const puffinPrefetchBytes = 64n * bytesPerKibibyteBigInt;
@@ -132,9 +133,10 @@ export function sharedPuffinReads(
     }
     if (files.size === 8) {
       const oldest = files.keys().next();
-      if (!oldest.done) {
-        files.delete(oldest.value);
-      }
+      files.delete(requiredValue(
+        oldest.value,
+        "sharedPuffinReads oldest.value value",
+      ));
     }
     const opened = read(file);
     files.set(path, opened);
@@ -185,9 +187,7 @@ export function colocatedPuffinReader(
     });
     if (files.size === 8 && !previous) {
       const oldest = files.keys().next();
-      if (!oldest.done) {
-        files.delete(oldest.value);
-      }
+      files.delete(requiredValue(oldest.value, "open oldest.value value"));
     }
     files.set(file.path, { file, puffin });
     return puffin;
@@ -366,9 +366,10 @@ export function splitDeletionVectors(
     );
     if (cached.size === limit) {
       const oldest = cached.keys().next();
-      if (!oldest.done) {
-        cached.delete(oldest.value);
-      }
+      cached.delete(requiredValue(
+        oldest.value,
+        "splitDeletionVectors oldest.value value",
+      ));
     }
     cached.set(key, { file, vector });
     return vector;

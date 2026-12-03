@@ -1,21 +1,25 @@
+import { requiredValue } from '../../required-value.js';
 import { manifestField, manifestMetricFields, type MetricField }
   from '../wire.js';
 import type {
   AvroHeader,
   AvroRecordDecoder,
   AvroArrayCursor,
-} from '../../avro/container.js';
-import { readAvroCollection } from '../../avro/type.js';
-import { integer, isArray, object } from '../../metadata/values.js';
+} from '../../avro/container/index.js';
+import { readAvroCollection } from '../../avro/schema/type.js';
+import { integer, isArray, object } from '../../metadata/schema/values.js';
 import { IcebergError } from '../../errors.js';
-import { compileAvroArrayProjection, compile } from '../../avro/container.js';
+import {
+  compileAvroArrayProjection,
+  compile,
+} from '../../avro/container/index.js';
 import type {
   AvroField,
   AvroNode,
   AvroSchema,
   avroNodeResolver,
-} from '../../avro/schema.js';
-import { avroRecordFieldIndex } from '../../avro/record-schema.js';
+} from '../../avro/schema/index.js';
+import { avroRecordFieldIndex } from '../../avro/records/schema.js';
 import { binary } from '../../values/index.js';
 import { nonnegative } from '../field-validation.js';
 import type { ContentFileDescriptor } from '../model.js';
@@ -244,9 +248,10 @@ export function selectedFileMetrics(
   }
   if (cached.size === 4) {
     const oldest = cached.keys().next();
-    if (!oldest.done) {
-      cached.delete(oldest.value);
-    }
+    cached.delete(requiredValue(
+      oldest.value,
+      "selectedFileMetrics oldest.value value",
+    ));
   }
   cached.set(key, decoder ?? null);
   return decoder;
@@ -520,6 +525,5 @@ export function readFileMetrics(
   }
 }
 
-function projectedMap<Value>(value: unknown): value is Map<number, Value> {
-  return value instanceof Map;
-}
+const projectedMap = <Value>(value: unknown): value is Map<number, Value> =>
+  value instanceof Map;

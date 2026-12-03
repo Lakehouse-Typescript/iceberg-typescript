@@ -1,3 +1,4 @@
+import { requiredValue } from '../required-value.js';
 import { arrowIcebergType } from './metadata.js';
 import { makeData, type Data } from 'apache-arrow/data';
 import type { Field } from 'apache-arrow/schema';
@@ -13,8 +14,7 @@ import {
   TimestampMicrosecond,
   TimestampNanosecond,
 } from 'apache-arrow/type';
-import { IcebergError } from '../errors.js';
-import { asLong } from '../metadata/values.js';
+import { asLong } from '../metadata/schema/values.js';
 import type { validity } from '../rows/packed-utf8.js';
 import { parseDate, parseTime, parseTimestamp, primitiveValue }
   from '../values/index.js';
@@ -89,13 +89,10 @@ export function arrowScalarData(
     type instanceof TimestampMicrosecond ||
     type instanceof TimestampNanosecond
   ) {
-    const icebergType = field.metadata.get(arrowIcebergType);
-    if (!icebergType) {
-      throw new IcebergError(
-        'INTERNAL_ERROR',
-        `Missing Iceberg timestamp type for ${field.name}`,
-      );
-    }
+    const icebergType = requiredValue(
+      field.metadata.get(arrowIcebergType),
+      'Iceberg timestamp type metadata for field ' + field.name,
+    );
     const data = BigInt64Array.from(values, (value) =>
       value == null ? 0n : parseTimestamp(icebergType, value),
     );

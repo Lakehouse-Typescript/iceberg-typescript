@@ -1,13 +1,15 @@
-import type { ChangelogScanOptions } from '../../scan/changelog.js';
+import type { ChangelogScanOptions } from '../../scan/changes/changelog.js';
 import type { TableIdentifier } from '../types.js';
-import type { Constraint } from '../../metadata/constraints.js';
+import type { Constraint } from '../../metadata/schema/constraints.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
 import type {
   SnapshotExpirationOptions,
-} from '../../maintenance/expiration.js';
-import type { FileIO } from '../../io/file-io.js';
+} from '../../maintenance/expiration/index.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import type { FunctionMetadata } from '../../function-metadata/index.js';
-import type { TableDefinitionOptions } from '../../metadata/create.js';
+import type {
+  TableDefinitionOptions,
+} from '../../metadata/initial-metadata.js';
 import type { Schema, TableMetadata } from '../../metadata/index.js';
 import type { RestAzureOptions } from './providers/azure.js';
 import type { RestGcsOptions } from './providers/gcs.js';

@@ -1,11 +1,11 @@
 import { ManifestContent } from '../../../manifests/wire.js';
 import { randomUUID } from 'node:crypto';
 import type { PrewrittenManifest } from '../../append/index.js';
-import { avroWriteCompression } from '../../../avro/block-codecs.js';
-import type { AvroCompression } from '../../../avro/block-codecs.js';
-import { partitionPath } from '../../../io/data-location.js';
+import { avroWriteCompression } from '../../../avro/container/block-codecs.js';
+import type { AvroCompression } from '../../../avro/container/block-codecs.js';
+import { partitionPath } from '../../../io/locations/data-location.js';
 import { checkUnassignedFileLineage }
-  from '../../../io/check-data-file-lineage.js';
+  from '../../../io/checks/data-file-lineage.js';
 import { sealFile, type EncryptionWriter } from '../../../encryption/index.js';
 import { IcebergError } from '../../../errors.js';
 import {

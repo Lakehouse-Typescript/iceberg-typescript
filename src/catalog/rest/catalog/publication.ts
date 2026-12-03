@@ -4,7 +4,9 @@ import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
 import { retryCommit } from '../../../commit/retry.js';
 import { commitStatusPolicy } from '../../../commit/status.js';
-import { assertWritableConstraints } from '../../../metadata/constraints.js';
+import {
+  assertWritableConstraints,
+} from '../../../metadata/schema/constraints.js';
 import type { WaitForCommitRetry } from '../../../commit/retry.js';
 import type { EncryptionWriteOptions } from '../../../encryption/index.js';
 import {
@@ -12,9 +14,9 @@ import {
   schemaFor,
   string,
 } from '../../../metadata/index.js';
-import { writeBranchSnapshot } from '../../../metadata/snapshots.js';
+import { writeBranchSnapshot } from '../../../metadata/snapshot/index.js';
 import type { Snapshot } from '../../../metadata/index.js';
-import { wireSchema } from '../../../metadata/wire-schema.js';
+import { wireSchema } from '../../../metadata/schema/wire-schema.js';
 import type { SnapshotChanges, SnapshotWriteContext }
   from '../transaction/stage-snapshot.js';
 import {
@@ -31,8 +33,8 @@ import type {
   RestTableResponse,
   TableCommit,
 } from '../types.js';
-import type { FileIO, WritableFileIO } from '../../../io/file-io.js';
-import { cleanupFiles, isWritableFileIO } from '../../../io/file-io.js';
+import type { FileIO, WritableFileIO } from '../../../io/files/file-io.js';
+import { cleanupFiles, isWritableFileIO } from '../../../io/files/file-io.js';
 import type { WriteControl } from '../../../write/control.js';
 import {
   encryptionWriter as assertWritableMetadata,
@@ -174,6 +176,7 @@ export abstract class CatalogPublication extends CatalogTables {
     const prepare = () =>
       stageSnapshot(io, base, parent, changes, write.kms, {
         engine: control?.snapshotEngine,
+        snapshotSummary: control?.snapshotSummary,
         transformResolver: control?.transformResolver,
         guarded,
         signal: control?.signal,

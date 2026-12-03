@@ -1,5 +1,6 @@
+import { requiredValue } from '../required-value.js';
 import type { DecodedArray } from './types.js';
-import type { ByteWriter as Writer } from './write/byte-writer.js';
+import type { ByteWriter as Writer } from './write/pages/byte-writer.js';
 
 /**
  * Writes the Parquet RLE/bit-packed hybrid payload, without a length prefix.
@@ -103,11 +104,29 @@ function packThreeBits(
   let index = start;
   let offset = 0;
   for (; index + 8 <= end; index += 8) {
-    const word = (values[index] ?? 0) |
-      ((values[index + 1] ?? 0) << 3) | ((values[index + 2] ?? 0) << 6) |
-      ((values[index + 3] ?? 0) << 9) | ((values[index + 4] ?? 0) << 12) |
-      ((values[index + 5] ?? 0) << 15) | ((values[index + 6] ?? 0) << 18) |
-      ((values[index + 7] ?? 0) << 21);
+    const word = requiredValue(values[index], "packThreeBits values element") |
+      (requiredValue(
+        values[index + 1],
+        "packThreeBits values element",
+      ) << 3) | (requiredValue(
+        values[index + 2],
+        "packThreeBits values element",
+      ) << 6) |
+      (requiredValue(
+        values[index + 3],
+        "packThreeBits values element",
+      ) << 9) | (requiredValue(
+        values[index + 4],
+        "packThreeBits values element",
+      ) << 12) |
+      (requiredValue(
+        values[index + 5],
+        "packThreeBits values element",
+      ) << 15) | (requiredValue(
+        values[index + 6],
+        "packThreeBits values element",
+      ) << 18) |
+      (requiredValue(values[index + 7], "packThreeBits values element") << 21);
     bytes[offset++] = word;
     bytes[offset++] = word >>> 8;
     bytes[offset++] = word >>> 16;

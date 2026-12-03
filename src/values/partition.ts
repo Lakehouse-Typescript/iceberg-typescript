@@ -1,7 +1,7 @@
 import { IcebergError } from '../errors.js';
 import { decimalMayWiden, decimalParts, fixedSize }
-  from '../metadata/schema.js';
-import { asLong } from '../metadata/values.js';
+  from '../metadata/schema/schema.js';
+import { asLong } from '../metadata/schema/values.js';
 import type { IcebergType, Primitive } from '../metadata/index.js';
 import {
   binary, decimalValue, floorDivide, formatDecimal, int32, signedBytes,
@@ -89,7 +89,8 @@ function floatingPartitionValue(value: number, single: boolean): string {
   const scientific = magnitude < 0.001 || magnitude >= 10_000_000;
   const firstPrecision = scientific ? 2 : 1;
   const limit = single ? 9 : 17;
-  for (let precision = firstPrecision; ; precision++) {
+  let precision = firstPrecision;
+  for (;;) {
     const [coefficient, exponent] = roundedPartitionDecimal(
       magnitude,
       precision,
@@ -106,6 +107,7 @@ function floatingPartitionValue(value: number, single: boolean): string {
       const text = String(candidate);
       return sign + (text.includes('.') ? text : text + '.0');
     }
+    precision++;
   }
 }
 
@@ -246,13 +248,13 @@ export function partitionParameter(
   }
   const match = /^(bucket|truncate)\[(\d+)\]$/.exec(transform);
   const kind = match?.[1];
-  if (kind !== 'bucket' && kind !== 'truncate') {
+  const widthText = match?.[2];
+  if (
+    (kind !== 'bucket' && kind !== 'truncate') || widthText === undefined
+  ) {
     return;
   }
-  if (match?.[2] === undefined) {
-    return;
-  }
-  const width = int32(Number(match[2]), 'transform width');
+  const width = int32(Number(widthText), 'transform width');
   if (width <= 0) {
     throw new IcebergError(
       'INVALID_ARGUMENT',
@@ -416,27 +418,28 @@ export function applyTransform(
   if (typeof source !== 'string') {
     throw unsupportedTransform(transform, source);
   }
+  const primitive = source;
   if (kind === 'bucket') {
-    return (bucketHash(source, value) & 0x7fffffff) % parameter.width;
+    return (bucketHash(primitive, value) & 0x7fffffff) % parameter.width;
   }
-  if (kind === 'truncate' && source === 'string') {
-    return Array.from(primitiveValue(source, value))
+  if (kind === 'truncate' && primitive === 'string') {
+    return Array.from(primitiveValue(primitive, value))
       .slice(0, parameter.width)
       .join('');
   }
-  const canonical = primitiveValue(source, value);
+  const canonical = primitiveValue(primitive, value);
   if (kind === 'identity') {
     return canonical;
   }
   if (kind === 'truncate') {
-    if (source === 'binary') {
+    if (primitive === 'binary') {
       return binary(canonical).slice(0, parameter.width);
     }
     const divisor = BigInt(parameter.width);
-    const decimal = decimalParts(source);
+    const decimal = decimalParts(primitive);
     if (decimal) {
       return formatDecimal(
-        floorDivide(decimalValue(source, canonical), divisor) * divisor,
+        floorDivide(decimalValue(primitive, canonical), divisor) * divisor,
         decimal[1],
       );
     }
@@ -444,7 +447,7 @@ export function applyTransform(
       throw unsupportedTransform(transform, source);
     }
     const truncated = floorDivide(BigInt(canonical), divisor) * divisor;
-    return source === 'int'
+    return primitive === 'int'
       ? Number(BigInt.asIntN(32, truncated))
       : BigInt.asIntN(64, truncated);
   }
@@ -452,13 +455,13 @@ export function applyTransform(
     throw unsupportedTransform(transform, source);
   }
   const n = BigInt(canonical);
-  const unitsPerHour = source.endsWith('_ns')
+  const unitsPerHour = primitive.endsWith('_ns')
     ? nanosecondsPerHour
     : microsecondsPerHour;
   if (kind === 'hour') {
     return Number(BigInt.asIntN(32, floorDivide(n, unitsPerHour)));
   }
-  const days = source === 'date' ? n : floorDivide(n, unitsPerHour * 24n);
+  const days = primitive === 'date' ? n : floorDivide(n, unitsPerHour * 24n);
   if (kind === 'day') {
     return int32(Number(days), 'day transform');
   }

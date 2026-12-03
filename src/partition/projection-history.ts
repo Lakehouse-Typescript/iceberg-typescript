@@ -1,8 +1,8 @@
 import { IcebergError } from '../errors.js';
-import { decodeInternalAvro } from '../avro/container.js';
+import { decodeInternalAvro } from '../avro/container/index.js';
 import type { EncryptionOptions } from '../encryption/index.js';
-import { withReadSignal } from '../io/file-io.js';
-import type { FileIO } from '../io/file-io.js';
+import { withReadSignal } from '../io/files/file-io.js';
+import type { FileIO } from '../io/files/file-io.js';
 import { manifestKey } from '../manifests/model.js';
 import { manifestPartitionTypes } from '../manifests/avro/partition-layout.js';
 import { loadManifest, readManifestBytes } from '../manifests/read-manifest.js';

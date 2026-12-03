@@ -1,12 +1,12 @@
-import { IcebergError } from '../../errors.js';
+import { requiredValue } from '../../required-value.js';
 import { parquetColumnStatisticsEnabled }
-  from '../../metadata/column-properties.js';
+  from '../../metadata/schema/column-properties.js';
 import { GeospatialMetrics } from '../../geospatial/metrics.js';
 import { binary } from '../../values/index.js';
 import { parquetFieldName, parquetSchemaPaths } from '../layout.js';
 import type { RowGroup, SchemaElement } from '../types.js';
-import { encodeNestedValues } from './nested-values.js';
-import type { ParquetColumnData } from './nested-values.js';
+import { encodeNestedValues } from './column/nested-values.js';
+import type { ParquetColumnData } from './column/nested-values.js';
 
 export function writeGeospatialStatistics(
   groups: RowGroup[],
@@ -23,14 +23,10 @@ export function writeGeospatialStatistics(
       if (!column) {
         continue;
       }
-      const path = paths.get(JSON.stringify(column.path_in_schema));
-      if (!path) {
-        throw new IcebergError(
-          'INTERNAL_ERROR',
-          `Missing schema for Parquet column ${column.path_in_schema.join(
-            '.')}`,
-        );
-      }
+      const path = requiredValue(
+        paths.get(JSON.stringify(column.path_in_schema)),
+        "writeGeospatialStatistics lookup result",
+      );
       const logical = path.at(-1)?.element.logical_type;
       if (logical?.type !== 'GEOMETRY' && logical?.type !== 'GEOGRAPHY') {
         continue;
@@ -42,15 +38,14 @@ export function writeGeospatialStatistics(
       ) {
         continue;
       }
-      const root = column.path_in_schema[0];
-      const values = root === undefined ? undefined : data.get(root);
-      if (!values) {
-        throw new IcebergError(
-          'INTERNAL_ERROR',
-          `Missing values for Parquet column ${column.path_in_schema.join(
-            '.')}`,
-        );
-      }
+      const root = requiredValue(
+        column.path_in_schema[0],
+        "writeGeospatialStatistics path_in_schema element",
+      );
+      const values = requiredValue(
+        data.get(root),
+        "writeGeospatialStatistics lookup result",
+      );
       const statistics = logical.type === 'GEOGRAPHY'
         ? new GeospatialMetrics(true, logical.algorithm)
         : new GeospatialMetrics(false);

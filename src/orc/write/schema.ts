@@ -1,6 +1,6 @@
 import { orcAttribute } from '../constants.js';
 import { IcebergError } from '../../errors.js';
-import { fileFields } from '../../values/file.js';
+import { fileFields } from '../../values/file-value.js';
 import { geospatialType } from '../../geospatial/index.js';
 import { decimalParts, fixedSize } from '../../metadata/index.js';
 import type { Field, IcebergType, Schema } from '../../metadata/index.js';

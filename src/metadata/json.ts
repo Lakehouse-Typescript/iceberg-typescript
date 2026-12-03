@@ -1,4 +1,4 @@
-import { isArray, isRecord } from './values.js';
+import { isArray, isRecord } from './schema/values.js';
 
 export function parseIcebergJson(source: string): unknown {
   // Only an integer token with at least sixteen digits can exceed the safe

@@ -1,9 +1,9 @@
 import type { Row } from './index.js';
-import { rowIdField } from '../metadata/columns.js';
+import { rowIdField } from '../metadata/schema/columns.js';
 import { IcebergError } from '../errors.js';
 import { equalKey } from '../deletes/equality-key-index.js';
 import { mapEntries, mapValue } from '../values/map.js';
-import { fileFields } from '../values/file.js';
+import { fileFields } from '../values/file-value.js';
 import { isArray, isRecord } from '../metadata/index.js';
 import type {
   Field,

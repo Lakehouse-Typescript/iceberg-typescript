@@ -1,9 +1,9 @@
 import type { Row } from '../rows/index.js';
 import { IcebergError } from '../errors.js';
-import type { valueForWrite } from '../metadata/field-values.js';
-import { fieldPath } from '../metadata/fields.js';
-import { isIcebergPrimitive } from '../metadata/schema.js';
-import { transformSourceIds } from '../metadata/layout.js';
+import type { valueForWrite } from '../metadata/schema/field-values.js';
+import { fieldPath } from '../metadata/schema/fields.js';
+import { isIcebergPrimitive } from '../metadata/schema/schema.js';
+import { transformSourceIds } from '../metadata/partitioning/layout.js';
 import type { Primitive, Schema, TransformSource } from '../metadata/index.js';
 import { hasBounds } from '../metrics/bounds-values.js';
 import { primitiveValue } from '../values/index.js';

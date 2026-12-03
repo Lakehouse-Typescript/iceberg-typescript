@@ -1,3 +1,4 @@
+import { requiredValue } from '../../required-value.js';
 import type { Row } from '../../rows/index.js';
 import {
   BloomFilterAlgorithmField,
@@ -45,7 +46,7 @@ import type {
   PageLocation,
   SchemaElement,
 } from '../types.js';
-import type { ByteWriter } from './byte-writer.js';
+import type { ByteWriter } from './pages/byte-writer.js';
 import { parquetSchemaPaths } from '../layout.js';
 import { maxSchemaElements } from '../schema.js';
 import { Compact, WireNumber, writeCompactStruct } from '../thrift.js';
@@ -56,7 +57,7 @@ import type {
   WrittenColumnMetadata,
   WrittenRowGroup,
 } from './types.js';
-import { parquetStatistic } from './values.js';
+import { parquetStatistic } from './column/values.js';
 import { compressSnappyPage } from '../../compression/snappy-compress.js';
 
 
@@ -427,13 +428,10 @@ export class ParquetWriter {
         [FileMetaDataField.rowGroups]: this.rowGroups.map((group) => ({
           [RowGroupField.columns]: group.columns.map((chunk) => {
             const path = chunk.meta_data.path_in_schema;
-            const element = columnElement(path);
-            if (!element) {
-              throw new IcebergError(
-                'INTERNAL_ERROR',
-                `Missing schema for Parquet column ${path.join('.')}`,
-              );
-            }
+            const element = requiredValue(
+              columnElement(path),
+              "finish lookup result",
+            );
             return {
               [ColumnChunkField.fileOffset]: chunk.file_offset,
               [ColumnChunkField.metaData]: columnMetadata(

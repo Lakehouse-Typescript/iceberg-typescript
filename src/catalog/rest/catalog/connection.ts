@@ -18,7 +18,7 @@ import type { GlueRequestSigner } from '../providers/glue.js';
 import { RestCatalogError } from '../errors.js';
 import { RestTableAccess } from '../table-access.js';
 import type { TableRoute } from '../table-access.js';
-import { isStorageSecret } from '../../../io/credentials.js';
+import { isStorageSecret } from '../../../io/locations/credentials.js';
 import {
   advertisesTableEndpoint,
   encodeComponent,

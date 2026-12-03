@@ -1,11 +1,14 @@
 import { IcebergError } from '../errors.js';
 import { isDeepStrictEqual } from 'node:util';
-import { validateTableConstraints } from '../metadata/constraints.js';
+import { validateTableConstraints } from '../metadata/schema/constraints.js';
 import { validateSchemaVersion, validateWriteTypes }
-  from '../metadata/field-values.js';
-import { fileFields } from '../values/file.js';
-import { fieldPath } from '../metadata/fields.js';
-import { indexedSchema, type IndexedSchema } from '../metadata/schema.js';
+  from '../metadata/schema/field-values.js';
+import { fileFields } from '../values/file-value.js';
+import { fieldPath } from '../metadata/schema/fields.js';
+import {
+  indexedSchema,
+  type IndexedSchema,
+} from '../metadata/schema/schema.js';
 import {
   schemaFor,
   singleTransformSource,
@@ -22,7 +25,7 @@ import type {
 import {
   schemaTypeDefinition,
   validateNewSchemaDefaults,
-} from '../metadata/wire-schema.js';
+} from '../metadata/schema/wire-schema.js';
 import {
   allowsPrimitivePromotion,
   isKnownTransform,
@@ -32,7 +35,7 @@ import {
 import { sameInitialDefault } from './initial-default.js';
 import { partitionTypeChange } from './partition-type.js';
 import { defaultPartitionSpec, validateSpec } from '../partition/spec.js';
-import { validatePartitionNames } from '../metadata/layout.js';
+import { validatePartitionNames } from '../metadata/partitioning/layout.js';
 
 export { planPartitionSpecChange } from './partition.js';
 export { partitionTypeChange } from './partition-type.js';

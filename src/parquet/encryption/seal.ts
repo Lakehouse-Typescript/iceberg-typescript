@@ -13,8 +13,8 @@ import {
 } from '../thrift-fields.js';
 import { IcebergError } from '../../errors.js';
 import { parquetColumnSizes } from '../layout.js';
-import { plaintextParquetBloomModules } from '../read/bloom.js';
-import { parseParquetFooter } from '../read/footer.js';
+import { plaintextParquetBloomModules } from '../read/encoding/bloom.js';
+import { parseParquetFooter } from '../read/file/footer.js';
 import {
   Compact, WireNumber, wireStruct, wireStructures, type WireStruct,
 } from '../thrift.js';

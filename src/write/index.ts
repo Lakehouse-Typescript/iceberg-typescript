@@ -1,5 +1,5 @@
-export { childLocation } from '../io/data-location.js';
-export { cleanupFiles } from '../io/file-io.js';
+export { childLocation } from '../io/locations/data-location.js';
+export { cleanupFiles } from '../io/files/file-io.js';
 export { encryptionWriter as assertWritableMetadata }
   from '../encryption/index.js';
 export {
@@ -29,5 +29,5 @@ export {
   fileChangeSummary,
   unusedDeletesAfterRemovingFiles,
 } from './summaries.js';
-export { maxPendingLocalWriteBytes } from './data-file-writes.js';
-export { writeDataFiles } from './data-files.js';
+export { maxPendingLocalWriteBytes } from './data-files/writes.js';
+export { writeDataFiles } from './data-files/index.js';

@@ -1,7 +1,8 @@
+import { requiredValue } from '../required-value.js';
 import { createHash } from 'node:crypto';
 import { crc32 } from 'node:zlib';
 import { IcebergError } from '../errors.js';
-import { checkReadLimit } from '../io/read-limits.js';
+import { checkReadLimit } from '../io/read/limits.js';
 import { decodeLzma2 } from './lzma2.js';
 
 const streamMagic = Buffer.of(0xfd, 0x37, 0x7a, 0x58, 0x5a, 0);
@@ -111,10 +112,10 @@ function streamAtEnd(
   fields.padding(3);
   const magic = input.subarray(start, start + streamMagic.length);
   const flags = input.subarray(start + 6, start + 8);
-  if (!magic.equals(streamMagic) || flags[0] !== 0 || flags[1] === undefined) {
+  if (!magic.equals(streamMagic) || flags[0] !== 0) {
     return invalidXz('bad stream header');
   }
-  const check = flags[1];
+  const check = requiredValue(flags[1], "streamAtEnd flags element");
   if (!flags.equals(input.subarray(end - 4, end - 2)) ||
     crc32(flags) !== input.readUInt32LE(start + 8)) {
     return invalidXz('stream flags or checksum mismatch');
@@ -149,11 +150,8 @@ function crc64Matches(output: Buffer, expected: Buffer): boolean {
   let high = -1;
   for (const byte of output) {
     const i = (low ^ byte) & 255;
-    const nextLow = crc64.low[i];
-    const nextHigh = crc64.high[i];
-    if (nextLow === undefined || nextHigh === undefined) {
-      return invalidXz('invalid CRC64 index');
-    }
+    const nextLow = requiredValue(crc64.low[i], "crc64Matches low element");
+    const nextHigh = requiredValue(crc64.high[i], "crc64Matches high element");
     low = ((low >>> 8) | (high << 24)) ^ nextLow;
     high = (high >>> 8) ^ nextHigh;
   }
@@ -235,8 +233,8 @@ function decodeBlock(
     );
   }
   const signature = bytes[0];
-  const flags = bytes[1];
-  if (!signature || flags === undefined || (flags & 0x3c) !== 0) {
+  const flags = requiredValue(bytes[1], "decodeBlock bytes byte");
+  if (!signature || (flags & 0x3c) !== 0) {
     invalidXz('bad block header');
   }
   const headerSize = (signature + 1) * 4;

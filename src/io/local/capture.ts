@@ -5,7 +5,7 @@ import {
   open as openDescriptor,
   read as readDescriptor,
 } from 'node:fs';
-import { literalHadoopPath } from '../data-location.js';
+import { literalHadoopPath } from '../locations/data-location.js';
 import { localPath } from './path.js';
 import { bytesPerKibibyteBigInt } from '../../units/bytes.js';
 import { nanosecondsPerSecond } from '../../units/time.js';
@@ -58,7 +58,7 @@ function consumePortableLocalMetadata<Result>(
     }
     openDescriptor(
       path,
-      constants.O_RDONLY | (constants.O_NONBLOCK ?? 0),
+      constants.O_RDONLY | constants.O_NONBLOCK,
       (error, fd) => {
         if (error) {
           return consume(undefined);

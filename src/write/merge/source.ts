@@ -1,8 +1,8 @@
-import { identifierFields } from '../../metadata/constraints.js';
+import { identifierFields } from '../../metadata/schema/constraints.js';
 import type { ScalarKey } from '../../deletes/equality-key-index.js';
 import { IcebergError } from '../../errors.js';
 import { columnPath, fieldPath, type ColumnReference }
-  from '../../metadata/fields.js';
+  from '../../metadata/schema/fields.js';
 import { isRecord, object } from '../../metadata/index.js';
 import type { Field, Primitive, Schema, TableMetadata }
   from '../../metadata/index.js';
@@ -11,7 +11,7 @@ import type { Predicate } from '../../predicate/index.js';
 import { primitiveValue } from '../../values/index.js';
 import type { Row } from './index.js';
 import { writeInput } from '../control.js';
-import { copyWriteRow } from '../copy-row.js';
+import { copyWriteRow } from '../rows/copy.js';
 import type { Rows } from '../index.js';
 
 export interface MergeKey {
@@ -97,26 +97,41 @@ export async function mergeSource(
   rows: Rows,
   keys: readonly MergeKey[],
   keyForSource: (values: unknown[]) => ScalarKey,
-  nullKeysMatch: boolean,
+  nullKeysMatch: boolean | readonly boolean[],
   signal?: AbortSignal,
-): Promise<Map<ScalarKey, SourceRow>> {
-  const source = new Map<ScalarKey, SourceRow>();
+  sourceMatchable?: (row: Readonly<Row>) => boolean,
+): Promise<Map<ScalarKey, SourceRow[]>> {
+  const source = new Map<ScalarKey, SourceRow[]>();
+  const nullMatches = typeof nullKeysMatch === 'boolean'
+    ? keys.map(() => nullKeysMatch)
+    : nullKeysMatch;
+  if (nullMatches.length !== keys.length) {
+    throw new IcebergError(
+      'INVALID_ARGUMENT',
+      'nullKeysMatch must have one entry for each merge key',
+    );
+  }
   for await (const input of writeInput(rows, signal)) {
     const row = copyWriteRow(object(input, 'merge source row'));
     const values = keys.map((key) => sourceValue(row, key));
-    const matchable = nullKeysMatch || !values.includes(null);
+    const matchable = sourceMatchable?.(row) !== false && values.every(
+      (value, index) => value !== null || nullMatches[index] === true,
+    );
     const identity = matchable ? keyForSource(values) : Symbol();
-    if (source.has(identity)) {
-      throw new IcebergError('INVALID_ARGUMENT', 'Duplicate merge source key');
+    const entry = { row, values, matched: false, matchable };
+    const matches = source.get(identity);
+    if (matches) {
+      matches.push(entry);
+    } else {
+      source.set(identity, [entry]);
     }
-    source.set(identity, { row, values, matched: false, matchable });
   }
   return source;
 }
 
 export function candidateFilter(
   keys: readonly MergeKey[],
-  source: ReadonlyMap<ScalarKey, SourceRow>,
+  source: ReadonlyMap<ScalarKey, SourceRow[]>,
 ): Predicate {
   const exact = source.size <= 32;
   const predicates = keys.map(({ column, type }, index): Predicate => {
@@ -125,7 +140,12 @@ export function candidateFilter(
     let upper: unknown;
     let nulls = false;
     let nans = false;
-    for (const { values: tuple, matchable } of source.values()) {
+    for (const entries of source.values()) {
+      const [entry] = entries;
+      if (!entry) {
+        continue;
+      }
+      const { values: tuple, matchable } = entry;
       if (!matchable) {
         continue;
       }

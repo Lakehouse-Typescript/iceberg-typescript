@@ -1,5 +1,5 @@
-import { assertSnapshotRefsWritable } from '../metadata/snapshots.js';
-import { mainBranch } from '../metadata/values.js';
+import { assertSnapshotRefsWritable } from '../metadata/snapshot/index.js';
+import { mainBranch } from '../metadata/schema/values.js';
 import {
   commitRetryPolicy,
   noCommitRetry,
@@ -13,7 +13,7 @@ import type {
 } from '../write/delete/index.js';
 import type { EqualityDeleteOptions } from '../write/delete/equality.js';
 import type { MergeOptions } from '../write/merge/index.js';
-import type { ColumnReference } from '../metadata/fields.js';
+import type { ColumnReference } from '../metadata/schema/fields.js';
 import { metadataState } from './iceberg-table.js';
 import { isLocalFileIO } from '../io/local/file-io.js';
 import type { TableMetadata } from '../metadata/index.js';
@@ -24,15 +24,17 @@ import type {
 } from '../write/file-delta/index.js';
 import type { OverwriteFilesOptions } from '../write/overwrite-files.js';
 import type { Predicate } from '../predicate/index.js';
-import type { WritableFileIO } from '../io/file-io.js';
+import { clonePredicate } from '../predicate/clone.js';
+import type { WritableFileIO } from '../io/files/file-io.js';
 import type { RowUpdate, UpdateOptions } from '../write/update.js';
 import { WriteControl } from '../write/control.js';
 import type { PreparedChange, Rows } from '../write/index.js';
 import type { LocalTable } from './local-table.js';
-import { LocalTableWrites } from './writes.js';
+import type { LocalTableInternal } from './local-table-internal.js';
+import { LocalTableStorage } from './storage.js';
 import { cleanupFailedCommit } from './setup.js';
 
-export abstract class LocalTableRowChanges extends LocalTableWrites {
+export abstract class LocalTableRowChanges extends LocalTableStorage {
   async overwriteFiles(
     where: Predicate,
     files: DataFiles,
@@ -40,7 +42,7 @@ export abstract class LocalTableRowChanges extends LocalTableWrites {
   ): Promise<LocalTable> {
     const self = this.localTableHandle();
     const settings = { ...options };
-    const filter = structuredClone(where);
+    const filter = clonePredicate(where);
     const { prepareFileOverwrite } =
       await import('../write/overwrite-files.js');
     return self.applyRowChange(
@@ -56,7 +58,7 @@ export abstract class LocalTableRowChanges extends LocalTableWrites {
   ): Promise<LocalTable> {
     const self = this.localTableHandle();
     const settings = { ...options };
-    const filter = structuredClone(where);
+    const filter = clonePredicate(where);
     const { preparePredicateDelete } = await import('../write/delete/index.js');
     return self.applyRowChange(
       settings,
@@ -119,8 +121,8 @@ export abstract class LocalTableRowChanges extends LocalTableWrites {
     );
   }
 
-  protected async applyRowChange(
-    this: LocalTable,
+  async applyRowChange(
+    this: LocalTableInternal,
     options: DeleteOptions,
     prepare: (
       io: WritableFileIO,
@@ -129,7 +131,7 @@ export abstract class LocalTableRowChanges extends LocalTableWrites {
     ) => Promise<PreparedChange | undefined>,
     retry?: number | 'rebase' | 'replan',
     rebasePreparedChange = false,
-  ): Promise<LocalTable> {
+  ): Promise<LocalTableInternal> {
     const control = new WriteControl(options);
     control.signal?.throwIfAborted();
     const initial = await this.writeBase(control.signal);
@@ -149,7 +151,7 @@ export abstract class LocalTableRowChanges extends LocalTableWrites {
           });
     const io = control.fileIO(this.io);
     const { validateRowChangeRetry } =
-      await import('../write/row-write-plan.js');
+      await import('../write/rows/plan.js');
     let retained: PreparedChange | undefined;
     try {
       return await this.retryWriteCommit(
@@ -159,7 +161,7 @@ export abstract class LocalTableRowChanges extends LocalTableWrites {
           if (attempt) {
             if (retained) {
               const { rebaseRowChange } =
-                await import('../write/row-change-rebase.js');
+                await import('../write/rows/change-rebase.js');
               return rebaseRowChange(io, initial, active, retained, options);
             }
             validateRowChangeRetry(initial, active);
@@ -287,7 +289,7 @@ export abstract class LocalTableRowChanges extends LocalTableWrites {
     const self = this.localTableHandle();
     const settings = { ...options };
     const { prepareRemoveDanglingDeletes } =
-      await import('../maintenance/dangling-deletes.js');
+      await import('../maintenance/deletes/dangling.js');
     return self.applyRowChange(
       settings,
       (io, base) => prepareRemoveDanglingDeletes(io, base, settings),

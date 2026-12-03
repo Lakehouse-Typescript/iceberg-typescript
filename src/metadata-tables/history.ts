@@ -1,4 +1,4 @@
-import { mainBranch } from '../metadata/values.js';
+import { mainBranch } from '../metadata/schema/values.js';
 import type { Snapshot, TableMetadata } from '../metadata/index.js';
 import { snapshotRef } from '../table/snapshot-refs.js';
 import { IcebergError } from '../errors.js';

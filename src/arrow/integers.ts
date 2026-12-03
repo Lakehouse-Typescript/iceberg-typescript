@@ -1,3 +1,4 @@
+import { requiredValue } from '../required-value.js';
 import { makeData, type Data } from 'apache-arrow/data';
 import type { Field } from 'apache-arrow/schema';
 import { Int32 } from 'apache-arrow/type';
@@ -21,8 +22,11 @@ function copySelectedInts(
   // Deleted rows leave the output index in place so the next visible row
   // overwrites them.
   for (let row = 0; offset < end; row++) {
-    destination[offset] = selectedInt32[row] ?? 0;
-    offset += 1 - (mask[row] ?? 0);
+    destination[offset] = requiredValue(
+      selectedInt32[row],
+      'selected Arrow integer at row ' + row,
+    );
+    offset += 1 - requiredValue(mask[row], 'Arrow row-selection mask');
   }
 }
 

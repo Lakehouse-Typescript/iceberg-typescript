@@ -1,7 +1,7 @@
 import { IcebergError } from '../../errors.js';
-import { fileFields } from '../../values/file.js';
+import { fileFields } from '../../values/file-value.js';
 import { geospatialType } from '../../geospatial/index.js';
-import { decimalParts, fixedSize } from '../../metadata/schema.js';
+import { decimalParts, fixedSize } from '../../metadata/schema/schema.js';
 import type { IcebergType } from '../../metadata/index.js';
 import { signedBytes } from '../../values/index.js';
 import type { SchemaElement } from '../types.js';

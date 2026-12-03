@@ -1,4 +1,4 @@
-import { isRecord } from '../metadata/values.js';
+import { isRecord } from '../metadata/schema/values.js';
 import { isOrderedMap, type MapEntry } from './map.js';
 
 export function equalKey(values: unknown[]): string {

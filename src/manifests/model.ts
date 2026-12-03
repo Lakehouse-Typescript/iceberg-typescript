@@ -1,14 +1,14 @@
 import { FileContent, type EntryStatus, type ManifestContent } from './wire.js';
-import type { DataFormat, FileFormat } from '../io/formats.js';
-import { positionDeletePathField } from '../metadata/columns.js';
+import type { DataFormat, FileFormat } from '../io/files/formats.js';
+import { positionDeletePathField } from '../metadata/schema/columns.js';
 import { v4VectorDataLocations, type V4ColumnFile } from './v4/types.js';
 import { IcebergError } from '../errors.js';
 import { decodeUtf8 } from '../values/index.js';
 import { legacyAbsoluteMetadataPath } from '../metadata/location.js';
 import type { Schema, Primitive } from '../metadata/index.js';
-import { MAX_USER_FIELD_ID } from '../metadata/values.js';
+import { MAX_USER_FIELD_ID } from '../metadata/schema/values.js';
 
-export type { FileFormat } from '../io/formats.js';
+export type { FileFormat } from '../io/files/formats.js';
 export const POSITION_DELETE_PATH_ID = positionDeletePathField.id;
 export { EntryStatus, FileContent, ManifestContent } from './wire.js';
 export type Partition = Record<string, unknown>;

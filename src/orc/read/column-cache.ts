@@ -1,6 +1,7 @@
+import { requiredValue } from '../../required-value.js';
 import type { LocalReadIdentity } from '../../io/types.js';
 import type { PackedUtf8 } from '../../rows/packed-utf8.js';
-import type { PackedBinaryValues } from '../../io/binary-read-cache.js';
+import type { PackedBinaryValues } from '../../io/read/binary-cache.js';
 import { LocalReadCache } from '../../io/local/read-cache.js';
 import type { NullableInt32Slice, Utf8ColumnSlice }
   from '../../rows/batches.js';
@@ -117,9 +118,15 @@ function dictionaryIndexAt(
 ): number {
   const block = Math.floor(row / orcDictionaryCheckpointRows);
   const start = block * orcDictionaryCheckpointRows;
-  let index = presence.checkpoints[block] ?? 0;
+  let index = requiredValue(
+    presence.checkpoints[block],
+    "dictionaryIndexAt checkpoints element",
+  );
   for (let i = start; i < row; i++) {
-    index += presence.definitions[i] ?? 0;
+    index += requiredValue(
+      presence.definitions[i],
+      "dictionaryIndexAt definitions element",
+    );
   }
   return index;
 }
@@ -169,15 +176,24 @@ export function alignOrcStructText(
     if (parents[row]) {
       if (
         !text.nullBitmap ||
-        ((text.nullBitmap[physical >>> 3] ?? 0) & (1 << (physical & 7))) !== 0
+        ((requiredValue(
+          text.nullBitmap[physical >>> 3],
+          "alignOrcStructText null-bitmap byte",
+        ) & (1 << (physical & 7))) !== 0)
       ) {
         const slot = row >>> 3;
-        nullBitmap[slot] = (nullBitmap[slot] ?? 0) | (1 << (row & 7));
+        nullBitmap[slot] = requiredValue(
+          nullBitmap[slot],
+          "alignOrcStructText null-bitmap byte",
+        ) | (1 << (row & 7));
         valid++;
       }
       physical++;
     }
-    valueOffsets[row + 1] = text.valueOffsets[physical] ?? 0;
+    valueOffsets[row + 1] = requiredValue(
+      text.valueOffsets[physical],
+      "alignOrcStructText valueOffsets boundary",
+    );
   }
   const nullCount = count - valid;
   return {
@@ -214,7 +230,10 @@ export function alignOrcStructInts(
     }
     intValues[row] = value;
     const slot = row >>> 3;
-    nullBitmap[slot] = (nullBitmap[slot] ?? 0) | (1 << (row & 7));
+    nullBitmap[slot] = requiredValue(
+      nullBitmap[slot],
+      "alignOrcStructInts null-bitmap byte",
+    ) | (1 << (row & 7));
     valid++;
   }
   const nullCount = count - valid;

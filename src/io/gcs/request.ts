@@ -3,7 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import { setDownloadTimeout } from '../http/download-timeout.js';
 import { request as httpsRequest } from 'node:https';
 import { IcebergError } from '../../errors.js';
-import { combineReadSignals, storageHttpErrorCode } from '../file-io.js';
+import { combineReadSignals, storageHttpErrorCode } from '../files/file-io.js';
 
 export class GcsFileIOError extends IcebergError {
   constructor(

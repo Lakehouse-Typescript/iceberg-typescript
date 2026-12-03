@@ -1,10 +1,10 @@
 import { WRITE_FORMAT } from '../table/properties.js';
-import type { WritableFileIO, FileIO } from '../io/file-io.js';
+import type { WritableFileIO, FileIO } from '../io/files/file-io.js';
 import type { TableMetadata, PartitionStatisticsFile }
   from '../metadata/index.js';
 import { selectSnapshot, asLong } from '../metadata/index.js';
-import { avroWriteCollectionLimit, encodeRows } from '../avro/table-writer.js';
-import { childLocation } from '../io/data-location.js';
+import { avroWriteCollectionLimit, encodeRows } from '../avro/table/writer.js';
+import { childLocation } from '../io/locations/data-location.js';
 import { randomUUID } from 'node:crypto';
 import type {
   WritePartitionStatisticsOptions,

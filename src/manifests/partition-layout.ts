@@ -9,8 +9,8 @@ import type {
 import {
   transformSourceIds,
   singleTransformSource,
-} from '../metadata/layout.js';
-import { schemaFor, indexSchema } from '../metadata/schema.js';
+} from '../metadata/partitioning/layout.js';
+import { schemaFor, indexSchema } from '../metadata/schema/schema.js';
 import type { TransformResolver } from '../partition/runtime-transform.js';
 import {
   isKnownTransform,

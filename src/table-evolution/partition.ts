@@ -1,6 +1,8 @@
-import { requiresJavaCompatibleTruncate } from '../metadata/layout.js';
-import { INT_MAX } from '../metadata/values.js';
-import { nextV4PartitionFieldId } from '../metadata/v4-field-ids.js';
+import {
+  requiresJavaCompatibleTruncate,
+} from '../metadata/partitioning/layout.js';
+import { INT_MAX } from '../metadata/schema/values.js';
+import { nextV4PartitionFieldId } from '../metadata/schema/v4-field-ids.js';
 import {
   initialLastAssignedPartitionFieldId,
   legacyPartitionFieldIdStart,

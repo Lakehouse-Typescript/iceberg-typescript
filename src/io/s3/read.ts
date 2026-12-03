@@ -1,6 +1,6 @@
 import type { GetObjectCommandOutput, S3Client } from '@aws-sdk/client-s3';
 import { IcebergError } from '../../errors.js';
-import { checkedRangeReader, contentRangeSize } from '../file-io.js';
+import { checkedRangeReader, contentRangeSize } from '../files/file-io.js';
 import type { ObjectStoreReadOperations } from '../types.js';
 import type { loadS3Sdk } from './sdk.js';
 import { s3Location } from './location.js';

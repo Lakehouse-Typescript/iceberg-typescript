@@ -1,13 +1,17 @@
-import { mainBranch } from '../../metadata/values.js';
+import { requiredValue } from '../../required-value.js';
+import { mainBranch } from '../../metadata/schema/values.js';
 import { randomUUID } from 'node:crypto';
-import { dataLocation, partitionDirectory } from '../../io/data-location.js';
+import {
+  dataLocation,
+  partitionDirectory,
+} from '../../io/locations/data-location.js';
 import { validateDeletionVectorPositions }
   from '../../deletes/deletion-vector.js';
 import { writeDeletionVectorPuffin }
   from '../../deletes/write-vector-puffin.js';
 import { sealFile, type EncryptionWriter } from '../../encryption/index.js';
 import { IcebergError } from '../../errors.js';
-import type { WritableFileIO } from '../../io/file-io.js';
+import type { WritableFileIO } from '../../io/files/file-io.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import {
   FileContent,
@@ -17,7 +21,7 @@ import {
 } from '../../manifests/index.js';
 import { retainedMetadataPath } from '../../metadata/location.js';
 import { partitionSpecsById, usesV4RootManifests }
-  from '../../metadata/layout.js';
+  from '../../metadata/partitioning/layout.js';
 import type { TableMetadata } from '../../metadata/index.js';
 import { puffinTableWriteLimits } from '../../puffin/index.js';
 import type { TransformResolver } from '../../partition/runtime-transform.js';
@@ -25,7 +29,7 @@ import { readVector } from '../../scan/deletes.js';
 import { readPositionDeleteEntries }
   from '../../scan/delete-files/positions.js';
 import { planFiles } from '../../scan/planning/file-plans.js';
-import type { FileScanTask, PlannedFile } from '../../scan/planning.js';
+import type { FileScanTask, PlannedFile } from '../../scan/planning/index.js';
 import { isKnownTransform } from '../../values/index.js';
 import {
   maxPendingLocalWriteBytes,
@@ -93,13 +97,10 @@ export async function prepareDeletionVectors(
   const specs = partitionSpecsById(table);
   const groups = new Map<string, ContentGroup>();
   for (const [index, blob] of blobs.entries()) {
-    const vector = vectors[index];
-    if (!vector) {
-      throw new IcebergError(
-        'INTERNAL_ERROR',
-        'Unexpected deletion vector blob',
-      );
-    }
+    const vector = requiredValue(
+      vectors[index],
+      "prepareDeletionVectors vectors element",
+    );
     const { path, task, dataSequenceNumber } = vector;
     const spec = positionDeleteSpec(
       specs,

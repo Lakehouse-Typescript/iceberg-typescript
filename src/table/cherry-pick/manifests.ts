@@ -1,5 +1,5 @@
 import { IcebergError } from '../../errors.js';
-import type { FileIO } from '../../io/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import { loadManifest, manifestKey } from '../../manifests/index.js';
 import type {
   ContentFileDescriptor,

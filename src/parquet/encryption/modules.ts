@@ -6,7 +6,7 @@ import {
 import { createDecipheriv } from 'node:crypto';
 import { openBlock, sealBlock } from '../../encryption/keys.js';
 import { IcebergError } from '../../errors.js';
-import { checkReadLimit } from '../../io/read-limits.js';
+import { checkReadLimit } from '../../io/read/limits.js';
 import { wireStruct, type WireStruct } from '../thrift.js';
 
 export const enum Module {

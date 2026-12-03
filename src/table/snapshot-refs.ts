@@ -1,8 +1,8 @@
-import { mainBranch } from '../metadata/values.js';
+import { mainBranch } from '../metadata/schema/values.js';
 import { IcebergError } from '../errors.js';
-import { assertSnapshotRefsWritable } from '../metadata/snapshots.js';
+import { assertSnapshotRefsWritable } from '../metadata/snapshot/index.js';
 import { validateRetention, type RefRetentionOptions }
-  from '../metadata/ref-retention.js';
+  from '../metadata/snapshot/ref-retention.js';
 import {
   snapshotsById,
   asLong,
@@ -85,12 +85,6 @@ export function planSetRef(
 ): SnapshotRefChanges | undefined {
   namedRef(name, true);
   assertSnapshotRefsWritable(table);
-  if (type !== 'branch' && type !== 'tag') {
-    throw new IcebergError(
-      'INVALID_ARGUMENT',
-      `Unknown reference type ${type}`,
-    );
-  }
   const old = snapshotRef(table, name);
   if (create && old) {
     if (create.ifNotExists && old.type === type) {

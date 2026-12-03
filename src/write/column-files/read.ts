@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { IcebergError } from '../../errors.js';
-import type { WritableFileIO } from '../../io/file-io.js';
+import type { WritableFileIO } from '../../io/files/file-io.js';
 import type { Field, TableMetadata } from '../../metadata/index.js';
 import type { BoundPredicate } from '../../predicate/index.js';
-import type { ScanOptions } from '../../scan/options.js';
+import type { ScanOptions } from '../../scan/planning/options.js';
 import type { FileScanTask } from '../../scan/planning/plan-types.js';
 import { scanRowsWithPosition } from '../../scan/index.js';
 import { primitiveValue } from '../../values/index.js';

@@ -8,14 +8,28 @@ export {
   parseMetadata,
   stringifyIcebergJson,
 } from './metadata/index.js';
-export { defineSchema, optional, required } from './metadata/define-schema.js';
+export {
+  defineSchema,
+  optional,
+  required,
+} from './metadata/schema/define-schema.js';
 export type {
   FieldDefinition, FieldOptions, SchemaOptions, TypeDefinition,
-} from './metadata/define-schema.js';
-export type { SchemaRow, SchemaWithRow } from './metadata/define-schema.js';
-export { bucket, day, partitionBy, truncate } from './metadata/partition-by.js';
-export type { PartitionDefinition } from './metadata/partition-by.js';
-export { createMetadata } from './metadata/schema-json.js';
+} from './metadata/schema/define-schema.js';
+export type {
+  SchemaRow,
+  SchemaWithRow,
+} from './metadata/schema/define-schema.js';
+export {
+  bucket,
+  day,
+  partitionBy,
+  truncate,
+} from './metadata/partitioning/partition-by.js';
+export type {
+  PartitionDefinition,
+} from './metadata/partitioning/partition-by.js';
+export { createMetadata } from './metadata/schema/schema-json.js';
 export type {
   DeepReadonly,
   Field,
@@ -34,7 +48,7 @@ export type {
 export type { FileIO, ScanOptions, WritableFileIO } from './scan/index.js';
 export { IcebergTable } from './table/iceberg-table.js';
 export { IcebergTableScan, TableScan } from './scan/builder.js';
-export type { ReadLimits } from './io/read-limits.js';
+export type { ReadLimits } from './io/read/limits.js';
 export {
   RestCatalog,
   RestCatalogError,

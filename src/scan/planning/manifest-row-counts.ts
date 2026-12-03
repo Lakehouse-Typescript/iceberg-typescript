@@ -2,9 +2,9 @@ import { ManifestContent } from '../../manifests/wire.js';
 import type { ManifestFile } from '../../manifests/index.js';
 import type { PartitionSpec, TableMetadata, Snapshot }
   from '../../metadata/index.js';
-import type { ScanManifestCache } from '../manifest-cache.js';
-import type { FileIO } from '../../io/file-io.js';
-import { readSharedManifestList } from '../manifest-cache.js';
+import type { ScanManifestCache } from '../metadata/manifest-cache.js';
+import type { FileIO } from '../../io/files/file-io.js';
+import { readSharedManifestList } from '../metadata/manifest-cache.js';
 import { readManifestList, validateSnapshotManifestList }
   from '../../manifests/avro/manifest-list.js';
 

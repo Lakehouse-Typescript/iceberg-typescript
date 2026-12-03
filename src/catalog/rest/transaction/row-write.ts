@@ -1,7 +1,7 @@
-import type { WritableFileIO } from '../../../io/file-io.js';
+import type { WritableFileIO } from '../../../io/files/file-io.js';
 import type { Snapshot, TableMetadata } from '../../../metadata/index.js';
 import { RowWritePlan, type RowWriteOperation }
-  from '../../../write/row-write-plan.js';
+  from '../../../write/rows/plan.js';
 import {
   loadSnapshotManifests,
 } from '../../../manifests/snapshot-manifests.js';
@@ -35,10 +35,14 @@ export function prepareRowWrite(
         prepared,
         operation,
         staging,
-        options.conflict,
-        options.transformResolver,
+        options,
       );
       const content = await plan.prepareContent(io, base, prior);
+      if (!content) {
+        options.signal?.throwIfAborted();
+        await cleanupFiles(io, created);
+        return;
+      }
       return { ...content, stageOnly: options.stageOnly === true, created };
     } catch (error) {
       await cleanupFiles(io, created);

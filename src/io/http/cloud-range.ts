@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import { buffer } from 'node:stream/consumers';
 import { IcebergError } from '../../errors.js';
-import { contentRangeSize } from '../file-io.js';
+import { contentRangeSize } from '../files/file-io.js';
 
 export async function readCloudRange(
   response: IncomingMessage,

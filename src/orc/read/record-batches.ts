@@ -1,3 +1,4 @@
+import { requiredValue } from '../../required-value.js';
 import type { Row } from '../../rows/index.js';
 import type {
   RowBatch,
@@ -7,8 +8,8 @@ import type {
 import { IcebergError } from '../../errors.js';
 import { Stream, streamKey } from '../schema.js';
 import type { Field } from '../../metadata/index.js';
-import type { OrcReadProjection } from '../../io/read-projection.js';
-import { missingValue } from '../../metadata/field-values.js';
+import type { OrcReadProjection } from '../../io/read/projection.js';
+import { missingValue } from '../../metadata/schema/field-values.js';
 import { rowTemplate, wideRowFactory } from '../../rows/wide-row-factory.js';
 import { packOrcDictionary, orcTextSlice } from './column-cache.js';
 import type { OrcColumnStreams } from './column-streams.js';
@@ -118,13 +119,10 @@ function appendOrcColumns(
   excluded: Uint8Array | undefined,
 ): void {
   for (const [column, values] of columns.entries()) {
-    const target = targets[column];
-    if (!target) {
-      throw new IcebergError(
-        'INTERNAL_ERROR',
-        `Missing ORC output column ${column}`,
-      );
-    }
+    const target = requiredValue(
+      targets[column],
+      "appendOrcColumns targets element",
+    );
     if (!excluded) {
       for (let index = offset; index < limit; index++) {
         target.push(values[index]);
@@ -189,20 +187,19 @@ function readRecordColumns(
       ) {
         return;
       }
-      const source = bindings[selection.index]?.values;
-      if (!source) {
-        return;
-      }
+      const source = requiredValue(
+        bindings[selection.index],
+        "selectIntegers bindings element",
+      ).values;
       const outputs = targets.map((target, slot) => {
-        const index = selection.outputs[slot];
-        const values =
-          index === undefined ? undefined : bindings[index]?.values;
-        if (!values) {
-          throw new IcebergError(
-            'INTERNAL_ERROR',
-            `Missing ORC output column ${slot}`,
-          );
-        }
+        const index = requiredValue(
+          selection.outputs[slot],
+          "selectIntegers outputs field",
+        );
+        const values = requiredValue(
+          bindings[index],
+          "selectIntegers bindings element",
+        ).values;
         return { target, values };
       });
       const { lower, upper } = selection;
@@ -273,11 +270,16 @@ export function recordBatches(
     if (make) {
       return (index) => make(columns, index);
     }
-    const [left, right] = bindings;
-    if (left && bindings.length === 1) {
-      return (index) => ({ [left.name]: left.values[index] });
+    if (bindings.length === 1) {
+      const { name, values } = requiredValue(
+        bindings[0],
+        "materializer bindings element",
+      );
+      return (index) => ({ [name]: values[index] });
     }
-    if (left && right && bindings.length === 2) {
+    if (bindings.length === 2) {
+      const left = requiredValue(bindings[0], "materializer bindings element");
+      const right = requiredValue(bindings[1], "materializer bindings element");
       return (index) => ({
         [left.name]: left.values[index],
         [right.name]: right.values[index],

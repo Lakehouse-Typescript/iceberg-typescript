@@ -1,9 +1,9 @@
-import { INT_MAX } from '../../metadata/values.js';
+import { INT_MAX } from '../../metadata/schema/values.js';
 import { decodeMumblingBitmap } from '../../deletes/mumbling-bitmap.js';
 import { nonnegative } from '../field-validation.js';
 import { isTrackingStatus, TrackedContent, trackingStatus } from '../wire.js';
-import { isDataFormat } from '../../io/formats.js';
-import { rowIdField } from '../../metadata/columns.js';
+import { isDataFormat } from '../../io/files/formats.js';
+import { rowIdField } from '../../metadata/schema/columns.js';
 import { IcebergError } from '../../errors.js';
 import { array, asLong, integer, object, string }
   from '../../metadata/index.js';

@@ -21,7 +21,7 @@ import type { RestCatalogOptions, RestSignerOptions } from '../types.js';
 import { awaitWithSignal } from '../../../runtime/abort.js';
 
 export { idempotencyLifetimeMs } from './idempotency.js';
-export { encodeComponent } from '../../../io/uri-component.js';
+export { encodeComponent } from '../../../io/locations/uri-component.js';
 export {
   advertisesTableEndpoint, restEndpoint, restPathSegment,
   restPrefixSegment, restStringMap,

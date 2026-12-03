@@ -9,8 +9,8 @@ import {
 } from './stripe-read.js';
 import type { OrcStripeRead, StripeStatisticsInput } from './stripe-read.js';
 import type { Schema } from '../../metadata/index.js';
-import type { OrcReadProjection } from '../../io/read-projection.js';
-import type { OrcReadLimitOptions } from '../../io/read-limits.js';
+import type { OrcReadProjection } from '../../io/read/projection.js';
+import type { OrcReadLimitOptions } from '../../io/read/limits.js';
 import type { RowBatch } from '../../rows/batches.js';
 import type { Row } from '../../rows/index.js';
 import {

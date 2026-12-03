@@ -1,6 +1,6 @@
 import type { S3Client } from '@aws-sdk/client-s3';
 import { IcebergError } from '../../errors.js';
-import type { ListedFile } from '../file-io.js';
+import type { ListedFile } from '../files/file-io.js';
 import type { S3FileIO } from './types.js';
 import type { loadS3Sdk } from './sdk.js';
 import { s3Directory, type S3Location } from './location.js';

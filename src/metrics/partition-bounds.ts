@@ -1,4 +1,4 @@
-import { decimalParts } from '../metadata/schema.js';
+import { decimalParts } from '../metadata/schema/schema.js';
 import type { Primitive } from '../metadata/index.js';
 import {
   decimalValue,

@@ -2,7 +2,7 @@ import { mayHaveAddedOrExistingFiles } from '../manifests/model.js';
 import { ManifestContent } from '../manifests/wire.js';
 import { IcebergError } from '../errors.js';
 import type { EncryptionOptions } from '../encryption/index.js';
-import type { FileIO } from '../io/file-io.js';
+import type { FileIO } from '../io/files/file-io.js';
 import {
   colocatedDeletionFile,
   EntryStatus,
@@ -16,7 +16,7 @@ import {
   loadSnapshotManifests,
 } from '../manifests/snapshot-manifests.js';
 import { toPlannedFile } from '../scan/planning/planned-file.js';
-import type { FileScanTask, PlannedFile } from '../scan/planning.js';
+import type { FileScanTask, PlannedFile } from '../scan/planning/index.js';
 import { partitionKey } from '../values/index.js';
 
 export function partition({ specId, file }: PlannedFile): string {

@@ -14,9 +14,9 @@ import { overflowedJavaIntTruncate } from '../values/partition.js';
 import {
   bindIn, boundsMightMatch, complement, sortBoundValues,
   sortedValueInRange, testComparison, testSpecial,
-} from './comparison.js';
+} from './expression/comparison.js';
 import type { BoundPredicate, PartitionFilter, PartitionTest, Special }
-  from './types.js';
+  from './expression/types.js';
 import { prefixBoundsMightMatch } from './statistics.js';
 
 const opposite: Record<Special, Special> = {
@@ -53,8 +53,9 @@ export function projectPrefix(
       if (!positive && tooLong) {
         continue;
       }
-      const projected = tooLong && parameter.kind === 'truncate'
-        ? characters.slice(0, parameter.width).join('') : prefix;
+      const projected = parameter.kind === 'truncate'
+        ? characters.slice(0, parameter.width).join('')
+        : prefix;
       filters.push((values) => {
         if (!Array.isArray(values)) {
           const value = values[name];
@@ -108,7 +109,7 @@ function projectTest(
     return test;
   }
   if (!('literals' in test)) {
-    return test.op === 'is-null' || test.op === 'not-null' ? test : undefined;
+    return test;
   }
   const { op, literals } = test;
   const temporal = ['year', 'month', 'day', 'hour'].includes(transform);

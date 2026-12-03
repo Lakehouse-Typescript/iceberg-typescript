@@ -1,7 +1,7 @@
 import { packUtf8, retainedUtf8Bytes } from '../../rows/packed-utf8.js';
 import type { PackedUtf8 } from '../../rows/packed-utf8.js';
-import { packBinaryValues } from '../../io/binary-read-cache.js';
-import type { PackedBinaryValues } from '../../io/binary-read-cache.js';
+import { packBinaryValues } from '../../io/read/binary-cache.js';
+import type { PackedBinaryValues } from '../../io/read/binary-cache.js';
 import { isArray } from '../../metadata/index.js';
 import type { ColumnData } from '../types.js';
 import { bytesPerMebibyte } from '../../units/bytes.js';

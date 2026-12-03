@@ -1,4 +1,4 @@
-import { versionAtOrBefore } from '../catalog/sql/definition.js';
+import { versionAtOrBefore } from '../catalog/sql/catalog/definition.js';
 import { randomUUID } from 'node:crypto';
 import { IcebergError } from '../errors.js';
 import { asLong, type LongLike } from '../metadata/index.js';

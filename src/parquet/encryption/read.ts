@@ -1,14 +1,14 @@
 import { nullPrototypeRecord } from '../../metadata/index.js';
 import { lowerBound } from '../../values/binary-search.js';
-import type { ReadAheadBufferBudget } from '../../io/read-ahead-budget.js';
+import type { ReadAheadBufferBudget } from '../../io/read/ahead-budget.js';
 import type { ParquetDictionaryReader } from '../dictionary.js';
 import type { ParquetPruningStatistics } from '../layout.js';
 import { parquetPageWindows } from '../page-index.js';
 import type {
   PageLocation, PageRanges, ParquetIndexSource, ParquetPageSelection,
 } from '../page-index.js';
-import type { ParquetBloomReader } from '../read/bloom.js';
-import { openPrefetchedParquetPages } from '../read/ranges.js';
+import type { ParquetBloomReader } from '../read/encoding/bloom.js';
+import { openPrefetchedParquetPages } from '../read/file/ranges.js';
 import type { AsyncBuffer, FileMetaData, RowGroup } from '../types.js';
 import type { ParquetGroupRetention } from '../read/scan/group-retention.js';
 import { plainMagic } from './modules.js';

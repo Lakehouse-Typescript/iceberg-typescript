@@ -2,10 +2,10 @@ import { ManifestContent, TrackedContent } from '../wire.js';
 import { IcebergError } from '../../errors.js';
 import { readEncrypted, unwrapSnapshotKey } from '../../encryption/index.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
-import type { FileIO } from '../../io/file-io.js';
-import type { ReadLimits } from '../../io/read-limits.js';
-import { fieldPath } from '../../metadata/fields.js';
-import { readWholeFile } from '../../io/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
+import type { ReadLimits } from '../../io/read/limits.js';
+import { fieldPath } from '../../metadata/schema/fields.js';
+import { readWholeFile } from '../../io/files/file-io.js';
 import { decodeAvroManifest, manifestPartitionSpecId }
   from '../avro/read-entries.js';
 import { EntryStatus } from '../model.js';
@@ -31,9 +31,9 @@ import { legacyPathPrefix, resolveMetadataPath }
   from '../../metadata/location.js';
 import type { PredicateMetrics } from '../../predicate/index.js';
 import { isKnownTransform, transformType } from '../../values/index.js';
-import { readRows } from '../../io/read-data-file.js';
+import { readRows } from '../../io/read/data-file.js';
 import { columnFileDescriptor, columnFileProjection }
-  from '../../io/column-file.js';
+  from '../../io/files/column-file.js';
 import { V4FileStatistics } from './file-statistics.js';
 import { v4Field } from './stats-schema.js';
 import { dataManifests, entryCounts } from './groups.js';

@@ -172,14 +172,11 @@ function statusFor(error: unknown, action: string): HttpFailure {
   };
 }
 
-function errorMessage(error: unknown, status: number): string {
+function errorMessage(error: unknown): string {
   if (getIcebergErrorCode(error) !== undefined && error instanceof Error) {
     return error.message;
   }
-  if (status === 500) {
-    return 'Catalog request failed';
-  }
-  return error instanceof Error ? error.message : 'Catalog request failed';
+  return 'Catalog request failed';
 }
 
 function jsonErrorResponse(
@@ -201,7 +198,7 @@ function jsonErrorResponse(
 export function errorResponse(error: unknown, action: string): Response {
   const failure = statusFor(error, action);
   return jsonErrorResponse(
-    errorMessage(error, failure.status),
+    errorMessage(error),
     failure.type,
     failure.status,
   );

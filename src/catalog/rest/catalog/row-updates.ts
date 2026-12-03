@@ -7,9 +7,10 @@ import type {
   PredicateDeleteOptions,
 } from '../../../write/delete/index.js';
 import type { EqualityDeleteOptions } from '../../../write/delete/equality.js';
-import type { ColumnReference } from '../../../metadata/fields.js';
+import type { ColumnReference } from '../../../metadata/schema/fields.js';
 import type { MergeOptions } from '../../../write/merge/index.js';
 import type { Predicate } from '../../../predicate/index.js';
+import { clonePredicate } from '../../../predicate/clone.js';
 import type { RestTableResponse } from '../types.js';
 import type { RowUpdate, UpdateOptions } from '../../../write/update.js';
 import type { Rows } from '../../../write/index.js';
@@ -29,7 +30,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     options: OverwriteFilesOptions = {},
   ): Promise<RestTableResponse> {
     const settings = { ...options };
-    const filter = structuredClone(where);
+    const filter = clonePredicate(where);
     const { prepareFileOverwrite } =
       await import('../../../write/overwrite-files.js');
     return this.applyRowChange(
@@ -46,7 +47,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     options: PredicateDeleteOptions = {},
   ): Promise<RestTableResponse> {
     const settings = { ...options };
-    const filter = structuredClone(where);
+    const filter = clonePredicate(where);
     const { preparePredicateDelete } =
       await import('../../../write/delete/index.js');
     return this.applyRowChange(
@@ -84,7 +85,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
   ): Promise<RestTableResponse> {
     const settings = { ...options };
     const { prepareRemoveDanglingDeletes } =
-      await import('../../../maintenance/dangling-deletes.js');
+      await import('../../../maintenance/deletes/dangling.js');
     return this.applyRowChange(
       id, settings,
       (io, table) => prepareRemoveDanglingDeletes(io, table, settings),

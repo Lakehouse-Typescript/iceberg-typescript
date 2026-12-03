@@ -1,9 +1,9 @@
 import type { Row } from '../rows/index.js';
 import { IcebergError } from '../errors.js';
-import { projectionPath } from '../metadata/fields.js';
-import type { ColumnReference } from '../metadata/fields.js';
+import { projectionPath } from '../metadata/schema/fields.js';
+import type { ColumnReference } from '../metadata/schema/fields.js';
 import type { Field, IcebergType, Schema } from '../metadata/index.js';
-import { isArray, isRecord } from '../metadata/values.js';
+import { isArray, isRecord } from '../metadata/schema/values.js';
 import { mapEntries, mapValue } from '../values/map.js';
 
 export function publicValue(type: IcebergType, value: unknown): unknown {

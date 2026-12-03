@@ -1,10 +1,11 @@
+import { requiredValue } from '../../required-value.js';
 import type { ParquetPageLimits } from './limits.js';
 import { parentPort } from 'node:worker_threads';
 import { getIcebergErrorCode, IcebergError } from '../../errors.js';
 import type { IcebergErrorCode } from '../../errors.js';
-import { decodeFlatParquetRun } from './pages.js';
-import type { FlatParquetRange } from './pages.js';
-import { parquetCompressors } from './values.js';
+import { decodeFlatParquetRun } from './pages/index.js';
+import type { FlatParquetRange } from './pages/index.js';
+import { parquetCompressors } from './values/index.js';
 import type { ColumnData } from '../types.js';
 
 export type WorkerPage = Omit<ColumnData, 'columnData'> &
@@ -22,13 +23,7 @@ export type FlatParquetReply =
   | { pages: WorkerPage[] }
   | { error: Error; icebergCode?: IcebergErrorCode };
 
-const port = parentPort;
-if (!port) {
-  throw new IcebergError(
-    'INTERNAL_ERROR',
-    'Parquet decoder requires a worker port',
-  );
-}
+const port = requiredValue(parentPort, "reader parentPort value");
 port.postMessage({ ready: true } satisfies FlatParquetReply);
 port.on('message', (job: FlatParquetJob) => {
   const { bytes, start, ranges, packStrings, pageLimits } = job;

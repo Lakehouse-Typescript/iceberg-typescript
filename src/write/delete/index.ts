@@ -1,4 +1,4 @@
-import { mainBranch, asLong } from '../../metadata/values.js';
+import { mainBranch, asLong } from '../../metadata/schema/values.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import { IcebergError } from '../../errors.js';
 import {
@@ -18,25 +18,25 @@ import type {
 import {
   migratePositionDeletes, prepareDeletionVectors,
 } from './vectors.js';
-import type { FileIO, WritableFileIO } from '../../io/file-io.js';
+import type { FileIO, WritableFileIO } from '../../io/files/file-io.js';
 import {
   EntryStatus, FileContent, type ContentFileDescriptor,
   type HistoricalPartitionLayout,
 } from '../../manifests/index.js';
-import { partitionSpecsById } from '../../metadata/layout.js';
-import { schemaFor } from '../../metadata/schema.js';
+import { partitionSpecsById } from '../../metadata/partitioning/layout.js';
+import { schemaFor } from '../../metadata/schema/schema.js';
 import type { TableMetadata } from '../../metadata/index.js';
 import { bindPredicate, type Predicate } from '../../predicate/index.js';
 import { writeRowsFromScan } from '../../rows/batches.js';
-import { copyOnWrite, planRowRewrite } from '../row-rewrite.js';
+import { copyOnWrite, planRowRewrite } from '../rows/rewrite.js';
 import { scanRowsForWrite, scanRowsWithPosition } from '../../scan/index.js';
-import type { ScanOptions } from '../../scan/options.js';
+import type { ScanOptions } from '../../scan/planning/options.js';
 import {
   planFiles,
   planFilesWithManifests,
 } from '../../scan/planning/file-plans.js';
 import { snapshotRef } from '../../table/snapshot-refs.js';
-import { copyWriteRow } from '../copy-row.js';
+import { copyWriteRow } from '../rows/copy.js';
 import {
   assertWritableMetadata,
   fileChangeSummary,

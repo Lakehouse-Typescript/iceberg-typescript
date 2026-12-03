@@ -1,4 +1,4 @@
-import { mainBranch } from '../../../metadata/values.js';
+import { mainBranch } from '../../../metadata/schema/values.js';
 import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
 import type {
@@ -13,12 +13,13 @@ import type { SnapshotChanges } from '../transaction/stage-snapshot.js';
 import { RestCommitUnknownError } from '../errors.js';
 import { assertClientPlanning } from '../scan/planning-mode.js';
 import type { RestTableResponse } from '../types.js';
-import type { RowWriteOperation } from '../../../write/row-write-plan.js';
-import type { WritableFileIO } from '../../../io/file-io.js';
-import { cleanupFiles } from '../../../io/file-io.js';
+import type { RowWriteOperation } from '../../../write/rows/plan.js';
+import type { WritableFileIO } from '../../../io/files/file-io.js';
+import { cleanupFiles } from '../../../io/files/file-io.js';
 import { WriteControl } from '../../../write/control.js';
 import type {
   AppendOptions,
+  PreparedAppend,
   PreparedChange,
   ReplacePartitionsOptions,
   Rows,
@@ -174,7 +175,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
           });
     const path = this.table(id);
     const { validateRowChangeRetry } =
-      await import('../../../write/row-write-plan.js');
+      await import('../../../write/rows/plan.js');
     let retained: { io: WritableFileIO; plan: PreparedChange } | undefined;
     try {
       return await this.retrySnapshotPublication(
@@ -202,7 +203,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
           let planned: PreparedChange | undefined;
           if (retained) {
             const { rebaseRowChange } =
-              await import('../../../write/row-change-rebase.js');
+              await import('../../../write/rows/change-rebase.js');
             planned = await rebaseRowChange(
               io, initial, base, retained.plan, options,
             );
@@ -286,35 +287,21 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
     }
     const waitForRetry = commitRetryPolicy(initial, options);
     const stageOnly = options.stageOnly === true;
-    const { stagedWriteSummary, writeDataFiles } =
-      await import('../../../write/index.js');
-    const staging = stagedWriteSummary(options);
-    const tablePath = this.table(id);
-    const storageError = `REST ${operation} requires writable file I/O`;
-    const initialIO = writableRestStorage(
-      await this.tables.fileIO(tablePath, table), storageError,
-    );
-    const prepared = await writeDataFiles(
-      control.fileIO(initialIO),
-      initial,
-      initial.location,
-      rows,
-      options,
-    );
+    const { staging, tablePath, storageError, initialIO, prepared } =
+      await this.prepareRows(id, table, rows, options, control, operation);
     if (!prepared.files.length) {
       return table;
     }
 
     try {
-      const { RowWritePlan } = await import('../../../write/row-write-plan.js');
+      const { RowWritePlan } = await import('../../../write/rows/plan.js');
       const { loadSnapshotManifests } =
         await import('../../../manifests/snapshot-manifests.js');
       const plan = new RowWritePlan(
         prepared,
         operation,
         staging,
-        options.conflict,
-        options.transformResolver,
+        options,
       );
       return await this.retrySnapshotPublication(
         id,
@@ -348,26 +335,35 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
           const prior = parent
             ? await loadSnapshotManifests(io, parent, base, kms)
             : [];
+          const content = await plan.prepareContent(io, base, prior);
+          if (!content) {
+            control.signal?.throwIfAborted();
+            await cleanupFiles(
+              initialIO, prepared.files.map((file) => file.path),
+            );
+            return;
+          }
           return {
             io,
             parent,
             write,
-            content: await plan.prepareContent(io, base, prior),
+            content,
           };
         },
-        (current, { io, parent, content, write }) =>
-          this.publishSnapshot(
-            id,
-            current,
-            parent,
-            branch,
-            io,
-            { ...content, stageOnly },
-            write,
-            control,
-          ),
+        (current, prepared) => prepared
+          ? this.publishSnapshot(
+              id,
+              current,
+              prepared.parent,
+              branch,
+              prepared.io,
+              { ...prepared.content, stageOnly },
+              prepared.write,
+              control,
+            )
+          : Promise.resolve(current),
         control,
-        (prepared) => stageOnly && !prepared.parent,
+        (prepared) => stageOnly && !!prepared && !prepared.parent,
         { resolveSpecs: true },
       );
     } catch (error) {
@@ -381,5 +377,39 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
       }
       throw error;
     }
+  }
+
+  private async prepareRows(
+    id: TableIdentifier,
+    table: RestTableResponse,
+    rows: Rows,
+    options: ReplacePartitionsOptions,
+    control: WriteControl,
+    operation: RowWriteOperation,
+  ): Promise<{
+    staging: ReturnType<
+      typeof import('../../../write/index.js').stagedWriteSummary
+    >;
+    tablePath: string;
+    storageError: string;
+    initialIO: WritableFileIO;
+    prepared: PreparedAppend;
+  }> {
+    const { stagedWriteSummary, writeDataFiles } =
+      await import('../../../write/index.js');
+    const staging = stagedWriteSummary(options);
+    const tablePath = this.table(id);
+    const storageError = `REST ${operation} requires writable file I/O`;
+    const initialIO = writableRestStorage(
+      await this.tables.fileIO(tablePath, table), storageError,
+    );
+    const prepared = await writeDataFiles(
+      control.fileIO(initialIO),
+      table.metadata,
+      table.metadata.location,
+      rows,
+      options,
+    );
+    return { staging, tablePath, storageError, initialIO, prepared };
   }
 }

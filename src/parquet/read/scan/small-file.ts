@@ -7,10 +7,10 @@ import type {
   ColumnData, FileMetaData, SchemaTree,
 } from '../../types.js';
 import { smallFlatRanges } from './flat-ranges.js';
-import { parquetBinaryPagesAppender } from '../binary-page.js';
-import { decodeFlatParquetRun } from '../pages.js';
-import { parquetRecordReader } from '../row-projection.js';
-import { parquetCompressors } from '../values.js';
+import { parquetBinaryPagesAppender } from '../pages/binary.js';
+import { decodeFlatParquetRun } from '../pages/index.js';
+import { parquetRecordReader } from '../projection/rows.js';
+import { parquetCompressors } from '../values/index.js';
 import { bytesPerKibibyte, bytesPerMebibyte } from '../../../units/bytes.js';
 
 function isFlatMemoryCandidate(

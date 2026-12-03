@@ -1,5 +1,8 @@
 import { catalogError } from '../errors.js';
-import { catalogPage, decodeCatalogPageToken } from '../sql/page-token.js';
+import {
+  catalogPage,
+  decodeCatalogPageToken,
+} from '../sql/pagination/page-token.js';
 import {
   normalizeAuthorizationResource,
   authorizationResourceKey,
@@ -19,9 +22,6 @@ const maxGrantPageSize = 1000;
 export function normalizeGrantChanges(
   changes: IcebergRestAuthorizationGrantChanges,
 ): IcebergRestAuthorizationGrantChanges {
-  if (!changes || typeof changes !== 'object') {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid grant changes');
-  }
   if (typeof changes.catalogId !== 'string' || !changes.catalogId.trim()) {
     throw catalogError('INVALID_ARGUMENT', 'Invalid grant catalog ID');
   }
@@ -57,9 +57,6 @@ export function normalizeGrantChanges(
 export function normalizeGrantPageQuery(
   query: IcebergRestAuthorizationGrantPageQuery,
 ): IcebergRestAuthorizationGrantPageQuery {
-  if (!query || typeof query !== 'object') {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid grant page query');
-  }
   if (typeof query.catalogId !== 'string' || !query.catalogId.trim()) {
     throw catalogError('INVALID_ARGUMENT', 'Invalid grant catalog ID');
   }

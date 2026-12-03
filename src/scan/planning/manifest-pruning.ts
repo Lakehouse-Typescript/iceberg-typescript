@@ -8,7 +8,7 @@ import type {
   Predicate,
 } from '../../predicate/index.js';
 import { types } from 'node:util';
-import type { FileIO } from '../../io/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import { isBuiltInLocalRead } from '../../io/local/file-io.js';
 import { bindScanPredicate } from '../../predicate/index.js';
 import { statsFieldsForPruning } from '../../derived-file-metrics/pruning.js';

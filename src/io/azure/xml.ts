@@ -176,7 +176,7 @@ class AzureXmlReader {
 
   private attributes(): ReadonlyMap<string, string> {
     let attributes: Map<string, string> | undefined;
-    while (true) {
+    for (;;) {
       const start = this.offset;
       this.skipSpace();
       if (

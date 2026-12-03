@@ -1,3 +1,4 @@
+import { requiredValue } from '../../required-value.js';
 import type { Row } from '../../rows/index.js';
 import type { StripeKeys } from './encryption.js';
 import type { OrcTail } from './file-tail.js';
@@ -6,18 +7,18 @@ import {
   stripePruning, stripeRecordReader, stripeWindowBatch,
 } from './stripe-read.js';
 import type { OrcStripeRead, StripeStatisticsInput } from './stripe-read.js';
-import { bufferRangeFile } from '../../io/file-io.js';
+import { bufferRangeFile } from '../../io/files/file-io.js';
 import type { LocalReadIdentity } from '../../io/types.js';
-import type { BufferRangeFile, RangeFile } from '../../io/file-io.js';
-import { withRangeReadBudget } from '../../io/read-budget.js';
+import type { BufferRangeFile, RangeFile } from '../../io/files/file-io.js';
+import { withRangeReadBudget } from '../../io/read/budget.js';
 import type { OrcRowWindow, OrcStream } from './row-groups.js';
 import { getIcebergErrorCode, IcebergError } from '../../errors.js';
 import { checkOrcStreamLength, orcReadLimits } from '../read-limits.js';
 import type { OrcStreamFormat } from '../read-limits.js';
 import type { Schema } from '../../metadata/index.js';
-import type { OrcReadProjection } from '../../io/read-projection.js';
+import type { OrcReadProjection } from '../../io/read/projection.js';
 import type { OrcReadLimitOptions, RangeReadLimitOptions }
-  from '../../io/read-limits.js';
+  from '../../io/read/limits.js';
 import type { RowBatch } from '../../rows/batches.js';
 import {
   orcKeyCache,
@@ -49,10 +50,7 @@ async function readStreams(
 ): Promise<Map<number, Buffer>> {
   const result = new Map<number, Buffer>();
   for (let i = 0; i < selected.length;) {
-    const first = selected[i];
-    if (!first) {
-      throw new IcebergError('CORRUPT_DATA', 'Missing ORC stream');
-    }
+    const first = requiredValue(selected[i], "readStreams selected element");
     checkOrcStreamLength(first.length, codec, readLimits);
     const start = first.offset;
     let end = start + first.length;
@@ -65,10 +63,7 @@ async function readStreams(
     }
     const bytes = await file.read(start, end - start);
     for (; i < j; i++) {
-      const stream = selected[i];
-      if (!stream) {
-        throw new IcebergError('CORRUPT_DATA', 'Missing ORC stream');
-      }
+      const stream = requiredValue(selected[i], "readStreams selected element");
       result.set(
         stream.key,
         bytes.subarray(

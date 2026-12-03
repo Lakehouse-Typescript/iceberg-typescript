@@ -1,3 +1,4 @@
+import { requiredValue } from '../required-value.js';
 import { IcebergError } from '../errors.js';
 
 const initialLzmaProbability = 1_024;
@@ -32,10 +33,7 @@ class RangeDecoder {
 
   bit(probs: Uint16Array, index: number): number {
     this.normalize();
-    const prob = probs[index];
-    if (prob === undefined) {
-      invalidLzma2('invalid probability index');
-    }
+    const prob = requiredValue(probs[index], "bit probs element");
     const bound = (this.range >>> 11) * prob;
     if (this.code < bound) {
       this.range = bound;
@@ -320,10 +318,7 @@ export function decodeLzma2(
       if (control >= 0xa0) {
         model = new LzmaState(properties);
       }
-      if (!model) {
-        invalidLzma2('missing model reset');
-      }
-      model.decode(
+      requiredValue(model, "decodeLzma2 model value").decode(
         bytes.subarray(offset, offset + inputSize),
         output, position, position + outputSize, dictionaryStart, dictionary,
       );

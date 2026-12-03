@@ -1,5 +1,5 @@
 import { ManifestContent } from '../manifests/wire.js';
-import type { FileIO } from '../io/file-io.js';
+import type { FileIO } from '../io/files/file-io.js';
 import type {
   ContentFileDescriptor, ManifestEntry, ManifestReadDescriptor,
 } from '../manifests/index.js';

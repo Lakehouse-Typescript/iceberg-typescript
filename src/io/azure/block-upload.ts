@@ -2,12 +2,12 @@ import { withIcebergErrorCode, IcebergError } from '../../errors.js';
 import { randomUUID } from 'node:crypto';
 import { readAzureXml } from './xml.js';
 import { AzureFileIOError } from './request-error.js';
-import type { StagedFileWriter } from '../file-io.js';
+import type { StagedFileWriter } from '../files/file-io.js';
 import {
   isRetryableUploadError,
   waitForUploadRetry,
-} from '../upload-retry.js';
-import { UploadBuffer } from '../upload-buffer.js';
+} from '../uploads/retry.js';
+import { UploadBuffer } from '../uploads/buffer.js';
 import { bytesPerMebibyte } from '../../units/bytes.js';
 
 const maxBlocks = 50_000;

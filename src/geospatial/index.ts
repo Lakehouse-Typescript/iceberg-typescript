@@ -1,6 +1,6 @@
 import type { BoundingBox } from '../parquet/types.js';
 import { IcebergError } from '../errors.js';
-import { stringValues } from '../metadata/values.js';
+import { stringValues } from '../metadata/schema/values.js';
 
 export const geographyAlgorithms = stringValues(
   'SPHERICAL', 'VINCENTY', 'THOMAS', 'ANDOYER', 'KARNEY',

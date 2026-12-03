@@ -1,4 +1,4 @@
-import { IcebergError } from '../../errors.js';
+import { requiredValue } from '../../required-value.js';
 import { Encoding, Stream } from '../schema.js';
 import { encryptOrcStream, orcWriteStream } from './encryption.js';
 import type { OrcWriteEncryption } from './encryption.js';
@@ -74,10 +74,10 @@ export class OrcStripeOutput {
 
   writeStream(column: number, kind: Stream, raw: Buffer): void {
     const { stats, encryption, variants, footer, data, compress } = this;
-    const statistics = stats[column];
-    if (!statistics) {
-      throw new IcebergError('INTERNAL_ERROR', 'Missing ORC column statistics');
-    }
+    const statistics = requiredValue(
+      stats[column],
+      "writeStream stats element",
+    );
     const bytes = compress(raw);
     const variantId = encryption?.configuration.columnVariants.get(column);
     const encrypted =

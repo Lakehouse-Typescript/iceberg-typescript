@@ -1,6 +1,6 @@
 import type { AvroSchema, AvroNode } from '../../avro/index.js';
-import type { AvroNonUnionSchema } from '../../avro/schema.js';
-import { record, avroField } from '../../avro/record-schema.js';
+import type { AvroNonUnionSchema } from '../../avro/schema/index.js';
+import { record, avroField } from '../../avro/records/schema.js';
 
 export const list = (items: AvroSchema, id: number): AvroNode => ({
   type: 'array',

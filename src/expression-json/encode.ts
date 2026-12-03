@@ -1,15 +1,22 @@
+import { requiredValue } from '../required-value.js';
 import { IcebergError } from '../errors.js';
-import { jsonDefault } from '../metadata/field-values.js';
+import { jsonDefault } from '../metadata/schema/field-values.js';
 import {
   builtInFunctionName, parseFunctionReference,
 } from '../expressions/function.js';
-import { columnPath, fieldPath, projectionPath } from '../metadata/fields.js';
-import { validateIcebergType } from '../metadata/schema.js';
+import {
+  columnPath,
+  fieldPath,
+  projectionPath,
+} from '../metadata/schema/fields.js';
+import { validateIcebergType } from '../metadata/schema/schema.js';
 import type { Field, IcebergType, Schema } from '../metadata/index.js';
-import { wireDefault, wireType } from '../metadata/wire-schema.js';
+import { wireDefault, wireType } from '../metadata/schema/wire-schema.js';
 import type { Predicate, ValueExpression } from '../predicate/index.js';
 import { partitionParameter, transformType } from '../values/index.js';
-import type { ColumnPredicate, LiteralExpression } from '../predicate/types.js';
+import type {
+  ColumnPredicate, LiteralExpression,
+} from '../predicate/expression/types.js';
 import { comparisons, isComparison } from './operators.js';
 
 export type WirePredicate = boolean | Record<string, unknown>;
@@ -246,8 +253,11 @@ function currentColumnPredicate(
   };
   let child = currentValue(schema, reference, options);
   if (predicate.transform !== undefined) {
-    const parameter = partitionParameter(predicate.transform);
-    const name = parameter?.kind ?? predicate.transform;
+    const parameter = requiredValue(
+      partitionParameter(predicate.transform),
+      "currentColumnPredicate lookup result",
+    );
+    const name = parameter.kind;
     if (name === 'void') {
       throw new UnsupportedIcebergWireExpression(
         'The void transform has no Iceberg expression function',

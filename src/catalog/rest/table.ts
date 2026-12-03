@@ -1,17 +1,17 @@
 import type { RestBatchScanOptions, RestCountRowsOptions }
   from './scan/types.js';
-import { tableScanOutput } from '../../scan/table-output.js';
+import { tableScanOutput } from '../../scan/output/table.js';
 import type { ColumnOutput, LazyColumnOutput }
-  from '../../scan/table-output.js';
-import { deferredRead } from '../../io/file-io.js';
+  from '../../scan/output/table.js';
+import { deferredRead } from '../../io/files/file-io.js';
 import { schemaFor } from '../../metadata/index.js';
-import { frozenSnapshot } from '../../metadata/frozen-snapshot.js';
+import { frozenSnapshot } from '../../metadata/snapshot/frozen.js';
 import type { DeepReadonly, Schema, TableMetadata }
   from '../../metadata/index.js';
 import type { RestScanOptions } from './scan/index.js';
-import { scanNeedsCancellation } from '../../scan/options.js';
+import { scanNeedsCancellation } from '../../scan/planning/options.js';
 import { TableScan } from '../../scan/builder.js';
-import type { ColumnBatch, ScanOutput } from '../../scan/output.js';
+import type { ColumnBatch, ScanOutput } from '../../scan/output/index.js';
 import type { Row, RowBatchStream, RowStream } from '../../rows/index.js';
 
 type SnapshotReader = <T>(
@@ -90,7 +90,7 @@ export class RestTableReader {
     return deferredRead(
       options,
       async ({ batchSize, ...settings }) => {
-        const { columnScanOutput } = await import('../../scan/output.js');
+        const { columnScanOutput } = await import('../../scan/output/index.js');
         const output = columnScanOutput(
           batchSize,
           settings.signal,

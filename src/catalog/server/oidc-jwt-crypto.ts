@@ -4,7 +4,7 @@ import {
   verify as verifySignature,
   type JsonWebKey,
 } from 'node:crypto';
-import { isArray, isRecord } from '../../metadata/values.js';
+import { isArray, isRecord } from '../../metadata/schema/values.js';
 
 const supportedAlgorithms = new Set([
   'RS256',
@@ -31,6 +31,7 @@ const ecSignatureLengths: Readonly<Record<string, number>> = {
   ES512: 132,
 };
 const jwksRefreshCooldownMs = 30_000;
+const jwksStaleGraceMs = 5 * 60_000;
 
 interface OidcJwtVerifierOptions {
   issuer: string;
@@ -44,6 +45,7 @@ interface OidcJwtVerifierOptions {
 interface ParsedJwt {
   protectedHeader: Record<string, unknown>;
   payload: Record<string, unknown>;
+  algorithm: string;
   signingInput: Buffer;
   signature: Buffer;
 }
@@ -126,6 +128,7 @@ function parseJwt(token: string): ParsedJwt | undefined {
   return {
     protectedHeader,
     payload,
+    algorithm: protectedHeader.alg,
     signingInput: Buffer.from(segments[0] + '.' + segments[1]),
     signature,
   };
@@ -257,14 +260,26 @@ function createJwksResolver(
     if (pendingFetch) {
       return pendingFetch;
     }
-    const currentFetch = fetchJwks(uri, timeoutMs);
+    const currentFetch = (async () => {
+      try {
+        const keys = await fetchJwks(uri, timeoutMs);
+        cachedKeys = keys;
+        cachedAt = Date.now();
+        lastSuccessfulFetchAt = cachedAt;
+        return keys;
+      } catch (error) {
+        if (
+          cachedKeys &&
+          Date.now() <= cachedAt + cacheMaxAgeMs + jwksStaleGraceMs
+        ) {
+          return cachedKeys;
+        }
+        throw error;
+      }
+    })();
     pendingFetch = currentFetch;
     try {
-      const keys = await currentFetch;
-      cachedKeys = keys;
-      cachedAt = Date.now();
-      lastSuccessfulFetchAt = cachedAt;
-      return keys;
+      return await currentFetch;
     } finally {
       if (pendingFetch === currentFetch) {
         pendingFetch = undefined;
@@ -328,7 +343,7 @@ function importPublicKey(
   return publicKey;
 }
 
-function hashForAlgorithm(algorithm: string): string | undefined {
+function hashForAlgorithm(algorithm: string): string {
   if (algorithm.endsWith('256')) {
     return 'sha256';
   }
@@ -338,7 +353,7 @@ function hashForAlgorithm(algorithm: string): string | undefined {
   if (algorithm.endsWith('512')) {
     return 'sha512';
   }
-  return;
+  return 'sha512';
 }
 
 function verifySignatureForAlgorithm(
@@ -363,9 +378,6 @@ function verifySignatureForAlgorithm(
       verifySignature(null, signingInput, publicKey, signature);
   }
   const hash = hashForAlgorithm(algorithm);
-  if (!hash) {
-    return false;
-  }
   if (algorithm.startsWith('PS')) {
     return verifySignature(hash, signingInput, {
       key: publicKey,
@@ -440,9 +452,8 @@ export function createOidcJwtVerifier(
     if (!jwt) {
       return;
     }
-    const algorithm = jwt.protectedHeader.alg;
+    const algorithm = jwt.algorithm;
     if (
-      typeof algorithm !== 'string' ||
       !supportedAlgorithms.has(algorithm) ||
       !options.algorithms.includes(algorithm)
     ) {

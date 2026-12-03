@@ -1,3 +1,4 @@
+import { requiredValue } from '../required-value.js';
 import { ManifestContent } from './wire.js';
 import type {
   ManifestFile, ManifestReadDescriptor,
@@ -6,20 +7,50 @@ import {
   legacyAbsoluteMetadataPath, legacyPathPrefix,
 } from '../metadata/location.js';
 import { manifestPartitionSpecId } from './avro/read-entries.js';
+import { cloneManifestList } from './avro/manifest-list-header.js';
 import { avroManifestSpecId, matchManifestPartitionSpec }
   from './avro/partition-layout.js';
-import { readManifestList, validateSnapshotManifestList }
+import {
+  readManifestList,
+  validateSnapshotManifestList,
+}
   from './avro/manifest-list.js';
 import { readManifestBytes } from './read-manifest.js';
 import { readManifestBatches, type ManifestRead } from './read-batches.js';
-import { decodeInternalAvro, readAvroHeader } from '../avro/container.js';
-import { openRangeFile, readWholeFile } from '../io/file-io.js';
-import type { FileIO } from '../io/file-io.js';
+import { decodeInternalAvro, readAvroHeader } from '../avro/container/index.js';
+import {
+  openRangeFile,
+  readWholeFile,
+  type FileIO,
+} from '../io/files/file-io.js';
+import type { FileVersion } from '../io/files/file-version.js';
 import type { Snapshot, TableMetadata } from '../metadata/types.js';
 import type { EncryptionOptions } from '../encryption/index.js';
 import { IcebergError } from '../errors.js';
-import type { ReadLimits } from '../io/read-limits.js';
+import type { ReadLimits } from '../io/read/limits.js';
 import { bytesPerKibibyte } from '../units/bytes.js';
+
+interface ParsedManifestListCacheEntry {
+  readonly manifests: ManifestFile[];
+  readonly weight: number;
+}
+
+interface ParsedManifestListCache {
+  readonly entries: Map<string, ParsedManifestListCacheEntry>;
+  bytes: number;
+}
+
+type VersionedFileIO = FileIO & {
+  getFileVersion(
+    location: string,
+    signal?: AbortSignal,
+  ): Promise<FileVersion | undefined>;
+};
+
+const parsedManifestLists = new WeakMap<FileIO, ParsedManifestListCache>();
+const parsedManifestListCacheEntries = 128;
+const parsedManifestListCacheBytes = 32 * 1024 * 1024;
+const parsedManifestListCacheEntryBytes = 4 * 1024 * 1024;
 
 export async function readRootManifest(
   ...args: Parameters<
@@ -139,6 +170,29 @@ export async function readSnapshotManifestList(
     );
   }
   const legacy = metadata?.['format-version'] === 4;
+  const pathPrefix = legacy && legacyPathPrefix(path);
+  const cache = keyId === undefined && readLimits === undefined
+    ? parsedManifestListCache(io)
+    : undefined;
+  const versionBefore = cache
+    ? await readFileVersion(io, path)
+    : undefined;
+  const cacheKey = versionBefore
+    ? JSON.stringify([
+      path,
+      versionBefore.version,
+      versionBefore.lastModifiedMs,
+      pathPrefix,
+    ])
+    : undefined;
+  const cached = cacheKey
+    ? touchParsedManifestList(cache, cacheKey)
+    : undefined;
+  if (cached) {
+    const manifests = cloneManifestList(cached.manifests);
+    validateSnapshotManifestList(snapshot, manifests);
+    return manifests;
+  }
   let bytes: Uint8Array;
   if (keyId !== undefined) {
     if (!metadata) {
@@ -155,10 +209,101 @@ export async function readSnapshotManifestList(
     bytes = await readWholeFile(io, path);
   }
   const manifests = readManifestList(
-    bytes, legacy && legacyPathPrefix(path), readLimits,
+    bytes, pathPrefix || undefined, readLimits,
   );
   validateSnapshotManifestList(snapshot, manifests);
+  if (cache && cacheKey && versionBefore) {
+    const versionAfter = await readFileVersion(io, path);
+    if (sameFileVersion(versionBefore, versionAfter)) {
+      cacheParsedManifestList(cache, cacheKey, manifests, bytes.byteLength);
+    }
+  }
   return manifests;
+}
+
+function parsedManifestListCache(io: FileIO): ParsedManifestListCache {
+  let cache = parsedManifestLists.get(io);
+  if (!cache) {
+    cache = {
+      entries: new Map<string, ParsedManifestListCacheEntry>(),
+      bytes: 0,
+    };
+    parsedManifestLists.set(io, cache);
+  }
+  return cache;
+}
+
+async function readFileVersion(
+  io: FileIO,
+  path: string,
+): Promise<FileVersion | undefined> {
+  if (!isVersionedFileIO(io)) {
+    return;
+  }
+  try {
+    return await io.getFileVersion(path);
+  } catch {
+    return;
+  }
+}
+
+function isVersionedFileIO(io: FileIO): io is VersionedFileIO {
+  return 'getFileVersion' in io && typeof io.getFileVersion === 'function';
+}
+
+function sameFileVersion(
+  left: FileVersion,
+  right: FileVersion | undefined,
+): boolean {
+  return right !== undefined && left.version === right.version &&
+    left.lastModifiedMs === right.lastModifiedMs;
+}
+
+function touchParsedManifestList(
+  cache: ParsedManifestListCache | undefined,
+  key: string,
+): ParsedManifestListCacheEntry | undefined {
+  const entry = cache?.entries.get(key);
+  if (!cache || !entry) {
+    return;
+  }
+  cache.entries.delete(key);
+  cache.entries.set(key, entry);
+  return entry;
+}
+
+function cacheParsedManifestList(
+  cache: ParsedManifestListCache,
+  key: string,
+  manifests: ManifestFile[],
+  sourceBytes: number,
+): void {
+  const weight = Math.max(128, sourceBytes * 8 + manifests.length * 128);
+  if (weight > parsedManifestListCacheEntryBytes) {
+    return;
+  }
+  const previous = cache.entries.get(key);
+  if (previous) {
+    cache.bytes -= previous.weight;
+    cache.entries.delete(key);
+  }
+  cache.entries.set(key, { manifests: cloneManifestList(manifests), weight });
+  cache.bytes += weight;
+  while (
+    cache.entries.size > parsedManifestListCacheEntries ||
+    cache.bytes > parsedManifestListCacheBytes
+  ) {
+    const key = requiredValue(
+      cache.entries.keys().next().value,
+      "cacheParsedManifestList cache.entries.keys().next().value value",
+    );
+    const removed = requiredValue(
+      cache.entries.get(key),
+      "cacheParsedManifestList lookup result",
+    );
+    cache.entries.delete(key);
+    cache.bytes -= removed.weight;
+  }
 }
 
 export async function loadSnapshotManifests(

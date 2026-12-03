@@ -291,12 +291,12 @@ async function claimMetadata(
   directory: string,
   version: number,
   path: string,
-  temp: string,
+  temporaryPath: string,
   identity: MetadataIdentity,
 ): Promise<void> {
   const claim = claimPath(directory, version);
   try {
-    await fs.link(temp, claim);
+    await fs.link(temporaryPath, claim);
   } catch (error) {
     if (rejectedLinkCodes.some((code) => hasErrorCode(error, code))) {
       throw error;
@@ -453,11 +453,13 @@ export async function commitMetadata(
   const copy = syncFiles
     ? undefined
     : join(directory, `.v${version}.${id}.metadata.publish`);
-  const temp = copy ?? join(directory, `.${id}.metadata.tmp`);
+  const temporaryPath = copy ?? join(directory, `.${id}.metadata.tmp`);
   const bytes = encodeMetadataFile(contents, codec);
-  const staged = writeStaged(temp, bytes, undefined, syncFiles);
+  const staged = writeStaged(temporaryPath, bytes, undefined, syncFiles);
   const observe = () =>
-    Promise.all([latestMetadata(directory), stat(temp, { bigint: true })]);
+    Promise.all([
+      latestMetadata(directory), stat(temporaryPath, { bigint: true }),
+    ]);
   // Once the private metadata file is staged, check the base while sibling
   // files finish writing.
   const observed =
@@ -484,11 +486,11 @@ export async function commitMetadata(
     signal?.throwIfAborted();
     await checkMetadataBase(latest, base);
     signal?.throwIfAborted();
-    await claimMetadata(directory, version, path, temp, expected);
+    await claimMetadata(directory, version, path, temporaryPath, expected);
 
     // Any opener can finish publication after the claim. Preserve it on an
     // uncertain outcome.
-    const removing = copy === undefined ? removeFile(temp) : undefined;
+    const removing = copy === undefined ? removeFile(temporaryPath) : undefined;
     try {
       const identity = await confirmMetadata(
         directory,
@@ -511,7 +513,7 @@ export async function commitMetadata(
     }
   } finally {
     if (removeTemp) {
-      await removeFile(temp);
+      await removeFile(temporaryPath);
     }
   }
 }

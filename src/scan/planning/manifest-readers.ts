@@ -1,6 +1,6 @@
 import { mayHaveAddedOrExistingFiles } from '../../manifests/model.js';
 import { FileContent, ManifestContent } from '../../manifests/wire.js';
-import type { FileIO } from '../../io/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import type { ManifestRead } from '../../manifests/read-batches.js';
 import {
   decodeAvroManifest,
@@ -23,15 +23,15 @@ import type {
   Snapshot,
   TableMetadata,
 } from '../../metadata/index.js';
-import { readSharedManifest } from '../manifest-cache.js';
+import { readSharedManifest } from '../metadata/manifest-cache.js';
 import {
   copyAvroDataFileWithoutMetrics, copyManifestDataFile,
-} from '../manifest-file-copy.js';
-import type { ScanManifestCache } from '../manifest-cache.js';
+} from '../metadata/manifest-file-copy.js';
+import type { ScanManifestCache } from '../metadata/manifest-cache.js';
 import type { dataPruning } from './manifest-pruning.js';
-import { selectedStats } from '../plan-output.js';
+import { selectedStats } from '../output/plan.js';
 import type { PlanOptions } from './plan-types.js';
-import type { ReadLimits } from '../../io/read-limits.js';
+import type { ReadLimits } from '../../io/read/limits.js';
 import { inlineManifestFile } from '../../manifests/snapshot-manifests.js';
 import {
   assignEmptyMetricMaps, compactMetricMask,

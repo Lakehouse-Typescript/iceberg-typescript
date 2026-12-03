@@ -1,4 +1,4 @@
-import type { FileIO } from '../io/file-io.js';
+import type { FileIO } from '../io/files/file-io.js';
 import type {
   Field,
   PartitionSpec,
@@ -7,7 +7,7 @@ import type {
   TableMetadata,
 } from '../metadata/index.js';
 import { selectSnapshot, partitionSpecsById } from '../metadata/index.js';
-import { withReadSignal } from '../io/file-io.js';
+import { withReadSignal } from '../io/files/file-io.js';
 import {
   partitionProjection,
   collectStoredTypes,
@@ -17,7 +17,7 @@ import {
 import type { PartitionProjection } from '../partition/projection.js';
 import { recoverHistoricalTypes } from '../partition/projection-history.js';
 import type {
-  ContentFileDescriptor, ManifestEntry, ManifestReadDescriptor,
+  ManifestEntry, ManifestReadDescriptor,
 } from '../manifests/index.js';
 import { isKnownTransform, primitiveValue } from '../values/index.js';
 import { loadSnapshotManifests } from '../manifests/snapshot-manifests.js';
@@ -31,11 +31,10 @@ import {
   manifestEntries,
   readManifestWithoutMetrics,
   EntryStatus,
-  FileContent,
 } from '../manifests/index.js';
-import { decodeInternalAvro } from '../avro/container.js';
-import { shareDecodedManifest } from '../scan/manifest-cache.js';
-import type { FileScanTask } from '../scan/planning.js';
+import { decodeInternalAvro } from '../avro/container/index.js';
+import { shareDecodedManifest } from '../scan/metadata/manifest-cache.js';
+import type { FileScanTask } from '../scan/planning/index.js';
 import { planFiles } from '../scan/planning/file-plans.js';
 import { scanRowsWithPosition } from '../scan/index.js';
 import type {
@@ -47,6 +46,7 @@ import {
   incrementalPartitionStatistics,
 } from './incremental.js';
 import {
+  applyContentFileStatistics,
   emptyStatistics,
   projectStatisticsPartition,
   updateTime,
@@ -223,7 +223,7 @@ async function collectManifestTotals(
       if (entry.status === EntryStatus.Deleted) {
         continue;
       }
-      if (addFileTotals(stats, file)) {
+      if (applyContentFileStatistics(stats, file)) {
         hasDeletes = true;
       }
     }
@@ -262,35 +262,6 @@ async function readStatisticsManifest(
   return shareLocalManifests && manifest.keyMetadata == null
     ? shareDecodedManifest(manifest, spec, bytes, true, decode)
     : decode();
-}
-
-function addFileTotals(
-  stats: CollectedPartitionStatistics,
-  file: ContentFileDescriptor,
-): boolean {
-  if (file.content === FileContent.Data) {
-    stats.data_record_count += file.recordCount;
-    stats.data_file_count++;
-    stats.total_data_file_size_in_bytes += file.fileSize;
-    if (file.deletionVector) {
-      stats.position_delete_record_count += file.deletionVector.cardinality;
-      stats.dv_count = (stats.dv_count ?? 0) + 1;
-      return true;
-    }
-    return false;
-  }
-  if (file.content === FileContent.PositionDeletes) {
-    stats.position_delete_record_count += file.recordCount;
-    if (file.format === 'PUFFIN') {
-      stats.dv_count = (stats.dv_count ?? 0) + 1;
-    } else {
-      stats.position_delete_file_count++;
-    }
-  } else {
-    stats.equality_delete_record_count += file.recordCount;
-    stats.equality_delete_file_count++;
-  }
-  return true;
 }
 
 async function countVisibleRows(

@@ -1,6 +1,6 @@
 import { indexSchema, schemaFor, transformSourceIds } from
   '../../metadata/index.js';
-import { validateSortOrderWrite } from '../../metadata/layout.js';
+import { validateSortOrderWrite } from '../../metadata/partitioning/layout.js';
 import type { TableMetadata } from '../../metadata/index.js';
 import { validateSpec } from '../../partition/spec.js';
 import type { TableUpdate } from './commit-types.js';

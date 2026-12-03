@@ -1,7 +1,7 @@
 import { IcebergError } from '../errors.js';
 import type { ContentFileDescriptor } from '../manifests/index.js';
 import { FileContent, fileIdentity } from '../manifests/index.js';
-import type { FileScanTask } from '../scan/planning.js';
+import type { FileScanTask } from '../scan/planning/index.js';
 import type { AppendOptions } from './types.js';
 
 export function stagedWriteSummary(

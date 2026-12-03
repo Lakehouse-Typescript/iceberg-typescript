@@ -6,11 +6,19 @@ import {
   record,
   avroRecordFieldIndex,
   avroFieldReader,
-} from '../../avro/record-schema.js';
-import { prepareAvroWriter, decodeInternalAvro } from '../../avro/container.js';
+} from '../../avro/records/schema.js';
+import {
+  prepareAvroWriter,
+  decodeInternalAvro,
+} from '../../avro/container/index.js';
 import { IcebergError } from '../../errors.js';
-import type { ReadLimits } from '../../io/read-limits.js';
-import { isArray, string, integer, asLong } from '../../metadata/values.js';
+import type { ReadLimits } from '../../io/read/limits.js';
+import {
+  isArray,
+  string,
+  integer,
+  asLong,
+} from '../../metadata/schema/values.js';
 import { legacyAbsoluteMetadataPath } from '../../metadata/location.js';
 import { bytesForAvro, list } from './field-encoding.js';
 import {
@@ -21,6 +29,11 @@ import {
 } from '../field-validation.js';
 import type { ManifestWriter } from './write-entries.js';
 import type { ManifestFile, PartitionSummary } from '../model.js';
+import { readPartitionSummary } from './manifest-list-summary.js';
+import {
+  getManifestListHeader,
+  setManifestListHeader,
+} from './manifest-list-header.js';
 import { manifestSchemaResolver } from './partition-layout.js';
 import { listFieldIds, summaryFieldIds } from './field-ids.js';
 
@@ -68,13 +81,6 @@ function manifestListSchema(version: FormatVersion): AvroSchema {
   return record('manifest_file', fields);
 }
 const manifestListWriters = new Map<FormatVersion, ManifestWriter>();
-type ManifestListLayout = 'sequenced' | 'lineage';
-const manifestListHeaders = new WeakMap<ManifestFile[], {
-  layout: ManifestListLayout | undefined;
-  snapshotId: string | undefined;
-  sequenceNumber: string | undefined;
-  firstRowId: string | undefined;
-}>();
 const requiredSequencedFields = new Map([
   [504, 'added_files_count'],
   [505, 'existing_files_count'],
@@ -92,29 +98,6 @@ function missingManifestListField(id: number): IcebergError {
     'CORRUPT_DATA',
     `Missing manifest list field ${requiredSequencedFields.get(id)}`,
   );
-}
-
-function readPartitionSummary(
-  get: ReturnType<typeof avroFieldReader>,
-): PartitionSummary {
-  const containsNull = get(509);
-  const containsNaN = get(518) ?? null;
-  if (
-    typeof containsNull !== 'boolean' ||
-    (containsNaN !== null && typeof containsNaN !== 'boolean')
-  ) {
-    throw new IcebergError('CORRUPT_DATA', 'Invalid partition summary');
-  }
-  const lower = get(510);
-  const upper = get(511);
-  return {
-    containsNull,
-    containsNaN,
-    ...(lower === undefined || upper === undefined
-      ? { boundsOmitted: true } : {}),
-    lowerBound: bytesOrNull(lower),
-    upperBound: bytesOrNull(upper),
-  };
 }
 
 function writePartitionSummaries(partitions: ManifestFile['partitions']) {
@@ -191,7 +174,7 @@ export function validateSnapshotManifestList(
   snapshot: Snapshot, manifests: ManifestFile[],
 ): void {
   const sequence = snapshot['sequence-number'] ?? 0n;
-  const header = manifestListHeaders.get(manifests);
+  const header = getManifestListHeader(manifests);
   const layout = header?.layout;
   const sequenced = layout !== undefined;
   if (sequenced && sequence === 0n) {
@@ -493,7 +476,7 @@ export function readManifestList(
     const lineage = version === '3' || preview || fields.has(520) ||
       firstRowId !== undefined;
     const layout = lineage ? 'lineage' : 'sequenced';
-    manifestListHeaders.set(manifests, {
+    setManifestListHeader(manifests, {
       layout: sequenced ? layout : undefined,
       snapshotId,
       sequenceNumber: sequenced

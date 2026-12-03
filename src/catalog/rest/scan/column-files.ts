@@ -1,6 +1,6 @@
-import { INT_MAX } from '../../../metadata/values.js';
-import { isDataFormat } from '../../../io/formats.js';
-import { rowIdField } from '../../../metadata/columns.js';
+import { INT_MAX } from '../../../metadata/schema/values.js';
+import { isDataFormat } from '../../../io/files/formats.js';
+import { rowIdField } from '../../../metadata/schema/columns.js';
 import { catalogError } from '../../errors.js';
 import { array, integer, object, string } from '../../../metadata/index.js';
 import { resolveMetadataPath } from '../../../metadata/location.js';

@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { IcebergError } from '../errors.js';
-import { isRecord } from '../metadata/values.js';
+import { isRecord } from '../metadata/schema/values.js';
 
 type Bzip2Module = typeof import('./bzip2.js');
 type XzModule = typeof import('./xz.js');

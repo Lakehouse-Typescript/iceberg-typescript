@@ -3,7 +3,7 @@ import { IcebergError } from '../errors.js';
 import type { PackedUtf8, Utf8Span } from './packed-utf8.js';
 import type { IntegerMembership, StringMembership }
   from '../predicate/index.js';
-import type { ScanRowLimit } from '../scan/options.js';
+import type { ScanRowLimit } from '../scan/planning/options.js';
 
 export type IntegerSelection = {
   readonly index: number;
@@ -311,7 +311,7 @@ export function iterateScanRows(
       return { done: true, value: undefined };
     }
     try {
-      while (true) {
+      for (;;) {
         if (aborted) {
           signal?.throwIfAborted();
         }
@@ -447,7 +447,7 @@ export function visibleRows(
       let index = 0;
       return {
         next() {
-          while (true) {
+          for (;;) {
             const result = rows.next();
             if (result.done) {
               return result;

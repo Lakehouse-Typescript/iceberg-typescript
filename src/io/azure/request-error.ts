@@ -1,5 +1,5 @@
 import { IcebergError } from '../../errors.js';
-import { storageHttpErrorCode } from '../file-io.js';
+import { storageHttpErrorCode } from '../files/file-io.js';
 
 export class AzureFileIOError extends IcebergError {
   constructor(

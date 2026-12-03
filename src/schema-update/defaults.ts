@@ -1,7 +1,7 @@
 import { IcebergError } from '../errors.js';
 import type { IcebergType, Schema } from '../metadata/index.js';
-import { indexSchema } from '../metadata/schema.js';
-import { array, object } from '../metadata/values.js';
+import { indexSchema } from '../metadata/schema/schema.js';
+import { array, object } from '../metadata/schema/values.js';
 import { isStoredValueExpression } from '../expressions/stored-expression.js';
 import {
   canonicalTemporalLiteral, dateToTimestamp, parseDate,
@@ -72,10 +72,10 @@ export function rekeyDefault(
   }
   if (before.type === 'struct' && after.type === 'struct') {
     const row = object(value, 'struct default');
-    const fields = before.fields.flatMap((field, i) => {
+    const fields = before.fields.flatMap((field, fieldIndex) => {
       const target = byName
         ? after.fields.find((item) => item.name === field.name)
-        : after.fields[i];
+        : after.fields[fieldIndex];
       return target && Object.hasOwn(row, field.id)
         ? [
             [

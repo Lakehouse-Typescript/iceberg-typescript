@@ -4,20 +4,20 @@ import type {
   CompactOptions,
   CompactionPlan,
   CompactionPlanOptions,
-} from '../maintenance/compact.js';
+} from '../maintenance/compaction/index.js';
 import type { LocalSnapshotExpirationOptions }
-  from '../maintenance/expiration.js';
+  from '../maintenance/expiration/index.js';
 import type { IcebergTable } from '../table/iceberg-table.js';
 import type {
   OrphanFileCleanupOptions,
   OrphanFileCleanupResult,
-} from '../maintenance/orphan-files.js';
+} from '../maintenance/files/orphans.js';
 import type { LocalTable } from '../table/local-table.js';
 
 export {
   runCatalogTaskWorker,
   runDeletedTabularPurgeWorker,
-} from '../maintenance/task-worker.js';
+} from '../maintenance/tasks/worker.js';
 export {
   catalogMaintenanceReconcileTaskType,
   catalogMaintenanceTaskType,
@@ -25,48 +25,48 @@ export {
   defaultMaintenanceScheduleCheckIntervalMs,
   reconcileCatalogMaintenance,
   runCatalogMaintenanceWorker,
-} from '../maintenance/catalog-maintenance-worker.js';
+} from '../maintenance/catalog/worker.js';
 export type {
   CatalogTaskProcessor,
   CatalogTaskWorkerOptions,
   DeletedTabularPurgeWorkerCatalog,
-} from '../maintenance/task-worker.js';
+} from '../maintenance/tasks/worker.js';
 export type {
   CatalogMaintenanceWorkerCatalog,
   CatalogMaintenanceWorkerOptions,
   MaintenancePage,
   MaintenancePageRequest,
-} from '../maintenance/catalog-maintenance-worker.js';
+} from '../maintenance/catalog/worker.js';
 export type {
   CatalogMaintenanceChange,
   CatalogMaintenanceChangePage,
   CatalogMaintenanceChangePageOptions,
   CatalogMaintenanceChangeStore,
-} from '../catalog/sql/maintenance-changes.js';
+} from '../catalog/sql/maintenance/changes.js';
 
 export type { LocalTable as LocalTableInstance }
   from '../table/local-table.js';
 
-export { planSnapshotExpiration } from '../maintenance/expiration-plan.js';
-export { retainedSnapshotFiles } from '../maintenance/expiration-files.js';
+export { planSnapshotExpiration } from '../maintenance/expiration/plan.js';
+export { retainedSnapshotFiles } from '../maintenance/expiration/files.js';
 export type {
   RefRetentionOptions,
   SnapshotExpirationOptions,
   SnapshotExpirationPlan,
-} from '../maintenance/expiration-plan.js';
+} from '../maintenance/expiration/plan.js';
 export type {
   CompactOptions,
   CompactionBatch,
   CompactionPlan,
   CompactionPlanOptions,
-} from '../maintenance/compact.js';
+} from '../maintenance/compaction/index.js';
 export type { LocalSnapshotExpirationOptions }
-  from '../maintenance/expiration.js';
-export type { SnapshotCleanupLevel } from '../maintenance/expiration-files.js';
+  from '../maintenance/expiration/index.js';
+export type { SnapshotCleanupLevel } from '../maintenance/expiration/files.js';
 export type {
   OrphanFileCleanupOptions,
   OrphanFileCleanupResult,
-} from '../maintenance/orphan-files.js';
+} from '../maintenance/files/orphans.js';
 
 export function planCompaction(
   table: Pick<IcebergTable, 'planCompaction'>,
@@ -105,25 +105,25 @@ export type {
   CompactionClustering,
   CompactionSelection,
   PartialCompactionOptions,
-} from '../maintenance/compact.js';
+} from '../maintenance/compaction/index.js';
 export type {
   FileRewriteSelection,
   RewriteJobOrder,
-} from '../maintenance/rewrite-file-groups.js';
+} from '../maintenance/files/rewrite-groups.js';
 export type {
   RewritePositionDeleteFilesOptions,
-} from '../maintenance/rewrite-position-deletes.js';
+} from '../maintenance/deletes/position-rewrite.js';
 export type { ConvertEqualityDeletesOptions }
-  from '../maintenance/convert-equality-deletes.js';
+  from '../maintenance/deletes/equality-conversion.js';
 export type {
   FileMetricsRepair,
   FileMetricsRepairReport,
   FileMetricsRepairResult,
   RepairFileMetricsOptions,
-} from '../maintenance/repair-file-metrics.js';
+} from '../maintenance/files/repair-metrics.js';
 export type { RewriteManifestsOptions }
-  from '../maintenance/rewrite-manifests.js';
+  from '../maintenance/manifests/rewrite.js';
 export type {
   MetadataCleanupOptions,
   MetadataCleanupResult,
-} from '../catalog/sql/retention.js';
+} from '../catalog/sql/maintenance/retention.js';

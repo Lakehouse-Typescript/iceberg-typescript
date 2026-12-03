@@ -1,6 +1,6 @@
+import { requiredValue } from '../required-value.js';
 import { encodeDeletionVector } from './deletion-vector.js';
-import { IcebergError } from '../errors.js';
-import { rowPositionField } from '../metadata/columns.js';
+import { rowPositionField } from '../metadata/schema/columns.js';
 import type { LongLike } from '../metadata/index.js';
 import { encodePuffin, type PuffinWriteOptions } from '../puffin/index.js';
 
@@ -30,13 +30,10 @@ export function writeDeletionVectorPuffin(
     options,
   );
   const blobs = puffin.blobs.map(({ offset, length }, index) => {
-    const vector = encoded[index];
-    if (!vector) {
-      throw new IcebergError(
-        'INTERNAL_ERROR',
-        'Unexpected Puffin deletion vector entry',
-      );
-    }
+    const vector = requiredValue(
+      encoded[index],
+      "writeDeletionVectorPuffin encoded element",
+    );
     return { offset, length, cardinality: vector.cardinality };
   });
   return { bytes: puffin.bytes, blobs };

@@ -1,12 +1,15 @@
 import type { Row } from '../../rows/index.js';
-import { mainBranch } from '../../metadata/values.js';
+import { mainBranch } from '../../metadata/schema/values.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import { WRITE_FORMAT } from '../../table/properties.js';
 import { preparePositionDeletes } from '../delete/index.js';
 import { equalKey, scalarReader } from '../../deletes/equality-key-index.js';
 import { IcebergError } from '../../errors.js';
-import { nestedValue, type ColumnReference } from '../../metadata/fields.js';
-import type { WritableFileIO } from '../../io/file-io.js';
+import {
+  nestedValue,
+  type ColumnReference,
+} from '../../metadata/schema/fields.js';
+import type { WritableFileIO } from '../../io/files/file-io.js';
 import type { ContentFileDescriptor } from '../../manifests/index.js';
 import { lineageFields, schemaFor, type TableMetadata }
   from '../../metadata/index.js';
@@ -15,8 +18,8 @@ import { planMergeRows, type MergePositions } from './stream.js';
 import type { OrcKeyOptions } from '../../orc/read/encryption.js';
 import { orcTablePolicy } from '../../orc/table-encryption.js';
 import type { Predicate } from '../../predicate/index.js';
-import { copyOnWrite } from '../row-rewrite.js';
-import type { ScanOptions } from '../../scan/options.js';
+import { copyOnWrite } from '../rows/rewrite.js';
+import type { ScanOptions } from '../../scan/planning/options.js';
 import { snapshotRef } from '../../table/snapshot-refs.js';
 import {
   appendSummary,
@@ -41,7 +44,11 @@ export interface MergeOptions extends Omit<
   /** Defaults to the table's identifier fields or v4 primary key. */
   keys?: readonly ColumnReference[];
   /** Whether null keys compare equal. Defaults to true. */
-  nullKeysMatch?: boolean;
+  nullKeysMatch?: boolean | readonly boolean[];
+  /** Returns false when a source row's key cannot match any target key. */
+  sourceMatchable?: (source: Readonly<Row>) => boolean;
+  /** Set when the only matched action is an unconditional delete. */
+  whenMatchedIsUnconditionalDelete?: boolean;
   whenMatched?:
     | ((
         target: Readonly<Row>,
@@ -74,6 +81,16 @@ export async function prepareMerge(
   const rewrite = copyOnWrite(table, 'merge');
   const schema = schemaFor(table);
   const keys = mergeKeys(table, schema, options.keys);
+  const nullKeysMatch = typeof options.nullKeysMatch === 'boolean' ||
+      options.nullKeysMatch === undefined
+    ? options.nullKeysMatch ?? true
+    : options.nullKeysMatch;
+  if (Array.isArray(nullKeysMatch) && nullKeysMatch.length !== keys.length) {
+    throw new IcebergError(
+      'INVALID_ARGUMENT',
+      'nullKeysMatch must have one entry for each merge key',
+    );
+  }
   const single = keys.length === 1 ? keys[0] : undefined;
   const keyForSource = single
     ? scalarReader(single.type, (values: unknown[]) => values[0])
@@ -82,7 +99,8 @@ export async function prepareMerge(
     ? scalarReader(single.type, (row: Row) => nestedValue(row, single.path))
     : (row: Row) => equalKey(keys.map((key) => nestedValue(row, key.path)));
   const source = await mergeSource(
-    rows, keys, keyForSource, options.nullKeysMatch ?? true, options.signal,
+    rows, keys, keyForSource, nullKeysMatch, options.signal,
+    options.sourceMatchable,
   );
   if (!source.size && !options.whenNotMatchedBySource) {
     return;

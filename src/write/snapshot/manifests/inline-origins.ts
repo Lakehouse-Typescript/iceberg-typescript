@@ -1,9 +1,9 @@
-import { decodeInternalAvro } from '../../../avro/container.js';
+import { decodeInternalAvro } from '../../../avro/container/index.js';
 import {
   avroFieldReader, avroRecordFieldIndex,
-} from '../../../avro/record-schema.js';
+} from '../../../avro/records/schema.js';
 import type { EncryptionOptions } from '../../../encryption/index.js';
-import type { FileIO } from '../../../io/file-io.js';
+import type { FileIO } from '../../../io/files/file-io.js';
 import type { ManifestFile } from '../../../manifests/index.js';
 import {
   loadSnapshotManifests,
@@ -12,9 +12,9 @@ import { readManifestBytes } from '../../../manifests/read-manifest.js';
 import { EntryStatus, manifestField } from '../../../manifests/wire.js';
 import { legacyAbsoluteMetadataPath, legacyPathPrefix }
   from '../../../metadata/location.js';
-import { snapshotsById } from '../../../metadata/snapshots.js';
+import { snapshotsById } from '../../../metadata/snapshot/index.js';
 import type { Snapshot, TableMetadata } from '../../../metadata/types.js';
-import { asLong } from '../../../metadata/values.js';
+import { asLong } from '../../../metadata/schema/values.js';
 
 function inlinePaths(snapshot: Snapshot): readonly string[] | undefined {
   if (

@@ -9,7 +9,7 @@ import {
 } from './location.js';
 import { AzureFileIOError } from './request-error.js';
 import { IcebergError } from '../../errors.js';
-import { combineReadSignals } from '../file-io.js';
+import { combineReadSignals } from '../files/file-io.js';
 import { setDownloadTimeout } from '../http/download-timeout.js';
 
 const sasParameters = new Set([

@@ -6,11 +6,13 @@ import {
   isRecord,
   object,
   string,
-} from '../metadata/values.js';
+} from '../metadata/schema/values.js';
 import { IcebergError } from '../errors.js';
-import type { Comparison, Prefix, Special } from '../predicate/types.js';
+import type {
+  Comparison, Prefix, Special,
+} from '../predicate/expression/types.js';
 import { parseFunctionReference } from './function.js';
-import { validateIcebergType } from '../metadata/schema.js';
+import { validateIcebergType } from '../metadata/schema/schema.js';
 
 export const comparisons = {
   eq: 'eq',
@@ -69,7 +71,7 @@ function properties(
   }
 }
 
-export { isStoredValueExpression } from '../metadata/values.js';
+export { isStoredValueExpression } from '../metadata/schema/values.js';
 
 export function isStoredPredicate(value: unknown): boolean {
   const kind =

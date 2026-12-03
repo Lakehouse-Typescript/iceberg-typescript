@@ -1,7 +1,7 @@
 import {
   versionAtOrBefore, type SqlRepresentation, type VersionSelection,
-} from './sql/definition.js';
-import { INT_MAX, stringMap } from '../metadata/values.js';
+} from './sql/catalog/definition.js';
+import { INT_MAX, stringMap } from '../metadata/schema/values.js';
 import { catalogError } from './errors.js';
 import {
   array,
@@ -12,7 +12,7 @@ import {
   parseMetadataJson,
   withMetadataErrors,
   string,
-  validateSchema,
+  validateViewSchema,
 } from '../metadata/index.js';
 import type { Schema } from '../metadata/index.js';
 
@@ -186,7 +186,7 @@ function readViewMetadata(value: unknown): ViewMetadata {
         `Invalid or duplicate view schema ID ${id}`,
       );
     }
-    validateSchema(schema);
+    validateViewSchema(schema);
     schemaIds.add(id);
     return schema;
   });

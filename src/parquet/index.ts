@@ -2,13 +2,13 @@ export {
   decodeParquet,
   decodeParquetFile,
   decodeParquetFileRows,
-} from './read/decode.js';
+} from './read/values/decode.js';
 export type { ParquetFileReader } from './read/scan/batches.js';
 export {
   decodeModularParquetBatches,
   decodeModularParquetFile,
   openModularParquetFileReader,
-} from './read/modular.js';
+} from './read/encoding/modular.js';
 export {
   decodeParquetBatches,
   decodeParquetFileBatches,

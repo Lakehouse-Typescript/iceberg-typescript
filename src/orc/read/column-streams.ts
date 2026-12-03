@@ -244,12 +244,7 @@ export class OrcColumnStreams {
     const { bytes, values } = dictionary;
     return this.integer(id, Stream.Data, count, false, true).map((index) => {
       const item = bytes[index];
-      if (
-        item === undefined ||
-        !Number.isSafeInteger(index) ||
-        index < 0 ||
-        index >= bytes.length
-      ) {
+      if (item === undefined) {
         throw new IcebergError('CORRUPT_DATA', 'Invalid ORC dictionary index');
       }
       return (values[index] ??= decodeUtf8(item));

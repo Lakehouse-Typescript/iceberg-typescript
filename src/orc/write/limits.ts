@@ -1,5 +1,5 @@
 import { IcebergError } from '../../errors.js';
-import { positiveLongProperty } from '../../metadata/values.js';
+import { positiveLongProperty } from '../../metadata/schema/values.js';
 import {
   defaultOrcDecodedStreamBytes, defaultOrcValueLimit,
 } from '../read-limits.js';

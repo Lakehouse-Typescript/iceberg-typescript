@@ -1,5 +1,5 @@
 import { isLiveTrackingStatus } from '../wire.js';
-import { rowIdField, sequenceField } from '../../metadata/columns.js';
+import { rowIdField, sequenceField } from '../../metadata/schema/columns.js';
 import { geospatialType } from '../../geospatial/index.js';
 import { encodeGeospatialBound } from '../../geospatial/metrics.js';
 import type { ContentFileDescriptor } from '../index.js';
@@ -20,7 +20,7 @@ import {
 } from './stats-schema.js';
 import type { V4FieldStats, V4TrackedFile } from './types.js';
 import { unpackVariant, variantBytes } from '../../variant/index.js';
-import { statsOnlyFieldType } from '../../metadata/stats-fields.js';
+import { statsOnlyFieldType } from '../../metadata/metrics/fields.js';
 import { allowsPrimitivePromotion } from '../../values/index.js';
 import type { TransformResolver } from '../../partition/runtime-transform.js';
 

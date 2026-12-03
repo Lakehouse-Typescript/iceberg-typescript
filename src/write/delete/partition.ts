@@ -1,16 +1,16 @@
 import { mayHaveAddedOrExistingFiles } from '../../manifests/model.js';
-import { mainBranch } from '../../metadata/values.js';
+import { mainBranch } from '../../metadata/schema/values.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import { IcebergError } from '../../errors.js';
-import { withReadSignal, type FileIO } from '../../io/file-io.js';
+import { withReadSignal, type FileIO } from '../../io/files/file-io.js';
 import {
   EntryStatus,
   hasPartitionSources,
   loadManifest,
   type HistoricalPartitionLayout,
 } from '../../manifests/index.js';
-import { schemaFor } from '../../metadata/schema.js';
-import { selectSnapshot } from '../../metadata/snapshots.js';
+import { schemaFor } from '../../metadata/schema/schema.js';
+import { selectSnapshot } from '../../metadata/snapshot/index.js';
 import type { PartitionSpec, TableMetadata } from '../../metadata/index.js';
 import type { TransformResolver } from '../../partition/runtime-transform.js';
 import { loadSnapshotManifests } from '../../manifests/snapshot-manifests.js';

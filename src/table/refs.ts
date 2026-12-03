@@ -1,7 +1,7 @@
-import { mainBranch } from '../metadata/values.js';
+import { mainBranch } from '../metadata/schema/values.js';
 import type { CherryPickOptions } from './cherry-pick/index.js';
 import { commitRetryPolicy } from '../commit/retry.js';
-import type { RefRetentionOptions } from '../maintenance/expiration.js';
+import type { RefRetentionOptions } from '../maintenance/expiration/index.js';
 import { metadataState } from './iceberg-table.js';
 import { asLong } from '../metadata/index.js';
 import type { LongLike, SnapshotReference, TableMetadata }
@@ -13,9 +13,10 @@ import type {
 import { WriteControl } from '../write/control.js';
 import type { WriteOptions } from '../write/control.js';
 import type { LocalTable } from './local-table.js';
-import { LocalTableEvolution } from './evolution.js';
+import type { LocalTableInternal } from './local-table-internal.js';
+import { LocalTableStorage } from './storage.js';
 
-export abstract class LocalTableRefs extends LocalTableEvolution {
+export abstract class LocalTableRefs extends LocalTableStorage {
   async setRef(
     name: string,
     snapshotId: LongLike,
@@ -103,11 +104,11 @@ export abstract class LocalTableRefs extends LocalTableEvolution {
     return self.updateRefs((base) => planRenameBranch(base, name, newName));
   }
 
-  protected updateRefs(
-    this: LocalTable,
+  updateRefs(
+    this: LocalTableInternal,
     plan: (base: TableMetadata) => SnapshotRefChanges | undefined,
     options: Pick<WriteOptions, 'signal'> = {},
-  ): Promise<LocalTable> {
+  ): Promise<LocalTableInternal> {
     const control = options.signal && new WriteControl(options);
     return this.retryMetadataCommit(
       (table) => plan(table[metadataState]),
@@ -117,12 +118,12 @@ export abstract class LocalTableRefs extends LocalTableEvolution {
     );
   }
 
-  protected async commitRefs(
-    this: LocalTable,
+  async commitRefs(
+    this: LocalTableInternal,
     base: TableMetadata,
     plan: SnapshotRefChanges | undefined,
     control?: WriteControl,
-  ): Promise<LocalTable> {
+  ): Promise<LocalTableInternal> {
     if (!plan) {
       return this;
     }

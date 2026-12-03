@@ -1,14 +1,14 @@
 import type { Row } from '../rows/index.js';
 import { integer, asLong, object } from '../metadata/index.js';
-import { nullableInt, nullableLong } from '../metadata/values.js';
-import type { FileIO } from '../io/file-io.js';
+import { nullableInt, nullableLong } from '../metadata/schema/values.js';
+import type { FileIO } from '../io/files/file-io.js';
 import type { PartitionStatisticsFile, Schema } from '../metadata/index.js';
-import type { ReadProjection } from '../io/read-projection.js';
+import type { ReadProjection } from '../io/read/projection.js';
 import { orcKeyLocation } from '../orc/read/encryption.js';
 import { IcebergError } from '../errors.js';
-import { decodeRows } from '../avro/projection.js';
-import { decodeAvro } from '../avro/container.js';
-import { openRangeFile } from '../io/file-io.js';
+import { decodeRows } from '../avro/projection/index.js';
+import { decodeAvro } from '../avro/container/index.js';
+import { openRangeFile } from '../io/files/file-io.js';
 import type { PartitionStatistics } from './model.js';
 
 export function readStatisticsRow(

@@ -1,13 +1,16 @@
 import type { Row } from '../rows/index.js';
 import { IcebergError } from '../errors.js';
-import { defaultPromotion, jsonDefault } from '../metadata/field-values.js';
+import {
+  defaultPromotion,
+  jsonDefault,
+} from '../metadata/schema/field-values.js';
 import { isArray, isRecord } from '../metadata/index.js';
 import type { IcebergType, Schema, StructType } from '../metadata/index.js';
 import { bindConstantValue } from '../predicate/index.js';
 import type { WriteDefaultFunctionResolver } from '../predicate/index.js';
 import { parseStoredValueExpression } from '../expression-json/decode.js';
 import { isStoredValueExpression } from './stored-expression.js';
-import { copyWriteRow } from '../write/copy-row.js';
+import { copyWriteRow } from '../write/rows/copy.js';
 import { mapEntries, mapValue, type MapEntry } from '../values/map.js';
 import { checkMapKeys } from '../values/map-write.js';
 import { microsecondsPerMillisecond } from '../units/time.js';

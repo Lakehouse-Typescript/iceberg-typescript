@@ -1,8 +1,6 @@
 import { catalogError } from '../errors.js';
 import {
-  asLong,
   indexSchema,
-  mainBranch,
   parseMetadata,
   schemaFor,
   specsFor,
@@ -10,7 +8,6 @@ import {
 } from '../../metadata/index.js';
 import type {
   DeepReadonly,
-  Snapshot,
   TableMetadata,
 } from '../../metadata/index.js';
 import {
@@ -18,14 +15,18 @@ import {
   isRecord,
   isUpgradeFormatVersion,
   nextMetadataTimestamp,
-} from '../../metadata/values.js';
+} from '../../metadata/schema/values.js';
 import { initialLastAssignedPartitionFieldId }
   from '../../partition/field-ids.js';
-import { upgradeTableMetadata } from '../../table-evolution/index.js';
+import {
+  upgradeTableMetadata,
+  validateSchemaChange,
+} from '../../table-evolution/index.js';
 import type { CommitRequirement, TableUpdate } from './commit-types.js';
 import { conflict, sameLong, validateTableCommitRequirements }
   from './commit-validation.js';
 import { validateCommitLayoutUpdate } from './commit-layout-validation.js';
+import { applySnapshotRefs, applySnapshots } from './apply-commit-snapshots.js';
 
 export { validateTableCommitRequirements } from './commit-validation.js';
 
@@ -33,7 +34,6 @@ interface CommitUpdateContext {
   lastAddedSchema?: number;
   lastAddedSpec?: number;
   lastAddedSortOrder?: number;
-  addedSnapshots: Set<string>;
   snapshotLogTimestamp: TableMetadata['last-updated-ms'];
 }
 
@@ -91,7 +91,10 @@ function applySchemas(
       const schemaId = update['schema-id'] === -1
         ? context.lastAddedSchema : update['schema-id'];
       if (schemaId === undefined) {
-        conflict('Cannot set the last added schema: no schema was added');
+        throw catalogError(
+          'INVALID_ARGUMENT',
+          'Cannot set the last added schema: no schema was added',
+        );
       }
       const schema = (metadata.schemas ?? [schemaFor(metadata)]).find(
         (candidate) => candidate['schema-id'] === schemaId,
@@ -140,7 +143,10 @@ function applyPartitioningAndSort(
       const specId = update['spec-id'] === -1
         ? context.lastAddedSpec : update['spec-id'];
       if (specId === undefined) {
-        conflict('Cannot set the last added spec: no spec was added');
+        throw catalogError(
+          'INVALID_ARGUMENT',
+          'Cannot set the last added spec: no spec was added',
+        );
       }
       const spec = specsFor(metadata).find(
         (candidate) => candidate['spec-id'] === specId,
@@ -184,7 +190,8 @@ function applyPartitioningAndSort(
       const sortOrderId = update['sort-order-id'] === -1
         ? context.lastAddedSortOrder : update['sort-order-id'];
       if (sortOrderId === undefined) {
-        conflict(
+        throw catalogError(
+          'INVALID_ARGUMENT',
           'Cannot set the last added sort order: no sort order was added',
         );
       }
@@ -214,187 +221,6 @@ function applyProperties(
         delete properties[property];
       }
       metadata.properties = properties;
-      return metadata;
-    }
-  }
-}
-
-function applySnapshotRefs(
-  metadata: TableMetadata,
-  update: TableUpdate,
-  context: CommitUpdateContext,
-): TableMetadata | undefined {
-  switch (update.action) {
-    case 'set-snapshot-ref': {
-      const snapshotId = asLong(update['snapshot-id'], 'snapshot ID');
-      if (metadata['format-version'] > 1) {
-        metadata.refs = {
-          ...metadata.refs,
-          [update['ref-name']]: {
-            type: update.type,
-            'snapshot-id': snapshotId,
-            ...(update['min-snapshots-to-keep'] !== undefined && {
-              'min-snapshots-to-keep': update['min-snapshots-to-keep'],
-            }),
-            ...(update['max-snapshot-age-ms'] !== undefined && {
-              'max-snapshot-age-ms': update['max-snapshot-age-ms'],
-            }),
-            ...(update['max-ref-age-ms'] !== undefined && {
-              'max-ref-age-ms': update['max-ref-age-ms'],
-            }),
-          },
-        };
-      }
-      if (update['ref-name'] === mainBranch) {
-        const previousSnapshotId = metadata['current-snapshot-id'];
-        metadata['current-snapshot-id'] = snapshotId;
-        const snapshot = metadata.snapshots?.find(
-          (entry) => entry['snapshot-id'] === snapshotId,
-        );
-        if (snapshot && previousSnapshotId !== snapshotId) {
-          metadata['snapshot-log'] = [
-            ...(metadata['snapshot-log'] ?? []),
-            {
-              'snapshot-id': snapshotId,
-              'timestamp-ms': context.addedSnapshots.has(String(snapshotId))
-                ? snapshot['timestamp-ms']
-                : context.snapshotLogTimestamp,
-            },
-          ];
-        }
-      }
-      return metadata;
-    }
-    case 'remove-snapshot-ref': {
-      if (metadata.refs) {
-        const refs = { ...metadata.refs };
-        delete refs[update['ref-name']];
-        metadata.refs = refs;
-      }
-      if (update['ref-name'] === mainBranch) {
-        metadata['current-snapshot-id'] =
-          metadata['format-version'] >= 3 ? null : -1n;
-      }
-      return metadata;
-    }
-  }
-}
-
-function applySnapshots(
-  metadata: TableMetadata,
-  update: TableUpdate,
-  context: CommitUpdateContext,
-): TableMetadata | undefined {
-  switch (update.action) {
-    case 'add-snapshot': {
-      const {
-        'snapshot-id': id,
-        'timestamp-ms': timestamp,
-        'parent-snapshot-id': parent,
-        'sequence-number': sequence,
-        'first-row-id': first,
-        'added-rows': added,
-        ...supplied
-      } = structuredClone(update.snapshot);
-      const snapshot: Snapshot = {
-        ...supplied,
-        'snapshot-id': asLong(id, 'snapshot ID'),
-        'timestamp-ms': asLong(timestamp, 'timestamp-ms'),
-        ...(parent !== undefined && {
-          'parent-snapshot-id': asLong(parent, 'parent snapshot ID'),
-        }),
-        ...(sequence !== undefined && {
-          'sequence-number': asLong(sequence, 'sequence number'),
-        }),
-        ...(first !== undefined && {
-          'first-row-id': asLong(first, 'first row ID'),
-        }),
-        ...(added !== undefined && {
-          'added-rows': asLong(added, 'added rows'),
-        }),
-      };
-      const snapshotId = snapshot['snapshot-id'];
-      if (metadata.snapshots?.some(
-        (snapshot) => snapshot['snapshot-id'] === snapshotId,
-      )) {
-        conflict(`Snapshot ID already exists: ${snapshotId}`);
-      }
-      let nextRowId: bigint | undefined;
-      if (metadata['format-version'] >= 3) {
-        const firstRowId = snapshot['first-row-id'];
-        const addedRows = snapshot['added-rows'];
-        if (firstRowId === undefined || addedRows === undefined) {
-          throw catalogError(
-            'INVALID_METADATA',
-            'Snapshot row lineage is missing first-row-id or added-rows',
-          );
-        }
-        const currentNextRowId = asLong(
-          metadata['next-row-id'], 'next row ID',
-        );
-        if (firstRowId !== currentNextRowId) {
-          conflict(
-            `Snapshot first-row-id ${firstRowId} does not match table ` +
-              `next-row-id ${currentNextRowId}`,
-          );
-        }
-        nextRowId = asLong(
-          currentNextRowId + addedRows,
-          'next row ID',
-        );
-      }
-      metadata.snapshots = [
-        ...(metadata.snapshots ?? []),
-        snapshot,
-      ];
-      context.addedSnapshots.add(String(snapshotId));
-      if (snapshot['sequence-number'] !== undefined) {
-        metadata['last-sequence-number'] = snapshot['sequence-number'];
-      }
-      if (nextRowId !== undefined) {
-        metadata['next-row-id'] = nextRowId;
-      }
-      return metadata;
-    }
-    case 'remove-snapshots': {
-      const removed = new Set(update['snapshot-ids'].map(String));
-      const snapshots = metadata.snapshots ?? [];
-      const expired = new Set(
-        snapshots
-          .filter((snapshot) => removed.has(String(snapshot['snapshot-id'])))
-          .map((snapshot) => String(snapshot['snapshot-id'])),
-      );
-      const retained = snapshots.filter(
-        (snapshot) => !removed.has(String(snapshot['snapshot-id'])),
-      );
-      metadata.snapshots = retained;
-      const retainedIds = new Set(
-        retained.map((snapshot) => String(snapshot['snapshot-id'])),
-      );
-      if (expired.size && metadata['snapshot-log']) {
-        const history: NonNullable<TableMetadata['snapshot-log']> = [];
-        for (const entry of metadata['snapshot-log']) {
-          if (!retainedIds.has(String(entry['snapshot-id']))) {
-            history.length = 0;
-          } else {
-            history.push(entry);
-          }
-        }
-        metadata['snapshot-log'] = history;
-      }
-      const referencesExpiredSnapshot = (entry: unknown): boolean =>
-        isRecord(entry) && expired.has(String(entry['snapshot-id']));
-      if (isArray(metadata.statistics)) {
-        metadata.statistics = metadata.statistics.filter(
-          (entry) => !referencesExpiredSnapshot(entry),
-        );
-      }
-      if (metadata['partition-statistics']) {
-        metadata['partition-statistics'] =
-          metadata['partition-statistics'].filter(
-            (entry) => !referencesExpiredSnapshot(entry),
-          );
-      }
       return metadata;
     }
   }
@@ -463,8 +289,8 @@ function applyUpdate(
     ?? applySchemas(metadata, update, context)
     ?? applyPartitioningAndSort(metadata, update, context)
     ?? applyProperties(metadata, update)
-    ?? applySnapshotRefs(metadata, update, context)
-    ?? applySnapshots(metadata, update, context)
+    ?? applySnapshotRefs(metadata, update)
+    ?? applySnapshots(metadata, update)
     ?? applyStatisticsAndKeys(metadata, update);
   if (!result) {
     throw catalogError(
@@ -497,16 +323,73 @@ export function applyTableCommitUpdates(
   const candidate = structuredClone(base);
   let metadata = candidate;
   const context: CommitUpdateContext = {
-    addedSnapshots: new Set(),
     snapshotLogTimestamp: nextMetadataTimestamp(base['last-updated-ms']),
   };
   for (const update of updates) {
     metadata = applyUpdate(metadata, update, context);
   }
+  const currentSnapshot = metadata.snapshots?.find(
+    (snapshot) => snapshot['snapshot-id'] === metadata['current-snapshot-id'],
+  );
+  if (
+    currentSnapshot &&
+    currentSnapshot['snapshot-id'] !== base['current-snapshot-id'] &&
+    currentSnapshot['snapshot-id'] !== -1n
+  ) {
+    const snapshotTimestamp = currentSnapshot['timestamp-ms'];
+    metadata['last-updated-ms'] = context.snapshotLogTimestamp;
+    const snapshotWasAdded = !base.snapshots?.some(
+      (snapshot) => snapshot['snapshot-id'] === currentSnapshot['snapshot-id'],
+    );
+    metadata['snapshot-log'] = [
+      ...(metadata['snapshot-log'] ?? []),
+      {
+        'snapshot-id': currentSnapshot['snapshot-id'],
+        'timestamp-ms': snapshotWasAdded
+          ? snapshotTimestamp
+          : context.snapshotLogTimestamp,
+      },
+    ];
+  }
+  validateCurrentSchemaChange(base, metadata);
   return parseMetadata(
     stringifyIcebergJson(metadata),
     base['table-uuid'] === undefined
       ? undefined
       : { expectedUuid: base['table-uuid'] },
   );
+}
+
+function validateCurrentSchemaChange(
+  base: TableMetadata,
+  candidate: TableMetadata,
+): void {
+  if (
+    base['table-uuid'] === undefined &&
+    base['current-schema-id'] === -1 &&
+    base.schemas?.length === 0 &&
+    base.schema === undefined
+  ) {
+    return;
+  }
+  const originalSchema = schemaFor(base);
+  const currentSchema = schemaFor(candidate);
+  if (
+    stringifyIcebergJson(originalSchema) ===
+    stringifyIcebergJson(currentSchema)
+  ) {
+    return;
+  }
+  const validationBase = {
+    ...candidate,
+    schemas: base.schemas ?? [originalSchema],
+    'last-column-id': base['last-column-id'],
+  };
+  if (base['current-schema-id'] !== undefined) {
+    validationBase['current-schema-id'] = base['current-schema-id'];
+  } else {
+    delete validationBase['current-schema-id'];
+    validationBase.schema = originalSchema;
+  }
+  validateSchemaChange(validationBase, currentSchema);
 }

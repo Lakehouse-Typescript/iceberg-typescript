@@ -25,16 +25,20 @@ import {
 } from 'apache-arrow/type';
 import type { DataType, TypeMap } from 'apache-arrow/type';
 import { IcebergError } from '../errors.js';
-import { fileStruct } from '../values/file.js';
+import { fileStruct } from '../values/file-value.js';
 import { geospatialType } from '../geospatial/index.js';
-import { isLineageMetadataId } from '../metadata/columns.js';
-import { decimalParts, fixedSize, lineageFields } from '../metadata/schema.js';
+import { isLineageMetadataId } from '../metadata/schema/columns.js';
+import {
+  decimalParts,
+  fixedSize,
+  lineageFields,
+} from '../metadata/schema/schema.js';
 import type {
   Field as IcebergField,
   IcebergType,
   Schema as IcebergSchema,
 } from '../metadata/index.js';
-import type { ColumnScanOptions } from '../scan/options.js';
+import type { ColumnScanOptions } from '../scan/planning/options.js';
 import { projectedFields } from '../scan/projection.js';
 
 export interface ArrowValueType extends DataType<Type, ArrowColumns> {

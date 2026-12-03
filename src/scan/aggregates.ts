@@ -3,11 +3,11 @@ import {
   hasLegacySpecs, recoverLegacyScanSpecs,
 } from '../manifests/legacy-specs.js';
 import { IcebergError } from '../errors.js';
-import { columnPath, nestedValue } from '../metadata/fields.js';
-import type { ColumnReference } from '../metadata/fields.js';
-import { withReadSignal } from '../io/file-io.js';
-import { withReadBudget } from '../io/read-budget.js';
-import type { FileIO } from '../io/file-io.js';
+import { columnPath, nestedValue } from '../metadata/schema/fields.js';
+import type { ColumnReference } from '../metadata/schema/fields.js';
+import { withReadSignal } from '../io/files/file-io.js';
+import { withReadBudget } from '../io/read/budget.js';
+import type { FileIO } from '../io/files/file-io.js';
 import type { ContentFileDescriptor } from '../manifests/index.js';
 import {
   indexSchema,
@@ -21,20 +21,20 @@ import { compareValues, decodeSingleValue, hasBounds }
   from '../metrics/index.js';
 import { ambiguousUuidBounds } from '../values/conversion.js';
 import { bindScanPredicate } from '../predicate/index.js';
-import type { BoundPredicate } from '../predicate/types.js';
-import { scanMetadataColumns } from './metadata-columns.js';
+import type { BoundPredicate } from '../predicate/expression/types.js';
+import { scanMetadataColumns } from './metadata/columns.js';
 import {
   identityPartitionValues,
   isDirectColumnPredicate,
   manifestPredicatesMatch,
   matchesIdentityPartition,
-} from './file-match.js';
-import { checkConcurrency } from './options.js';
-import type { CountRowsOptions } from './options.js';
+} from './planning/file-match.js';
+import { checkConcurrency } from './planning/options.js';
+import type { CountRowsOptions } from './planning/options.js';
 import { scanSchema, sourceTypeChangesForPlan }
   from './planning/manifest-pruning.js';
 import { planSnapshotFiles } from './planning/snapshot-plan.js';
-import type { FileScanTask } from './planning.js';
+import type { FileScanTask } from './planning/index.js';
 import { countRows, scanRows, scanRowsFromSnapshotTasks } from './index.js';
 import { primitiveValue } from '../values/index.js';
 
@@ -44,12 +44,25 @@ export type ScanAggregate =
 export type ScanAggregateValue =
   bigint | number | string | boolean | Uint8Array | null;
 
-interface BoundAggregate {
-  op: ScanAggregate['op'];
-  path: Field[] | undefined;
-  type: Primitive | undefined;
-  value: ScanAggregateValue;
-}
+type BoundAggregate =
+  | {
+      op: 'count';
+      path: Field[] | undefined;
+      type: Primitive | undefined;
+      value: bigint;
+    }
+  | {
+      op: 'count-null';
+      path: Field[];
+      type: Primitive | undefined;
+      value: bigint;
+    }
+  | {
+      op: 'min' | 'max';
+      path: Field[];
+      type: Primitive;
+      value: ScanAggregateValue;
+    };
 
 function bindAggregates(
   schema: Schema,
@@ -64,39 +77,41 @@ function bindAggregates(
       column === undefined
         ? undefined
         : columnPath(schema.fields, column, caseSensitive);
-    if ((op !== 'count' || column !== undefined) && !path) {
+    if (op === 'count' && column === undefined) {
+      return { op, path, type: undefined, value: 0n };
+    }
+    if (!path) {
       throw new IcebergError(
         'INVALID_ARGUMENT',
         `Unknown aggregate column ${String(column)}`,
       );
     }
-    const type = path?.at(-1)?.type;
+    const type = path.at(-1)?.type;
     const comparable =
       typeof type === 'string' && hasBounds(type) ? type : undefined;
-    if ((op === 'min' || op === 'max') && !comparable) {
-      throw new IcebergError(
-        'INVALID_ARGUMENT',
-        `Cannot aggregate ${String(column)} with ${op}`,
-      );
+    if (op === 'min' || op === 'max') {
+      if (!comparable) {
+        throw new IcebergError(
+          'INVALID_ARGUMENT',
+          `Cannot aggregate ${String(column)} with ${op}`,
+        );
+      }
+      return { op, path, type: comparable, value: null };
     }
-    return {
-      op,
-      path,
-      type: comparable,
-      value: op === 'count' || op === 'count-null' ? 0n : null,
-    };
+    return { op, path, type: comparable, value: 0n };
   });
 }
 
 function add(aggregate: BoundAggregate, value: ScanAggregateValue): void {
   if (aggregate.op === 'count' || aggregate.op === 'count-null') {
-    if (typeof aggregate.value !== 'bigint' || typeof value !== 'bigint') {
-      throw new IcebergError('INTERNAL_ERROR', 'Invalid aggregate count');
+    if (typeof value !== 'bigint') {
+      throw new IcebergError(
+        'INTERNAL_ERROR', 'Count aggregate values must be bigint',
+      );
     }
     aggregate.value += value;
   } else if (
     value !== null &&
-    aggregate.type !== undefined &&
     (aggregate.value === null ||
       (aggregate.op === 'min'
         ? compareValues(aggregate.type, value, aggregate.value) < 0
@@ -117,9 +132,7 @@ function rowValue(
   if (aggregate.op === 'count-null') {
     return value == null ? 1n : 0n;
   }
-  return value == null || aggregate.type === undefined
-    ? null
-    : primitiveValue(aggregate.type, value);
+  return value == null ? null : primitiveValue(aggregate.type, value);
 }
 
 function fileValue(
@@ -129,13 +142,15 @@ function fileValue(
   changedTypes: ReadonlySet<number>,
 ): ScanAggregateValue | undefined {
   const { recordCount } = file;
-  const { op, path, type } = aggregate;
+  const { path } = aggregate;
   const field = path?.at(-1);
   if (!field) {
     return recordCount;
   }
   if (recordCount === 0n) {
-    return op === 'count' || op === 'count-null' ? 0n : null;
+    return aggregate.op === 'count' || aggregate.op === 'count-null'
+      ? 0n
+      : null;
   }
   const { id } = field;
   const constant = identity.get(id);
@@ -158,35 +173,37 @@ function fileValue(
   if (nulls === undefined || nulls < 0n || nulls > recordCount) {
     return;
   }
-  if (op === 'count') {
+  if (aggregate.op === 'count') {
     return recordCount - nulls;
   }
-  if (op === 'count-null') {
+  if (aggregate.op === 'count-null') {
     return nulls;
   }
   if (nulls === recordCount) {
     return null;
   }
-  if (!type || changedTypes.has(id)) {
+  if (changedTypes.has(id)) {
     return;
   }
-  return fileExtremum(aggregate, file, id, type, recordCount - nulls);
+  return fileExtremum(
+    aggregate, file, id, aggregate.type, recordCount - nulls,
+  );
 }
 
 function constantFileValue(
-  { op, type }: BoundAggregate,
+  aggregate: BoundAggregate,
   constant: unknown,
   recordCount: bigint,
 ): ScanAggregateValue | undefined {
-  if (op === 'count') {
+  if (aggregate.op === 'count') {
     return constant === null ? 0n : recordCount;
   }
-  if (op === 'count-null') {
+  if (aggregate.op === 'count-null') {
     return constant === null ? recordCount : 0n;
   }
-  if (type) {
-    return constant === null ? null : primitiveValue(type, constant);
-  }
+  return constant === null
+    ? null
+    : primitiveValue(aggregate.type, constant);
 }
 
 function fileExtremum(

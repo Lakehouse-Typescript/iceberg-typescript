@@ -1,5 +1,5 @@
-import { avroFieldNames } from '../../avro/record-schema.js';
-import type { AvroField } from '../../avro/schema.js';
+import { avroFieldNames } from '../../avro/records/schema.js';
+import type { AvroField } from '../../avro/schema/index.js';
 import type { PartitionSpec } from '../../metadata/index.js';
 import { manifestField, manifestMetricFields } from '../wire.js';
 

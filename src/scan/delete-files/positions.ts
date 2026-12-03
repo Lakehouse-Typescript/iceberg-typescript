@@ -1,7 +1,7 @@
 import {
   positionDeletePathField, positionDeletePositionField, positionDeleteRow,
 }
-  from '../../metadata/columns.js';
+  from '../../metadata/schema/columns.js';
 import type { Schema, Field } from '../../metadata/index.js';
 import { LocalReadCache } from '../../io/local/read-cache.js';
 import type { ContentFileDescriptor } from '../../manifests/index.js';
@@ -11,15 +11,15 @@ import {
   legacyAbsoluteMetadataPath,
   bareLegacyMetadataPath,
 } from '../../metadata/location.js';
-import type { FileIO, ScanRangeFile } from '../../io/file-io.js';
+import type { FileIO, ScanRangeFile } from '../../io/files/file-io.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
 import type { OrcKeyOptions } from '../../orc/read/encryption.js';
-import type { ReadProjection } from '../../io/read-projection.js';
+import type { ReadProjection } from '../../io/read/projection.js';
 import { bindPredicate } from '../../predicate/index.js';
-import { scanRangeOpeners } from '../../io/file-io.js';
-import { readRowBatches } from '../../io/read-data-file.js';
+import { scanRangeOpeners } from '../../io/files/file-io.js';
+import { readRowBatches } from '../../io/read/data-file.js';
 import { sameFileKeyMetadata } from '../../encryption/index.js';
-import { checkReadLimit, hasParquetPageLimits } from '../../io/read-limits.js';
+import { checkReadLimit, hasParquetPageLimits } from '../../io/read/limits.js';
 import { verifiedPositionCounts } from './masks.js';
 import { bytesPerMebibyte } from '../../units/bytes.js';
 

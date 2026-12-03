@@ -8,7 +8,7 @@ import type {
   RowGroup,
   SchemaElement,
 } from '../types.js';
-import type { ParquetBound } from './values.js';
+import type { ParquetBound } from './column/values.js';
 
 export type Compressors = Partial<
   Record<CompressionCodec, (input: Uint8Array) => Uint8Array>

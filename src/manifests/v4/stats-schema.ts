@@ -1,5 +1,5 @@
 import { nonnegative } from '../field-validation.js';
-import { rowIdField, sequenceField } from '../../metadata/columns.js';
+import { rowIdField, sequenceField } from '../../metadata/schema/columns.js';
 import { IcebergError } from '../../errors.js';
 import { geospatialType } from '../../geospatial/index.js';
 import { object } from '../../metadata/index.js';
@@ -10,8 +10,8 @@ import {
   rowIdStatsBaseId,
   sequenceStatsBaseId,
   statsFieldIdWidth,
-} from '../../metadata/v4-field-ids.js';
-import { storedParquetType } from '../../parquet/read/layout.js';
+} from '../../metadata/schema/v4-field-ids.js';
+import { storedParquetType } from '../../parquet/read/file/layout.js';
 import { parquetChildById } from '../../parquet/schema.js';
 import type { SchemaTree } from '../../parquet/types.js';
 import type { V4FieldStats } from './types.js';

@@ -1,4 +1,4 @@
-import type { BufferRangeFile } from '../../../io/file-io.js';
+import type { BufferRangeFile } from '../../../io/files/file-io.js';
 import type { RowGroup } from '../../types.js';
 import type { ParquetMembership } from './types.js';
 
@@ -26,7 +26,7 @@ export function plaintextParquetMembership(
     async bloom(group, _ordinal, index) {
       const metadata = column(group, index);
       if (metadata) {
-        const { readParquetBloom } = await import('../bloom.js');
+        const { readParquetBloom } = await import('../encoding/bloom.js');
         return readParquetBloom(file, metadata, footerOffset);
       }
     },

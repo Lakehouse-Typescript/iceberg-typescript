@@ -1,3 +1,4 @@
+import { requiredValue } from '../../required-value.js';
 import { IcebergError } from '../../errors.js';
 import { OrcKind, Stream } from '../schema.js';
 import { orcSignedVarints, orcWriteBits, orcWriteIntegers } from './wire.js';
@@ -26,10 +27,12 @@ function writeByteStreams(
   stream: WriteColumnStream,
   maxStreamBytes: number,
 ): void {
-  const type = field.type;
-  if (typeof type !== 'string') {
-    throw new IcebergError('INTERNAL_ERROR', 'Invalid ORC binary type');
+  if (typeof field.type !== 'string') {
+    throw new IcebergError(
+      'INVALID_ARGUMENT', `Expected a primitive ORC field for ${field.name}`,
+    );
   }
+  const type = field.type;
   const bytes: Uint8Array[] = [];
   let size = 0;
   for (const value of nonnull) {
@@ -71,14 +74,11 @@ function writeTimestampStreams(
   const { kind, field } = column;
   const type = field.type;
   if (
-    type !== 'timestamp' &&
-    type !== 'timestamp_ns' &&
-    type !== 'timestamptz' &&
-    type !== 'timestamptz_ns'
+    type !== 'timestamp' && type !== 'timestamp_ns' &&
+    type !== 'timestamptz' && type !== 'timestamptz_ns'
   ) {
     throw new IcebergError(
-      'INTERNAL_ERROR',
-      'Invalid ORC timestamp type',
+      'INVALID_ARGUMENT', `Expected an ORC timestamp field for ${field.name}`,
     );
   }
   const multiplier = type.endsWith('_ns') ? 1n : nanosecondsPerMicrosecond;
@@ -145,11 +145,16 @@ export function writeScalarColumn(
       writeTimestampStreams(column, nonnull, localTimestamps, writeTimestamps);
       break;
     case OrcKind.Decimal: {
-      const type = field.type;
-      if (!column.decimal || typeof type !== 'string') {
-        throw new IcebergError('INTERNAL_ERROR', 'Invalid ORC decimal type');
+      if (typeof field.type !== 'string') {
+        throw new IcebergError(
+          'INVALID_ARGUMENT', `Expected an ORC decimal field for ${field.name}`,
+        );
       }
-      const scale = column.decimal[1];
+      const type = field.type;
+      const scale = requiredValue(
+        column.decimal,
+        "writeScalarColumn column.decimal value",
+      )[1];
       const physicalScale = Math.max(0, scale);
       const multiplier = 10n ** BigInt(Math.max(0, -scale));
       stream(

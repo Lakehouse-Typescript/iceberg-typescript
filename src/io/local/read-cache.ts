@@ -1,4 +1,5 @@
-import { ByteBudgetCache } from '../byte-budget-cache.js';
+import { requiredValue } from '../../required-value.js';
+import { ByteBudgetCache } from '../read/byte-budget-cache.js';
 
 export class LocalReadCache<Value> {
   private readonly seen = new Set<string>();
@@ -22,9 +23,10 @@ export class LocalReadCache<Value> {
     }
     if (this.seen.size === 128) {
       const oldest = this.seen.values().next();
-      if (!oldest.done) {
-        this.seen.delete(oldest.value);
-      }
+      this.seen.delete(requiredValue(
+        oldest.value,
+        "repeatedKey oldest.value value",
+      ));
     }
     this.seen.add(key);
     return false;

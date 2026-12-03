@@ -1,14 +1,14 @@
-import type { UpgradeFormatVersion } from '../../../metadata/values.js';
+import type { UpgradeFormatVersion } from '../../../metadata/schema/values.js';
 import type {
   AppendFilesOptions, DataFiles, ManifestPaths,
 } from '../../../write/append/index.js';
 import type { TableIdentifier } from '../../types.js';
-import type { CompactOptions } from '../../../maintenance/compact.js';
+import type { CompactOptions } from '../../../maintenance/compaction/index.js';
 import type {
   DeleteOptions, PositionDelete, PositionDeleteOptions, RowDeleteOptions,
 } from '../../../write/delete/index.js';
 import type { EqualityDeleteOptions } from '../../../write/delete/equality.js';
-import type { ColumnReference } from '../../../metadata/fields.js';
+import type { ColumnReference } from '../../../metadata/schema/fields.js';
 import type {
   FileDelta, RewriteFilesOptions, RowDeltaOptions,
 } from '../../../write/file-delta/index.js';
@@ -20,11 +20,11 @@ import type { OverwriteFilesOptions } from '../../../write/overwrite-files.js';
 import type { Predicate } from '../../../predicate/index.js';
 import type {
   RewriteManifestsOptions,
-} from '../../../maintenance/rewrite-manifests.js';
+} from '../../../maintenance/manifests/rewrite.js';
 import type { RewritePositionDeleteFilesOptions }
-  from '../../../maintenance/rewrite-position-deletes.js';
+  from '../../../maintenance/deletes/position-rewrite.js';
 import type { ConvertEqualityDeletesOptions }
-  from '../../../maintenance/convert-equality-deletes.js';
+  from '../../../maintenance/deletes/equality-conversion.js';
 import type { SchemaEdit } from '../../../schema-update/index.js';
 import type { RowUpdate, UpdateOptions } from '../../../write/update.js';
 import type { SnapshotWriteOptions } from '../../../write/control.js';

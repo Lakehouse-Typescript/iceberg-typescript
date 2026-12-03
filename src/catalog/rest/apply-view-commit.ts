@@ -1,6 +1,6 @@
 import { catalogError } from '../errors.js';
 import { asLong, validateSchema } from '../../metadata/index.js';
-import { stringMap } from '../../metadata/values.js';
+import { stringMap } from '../../metadata/schema/values.js';
 import type { ViewMetadata, ViewVersion } from '../view.js';
 import {
   isSqlViewRepresentation,
@@ -24,12 +24,6 @@ function checkRequirements(
   requirements: readonly ViewRequirement[],
 ): void {
   for (const requirement of requirements) {
-    if (requirement.type !== 'assert-view-uuid') {
-      throw catalogError(
-        'UNSUPPORTED_FEATURE',
-        `Unsupported view requirement ${requirement.type}`,
-      );
-    }
     if (
       requirement.uuid.toLowerCase() !== metadata['view-uuid'].toLowerCase()
     ) {
@@ -99,9 +93,6 @@ function addSchema(
 ): boolean {
   const value = structuredClone(schema);
   validateSchema(value);
-  if (value.type !== 'struct') {
-    throw catalogError('INVALID_ARGUMENT', 'View schema must be a struct');
-  }
   const nextSchemaId = metadata.schemas.reduce(
     (max, item) => Math.max(max, item['schema-id']),
     -1,
@@ -200,12 +191,6 @@ function applyUpdate(
       }
       return false;
     case 'upgrade-format-version':
-      if (update['format-version'] !== 1) {
-        throw catalogError(
-          'UNSUPPORTED_FEATURE',
-          `Unsupported view format version ${update['format-version']}`,
-        );
-      }
       return false;
     case 'add-schema':
       return addSchema(metadata, update.schema, state);

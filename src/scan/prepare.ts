@@ -7,15 +7,15 @@ export async function prepareScan(
   options: ScanPreparationOptions = {},
 ): Promise<void> {
   await Promise.all([
-    import('./column-output.js'),
-    import('./planning.js'),
+    import('./output/columns.js'),
+    import('./planning/index.js'),
     import('./planning/manifest-pruning.js'),
-    import('./task-read-planner.js'),
+    import('./tasks/read-planner.js'),
     import('../parquet/read/plaintext.js'),
     import('../parquet/read/scan/captured-flat.js'),
-    import('../predicate/planning-binder.js'),
+    import('../predicate/expression/binder.js'),
     ...(options.includeDeleteReaders
-      ? [import('./task-delete-loader.js')]
+      ? [import('./tasks/delete-loader.js')]
       : []),
   ]);
 }

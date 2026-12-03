@@ -1,5 +1,5 @@
 import { IcebergError } from '../errors.js';
-import { array, isArray, object, string } from '../metadata/values.js';
+import { array, isArray, object, string } from '../metadata/schema/values.js';
 
 export type FunctionReference =
   | string

@@ -1,6 +1,6 @@
 import type { SchemaTree } from '../../types.js';
 import { readParquetBound } from '../../layout.js';
-import { parquetPrimitiveReader } from '../values.js';
+import { parquetPrimitiveReader } from '../values/index.js';
 import type { PredicateMetrics } from '../../../predicate/index.js';
 import { compareValues, encodeSingleValue }
   from '../../../metrics/bounds-values.js';

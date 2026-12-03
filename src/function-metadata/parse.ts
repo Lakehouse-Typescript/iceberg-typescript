@@ -1,4 +1,4 @@
-import { INT_MIN, INT_MAX } from '../metadata/values.js';
+import { INT_MIN, INT_MAX } from '../metadata/schema/values.js';
 import { IcebergError } from '../errors.js';
 import { geospatialType } from '../geospatial/index.js';
 import {

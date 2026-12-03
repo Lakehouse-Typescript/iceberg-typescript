@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { catalogError } from '../errors.js';
-import { isRecord } from '../../metadata/values.js';
+import { isRecord } from '../../metadata/schema/values.js';
 import type { Namespace, TableIdentifier } from '../types.js';
 import type {
   IcebergRestAuthorizationCheck,
@@ -489,9 +489,6 @@ function validateNamespace(namespace: Namespace): void {
 }
 
 function validateIdentifier(identifier: TableIdentifier): void {
-  if (!identifier || typeof identifier !== 'object') {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid grant identifier');
-  }
   validateNamespace(identifier.namespace);
   if (typeof identifier.name !== 'string' || !identifier.name.trim()) {
     throw catalogError('INVALID_ARGUMENT', 'Invalid grant identifier');

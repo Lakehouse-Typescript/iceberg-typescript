@@ -4,17 +4,19 @@ import {
   type UpgradeFormatVersion,
   mainBranch,
   nextMetadataTimestamp,
-} from '../metadata/values.js';
+} from '../metadata/schema/values.js';
 import { randomUUID } from 'node:crypto';
-import { upgradeIdentifierConstraints } from '../metadata/constraints.js';
+import {
+  upgradeIdentifierConstraints,
+} from '../metadata/schema/constraints.js';
 import { IcebergError } from '../errors.js';
 import {
   hasLocationScheme, legacyAbsoluteMetadataPath, legacyPathPrefix,
 } from '../metadata/location.js';
 import { schemaFor, selectSnapshot, specsFor } from '../metadata/index.js';
-import { legacySortOrders } from '../metadata/layout.js';
+import { legacySortOrders } from '../metadata/partitioning/layout.js';
 import { isStatisticsPath, tableStatisticsEntries }
-  from '../metadata/statistics.js';
+  from '../metadata/metrics/statistics.js';
 import type { TableMetadata } from '../metadata/index.js';
 import { defaultPartitionSpec } from '../partition/spec.js';
 import { initialLastAssignedPartitionFieldId } from '../partition/field-ids.js';

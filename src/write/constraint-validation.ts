@@ -1,13 +1,13 @@
 import type { Row } from '../rows/index.js';
-import { mainBranch } from '../metadata/values.js';
+import { mainBranch } from '../metadata/schema/values.js';
 import { ManifestContent } from '../manifests/wire.js';
 import { IcebergError } from '../errors.js';
 import type { Constraint, ConstraintStatuses }
-  from '../metadata/constraints.js';
+  from '../metadata/schema/constraints.js';
 import { equalKey } from '../deletes/equality-key-index.js';
 import type { EncryptionWriteOptions } from '../encryption/index.js';
-import { fieldPath, nestedValue } from '../metadata/fields.js';
-import type { FileIO } from '../io/file-io.js';
+import { fieldPath, nestedValue } from '../metadata/schema/fields.js';
+import type { FileIO } from '../io/files/file-io.js';
 import {
   lineageFields,
   schemaFor,
@@ -20,7 +20,7 @@ import { bindPredicate } from '../predicate/index.js';
 import type { WriteDefaultFunctionResolver } from '../predicate/index.js';
 import { parseRestPredicate } from '../expression-json/decode.js';
 import { scanRowsWithPosition } from '../scan/index.js';
-import type { ScanOptions } from '../scan/options.js';
+import type { ScanOptions } from '../scan/planning/options.js';
 import type { SnapshotContent } from './snapshot/prepare.js';
 import type { SnapshotWriteOptions } from './control.js';
 

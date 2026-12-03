@@ -1,4 +1,4 @@
-import { mainBranch } from '../../../metadata/values.js';
+import { mainBranch } from '../../../metadata/schema/values.js';
 import { isDeepStrictEqual } from 'node:util';
 import { catalogError } from '../../errors.js';
 import {
@@ -7,8 +7,10 @@ import {
   specsFor,
 } from '../../../metadata/index.js';
 import type { TableMetadata } from '../../../metadata/index.js';
-import { schemaDefinition } from '../../../metadata/wire-schema.js';
-import { validateLegacyWriteSchemas } from '../../../metadata/field-values.js';
+import { schemaDefinition } from '../../../metadata/schema/wire-schema.js';
+import {
+  validateLegacyWriteSchemas,
+} from '../../../metadata/schema/field-values.js';
 import { orcTablePolicy } from '../../../orc/table-encryption.js';
 import { hasSnapshot } from './stage-snapshot.js';
 import type {
@@ -19,7 +21,7 @@ import { defaultPartitionSpec } from '../../../write/index.js';
 import type { RestDraftMetadata, RestDraftOptions } from './metadata.js';
 import {
   sortOrderKey, v4ManifestLayoutProperty,
-} from '../../../metadata/layout.js';
+} from '../../../metadata/partitioning/layout.js';
 
 interface DraftGuards {
   creating: boolean;

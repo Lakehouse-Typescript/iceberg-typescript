@@ -1,6 +1,7 @@
+import { requiredValue } from '../required-value.js';
 import { IcebergError } from '../errors.js';
-import type { DataFileBatch } from '../write/data-file-appender.js';
-import type { RollingDataFile } from '../write/data-file-roll.js';
+import type { DataFileBatch } from '../write/data-files/appender.js';
+import type { RollingDataFile } from '../write/data-files/roll.js';
 import type { Partition } from '../manifests/index.js';
 import { targetFileSize } from '../write/rolling-writer.js';
 
@@ -33,21 +34,9 @@ export class PartitionFileWriters {
     },
   ) {
     if (options?.mode === 'clustered') {
-      if (options.maxOpenFiles !== undefined) {
-        throw new IcebergError(
-          'INVALID_ARGUMENT',
-          'maxOpenFiles is only available in bounded mode',
-        );
-      }
       this.maxOpenFiles = 1;
       this.completed = new Set();
     } else {
-      if (options !== undefined && options?.mode !== 'bounded') {
-        throw new IcebergError(
-          'INVALID_ARGUMENT',
-          'Invalid partition writer mode',
-        );
-      }
       this.maxOpenFiles = options?.maxOpenFiles ?? defaultOpenFiles;
       if (!Number.isSafeInteger(this.maxOpenFiles) || this.maxOpenFiles < 1) {
         throw new IcebergError(
@@ -158,9 +147,10 @@ export class PartitionFileWriters {
       } else {
         if (this.active.size >= this.maxOpenFiles) {
           const oldest = this.active.keys().next();
-          if (!oldest.done) {
-            await this.close(oldest.value);
-          }
+          await this.close(requiredValue(
+            oldest.value,
+            "append oldest.value value",
+          ));
         }
         active = { partition, file: await this.settings.open(partition) };
       }

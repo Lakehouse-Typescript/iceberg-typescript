@@ -12,9 +12,9 @@ import type {
   EncryptionOptions,
   EncryptionWriteOptions,
 } from '../encryption/index.js';
-import { openRangeFile } from '../io/file-io.js';
-import type { FileIO, WritableFileIO } from '../io/file-io.js';
-import { fieldPath, nestedValue } from '../metadata/fields.js';
+import { openRangeFile } from '../io/files/file-io.js';
+import type { FileIO, WritableFileIO } from '../io/files/file-io.js';
+import { fieldPath, nestedValue } from '../metadata/schema/fields.js';
 import { geospatialType } from '../geospatial/index.js';
 import {
   asLong,
@@ -26,7 +26,7 @@ import {
 import {
   isStatisticsPath, statisticsSnapshotId, tableStatisticsEntries,
   tableStatisticsFile,
-} from '../metadata/statistics.js';
+} from '../metadata/metrics/statistics.js';
 import type {
   EncryptedKey,
   LongLike,

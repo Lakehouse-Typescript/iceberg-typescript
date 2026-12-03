@@ -1,3 +1,4 @@
+import { requiredValue } from '../required-value.js';
 import { IcebergError } from '../errors.js';
 import type { IcebergType, Primitive } from '../metadata/index.js';
 import { fixedSize } from '../metadata/index.js';
@@ -164,33 +165,33 @@ export function equalityKeyIndex(
   }
   if (types.length === 1 && typeof firstType === 'string') {
     return singleKeyIndex((read) => {
-      const [get] = read;
-      if (!get) {
-        throw new IcebergError('INTERNAL_ERROR', 'Missing equality key reader');
-      }
-      return scalarReader(firstType, get);
+      return scalarReader(firstType, requiredValue(
+        read[0],
+        "equalityKeyIndex read element",
+      ));
     }, firstType === 'int');
   }
 
   const buckets = new Map<ScalarKey, Suffixes>();
   return {
     bind(read, reserve) {
-      const [first, second, ...extra] = types.map((type, index) => {
-        const get = read[index];
-        if (!get) {
-          throw new IcebergError(
-            'INTERNAL_ERROR',
-            'Missing equality key reader',
-          );
-        }
-        return scalarReader(type, get);
-      });
-      if (!first || !second) {
-        throw new IcebergError(
-          'INVALID_ARGUMENT',
-          'Expected a compound equality key',
-        );
-      }
+      const first = scalarReader(requiredValue(
+        types[0],
+        "bind types element",
+      ), requiredValue(
+        read[0],
+        "bind read element",
+      ));
+      const second = scalarReader(requiredValue(
+        types[1],
+        "bind types element",
+      ), requiredValue(
+        read[1],
+        "bind read element",
+      ));
+      const extra = types.slice(2).map((type, index) =>
+        scalarReader(type, requiredValue(read[index + 2], "bind read element")),
+      );
       const rest = extra.length ? tupleReader([second, ...extra]) : second;
       return {
         add(source) {

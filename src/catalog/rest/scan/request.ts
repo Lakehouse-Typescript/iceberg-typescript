@@ -1,9 +1,9 @@
 import { catalogError } from '../../errors.js';
 import { wireColumnName } from '../../../expression-json/encode.js';
-import { projectionPath } from '../../../metadata/fields.js';
+import { projectionPath } from '../../../metadata/schema/fields.js';
 import { string, type Schema } from '../../../metadata/index.js';
 import { bindScanPredicate } from '../../../predicate/index.js';
-import { scanLimit } from '../../../scan/options.js';
+import { scanLimit } from '../../../scan/planning/options.js';
 import { wirePredicate } from './predicate.js';
 import type { RestAppendRange, RestScanOptions } from './types.js';
 

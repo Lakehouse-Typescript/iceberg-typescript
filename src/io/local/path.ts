@@ -1,16 +1,16 @@
-import { isMissingFile } from '../file-error.js';
+import { isMissingFile } from '../files/file-error.js';
 import { IcebergError } from '../../errors.js';
 import { statSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { literalHadoopPath } from '../../metadata/location.js';
-import { normalizeStorageLocation } from '../storage-location.js';
+import { normalizeStorageLocation } from '../locations/storage-location.js';
 
 export function localPath(location: string | URL): string {
   const normalized = normalizeStorageLocation(location);
   if (normalized?.kind === 'local') {
-    const path = normalized.localPaths?.[0];
+    const path = normalized.localPaths[0];
     if (path !== undefined) {
       return path;
     }
@@ -39,7 +39,7 @@ export function localPath(location: string | URL): string {
 export function localFilePaths(location: string): string[] {
   const normalized = normalizeStorageLocation(location);
   return normalized?.kind === 'local'
-    ? [...(normalized.localPaths ?? [])]
+    ? [...normalized.localPaths]
     : [];
 }
 
@@ -60,7 +60,7 @@ export function* localFileIdentities(
   }
 }
 
-export { isMissingFile } from '../file-error.js';
+export { isMissingFile } from '../files/file-error.js';
 
 export async function readLocal<T>(
   location: string,
@@ -68,7 +68,7 @@ export async function readLocal<T>(
 ): Promise<T> {
   const normalized = normalizeStorageLocation(location);
   const [primary] = normalized?.kind === 'local'
-    ? normalized.localPaths ?? []
+    ? normalized.localPaths
     : [];
   if (primary === undefined) {
     return read(localPath(location));

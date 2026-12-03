@@ -7,9 +7,9 @@ import crypto, {
 } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { versions } from 'node:process';
-import type { AvroField } from '../avro/schema.js';
-import { compile } from '../avro/type.js';
-import { asLong, object } from '../metadata/values.js';
+import type { AvroField } from '../avro/schema/index.js';
+import { compile } from '../avro/schema/type.js';
+import { asLong, object } from '../metadata/schema/values.js';
 import type { EncryptedKey, TableMetadata } from '../metadata/index.js';
 import { binary } from '../values/index.js';
 import { aesGcmNonceBytes, aesGcmTagBytes, cipherOverhead }

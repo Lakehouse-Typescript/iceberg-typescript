@@ -1,10 +1,10 @@
-import type { DataFormat } from '../../io/formats.js';
+import type { DataFormat } from '../../io/files/formats.js';
 import { randomUUID } from 'node:crypto';
-import { encodeTableAvro } from '../../avro/table-writer.js';
+import { encodeTableAvro } from '../../avro/table/writer.js';
 import { prepareWriteDefaults } from '../../expressions/defaults.js';
 import { sealFile, type EncryptionWriter } from '../../encryption/index.js';
 import { IcebergError } from '../../errors.js';
-import type { WritableFileIO } from '../../io/file-io.js';
+import type { WritableFileIO } from '../../io/files/file-io.js';
 import type { ContentFileDescriptor } from '../../manifests/index.js';
 import { indexSchema } from '../../metadata/index.js';
 import type {

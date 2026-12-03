@@ -2,7 +2,7 @@ import type { ContentFileDescriptor } from '../../manifests/index.js';
 import type { LongLike } from '../../metadata/index.js';
 import { asLong } from '../../metadata/index.js';
 import { IcebergError } from '../../errors.js';
-import { retainEmptyScanContext } from '../task-context.js';
+import { retainEmptyScanContext } from '../tasks/context.js';
 import type { FileScanTask, FileScanRange } from './plan-types.js';
 
 export function parquetSplitOffsets(

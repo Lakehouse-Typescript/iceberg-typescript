@@ -3,7 +3,7 @@ import type { IcebergType } from '../metadata/index.js';
 import { partitionParameter } from '../values/index.js';
 import type {
   MetricsField, PredicateMetrics, ValueKinds,
-} from './types.js';
+} from './expression/types.js';
 
 export function statsTransformKey(
   id: number,

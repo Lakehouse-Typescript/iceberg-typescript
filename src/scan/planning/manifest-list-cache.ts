@@ -1,10 +1,13 @@
-import { combineReadSignals, readSignalSource } from '../../io/file-io.js';
-import type { FileIO } from '../../io/file-io.js';
+import {
+  combineReadSignals,
+  readSignalSource,
+} from '../../io/files/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import { allowsHttpManifestListCache } from '../../io/http/file-io.js';
 import type { Snapshot, TableMetadata } from '../../metadata/index.js';
 import { selectSnapshot } from '../../metadata/index.js';
-import { checkBatchSize, scanLimit } from '../options.js';
-import type { ColumnScanOptions } from '../options.js';
+import { checkBatchSize, scanLimit } from './options.js';
+import type { ColumnScanOptions } from './options.js';
 
 interface RemoteManifestListCache {
   io: FileIO;

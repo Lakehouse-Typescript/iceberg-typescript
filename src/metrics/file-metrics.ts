@@ -1,10 +1,10 @@
 import { METRICS_DEFAULT } from '../table/properties.js';
-import type { WriteFormat } from '../io/formats.js';
+import type { WriteFormat } from '../io/files/formats.js';
 import { parquetColumnStatisticsEnabled }
-  from '../metadata/column-properties.js';
-import { valueForWrite } from '../metadata/field-values.js';
-import { INT_MAX, string } from '../metadata/values.js';
-import { fileFields } from '../values/file.js';
+  from '../metadata/schema/column-properties.js';
+import { valueForWrite } from '../metadata/schema/field-values.js';
+import { INT_MAX, string } from '../metadata/schema/values.js';
+import { fileFields } from '../values/file-value.js';
 import { geospatialType } from '../geospatial/index.js';
 import type { ContentFileDescriptor } from '../manifests/index.js';
 import type {
@@ -14,7 +14,7 @@ import type {
   Schema,
   SortOrder,
 } from '../metadata/index.js';
-import { FlatParquetRows } from '../parquet/write/flat-rows.js';
+import { FlatParquetRows } from '../parquet/write/column/flat-rows.js';
 import { binary } from '../values/index.js';
 import { utf8Length } from '../values/utf8-length.js';
 import { variantBytes } from '../variant/value.js';

@@ -1,13 +1,13 @@
-import { encodeComponent } from '../uri-component.js';
+import { encodeComponent } from '../locations/uri-component.js';
 import type { S3ClientConfig } from '@aws-sdk/client-s3';
 import type { Agent as HttpAgent } from 'node:http';
 import type { Agent as HttpsAgent } from 'node:https';
 import type { HttpRequest } from '@smithy/protocol-http';
 import { IcebergError } from '../../errors.js';
-import { combineReadSignals } from '../file-io.js';
+import { combineReadSignals } from '../files/file-io.js';
 import type {
   StagedFileWriter,
-} from '../file-io.js';
+} from '../files/file-io.js';
 import {
   s3MultipartWriter,
   s3PartSize,

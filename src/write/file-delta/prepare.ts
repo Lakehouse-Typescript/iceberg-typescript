@@ -1,5 +1,5 @@
-import { mainBranch } from '../../metadata/values.js';
-import type { FileIO } from '../../io/file-io.js';
+import { mainBranch } from '../../metadata/schema/values.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import type { Snapshot, TableMetadata } from '../../metadata/index.js';
 import type { PreparedChange, ContentGroup } from '../index.js';
 import {
@@ -12,7 +12,7 @@ import {
   partitionSpecsById,
 } from '../../metadata/index.js';
 import { matchesExpectedSnapshot, writeBranchSnapshot }
-  from '../../metadata/snapshots.js';
+  from '../../metadata/snapshot/index.js';
 import { IcebergError } from '../../errors.js';
 import { CommitConflictError } from '../../commit/errors.js';
 import { assertExternalDataFilesAllowed } from '../../orc/table-encryption.js';
@@ -355,7 +355,7 @@ async function vectorTargetsForHistory(
   const vectorTargets = new Set<string>();
   if (options.validateFromSnapshot !== undefined) {
     for (const file of addDeletes) {
-      if (file.format === 'PUFFIN' && file.referencedDataFile != null) {
+      if (file.format === 'PUFFIN') {
         vectorTargets.add(
           await resolveExternalFileLocation(io, file.referencedDataFile),
         );

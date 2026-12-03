@@ -1,4 +1,4 @@
-import { isDataFormat } from '../../../io/formats.js';
+import { isDataFormat } from '../../../io/files/formats.js';
 import { catalogError } from '../../errors.js';
 import {
   FileContent,

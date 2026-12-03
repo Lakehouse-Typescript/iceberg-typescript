@@ -3,12 +3,12 @@ import type { RestBatchScanOptions, RestCountRowsOptions }
   from '../scan/types.js';
 import { catalogCommitConflictError, catalogError } from '../../errors.js';
 import { catalogScanOutput, tableScanOutput }
-  from '../../../scan/table-output.js';
+  from '../../../scan/output/table.js';
 import type { ColumnOutput, LazyColumnOutput }
-  from '../../../scan/table-output.js';
+  from '../../../scan/output/table.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { TableIdentifier } from '../../types.js';
-import type { ChangelogEntry } from '../../../scan/changelog.js';
+import type { ChangelogEntry } from '../../../scan/changes/changelog.js';
 import type {
   MetadataScanOptions,
   MetadataTableRows,
@@ -22,7 +22,7 @@ import {
 import type {
   OrphanFileCleanupOptions,
   OrphanFileCleanupResult,
-} from '../../../maintenance/orphan-files.js';
+} from '../../../maintenance/files/orphans.js';
 import type {
   RestMetricsReport,
   RestMetricsReportOptions,
@@ -54,11 +54,14 @@ import type {
   RestUnregisterTableResult,
   StorageCredential,
 } from '../types.js';
-import { scanNeedsCancellation } from '../../../scan/options.js';
-import type { ColumnBatch } from '../../../scan/output.js';
+import { scanNeedsCancellation } from '../../../scan/planning/options.js';
+import type { ColumnBatch } from '../../../scan/output/index.js';
 import type { Row, RowBatchStream, RowStream } from '../../../rows/index.js';
 import type { TableScan } from '../../../scan/builder.js';
-import { cancellableReadIterator, deferredRead } from '../../../io/file-io.js';
+import {
+  cancellableReadIterator,
+  deferredRead,
+} from '../../../io/files/file-io.js';
 import type { IcebergTable } from '../../../table/iceberg-table.js';
 import { CatalogConnection } from './connection.js';
 
@@ -282,7 +285,7 @@ export abstract class CatalogTables extends CatalogConnection {
     }
     const io = await this.tables.fileIO(path, table, scope);
     const { removeOrphanFiles } =
-      await import('../../../maintenance/orphan-files.js');
+      await import('../../../maintenance/files/orphans.js');
     return removeOrphanFiles(
       io,
       table.metadata,

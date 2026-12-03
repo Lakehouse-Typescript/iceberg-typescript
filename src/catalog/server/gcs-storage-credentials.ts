@@ -32,7 +32,7 @@ export type GcsStorageCredentialVendor = (
 ) => Promise<readonly StorageCredential[]>;
 
 type GoogleAuthSdk = typeof import('google-auth-library');
-type GoogleAuthClient = import('google-auth-library').AuthClient;
+type GoogleAuthClient = GcsSourceAuthClient;
 type GcsScope = { bucket: string; keyPrefix: string; uriPrefix: string };
 
 const googleCloudPlatformScope =
@@ -44,7 +44,15 @@ async function loadGoogleAuthSdk(): Promise<GoogleAuthSdk> {
   googleAuthSdk ??= import('google-auth-library').catch((error: unknown) => {
     throw missingDependency(error, 'google-auth-library');
   });
-  return await googleAuthSdk;
+  const loading = googleAuthSdk;
+  try {
+    return await loading;
+  } catch (error) {
+    if (googleAuthSdk === loading) {
+      googleAuthSdk = undefined;
+    }
+    throw error;
+  }
 }
 
 function isSettingResolver<Value>(
@@ -253,11 +261,19 @@ export function createGcsStorageCredentialVendor(
     );
   }
   let defaultAuthClient: Promise<GoogleAuthClient> | undefined;
-  const getDefaultAuthClient = () => {
+  const getDefaultAuthClient = async () => {
     defaultAuthClient ??= loadGoogleAuthSdk().then(({ GoogleAuth: Auth }) =>
       new Auth({ scopes: [googleCloudPlatformScope] }).getClient()
     );
-    return defaultAuthClient;
+    const loading = defaultAuthClient;
+    try {
+      return await loading;
+    } catch (error) {
+      if (defaultAuthClient === loading) {
+        defaultAuthClient = undefined;
+      }
+      throw error;
+    }
   };
   return async (context) => {
     context.request.signal.throwIfAborted();

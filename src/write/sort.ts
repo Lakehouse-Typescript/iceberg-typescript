@@ -1,9 +1,9 @@
-import { INT_MAX } from '../metadata/values.js';
+import { INT_MAX } from '../metadata/schema/values.js';
 import type { Row } from '../rows/index.js';
 import { IcebergError } from '../errors.js';
-import type { DataFileBatch } from './data-file-appender.js';
-import { valueForWrite } from '../metadata/field-values.js';
-import { fieldPath } from '../metadata/fields.js';
+import type { DataFileBatch } from './data-files/appender.js';
+import { valueForWrite } from '../metadata/schema/field-values.js';
+import { fieldPath } from '../metadata/schema/fields.js';
 import { singleTransformSource } from '../metadata/index.js';
 import type { Schema, SortOrder } from '../metadata/index.js';
 import { compareValues } from '../metrics/bounds-values.js';

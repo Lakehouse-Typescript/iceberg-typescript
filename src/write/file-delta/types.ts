@@ -2,8 +2,8 @@ import type { AppendFilesOptions, DataFileDescriptor }
   from '../append/index.js';
 import type { LongLike } from '../../metadata/index.js';
 import type { DeleteOptions } from '../delete/index.js';
-import type { FileDescriptor } from '../file-descriptor.js';
-import type { DataFormat } from '../../io/formats.js';
+import type { FileDescriptor } from '../data-files/descriptor.js';
+import type { DataFormat } from '../../io/files/formats.js';
 import type { Predicate } from '../../predicate/index.js';
 import type { ContentFileDescriptor, FileContent, HistoricalPartitionLayout }
   from '../../manifests/index.js';

@@ -1,12 +1,12 @@
 import type { MetadataDocumentUpdate } from './commit-types.js';
-import { stringMap } from '../../metadata/values.js';
+import { stringMap } from '../../metadata/schema/values.js';
 import { catalogError } from '../errors.js';
 import { isDeepStrictEqual } from 'node:util';
-import { array, string, validateSchema } from '../../metadata/index.js';
+import { array, string, validateViewSchema } from '../../metadata/index.js';
 import type { Schema } from '../../metadata/index.js';
 import type { RestLabels, RestTableCommitOptions } from './types.js';
 import { schemaDefinition, wireSchema, wireSchemaDefinition }
-  from '../../metadata/wire-schema.js';
+  from '../../metadata/schema/wire-schema.js';
 import { catalogCreationProperties } from './transport/paths.js';
 import {
   nextViewTimestamp,
@@ -44,7 +44,7 @@ export interface ViewCommit {
 
 function definitionSchema(schema: Schema): Schema {
   try {
-    validateSchema(schema);
+    validateViewSchema(schema);
   } catch (error) {
     if (schema.type !== 'struct') {
       throw catalogError(

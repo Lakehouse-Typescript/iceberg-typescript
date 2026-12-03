@@ -1,6 +1,6 @@
 import type { DecodedArray, ParquetType } from '../../types.js';
-import { estimateValueSize } from '../dictionary.js';
-import type { WriteLevels } from '../nested-values.js';
+import { estimateValueSize } from '../encoding/dictionary.js';
+import type { WriteLevels } from './nested-values.js';
 
 export interface PageSpan {
   start: number;

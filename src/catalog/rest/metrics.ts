@@ -14,7 +14,9 @@ import type {
   Schema,
   Snapshot,
 } from '../../metadata/index.js';
-import type { ManifestPlanCounts, FileScanTask } from '../../scan/planning.js';
+import type {
+  ManifestPlanCounts, FileScanTask,
+} from '../../scan/planning/index.js';
 import type { RestScanOptions, RestScanPlan } from './scan/index.js';
 import type { RestTableAccess, TableRoute } from './table-access.js';
 import type { RestTransport } from './transport/transport.js';

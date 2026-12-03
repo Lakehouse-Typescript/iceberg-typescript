@@ -2,8 +2,8 @@ import { decodeDeletionVector, type DeletionVector }
   from '../deletes/deletion-vector.js';
 import { IcebergError } from '../errors.js';
 import packageMetadata from '#package-metadata' with { type: 'json' };
-import { bufferRangeFile, type RangeFile } from '../io/file-io.js';
-import { withRangeReadBudget } from '../io/read-budget.js';
+import { bufferRangeFile, type RangeFile } from '../io/files/file-io.js';
+import { withRangeReadBudget } from '../io/read/budget.js';
 import {
   array,
   asLong,
@@ -15,11 +15,11 @@ import {
 } from '../metadata/index.js';
 import type { StatisticsBlobMetadata } from '../metadata/index.js';
 import { INT_MAX, positiveLongProperty, stringMap }
-  from '../metadata/values.js';
+  from '../metadata/schema/values.js';
 import { decodeUtf8 } from '../values/index.js';
-import { checkReadLimit, readLimit } from '../io/read-limits.js';
+import { checkReadLimit, readLimit } from '../io/read/limits.js';
 import type { PuffinReadLimitOptions, RangeReadLimitOptions }
-  from '../io/read-limits.js';
+  from '../io/read/limits.js';
 
 import { compressPuffin, decompressPuffin } from './compression.js';
 import { defaultPuffinBytes, puffinMagic } from './format.js';

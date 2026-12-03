@@ -1,5 +1,5 @@
-import type { FileLocations } from '../../io/file-io.js';
-import type { DataFormat } from '../../io/formats.js';
+import type { FileLocations } from '../../io/files/file-io.js';
+import type { DataFormat } from '../../io/files/formats.js';
 import type {
   ContentFileDescriptor,
   FileContent,
@@ -9,7 +9,7 @@ import type {
 } from '../../manifests/index.js';
 import type { Primitive } from '../../metadata/index.js';
 import type { AppendOptions } from '../index.js';
-import type { FileDescriptor } from '../file-descriptor.js';
+import type { FileDescriptor } from '../data-files/descriptor.js';
 import type { OrcKeyOptions } from '../../orc/read/encryption.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
 import type { TransformResolver } from '../../partition/runtime-transform.js';
@@ -17,7 +17,7 @@ import type {
   V4Manifest, V4TrackedDataFile,
 } from '../../manifests/v4/types.js';
 
-export type { DataFormat } from '../../io/formats.js';
+export type { DataFormat } from '../../io/files/formats.js';
 
 export interface DataFileDescriptor extends FileDescriptor, Pick<
   ContentFileDescriptor,

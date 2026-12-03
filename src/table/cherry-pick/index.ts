@@ -6,7 +6,7 @@ import {
 } from './live-files.js';
 import { cherryPickManifests } from './manifests.js';
 import { selectCherryPick } from './selection.js';
-import type { FileIO } from '../../io/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import type {
   ContentFileDescriptor,
   LoadedManifest,

@@ -1,7 +1,8 @@
+import { requiredValue } from '../required-value.js';
 import { IcebergError } from '../errors.js';
-import { INT_MAX } from '../metadata/values.js';
+import { INT_MAX } from '../metadata/schema/values.js';
 import type { DecodedArray } from './types.js';
-import type { ByteWriter as Writer } from './write/byte-writer.js';
+import type { ByteWriter as Writer } from './write/pages/byte-writer.js';
 import { packUnsigned32 } from './hybrid-encoding.js';
 
 const blockSize = 128;
@@ -58,14 +59,20 @@ export function constantInt32Delta(
   end: number,
   first: number,
 ): number | undefined {
-  const second = values[start + 1] ?? 0;
+  const second = requiredValue(
+    values[start + 1],
+    "constantInt32Delta values element",
+  );
   const delta = (second - first) | 0;
   if (((first + (end - start - 1) * delta) | 0) !== values[end - 1]) {
     return;
   }
   let previous = second;
   for (let index = start + 2; index < end; index++) {
-    const value = values[index] ?? 0;
+    const value = requiredValue(
+      values[index],
+      "constantInt32Delta values element",
+    );
     if (((value - previous) | 0) !== delta) {
       return;
     }
@@ -108,13 +115,10 @@ function writePackedInt32Block(
     const end = Math.min(start + miniBlockSize, count);
     let mask = 0;
     for (let slot = start; slot < end; slot++) {
-      const delta = deltas[slot];
-      if (delta === undefined) {
-        throw new IcebergError(
-          'INTERNAL_ERROR',
-          'Missing Parquet INT32 delta',
-        );
-      }
+      const delta = requiredValue(
+        deltas[slot],
+        "writePackedInt32Block deltas element",
+      );
       const value = delta - min;
       adjusted[slot] = value;
       mask |= value;
@@ -248,13 +252,7 @@ function packUnsigned64(
   let word = 0n;
   let used = 0;
   for (let index = start; index < end; index++) {
-    const value = values[index];
-    if (value === undefined) {
-      throw new IcebergError(
-        'INTERNAL_ERROR',
-        'Missing packed Parquet INT64 value',
-      );
-    }
+    const value = requiredValue(values[index], "packUnsigned64 values element");
     word |= value << BigInt(used);
     const bits = used + width;
     if (bits < 64) {
@@ -311,13 +309,10 @@ export function writeDeltaInt64(writer: Writer, values: DecodedArray): void {
       const end = Math.min(start + miniBlockSize, count);
       let mask = 0n;
       for (let slot = start; slot < end; slot++) {
-        const delta = deltas[slot];
-        if (delta === undefined) {
-          throw new IcebergError(
-            'INTERNAL_ERROR',
-            'Missing Parquet INT64 delta',
-          );
-        }
+        const delta = requiredValue(
+          deltas[slot],
+          "writeDeltaInt64 deltas element",
+        );
         const value = delta - min;
         adjusted[slot] = value;
         mask |= value;

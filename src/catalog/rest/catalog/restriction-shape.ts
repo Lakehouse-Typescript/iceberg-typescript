@@ -1,4 +1,4 @@
-import { isRecord } from '../../../metadata/values.js';
+import { isRecord } from '../../../metadata/schema/values.js';
 import { catalogError } from '../../errors.js';
 import type { RestTableResponse } from '../types.js';
 

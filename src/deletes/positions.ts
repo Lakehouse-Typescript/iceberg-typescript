@@ -1,4 +1,4 @@
-import type { FileScanTask } from '../scan/planning.js';
+import type { FileScanTask } from '../scan/planning/index.js';
 
 export type PositionsByFile = Map<
   string,

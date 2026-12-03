@@ -1,5 +1,5 @@
 import { catalogError, missingDependency } from '../errors.js';
-import { nullPrototypeRecord } from '../../metadata/values.js';
+import { nullPrototypeRecord } from '../../metadata/schema/values.js';
 import type { S3Credentials } from '../../io/s3/types.js';
 import { s3Endpoint, s3Prefix } from '../../io/s3/location.js';
 import type { IcebergRestStorageSignContext } from './types.js';
@@ -228,7 +228,7 @@ function requestHeaders(
 }
 
 function assertQueryParameters(uri: URL, method: string): void {
-  const query = [...uri.searchParams];
+  const query = uri.searchParams;
   let operation: string | undefined;
   switch (method) {
     case 'GET':
@@ -242,10 +242,9 @@ function assertQueryParameters(uri: URL, method: string): void {
       break;
   }
   if (
-    (operation === undefined && query.length !== 0) ||
+    (operation === undefined && query.size !== 0) ||
     (operation !== undefined && (
-      query.length !== 1 || query[0]?.[0] !== 'x-id' ||
-      query[0]?.[1] !== operation
+      query.size !== 1 || query.get('x-id') !== operation
     ))
   ) {
     throw catalogError(
@@ -277,8 +276,7 @@ export function createS3StorageRequestSigner(
   headers: Record<string, string[]>;
   cacheControl: 'no-cache';
 }> {
-  if (!options || typeof options !== 'object' ||
-    typeof options.credentials !== 'function') {
+  if (typeof options.credentials !== 'function') {
     throw catalogError(
       'INVALID_ARGUMENT', 'An S3 credential resolver is required',
     );

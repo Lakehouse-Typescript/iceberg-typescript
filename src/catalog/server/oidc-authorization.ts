@@ -1,5 +1,5 @@
 import { catalogError, IcebergError } from '../errors.js';
-import { isArray, isRecord } from '../../metadata/values.js';
+import { isArray, isRecord } from '../../metadata/schema/values.js';
 import type { IcebergRestAuthorizationPrincipal } from './types.js';
 import {
   createOidcJwtVerifier,

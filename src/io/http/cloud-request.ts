@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import { createRequire } from 'node:module';
 import { IcebergError } from '../../errors.js';
-import { isRecord } from '../../metadata/values.js';
+import { isRecord } from '../../metadata/schema/values.js';
 import { setDownloadTimeout } from './download-timeout.js';
 
 interface CloudRequestOptions {

@@ -1,5 +1,6 @@
+import { requiredValue } from '../required-value.js';
 import { runtimeCodeGeneration } from '../runtime/codegen.js';
-import { object } from '../metadata/values.js';
+import { object } from '../metadata/schema/values.js';
 import type { Row } from './index.js';
 
 type RowSource = 'values' | 'columns' | 'readers';
@@ -30,8 +31,9 @@ export function wideRowFactory(
 
   // Use literal keys for ordinary fields and a computed own property for
   // the prototype key.
-  const properties = names.map((name, i) => {
-    const read = 'source[' + JSON.stringify(indexes?.[i] ?? i) + ']';
+  const properties = names.map((name, nameIndex) => {
+    const read =
+      'source[' + JSON.stringify(indexes?.[nameIndex] ?? nameIndex) + ']';
     let value: string;
     if (source === 'values') {
       value = read;
@@ -57,8 +59,11 @@ export function wideRowFactory(
     }
   }
   const first = factories.keys().next();
-  if (factories.size === 64 && !first.done) {
-    factories.delete(first.value);
+  if (factories.size === 64) {
+    factories.delete(requiredValue(
+      first.value,
+      "wideRowFactory first.value value",
+    ));
   }
   factories.set(key, factory);
   return factory;

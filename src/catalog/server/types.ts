@@ -27,14 +27,14 @@ import type {
   MetastoreViewMetadataChange,
   MetastoreViewResponse,
 } from '../sql/types.js';
-import type { LocalFunctionResponse } from '../sql/function.js';
+import type { LocalFunctionResponse } from '../sql/catalog/function.js';
 import type { ViewDefinition } from '../view.js';
 import type { RestMetricsReport } from '../rest/metrics.js';
-import type { CatalogTaskQueue } from '../sql/tasks.js';
+import type { CatalogTaskQueue } from '../sql/tasks/index.js';
 import type { CatalogMaintenancePolicyStore }
-  from '../sql/maintenance-policies.js';
+  from '../sql/maintenance/policies.js';
 import type { CatalogChangeEventStore }
-  from '../sql/catalog-change-events.js';
+  from '../sql/events/events.js';
 
 type Awaitable<Value> = Value | Promise<Value>;
 
@@ -163,6 +163,7 @@ export interface IcebergRestServerCatalog extends
     type: CatalogTabularType,
     expiresAt: number,
     deletedAt?: number,
+    location?: string,
   ): Awaitable<DeletedCatalogTabular | undefined>;
   listDeletedTabularsPage?(options: {
     catalogName: string;
@@ -285,6 +286,8 @@ export interface IcebergRestAuthorizationAuditEvent {
   id: string;
   occurredAt: number;
   catalogId: string;
+  projectId?: string;
+  warehouseId?: string;
   principal: IcebergRestAuthorizationPrincipal;
   action: string;
   resources: readonly IcebergRestGrantResource[];

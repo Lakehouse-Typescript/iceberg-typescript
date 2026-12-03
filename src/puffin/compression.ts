@@ -3,7 +3,7 @@ import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import { decodeLz4Frame, encodeLz4Frame } from '../compression/lz4.js';
 import { zstdMagic, ZstdBlockType } from '../compression/zstd-format.js';
 import { IcebergError } from '../errors.js';
-import { checkReadLimit } from '../io/read-limits.js';
+import { checkReadLimit } from '../io/read/limits.js';
 import type { PuffinCodec } from './index.js';
 
 const emptyZstdFrame = Buffer.from('28b52ffd2000010000', 'hex');

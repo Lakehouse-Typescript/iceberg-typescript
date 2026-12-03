@@ -1,4 +1,5 @@
-import { IcebergError, withIcebergErrorCode } from '../errors.js';
+import { requiredValue } from '../required-value.js';
+import { withIcebergErrorCode } from '../errors.js';
 /*!
  * Adapted from snappyjs, Copyright (c) 2016 Zhipeng Jia.
  *
@@ -52,14 +53,10 @@ function writeLiteral(
     output.set(input.subarray(start, end), offset);
   } else {
     for (let i = 0; i < length; i++) {
-      const byte = input[start + i];
-      if (byte === undefined) {
-        throw new IcebergError(
-          'INTERNAL_ERROR',
-          'Invalid Snappy literal range',
-        );
-      }
-      output[offset + i] = byte;
+      output[offset + i] = requiredValue(
+        input[start + i],
+        "writeLiteral input byte",
+      );
     }
   }
   return offset + length;
@@ -113,7 +110,10 @@ function compressFragment(
       for (;;) {
         const word = words.getInt32(position, true);
         const hash = (word * 0x1e35a7bd) >>> shift;
-        candidate = start + (table[hash] ?? 0);
+        candidate = start + requiredValue(
+          table[hash],
+          "compressFragment table element",
+        );
         table[hash] = position - start;
         if (word === words.getInt32(candidate, true)) {
           break;
@@ -152,7 +152,10 @@ function compressFragment(
         table[previous] = position - 1 - start;
         const word = words.getInt32(position, true);
         const hash = (word * 0x1e35a7bd) >>> shift;
-        candidate = start + (table[hash] ?? 0);
+        candidate = start + requiredValue(
+          table[hash],
+          "compressFragment table element",
+        );
         table[hash] = position - start;
         if (word !== words.getInt32(candidate, true)) {
           break;

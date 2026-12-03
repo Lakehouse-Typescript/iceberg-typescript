@@ -2,7 +2,7 @@ import { catalogError } from '../../errors.js';
 import { array, string } from '../../../metadata/index.js';
 import type { HttpMethod } from '../transport/transport.js';
 import type { StorageCredential } from '../types.js';
-import { parseStorageCredentials } from '../../../io/credentials.js';
+import { parseStorageCredentials } from '../../../io/locations/credentials.js';
 import type { RestFileScanTask } from './types.js';
 
 const deferredTaskConcurrency = 8;

@@ -1,7 +1,8 @@
+import { requiredValue } from '../required-value.js';
 import { IcebergError } from '../errors.js';
 import {
   openRangeFile, readWholeFile, type BufferRangeFile, type FileIO,
-} from '../io/file-io.js';
+} from '../io/files/file-io.js';
 import {
   createFileKey, encodeFileKey, openBlock, parseFileKey,
   sealBlock, type EncryptionWriter, type FileKey,
@@ -276,8 +277,8 @@ export async function openEncryptedRange(
     if (!cached) {
       cached = { pending: new Map<AbortSignal | undefined, Promise<Buffer>>() };
       const first = blocks.keys().next();
-      if (blocks.size === 2 && !first.done) {
-        blocks.delete(first.value);
+      if (blocks.size === 2) {
+        blocks.delete(requiredValue(first.value, "load first.value value"));
       }
       blocks.set(index, cached);
     }

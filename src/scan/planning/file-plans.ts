@@ -2,7 +2,7 @@ import {
   hasLegacySpecs, recoverLegacyScanSpecs,
 } from '../../manifests/legacy-specs.js';
 import { ManifestContent } from '../../manifests/wire.js';
-import type { FileIO } from '../../io/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import type {
   TableMetadata,
   Schema,
@@ -10,18 +10,18 @@ import type {
   Snapshot,
 } from '../../metadata/index.js';
 import { selectSnapshot, schemaFor, specsFor } from '../../metadata/index.js';
-import { fileTaskProjection } from '../plan-output.js';
+import { fileTaskProjection } from '../output/plan.js';
 import type {
   ContentFileDescriptor,
   LoadedManifest,
   ManifestFile,
 } from '../../manifests/index.js';
 import type { Predicate } from '../../predicate/index.js';
-import { readSignalSource } from '../../io/file-io.js';
-import { withReadBudget } from '../../io/read-budget.js';
+import { readSignalSource } from '../../io/files/file-io.js';
+import { withReadBudget } from '../../io/read/budget.js';
 import { isBuiltInLocalRead } from '../../io/local/file-io.js';
-import { trackScanPlan } from '../metrics.js';
-import { bindScanTasks, scanTaskContext } from '../task-context.js';
+import { trackScanPlan } from '../metadata/metrics.js';
+import { bindScanTasks, scanTaskContext } from '../tasks/context.js';
 import { readManifestBatches } from '../../manifests/read-batches.js';
 import type {
   PlanOptions,
@@ -31,7 +31,7 @@ import type {
 import { scanSchema, sourceTypeChangesForPlan } from './scan-schema.js';
 import { planIdentityRange } from './identity-range.js';
 import { planSnapshotFiles } from './snapshot-plan.js';
-import type { ScanTaskPlan } from '../task-types.js';
+import type { ScanTaskPlan } from '../tasks/types.js';
 import type {
   ManifestCapture,
   LoadedPlanningManifest,

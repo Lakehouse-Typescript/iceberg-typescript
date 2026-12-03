@@ -1,9 +1,9 @@
 import { IcebergError } from '../errors.js';
-import { INT_MAX, INT_MIN } from '../metadata/values.js';
+import { INT_MAX, INT_MIN } from '../metadata/schema/values.js';
 import { littleEndian } from './format.js';
 import { packOneBit } from './hybrid-encoding.js';
 import type { DecodedArray, ParquetType } from './types.js';
-import type { ByteWriter as Writer } from './write/byte-writer.js';
+import type { ByteWriter as Writer } from './write/pages/byte-writer.js';
 
 
 function encodePlainInt32(

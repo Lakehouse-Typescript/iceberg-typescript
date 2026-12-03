@@ -1,13 +1,13 @@
 import { PageHeaderField } from '../thrift-fields.js';
 import {
   checkReadLimit, hasParquetPageLimits, readLimit,
-} from '../../io/read-limits.js';
-import type { ParquetReadLimitOptions } from '../../io/read-limits.js';
+} from '../../io/read/limits.js';
+import type { ParquetReadLimitOptions } from '../../io/read/limits.js';
 import {
   defaultParquetPageValues, maxDecodedPageBytes, maxParquetPageField,
 } from '../format.js';
 import type { WireStruct } from '../thrift.js';
-import { nonNegative } from './page-body.js';
+import { nonNegative } from './pages/body.js';
 
 export interface ParquetPageLimits {
   storedBytes: number;

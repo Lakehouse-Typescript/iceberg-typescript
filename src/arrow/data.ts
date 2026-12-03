@@ -1,3 +1,4 @@
+import { requiredValue } from '../required-value.js';
 import { Data, makeData } from 'apache-arrow/data';
 import type { Field } from 'apache-arrow/schema';
 import {
@@ -5,7 +6,7 @@ import {
 } from 'apache-arrow/type';
 import { Vector } from 'apache-arrow/vector';
 import { IcebergError } from '../errors.js';
-import { asLong, isArray } from '../metadata/values.js';
+import { asLong, isArray } from '../metadata/schema/values.js';
 import {
   copyUtf8Spans,
   deferredUtf8Backing,
@@ -15,7 +16,7 @@ import {
 import { clearBit, validBitmap } from '../rows/validity-bitmap.js';
 import type { Utf8Span } from '../rows/packed-utf8.js';
 import type { NativeColumnPart } from '../rows/batches.js';
-import type { NativeColumnBatch } from '../scan/output.js';
+import type { NativeColumnBatch } from '../scan/output/index.js';
 import { arrowBinaryData } from './binary-data.js';
 import { arrowIntData, arrowIntParts } from './integers.js';
 import {
@@ -107,7 +108,10 @@ function encodePackedUtf8Dictionary(
   for (let row = 0; row < packed.length; row++) {
     if (
       packed.nullBitmap &&
-      !((packed.nullBitmap[row >>> 3] ?? 0) & (1 << (row & 7)))
+      !(requiredValue(
+        packed.nullBitmap[row >>> 3],
+        'packed UTF-8 null bitmap byte',
+      ) & (1 << (row & 7)))
     ) {
       continue;
     }

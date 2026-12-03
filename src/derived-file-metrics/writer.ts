@@ -10,15 +10,15 @@ import type { ContentFileDescriptor } from '../manifests/index.js';
 import type { ColumnMetrics } from '../metrics/index.js';
 import type { TransformResolver } from '../partition/runtime-transform.js';
 import type { WriteDefaultFunctionResolver } from '../predicate/index.js';
-import { statsOnlyFieldType } from '../metadata/stats-fields.js';
+import { statsOnlyFieldType } from '../metadata/metrics/fields.js';
 import { bindStoredRowValue } from '../predicate/index.js';
 import { parseStoredValueExpression } from '../expression-json/decode.js';
-import { defaultPromotion } from '../metadata/field-values.js';
-import { includePath, fieldPath } from '../metadata/fields.js';
-import type { FileIO } from '../io/file-io.js';
+import { defaultPromotion } from '../metadata/schema/field-values.js';
+import { includePath, fieldPath } from '../metadata/schema/fields.js';
+import type { FileIO } from '../io/files/file-io.js';
 import type { EncryptionOptions } from '../encryption/index.js';
 import { derivedValueSummary } from '../metrics/index.js';
-import { readRows } from '../io/read-data-file.js';
+import { readRows } from '../io/read/data-file.js';
 import type { StatsFunctionResolver } from './types.js';
 
 interface FileStatistic {

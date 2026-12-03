@@ -1,3 +1,4 @@
+import { requiredValue } from '../required-value.js';
 import { TrackedContent } from '../manifests/wire.js';
 import { IcebergError } from '../errors.js';
 import { randomUUID } from 'node:crypto';
@@ -13,7 +14,7 @@ import type {
   EncryptionWriteOptions,
   EncryptionWriter,
 } from '../encryption/index.js';
-import type { FileIO } from '../io/file-io.js';
+import type { FileIO } from '../io/files/file-io.js';
 import { resolveMetadataPath } from '../metadata/location.js';
 import type { Snapshot, TableMetadata } from '../metadata/index.js';
 import { encodePuffin, puffinTableWriteLimits }
@@ -28,7 +29,7 @@ import type {
   V4Manifest,
   V4TrackedFile,
 } from '../manifests/v4/codec.js';
-import { childLocation } from '../io/data-location.js';
+import { childLocation } from '../io/locations/data-location.js';
 
 interface RelocatedArtifact {
   path: string;
@@ -113,13 +114,7 @@ async function copyVector(
       ...(puffin.properties && { properties: puffin.properties }),
     },
   );
-  const stored = copied.blobs[0];
-  if (!stored) {
-    throw new IcebergError(
-      'INTERNAL_ERROR',
-      'Missing relocated deletion vector',
-    );
-  }
+  const stored = requiredValue(copied.blobs[0], "copyVector blobs element");
   if (vector.keyMetadata && !writer) {
     throw new IcebergError(
       'ENCRYPTION_FAILED',

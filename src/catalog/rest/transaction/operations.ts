@@ -1,5 +1,5 @@
 import { catalogError } from '../../errors.js';
-import type { FileIO } from '../../../io/file-io.js';
+import type { FileIO } from '../../../io/files/file-io.js';
 import { parseMetadataObject } from '../../../metadata/index.js';
 import {
   collectManifestPaths, prepareManifestAppend,
@@ -7,17 +7,17 @@ import {
 import type {
   AppendFilesOptions, ManifestPaths,
 } from '../../../write/append/index.js';
-import { usesV4RootManifests } from '../../../metadata/layout.js';
+import { usesV4RootManifests } from '../../../metadata/partitioning/layout.js';
 import { resolveMetadataPath } from '../../../metadata/location.js';
-import { writeBranchSnapshot } from '../../../metadata/snapshots.js';
-import { mainBranch } from '../../../metadata/values.js';
+import { writeBranchSnapshot } from '../../../metadata/snapshot/index.js';
+import { mainBranch } from '../../../metadata/schema/values.js';
 import type { DeepReadonly, Snapshot, TableMetadata }
   from '../../../metadata/index.js';
 import { migrateInheritedVectors }
-  from '../../../maintenance/migrate-inherited-vectors.js';
+  from '../../../maintenance/deletes/inherited-vectors.js';
 import {
   planManifestRewrite, type RewriteManifestsOptions,
-} from '../../../maintenance/rewrite-manifests.js';
+} from '../../../maintenance/manifests/rewrite.js';
 import { readV4Root } from '../../../manifests/v4/read-tree.js';
 import type { DeleteOptions } from '../../../write/delete/index.js';
 import type { PrepareDraftWrite } from './draft-write.js';

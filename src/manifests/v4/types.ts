@@ -1,5 +1,5 @@
 import { type TrackedContent, type TrackingStatus } from '../wire.js';
-import type { DataFormat } from '../../io/formats.js';
+import type { DataFormat } from '../../io/files/formats.js';
 import type {
   ColocatedDeletionVector,
   ContentFileDescriptor,

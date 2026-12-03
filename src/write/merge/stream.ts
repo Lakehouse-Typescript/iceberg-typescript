@@ -1,19 +1,20 @@
+import { requiredValue } from '../../required-value.js';
 import type { ScalarKey } from '../../deletes/equality-key-index.js';
 import { IcebergError } from '../../errors.js';
-import type { WritableFileIO } from '../../io/file-io.js';
+import type { WritableFileIO } from '../../io/files/file-io.js';
 import type { ContentFileDescriptor } from '../../manifests/index.js';
 import type { MergeOptions, MergeResult } from './index.js';
 import type { Row } from '../../rows/index.js';
 import type { Schema, TableMetadata } from '../../metadata/index.js';
 import type { Predicate } from '../../predicate/index.js';
 import { writeRowsFromScan, type ScanRowsItem } from '../../rows/batches.js';
-import { copyPatchedRow, patchScannedRow } from '../row-rewrite.js';
+import { copyPatchedRow, patchScannedRow } from '../rows/rewrite.js';
 import { recordPosition, type PositionsByFile }
   from '../../deletes/positions.js';
-import type { ScanOptions } from '../../scan/options.js';
-import { projectRow } from '../../scan/output.js';
+import type { ScanOptions } from '../../scan/planning/options.js';
+import { projectRow } from '../../scan/output/index.js';
 import { planFiles } from '../../scan/planning/file-plans.js';
-import type { FileScanTask } from '../../scan/planning.js';
+import type { FileScanTask } from '../../scan/planning/index.js';
 import {
   matchingFileTasks,
   scanRowsForWrite,
@@ -21,7 +22,7 @@ import {
   type PositionedRow,
 } from '../../scan/index.js';
 import { awaitWithSignal } from '../../runtime/abort.js';
-import { copyWriteRow } from '../copy-row.js';
+import { copyWriteRow } from '../rows/copy.js';
 import { unusedDeletesAfterRemovingFiles } from '../index.js';
 import { checkValue, checkedValues, type MergeKey, type SourceRow }
   from './source.js';
@@ -33,7 +34,7 @@ export interface MergeRows {
   options: MergeOptions;
   keys: readonly MergeKey[];
   keyForTarget: (row: Row) => ScalarKey;
-  source: ReadonlyMap<ScalarKey, SourceRow>;
+  source: ReadonlyMap<ScalarKey, SourceRow[]>;
   fields: ReadonlySet<string>;
   rewrite: boolean;
   sequence: string | undefined;
@@ -51,6 +52,27 @@ interface MergeChange extends Omit<PositionedRow, 'row'> {
   row: Row | null;
 }
 
+function matchedEntry(
+  entries: SourceRow[] | undefined,
+  options: MergeOptions,
+): SourceRow | undefined {
+  if (!entries?.length) {
+    return;
+  }
+  if (
+    entries.length > 1 && options.whenMatched !== null &&
+    !options.whenMatchedIsUnconditionalDelete
+  ) {
+    throw new IcebergError(
+      'INVALID_ARGUMENT',
+      'MERGE cardinality violation: duplicate source keys match one target row',
+    );
+  }
+  for (const entry of entries) {
+    entry.matched = true;
+  }
+  return entries[0];
+}
 
 function mergeActions({
   io, table, schema, options, keyForTarget, source, fields, sequence,
@@ -76,10 +98,11 @@ function mergeActions({
       { ...read, ...(where && { where }) },
     )) {
       options.signal?.throwIfAborted();
-      const entry = source.get(keyForTarget(row));
+      const entry = matchedEntry(
+        source.get(keyForTarget(row)), options,
+      );
       let action: MergeResult;
       if (entry) {
-        entry.matched = true;
         if (options.whenMatched === null) {
           continue;
         }
@@ -106,7 +129,7 @@ function mergeActions({
       if (action === undefined) {
         continue;
       }
-      const kind = action?.action;
+      const kind = action.action;
       if (kind === 'delete') {
         yield { task, position, row: null };
         continue;
@@ -129,19 +152,21 @@ function mergeActions({
     if (options.whenNotMatched === null) {
       return;
     }
-    for (const entry of source.values()) {
-      options.signal?.throwIfAborted();
-      if (entry.matched) {
-        continue;
-      }
-      const row = options.whenNotMatched
-        ? await awaitWithSignal(
-            options.whenNotMatched(copyWriteRow(entry.row)),
-            options.signal,
-          )
-        : entry.row;
-      if (row !== undefined) {
-        yield checkedValues(row, fields, 'merge insert');
+    for (const entries of source.values()) {
+      for (const entry of entries) {
+        options.signal?.throwIfAborted();
+        if (entry.matched) {
+          continue;
+        }
+        const row = options.whenNotMatched
+          ? await awaitWithSignal(
+              options.whenNotMatched(copyWriteRow(entry.row)),
+              options.signal,
+            )
+          : entry.row;
+        if (row !== undefined) {
+          yield checkedValues(row, fields, 'merge insert');
+        }
       }
     }
   }
@@ -171,14 +196,12 @@ export async function planMergeRows(context: MergeRows) {
           ...(where && { where }),
         },
         (row) => {
-          const entry = source.get(keyForTarget(row));
+          const entry = matchedEntry(source.get(keyForTarget(row)), options);
           if (!entry) {
             return false;
           }
           if (defaultUpdate) {
             preparePatch(entry);
-          } else {
-            entry.matched = true;
           }
           return defaultUpdate;
         },
@@ -242,7 +265,7 @@ function mergeOutput(
         yield* scanRowsForWrite(io, table, read, {
           tasks: matching,
           map(row) {
-            const entry = source.get(keyForTarget(row));
+            const [entry] = source.get(keyForTarget(row)) ?? [];
             return entry?.patchKeys
               ? patchScannedRow(row, entry.row, entry.patchKeys, sequence)
               : row;
@@ -257,7 +280,7 @@ function mergeOutput(
         {
           positioned: true,
           map(row, task, position) {
-            const entry = source.get(keyForTarget(row));
+            const [entry] = source.get(keyForTarget(row)) ?? [];
             if (!entry) {
               return;
             }
@@ -284,13 +307,10 @@ function mergeOutput(
         read,
         tasks,
       )) {
-        const change = replacements.get(task.file.path);
-        if (!change) {
-          throw new IcebergError(
-            'INTERNAL_ERROR',
-            `Missing merge replacements for ${task.file.path}`,
-          );
-        }
+        const change = requiredValue(
+          replacements.get(task.file.path),
+          "callbackRows lookup result",
+        );
         const replacement = change.rows.get(position);
         if (replacement !== null) {
           yield replacement ?? row;

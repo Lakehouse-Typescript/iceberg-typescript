@@ -5,7 +5,7 @@ export type { ScanPreparationOptions } from '../scan/prepare.js';
 export { IcebergTableScan, TableScan } from '../scan/builder.js';
 
 export type { StatsFunctionResolver } from '../derived-file-metrics/index.js';
-export type { ScanFunctionResolver } from '../scan/planning.js';
+export type { ScanFunctionResolver } from '../scan/planning/index.js';
 export {
   countRows,
   planFiles,
@@ -30,20 +30,23 @@ export type {
 } from '../scan/index.js';
 export { iterateTaskGroups, planTasks } from '../scan/planning/task-groups.js';
 export type { PlanTasksOptions } from '../scan/planning/task-groups.js';
-export type { ScanMetricsReporter, ScanPlanReport } from '../scan/metrics.js';
-export { scanAppends } from '../scan/appends.js';
-export { scanChanges } from '../scan/changelog.js';
+export type {
+  ScanMetricsReporter,
+  ScanPlanReport,
+} from '../scan/metadata/metrics.js';
+export { scanAppends } from '../scan/changes/appends.js';
+export { scanChanges } from '../scan/changes/changelog.js';
 export type { ChangelogEntry, ChangelogScanOptions }
-  from '../scan/changelog.js';
-export { diffSnapshotFiles } from '../scan/snapshot-file-diff.js';
+  from '../scan/changes/changelog.js';
+export { diffSnapshotFiles } from '../scan/changes/snapshot-diff.js';
 export type {
   SnapshotFileDiff,
   SnapshotFileDiffOptions,
-} from '../scan/snapshot-file-diff.js';
+} from '../scan/changes/snapshot-diff.js';
 export type {
   IncrementalAppendPlanOptions,
   IncrementalAppendScanOptions,
-} from '../scan/incremental.js';
-export type { ReadLimits } from '../io/read-limits.js';
-export type { ReadProjection } from '../io/read-projection.js';
+} from '../scan/changes/incremental.js';
+export type { ReadLimits } from '../io/read/limits.js';
+export type { ReadProjection } from '../io/read/projection.js';
 export type { Row, RowBatchStream, RowStream } from '../rows/index.js';

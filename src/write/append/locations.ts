@@ -1,9 +1,9 @@
 import { IcebergError } from '../../errors.js';
-import { literalHadoopPath } from '../../io/data-location.js';
+import { literalHadoopPath } from '../../io/locations/data-location.js';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { isAbsolute } from 'node:path';
-import type { FileIO } from '../../io/file-io.js';
-import { localPathResolvers } from '../../io/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
+import { localPathResolvers } from '../../io/files/file-io.js';
 
 interface DataFileLocation {
   path: string;

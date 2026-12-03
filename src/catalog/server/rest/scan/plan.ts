@@ -1,0 +1,368 @@
+import {
+  catalogError,
+  getIcebergErrorCode,
+} from '../../../errors.js';
+import { parseRestPredicate } from '../../../../expression-json/decode.js';
+import {
+  asLong,
+  array,
+  schemaFor,
+  selectSnapshot,
+  string,
+  validateSchema,
+  type DeepReadonly,
+  type Schema,
+  type TableMetadata,
+} from '../../../../metadata/index.js';
+import { projectionPath } from '../../../../metadata/schema/fields.js';
+import { stringifyIcebergJson } from '../../../../metadata/json.js';
+import { selectedStats } from '../../../../scan/output/plan.js';
+import { assertScanPredicateDepth } from '../../../../scan/predicate-depth.js';
+import type { FileScanTask } from '../../../../scan/planning/index.js';
+import { scanSchema } from '../../../../scan/planning/scan-schema.js';
+import { bindScanPredicate } from '../../../../predicate/index.js';
+import type { TableIdentifier } from '../../../types.js';
+import type { LocalTable } from '../../../../table/local-table.js';
+import type { RestActionState, RestServerContext } from '../../types.js';
+import {
+  authorizeRestRequest,
+  jsonResponse,
+  readJson,
+} from '../transport/protocol.js';
+import { loadVendedCredentials } from '../table/response.js';
+import { authorizeStorageAccess } from '../storage/access.js';
+import { projectTaskStats, wireTasks } from './serialization.js';
+import { requireStore } from './handler.js';
+
+export interface StoredScanPlan {
+  planId: string;
+  identifier: TableIdentifier;
+  metadata: DeepReadonly<TableMetadata>;
+  expiresAt: number;
+  result: Record<string, unknown>;
+  taskResults: Record<string, Record<string, unknown>>;
+}
+
+function parseScanPredicate(
+  schema: Schema,
+  value: unknown,
+  caseSensitive: boolean,
+): ReturnType<typeof parseRestPredicate> {
+  assertScanPredicateDepth(value);
+  try {
+    return parseRestPredicate(schema, value, false, false, caseSensitive);
+  } catch (error) {
+    if (getIcebergErrorCode(error) === 'INVALID_RESPONSE') {
+      throw catalogError('INVALID_ARGUMENT', 'Invalid scan filter', {
+        cause: error,
+      });
+    }
+    throw error;
+  }
+}
+
+function requestBoolean(
+  body: Record<string, unknown>,
+  key: string,
+  fallback: boolean,
+): boolean {
+  const value = body[key];
+  if (value === undefined) {
+    return fallback;
+  }
+  if (typeof value !== 'boolean') {
+    throw catalogError('INVALID_ARGUMENT', `Expected ${key} boolean`);
+  }
+  return value;
+}
+
+function requestArray(
+  body: Record<string, unknown>,
+  key: string,
+): string[] | undefined {
+  if (body[key] === undefined) {
+    return;
+  }
+  return array(body[key], `scan ${key}`).map((value) =>
+    string(value, `scan ${key} value`),
+  );
+}
+
+function requestLong(
+  body: Record<string, unknown>,
+  key: string,
+): bigint | undefined {
+  const value = body[key];
+  if (value === undefined) {
+    return;
+  }
+  return asLong(value, key);
+}
+
+function requestScanSchema(
+  metadata: DeepReadonly<TableMetadata>,
+  snapshotId: bigint | undefined,
+  useSnapshotSchema: boolean,
+): DeepReadonly<Schema> {
+  const selected = selectSnapshot(
+    metadata,
+    snapshotId === undefined ? {} : { snapshotId },
+  );
+  if (!selected) {
+    return schemaFor(metadata);
+  }
+  return scanSchema(
+    metadata,
+    selected,
+    snapshotId === undefined
+      ? { useSnapshotSchema }
+      : { snapshotId, useSnapshotSchema },
+  );
+}
+
+function readScanRequest(
+  body: Record<string, unknown>,
+  metadata: DeepReadonly<TableMetadata>,
+  startInclusive: boolean,
+) {
+  const snapshotId = requestLong(body, 'snapshot-id');
+  const startSnapshotId = requestLong(body, 'start-snapshot-id');
+  const endSnapshotId = requestLong(body, 'end-snapshot-id');
+  const hasIncremental =
+    startSnapshotId !== undefined || endSnapshotId !== undefined;
+  if (hasIncremental !== (startSnapshotId !== undefined &&
+    endSnapshotId !== undefined)) {
+    throw catalogError(
+      'INVALID_ARGUMENT',
+      'Incremental planning requires both snapshot boundaries',
+    );
+  }
+  if (hasIncremental && snapshotId !== undefined) {
+    throw catalogError(
+      'INVALID_ARGUMENT',
+      'Choose point-in-time or incremental scan planning',
+    );
+  }
+  const caseSensitive = requestBoolean(body, 'case-sensitive', true);
+  const useSnapshotSchema = requestBoolean(
+    body,
+    'use-snapshot-schema',
+    false,
+  );
+  const schema = hasIncremental
+    ? schemaFor(metadata)
+    : requestScanSchema(metadata, snapshotId, useSnapshotSchema);
+  validateSchema(schema);
+  const select = requestArray(body, 'select');
+  for (const field of select ?? []) {
+    if (!projectionPath(schema.fields, field, caseSensitive)) {
+      throw catalogError(
+        'INVALID_ARGUMENT', `Unknown scan projection ${field}`,
+      );
+    }
+  }
+  const statsFields = requestArray(body, 'stats-fields');
+  if (statsFields) {
+    selectedStats(schema, statsFields, caseSensitive);
+  }
+  const minRowsRequested = requestLong(body, 'min-rows-requested');
+  if (minRowsRequested !== undefined && minRowsRequested < 0n) {
+    throw catalogError(
+      'INVALID_ARGUMENT', 'Invalid minimum requested row count',
+    );
+  }
+  const where = body.filter === undefined
+    ? undefined
+    : parseScanPredicate(schema, body.filter, caseSensitive);
+  if (where) {
+    bindScanPredicate(schema, where, false, caseSensitive);
+  }
+  return {
+    schema,
+    caseSensitive,
+    useSnapshotSchema,
+    snapshotId,
+    startSnapshotId,
+    endSnapshotId,
+    hasIncremental,
+    startInclusive,
+    minRowsRequested,
+    where,
+    statsFields,
+  };
+}
+
+type ScanRequest = ReturnType<typeof readScanRequest>;
+
+function initialPlanTaskCount(
+  tasks: readonly FileScanTask[],
+  minRowsRequested: bigint | undefined,
+  maxTasks: number,
+): number {
+  const limit = Math.min(tasks.length, maxTasks);
+  if (minRowsRequested === undefined) {
+    return limit;
+  }
+  let rows = 0n;
+  let count = 0;
+  while (count < limit && rows < minRowsRequested) {
+    const task = tasks[count];
+    if (!task) {
+      break;
+    }
+    rows += task.file.recordCount;
+    count++;
+  }
+  return count;
+}
+
+async function planScanFiles(
+  table: LocalTable,
+  selection: ScanRequest,
+): Promise<FileScanTask[]> {
+  const { statsFields } = selection;
+  if (selection.hasIncremental) {
+    const startSnapshotId = selection.startSnapshotId;
+    const endSnapshotId = selection.endSnapshotId;
+    if (startSnapshotId === undefined || endSnapshotId === undefined) {
+      throw catalogError(
+        'INVALID_ARGUMENT',
+        'Incremental planning requires both snapshot boundaries',
+      );
+    }
+    const options = {
+      ...(selection.startInclusive
+        ? { fromSnapshotInclusive: startSnapshotId }
+        : { fromSnapshotExclusive: startSnapshotId }),
+      toSnapshot: endSnapshotId,
+      ...(selection.where && { where: selection.where }),
+      caseSensitive: selection.caseSensitive,
+    };
+    let tasks = await table.planAppendFiles(options);
+    const residual = selection.where;
+    if (residual) {
+      tasks = tasks.map((task) => ({ ...task, residual }));
+    }
+    if (statsFields) {
+      const ids = selectedStats(
+        selection.schema,
+        statsFields,
+        selection.caseSensitive,
+      );
+      tasks = tasks.map((task) => projectTaskStats(task, ids));
+    }
+    return tasks;
+  }
+  return table.planFiles({
+    ...(selection.snapshotId !== undefined && {
+      snapshotId: selection.snapshotId,
+    }),
+    useSnapshotSchema: selection.useSnapshotSchema,
+    caseSensitive: selection.caseSensitive,
+    ...(selection.where && { where: selection.where }),
+    ...(statsFields && { statsFields }),
+  });
+}
+
+function scanSnapshot(
+  metadata: DeepReadonly<TableMetadata>,
+  selection: ScanRequest,
+) {
+  const snapshotId = selection.hasIncremental
+    ? selection.endSnapshotId
+    : selection.snapshotId;
+  if (snapshotId === undefined) {
+    return selectSnapshot(metadata);
+  }
+  return selectSnapshot(metadata, { snapshotId });
+}
+
+export async function planTableScan(
+  context: RestServerContext,
+  request: Request,
+  identifier: TableIdentifier,
+  actionState: RestActionState,
+): Promise<Response> {
+  await authorizeRestRequest(context, request, actionState, 'table.scan', {
+    namespace: identifier.namespace,
+    identifier,
+  });
+  const access = await authorizeStorageAccess(
+    context, request, actionState, identifier,
+  );
+  const body = await readJson(request, context.maxRequestBytes);
+  const table = await context.catalog.loadTable(identifier, {
+    signal: request.signal,
+  });
+  const metadata = table.metadata;
+  const inclusive =
+    context.defaults['rest-scan-planning.start-snapshot-inclusive'] === 'true';
+  const selection = readScanRequest(body, metadata, inclusive);
+  const tasks = await planScanFiles(table, selection);
+  request.signal.throwIfAborted();
+  const snapshot = scanSnapshot(metadata, selection);
+  const relativePaths = snapshot?.['root-manifest'] !== undefined;
+  const initialTaskCount = initialPlanTaskCount(
+    tasks,
+    selection.minRowsRequested,
+    context.scanPlanBatchSize,
+  );
+  const planId = context.options.scanPlanStore &&
+      tasks.length > initialTaskCount
+    ? crypto.randomUUID()
+    : undefined;
+  const pageTasks = planId
+    ? tasks.slice(0, initialTaskCount)
+    : tasks;
+  const result: Record<string, unknown> = {
+    status: 'completed',
+    ...wireTasks(
+      metadata,
+      selection.schema,
+      pageTasks,
+      selection.caseSensitive,
+      relativePaths,
+    ),
+    ...(planId !== undefined && { 'plan-id': planId }),
+  };
+  const credentials = await loadVendedCredentials(
+    context, request, actionState, identifier, metadata, planId, access,
+  );
+  request.signal.throwIfAborted();
+  if (planId) {
+    const taskResults: Record<string, Record<string, unknown>> = {};
+    const taskIds: string[] = [];
+    for (
+      let offset = initialTaskCount;
+      offset < tasks.length;
+      offset += context.scanPlanBatchSize
+    ) {
+      const taskId = crypto.randomUUID();
+      taskIds.push(taskId);
+      taskResults[taskId] = wireTasks(
+        metadata,
+        selection.schema,
+        tasks.slice(offset, offset + context.scanPlanBatchSize),
+        selection.caseSensitive,
+        relativePaths,
+      );
+    }
+    result['plan-tasks'] = taskIds;
+    const expiresAt = Date.now() + context.scanPlanLifetimeMs;
+    const stored = {
+      planId,
+      identifier,
+      metadata,
+      expiresAt,
+      result,
+      taskResults,
+    };
+    await requireStore(context).put(
+      planId,
+      stringifyIcebergJson(stored),
+      taskIds,
+      expiresAt,
+    );
+  }
+  return jsonResponse({ ...result, 'storage-credentials': credentials });
+}

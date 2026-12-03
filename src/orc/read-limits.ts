@@ -1,7 +1,7 @@
 import {
   checkReadLimit, hasOrcReadLimits, readLimit,
-} from '../io/read-limits.js';
-import type { OrcReadLimitOptions } from '../io/read-limits.js';
+} from '../io/read/limits.js';
+import type { OrcReadLimitOptions } from '../io/read/limits.js';
 import { IcebergError } from '../errors.js';
 import { bytesPerMebibyte } from '../units/bytes.js';
 

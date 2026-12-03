@@ -6,9 +6,9 @@ import {
 import type { ParquetPageLimits } from '../read/limits.js';
 import { parseFileKey } from '../../encryption/keys.js';
 import { IcebergError } from '../../errors.js';
-import type { BufferRangeFile } from '../../io/file-io.js';
-import { parquetFooterLimit } from '../../io/read-limits.js';
-import { parseParquetFooter } from '../read/footer.js';
+import type { BufferRangeFile } from '../../io/files/file-io.js';
+import { parquetFooterLimit } from '../../io/read/limits.js';
+import { parseParquetFooter } from '../read/file/footer.js';
 import { readCompactStruct, wireStruct } from '../thrift.js';
 import {
   encryptedMagic, footerStart, Module, moduleAAD, reader, unframe,

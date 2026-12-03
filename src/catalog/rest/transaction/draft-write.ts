@@ -1,9 +1,11 @@
 import { catalogCommitConflictError } from '../../errors.js';
 import type { TransactionFiles } from '../../../commit/transaction-files.js';
-import type { WritableFileIO } from '../../../io/file-io.js';
-import { assertWritableConstraints } from '../../../metadata/constraints.js';
-import { writeBranchSnapshot } from '../../../metadata/snapshots.js';
-import { mainBranch } from '../../../metadata/values.js';
+import type { WritableFileIO } from '../../../io/files/file-io.js';
+import {
+  assertWritableConstraints,
+} from '../../../metadata/schema/constraints.js';
+import { writeBranchSnapshot } from '../../../metadata/snapshot/index.js';
+import { mainBranch } from '../../../metadata/schema/values.js';
 import type { Snapshot, TableMetadata } from '../../../metadata/index.js';
 import { WriteControl } from '../../../write/control.js';
 import type { DeleteOptions } from '../../../write/delete/index.js';
@@ -60,6 +62,7 @@ export async function writeDraftSnapshot(
     const receipt = await stageSnapshot(io, base, parent, planned, write.kms, {
       files,
       engine: control.snapshotEngine,
+      snapshotSummary: control.snapshotSummary,
       transformResolver: control.transformResolver,
       guarded,
       signal: control.signal,
@@ -99,7 +102,7 @@ export function replayDraftWrite(
       throw catalogCommitConflictError('The transaction snapshot changed');
     }
     const { rebaseRowChange } =
-      await import('../../../write/row-change-rebase.js');
+      await import('../../../write/rows/change-rebase.js');
     const { prior: _externalManifests, ...rebased } = await rebaseRowChange(
       io, base, refreshed, change, options, { from, head },
     );

@@ -1,5 +1,5 @@
 import { IcebergError } from '../errors.js';
-import { checkReadLimit } from '../io/read-limits.js';
+import { checkReadLimit } from '../io/read/limits.js';
 import { bytesPerKibibyte } from '../units/bytes.js';
 
 const maxBzipOutputChunkBytes = 64 * bytesPerKibibyte;

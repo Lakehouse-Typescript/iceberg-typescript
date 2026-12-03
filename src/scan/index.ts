@@ -1,4 +1,4 @@
-import type { FileIO } from '../io/file-io.js';
+import type { FileIO } from '../io/files/file-io.js';
 import type { Schema, Snapshot, TableMetadata } from '../metadata/index.js';
 import type { Row, RowBatchStream, RowStream } from '../rows/index.js';
 import { scanRowBatch } from '../rows/batches.js';
@@ -8,45 +8,45 @@ import type {
   RowBatchScanOptions,
   ScanOptions,
   ScanRowLimit,
-} from './options.js';
+} from './planning/options.js';
 import {
   columnScanOutput,
   rowScanOutput,
-} from './output.js';
-import type { ColumnBatch, ScanOutput } from './output.js';
-import type { ScanMetadataColumns } from './metadata-columns.js';
-import type { FileScanTask, ScanSourceTask } from './planning.js';
-import { rowsFromTasks } from './tasks.js';
-import type { ScanReadRestrictions } from './tasks.js';
+} from './output/index.js';
+import type { ColumnBatch, ScanOutput } from './output/index.js';
+import type { ScanMetadataColumns } from './metadata/columns.js';
+import type { FileScanTask, ScanSourceTask } from './planning/index.js';
+import { rowsFromTasks } from './tasks/processing.js';
+import type { ScanReadRestrictions } from './tasks/processing.js';
 import {
   cancellableScan,
   streamScanRowBatches,
   streamScanRows,
 } from './row-stream.js';
-import { scanResult } from './snapshot-output.js';
-import type { ScanResultPlan } from './snapshot-output.js';
-import type { ScanTaskPlan } from './task-types.js';
+import { scanResult } from './output/snapshot.js';
+import type { ScanResultPlan } from './output/snapshot.js';
+import type { ScanTaskPlan } from './tasks/types.js';
 
 export { countRows, countRowsByFile, countScanRows } from './count.js';
 export { cancellableScan, streamScanRowBatches, streamScanRows };
 
-export type { FileIO, WritableFileIO } from '../io/file-io.js';
-export { planFiles, splitScanTasks } from './planning.js';
+export type { FileIO, WritableFileIO } from '../io/files/file-io.js';
+export { planFiles, splitScanTasks } from './planning/index.js';
 export type {
   FileScanRange,
   FileScanTask,
   ScanTaskContext,
   PlanOptions,
   PlannedFile,
-} from './planning.js';
+} from './planning/index.js';
 export type {
   ArrowStringEncoding,
   ColumnScanOptions,
   CountRowsOptions,
   RowBatchScanOptions,
   ScanOptions,
-} from './options.js';
-export type { ColumnBatch } from './output.js';
+} from './planning/options.js';
+export type { ColumnBatch } from './output/index.js';
 // Lower-level reads that tests use through this module.
 export {
   positionSchema,

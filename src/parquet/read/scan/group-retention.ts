@@ -1,6 +1,6 @@
 import { IcebergError } from '../../../errors.js';
-import { isArray, isRecord } from '../../../metadata/values.js';
-import type { ReadAheadBufferBudget } from '../../../io/read-ahead-budget.js';
+import { isArray, isRecord } from '../../../metadata/schema/values.js';
+import type { ReadAheadBufferBudget } from '../../../io/read/ahead-budget.js';
 import { deferredUtf8Backing } from '../../../rows/packed-utf8.js';
 
 export class ParquetReadAheadCapacityError

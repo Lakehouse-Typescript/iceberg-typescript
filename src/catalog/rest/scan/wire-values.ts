@@ -1,4 +1,4 @@
-import { INT_MAX } from '../../../metadata/values.js';
+import { INT_MAX } from '../../../metadata/schema/values.js';
 import { catalogError } from '../../errors.js';
 import { array, asLong, integer, object, string }
   from '../../../metadata/index.js';

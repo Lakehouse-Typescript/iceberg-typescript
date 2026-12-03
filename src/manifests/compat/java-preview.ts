@@ -7,7 +7,7 @@ import {
   manifestField,
   manifestMetricFields,
 } from '../wire.js';
-import { manifestFileFormat } from '../../io/formats.js';
+import { manifestFileFormat } from '../../io/files/formats.js';
 import { IcebergError } from '../../errors.js';
 import {
   EntryStatus,
@@ -32,7 +32,7 @@ import {
   stringifyIcebergJson,
   validateSchema,
 } from '../../metadata/index.js';
-import type { ReadLimits } from '../../io/read-limits.js';
+import type { ReadLimits } from '../../io/read/limits.js';
 import type {
   Field,
   IcebergType,
@@ -43,12 +43,12 @@ import type {
 import {
   parseParquetFooter,
   parquetFooterLength,
-} from '../../parquet/read/footer.js';
-import { storedParquetType } from '../../parquet/read/layout.js';
+} from '../../parquet/read/file/footer.js';
+import { storedParquetType } from '../../parquet/read/file/layout.js';
 import { parquetSchema } from '../../parquet/schema.js';
 import { encodeParquetMetadata } from '../../parquet/write/index.js';
 import { decodeParquet } from '../../parquet/index.js';
-import { wireSchema } from '../../metadata/wire-schema.js';
+import { wireSchema } from '../../metadata/schema/wire-schema.js';
 import { binary } from '../../values/index.js';
 
 const field = (

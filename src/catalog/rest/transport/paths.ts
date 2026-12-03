@@ -1,4 +1,4 @@
-import { encodeComponent } from '../../../io/uri-component.js';
+import { encodeComponent } from '../../../io/locations/uri-component.js';
 import { catalogError } from '../../errors.js';
 import { object, string } from '../../../metadata/index.js';
 import { httpBaseEndpoint } from '../../../metadata/location.js';

@@ -10,13 +10,25 @@ import {
   type CreateMetadataOptions, type Schema, type TableMetadata,
 } from '../metadata/index.js';
 import { localFileLocation } from '../metadata/location.js';
-import { metastoreDirectory } from '../catalog/sql/location-base.js';
+import { metastoreDirectory } from '../catalog/sql/locations/base.js';
 import {
   openLocalTableStore, prepareLocalTableMetadata, syncLocalFiles, tablePath,
   type LocalTableCommitStore, type LocalTableOptions, type LocalTableVersion,
 } from './setup.js';
+import { LocalTableStorage } from './storage.js';
+import { LocalTableTransactions } from './transactions.js';
+import { LocalTableWrites } from './writes.js';
+import { LocalTableRowChanges } from './row-changes.js';
+import { LocalTableStatistics } from './statistics.js';
+import { LocalTableEvolution } from './evolution.js';
+import { LocalTableRefs } from './refs.js';
 import { LocalTableMaintenance } from './maintenance.js';
 import { publishLocalTable } from './local-table-entry.js';
+import {
+  assertLocalTableInternal,
+  localTableInternalBrand,
+  type LocalTableInternal,
+} from './local-table-internal.js';
 
 export type { AppendOptions, ReplacePartitionsOptions }
   from '../write/index.js';
@@ -52,7 +64,27 @@ export function openStoredLocalTable(
   return LocalTable[openLocalTableStore](store, initial);
 }
 
-export class LocalTable extends LocalTableMaintenance {
+type InternalCapabilityMethod =
+  | 'writeRows'
+  | 'commitContent'
+  | 'applyRowChange'
+  | 'registerLocalStatistics'
+  | 'updateRefs'
+  | 'commitRefs'
+  | 'prepareExpiration';
+type PublicMethods<T> = Pick<T, Exclude<keyof T, InternalCapabilityMethod>>;
+type LocalTableCapabilities =
+  & PublicMethods<LocalTableTransactions>
+  & PublicMethods<LocalTableWrites>
+  & PublicMethods<LocalTableRowChanges>
+  & PublicMethods<LocalTableStatistics>
+  & PublicMethods<LocalTableEvolution>
+  & PublicMethods<LocalTableRefs>
+  & PublicMethods<LocalTableMaintenance>;
+
+// Capability methods are installed on this prototype after the class body.
+// oxlint-disable-next-line typescript/no-unsafe-declaration-merging
+export class LocalTable extends LocalTableStorage {
   static async create(
     location: string | URL,
     schema: Schema,
@@ -155,17 +187,53 @@ export class LocalTable extends LocalTableMaintenance {
     store?: LocalTableCommitStore,
     identity?: MetadataIdentity,
     syncFiles?: boolean,
-  ): LocalTable {
-    return new LocalTable(
+  ): LocalTableInternal {
+    const table = new LocalTable(
       directory, version, state, location, transaction, store, identity,
       syncFiles,
     );
+    assertLocalTableInternal(table);
+    return table;
   }
 
 
-  protected override localTableHandle(): LocalTable {
+  protected override localTableHandle(): LocalTableInternal {
+    assertLocalTableInternal(this);
     return this;
   }
 }
 
+export interface LocalTable extends LocalTableCapabilities {}
+
+const localTableCapabilities = [
+  LocalTableTransactions,
+  LocalTableWrites,
+  LocalTableRowChanges,
+  LocalTableStatistics,
+  LocalTableEvolution,
+  LocalTableRefs,
+  LocalTableMaintenance,
+];
+
+for (const capability of localTableCapabilities) {
+  for (const key of Reflect.ownKeys(capability.prototype)) {
+    if (
+      key === 'constructor' ||
+      Object.prototype.hasOwnProperty.call(LocalTable.prototype, key)
+    ) {
+      continue;
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(
+      capability.prototype,
+      key,
+    );
+    if (descriptor) {
+      Object.defineProperty(LocalTable.prototype, key, descriptor);
+    }
+  }
+}
+
 publishLocalTable(LocalTable);
+Object.defineProperty(LocalTable.prototype, localTableInternalBrand, {
+  value: true,
+});

@@ -174,7 +174,12 @@ export function encodeOrcStripe(
       case OrcKind.Struct:
       case OrcKind.List:
       case OrcKind.Map:
-        writeCollectionColumn(column, nonnull, stream, writeColumn);
+        writeCollectionColumn(
+          column,
+          nonnull,
+          stream,
+          writeColumn,
+        );
         break;
       default:
         output.setBounds(column.column, writeScalarColumn(

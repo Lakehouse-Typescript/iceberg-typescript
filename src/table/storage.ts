@@ -25,18 +25,19 @@ import type { MetadataIdentity } from './local/metadata.js';
 import type {
   LocalTableCommit, LocalTransactionState,
 } from './local/transaction.js';
-import { nextMetadataTimestamp } from '../metadata/values.js';
+import { nextMetadataTimestamp } from '../metadata/schema/values.js';
 import type {
   TableMetadata,
 } from '../metadata/index.js';
-import type { WritableFileIO } from '../io/file-io.js';
+import type { WritableFileIO } from '../io/files/file-io.js';
 import { type WriteControl } from '../write/control.js';
 import {
   metastoreDirectory,
   metastoreLocation,
   metastoreMetadataRoot,
-} from '../catalog/sql/location-base.js';
+} from '../catalog/sql/locations/base.js';
 import type { LocalTable } from './local-table.js';
+import type { LocalTableInternal } from './local-table-internal.js';
 import {
   metadataHistory,
   localTableCommit,
@@ -48,7 +49,7 @@ import type {
 export abstract class LocalTableStorage extends IcebergTable {
   declare protected readonly io: WritableFileIO;
   private writeBaseSource?: LocalTable;
-  protected abstract localTableHandle(): LocalTable;
+  protected abstract localTableHandle(): LocalTableInternal;
   protected abstract createLocalTable(
     directory: string,
     version: number,
@@ -58,7 +59,7 @@ export abstract class LocalTableStorage extends IcebergTable {
     store?: LocalTableCommitStore,
     identity?: MetadataIdentity,
     syncFiles?: boolean,
-  ): LocalTable;
+  ): LocalTableInternal;
 
   protected constructor(
     readonly directory: string,
@@ -89,13 +90,14 @@ export abstract class LocalTableStorage extends IcebergTable {
   }
 
   protected retryWriteCommit<T>(
-    this: LocalTable,
+    this: LocalTableInternal,
     waitForRetry: WaitForCommitRetry,
-    prepare: (table: LocalTable, attempt: number) => Promise<T>,
-    commit: (table: LocalTable, prepared: T) => Promise<LocalTable>,
+    prepare: (table: LocalTableInternal, attempt: number) => Promise<T>,
+    commit: (table: LocalTableInternal, prepared: T) =>
+      Promise<LocalTableInternal>,
     control?: WriteControl,
     initial?: TableMetadata,
-  ): Promise<LocalTable> {
+  ): Promise<LocalTableInternal> {
     return retryCommitConflicts(
       this,
       waitForRetry,
@@ -123,7 +125,7 @@ export abstract class LocalTableStorage extends IcebergTable {
   }
 
   protected metadataArtifactLocation(
-    this: LocalTable,
+    this: LocalTableInternal,
     state: TableMetadata,
   ): string {
     return metastoreLocation(
@@ -134,7 +136,10 @@ export abstract class LocalTableStorage extends IcebergTable {
     );
   }
 
-  protected writeLocation(this: LocalTable, state: TableMetadata): string {
+  protected writeLocation(
+    this: LocalTableInternal,
+    state: TableMetadata,
+  ): string {
     const { location } = state;
     return hasLocationScheme(location) || isAbsolute(location)
       ? location
@@ -142,11 +147,11 @@ export abstract class LocalTableStorage extends IcebergTable {
   }
 
   protected async save(
-    this: LocalTable,
+    this: LocalTableInternal,
     base: TableMetadata,
     persistSnapshot?: () => Promise<void>,
     control?: WriteControl,
-  ): Promise<LocalTable> {
+  ): Promise<LocalTableInternal> {
     if (hasLegacyInlineSpecs(base)) {
       base = await recoverLegacySpecs(this.io, base, {
         signal: control?.signal, verifyDefault: true,
@@ -180,11 +185,11 @@ export abstract class LocalTableStorage extends IcebergTable {
   }
 
   protected async publish(
-    this: LocalTable,
+    this: LocalTableInternal,
     { state, version, contents, codec }: LocalTableCommit,
     persistSnapshot?: () => Promise<void>,
     control?: WriteControl,
-  ): Promise<LocalTable> {
+  ): Promise<LocalTableInternal> {
     const beforeCommit = control && (() => control.committing());
     if (this.store) {
       const pending =
@@ -260,7 +265,7 @@ export abstract class LocalTableStorage extends IcebergTable {
   }
 
   protected nextMetadata(
-    this: LocalTable,
+    this: LocalTableInternal,
     base: TableMetadata,
     time = nextMetadataTimestamp(base['last-updated-ms']),
   ): TableMetadata {
@@ -272,15 +277,16 @@ export abstract class LocalTableStorage extends IcebergTable {
   }
 
   protected retryMetadataCommit<T>(
-    this: LocalTable,
-    prepare: (table: LocalTable) => T | Promise<T>,
-    commit: (table: LocalTable, prepared: T) => Promise<LocalTable>,
+    this: LocalTableInternal,
+    prepare: (table: LocalTableInternal) => T | Promise<T>,
+    commit: (table: LocalTableInternal, prepared: T) =>
+      Promise<LocalTableInternal>,
     control?: WriteControl,
-  ): Promise<LocalTable> {
+  ): Promise<LocalTableInternal> {
     const policy = this.stagedTransaction
       ? noCommitRetry
       : metadataCommitRetryPolicy(this[metadataState], control?.signal);
-    return retryCommitConflicts<LocalTable, T>(
+    return retryCommitConflicts<LocalTableInternal, T>(
       this,
       policy,
       async (table) => {
@@ -296,10 +302,10 @@ export abstract class LocalTableStorage extends IcebergTable {
   }
 
   protected updateMetadata(
-    this: LocalTable,
+    this: LocalTableInternal,
     plan: (base: TableMetadata) =>
       TableMetadata | undefined | Promise<TableMetadata | undefined>,
-  ): Promise<LocalTable> {
+  ): Promise<LocalTableInternal> {
     return this.retryMetadataCommit(
       (table) => plan(table[metadataState]),
       (table, prepared) =>

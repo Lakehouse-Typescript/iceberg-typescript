@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { S3Client, HeadObjectOutput } from '@aws-sdk/client-s3';
 import { IcebergError } from '../../errors.js';
-import { combineReadSignals } from '../file-io.js';
-import { isRecord } from '../../metadata/values.js';
+import { combineReadSignals } from '../files/file-io.js';
+import { isRecord } from '../../metadata/schema/values.js';
 import type { S3Location } from './location.js';
 import type { loadS3Sdk } from './sdk.js';
-import { isRetryableUploadError } from '../upload-retry.js';
+import { isRetryableUploadError } from '../uploads/retry.js';
 
 const uploadIdKey = 'iceberg-upload-id';
 

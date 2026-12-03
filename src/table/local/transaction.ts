@@ -1,6 +1,6 @@
 import type {
   SnapshotFileCleanup,
-} from '../../maintenance/expiration-files.js';
+} from '../../maintenance/expiration/files.js';
 import type { metadataCodec } from './metadata.js';
 import type { TableMetadata } from '../../metadata/index.js';
 import type { LocalTable } from '../local-table.js';

@@ -1,15 +1,15 @@
 import type { ReadRowField, Row } from '../../rows/index.js';
 import { IcebergError } from '../../errors.js';
 import { isDeepStrictEqual } from 'node:util';
-import { columnPath, includePath } from '../../metadata/fields.js';
-import type { ColumnReference } from '../../metadata/fields.js';
+import { columnPath, includePath } from '../../metadata/schema/fields.js';
+import type { ColumnReference } from '../../metadata/schema/fields.js';
 import { indexSchema, object, schemaFor } from '../../metadata/index.js';
 import type { Field, Schema, TableMetadata } from '../../metadata/index.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
-import { withReadSignal } from '../../io/file-io.js';
-import type { FileIO } from '../../io/file-io.js';
+import { withReadSignal } from '../../io/files/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import type { ContentFileDescriptor } from '../../manifests/index.js';
-import type { StoredFieldPath } from '../../io/read-projection.js';
+import type { StoredFieldPath } from '../../io/read/projection.js';
 import type { OrcKeyOptions } from '../../orc/read/encryption.js';
 import { orcPrivateFields, orcTablePolicy }
   from '../../orc/table-encryption.js';
@@ -18,7 +18,7 @@ import {
   positionDeleteSchema,
   positionSchema,
 } from '../../scan/deletes.js';
-import { readRows } from '../../io/read-data-file.js';
+import { readRows } from '../../io/read/data-file.js';
 
 
 export interface PositionDeletePayload {

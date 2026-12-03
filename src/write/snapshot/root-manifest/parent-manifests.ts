@@ -2,7 +2,7 @@ import {
   TrackedContent, trackingStatus, type TrackingStatus,
 } from '../../../manifests/wire.js';
 import { IcebergError } from '../../../errors.js';
-import { checkDataFileRowCount } from '../../../io/check-data-file-count.js';
+import { checkDataFileRowCount } from '../../../io/checks/data-file-count.js';
 import {
   EntryStatus,
   FileContent,
@@ -159,16 +159,10 @@ async function applyManifestEntry(
   options: V4SnapshotManifestOptions,
   stager: V4ManifestStager,
   { rewriteFiles, removed }: ManifestChanges,
-  file: V4TrackedFile,
+  file: V4TrackedManifestFile,
   change: FileChange,
 ): Promise<void> {
   const { sequence, snapshotId } = options;
-  if (file.contentType === TrackedContent.Data) {
-    throw new IcebergError(
-      'INTERNAL_ERROR',
-      `Missing manifest info for ${file.location}`,
-    );
-  }
   const info = file.manifestInfo;
   const oldMask = info.dv && decodeMumblingBitmap(info.dv);
   const deletedPositions: bigint[] = [];

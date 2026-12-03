@@ -1,6 +1,6 @@
 import { mayHaveAddedOrExistingFiles } from '../manifests/model.js';
-import { decimalMayWiden } from '../metadata/schema.js';
-import type { ScanSourceTask } from './planning.js';
+import { decimalMayWiden } from '../metadata/schema/schema.js';
+import type { ScanSourceTask } from './planning/index.js';
 import type {
   Field,
   FormatVersion,
@@ -8,10 +8,10 @@ import type {
   Schema,
   Snapshot,
 } from '../metadata/index.js';
-import type { ReadProjection, StoredFieldPath } from '../io/read-projection.js';
+import type { ReadProjection, StoredFieldPath } from '../io/read/projection.js';
 import type { ContentFileDescriptor } from '../manifests/index.js';
 import { readEqualityFieldPaths } from './delete-files/equality.js';
-import { includePath, fieldPath } from '../metadata/fields.js';
+import { includePath, fieldPath } from '../metadata/schema/fields.js';
 import { loadSnapshotManifests } from '../manifests/snapshot-manifests.js';
 import { FileContent } from '../manifests/wire.js';
 import { readManifestSchema, readManifestBytes }
@@ -22,8 +22,8 @@ import {
   dateToTimestamp,
   primitiveValue,
 } from '../values/index.js';
-import type { ScanContext } from './task-types.js';
-import { equalityIdsFor } from './task-delete-loader.js';
+import type { ScanContext } from './tasks/types.js';
+import { equalityIdsFor } from './tasks/delete-loader.js';
 
 type EqualityFieldContext = Pick<
   ScanContext<unknown, ScanSourceTask>,

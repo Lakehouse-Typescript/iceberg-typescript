@@ -1,23 +1,23 @@
-import { parseAvroHeader } from '../avro/container-header.js';
+import { parseAvroHeader } from '../avro/container/header.js';
 import { IcebergError } from '../errors.js';
 import {
   openRangeFile,
   readWholeFile,
   withReadSignal,
   type FileIO,
-} from '../io/file-io.js';
-import { withReadBudget } from '../io/read-budget.js';
-import type { ReadLimits } from '../io/read-limits.js';
+} from '../io/files/file-io.js';
+import { withReadBudget } from '../io/read/budget.js';
+import type { ReadLimits } from '../io/read/limits.js';
 import { parseIcebergJson } from '../metadata/json.js';
 import {
   checkPartitionSpecs, legacyPartitionFieldsKey, specsFor,
-} from '../metadata/layout.js';
-import { selectSnapshot } from '../metadata/snapshots.js';
-import type { SnapshotSelection } from '../metadata/snapshots.js';
+} from '../metadata/partitioning/layout.js';
+import { selectSnapshot } from '../metadata/snapshot/index.js';
+import type { SnapshotSelection } from '../metadata/snapshot/index.js';
 import type { PartitionField, PartitionSpec, Snapshot, TableMetadata }
   from '../metadata/types.js';
 import { array, integer, INT_MAX, object, string }
-  from '../metadata/values.js';
+  from '../metadata/schema/values.js';
 import { avroManifestSpecId } from './avro/partition-layout.js';
 import { readSnapshotManifestList } from './snapshot-manifests.js';
 import {

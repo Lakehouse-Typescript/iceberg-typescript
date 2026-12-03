@@ -1,5 +1,6 @@
+import { requiredValue } from '../../../required-value.js';
 import { getIcebergErrorCode, IcebergError } from '../../../errors.js';
-import type { BufferRangeFile } from '../../../io/file-io.js';
+import type { BufferRangeFile } from '../../../io/files/file-io.js';
 import type { NameMappingField } from '../../../metadata/name-mapping.js';
 import type { Schema } from '../../../metadata/index.js';
 import { wideRowFactory } from '../../../rows/wide-row-factory.js';
@@ -13,13 +14,13 @@ import {
   parquetSchema,
 } from '../../schema.js';
 import { readCompactStruct } from '../../thrift.js';
-import { coalesceParquetPageReads } from '../ranges.js';
+import { coalesceParquetPageReads } from '../file/ranges.js';
 import type { FileMetaData, ColumnMetaData, SchemaElement, RowGroup }
   from '../../types.js';
-import { applyParquetNameMapping } from '../name-mapping.js';
+import { applyParquetNameMapping } from '../projection/name-mapping.js';
 import { simpleParquetField } from './simple-field.js';
-import { flatParquetColumnDecoder } from '../pages.js';
-import { parquetCompressors } from '../values.js';
+import { flatParquetColumnDecoder } from '../pages/index.js';
+import { parquetCompressors } from '../values/index.js';
 import { parquetFileRows } from './file-layout.js';
 
 interface PrefixColumn {
@@ -159,13 +160,14 @@ export async function readFlatParquetPrefix(
     const columns = plan.map(({ column, element, start, end, rows }) => {
       const rangeIndex = readRanges.findIndex((range) =>
         range.start <= start && range.end >= end);
-      const range = readRanges[rangeIndex];
-      const buffer = buffers[rangeIndex];
-      if (rangeIndex < 0 || !range || !buffer) {
-        throw new IcebergError(
-          'INTERNAL_ERROR', 'Missing coalesced Parquet page range',
-        );
-      }
+      const range = requiredValue(
+        readRanges[rangeIndex],
+        "readFlatParquetPrefix readRanges element",
+      );
+      const buffer = requiredValue(
+        buffers[rangeIndex],
+        "readFlatParquetPrefix buffers element",
+      );
       const bytes = buffer.subarray(start - range.start, end - range.start);
       if (bytes.byteLength !== end - start) {
         throw new IcebergError(

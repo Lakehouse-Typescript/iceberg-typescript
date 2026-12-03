@@ -1,11 +1,11 @@
 import { ManifestContent } from '../../manifests/wire.js';
-import type { FileTaskProjection } from '../plan-output.js';
-import type { FileIO } from '../../io/file-io.js';
-import { withReadBudget } from '../../io/read-budget.js';
+import type { FileTaskProjection } from '../output/plan.js';
+import type { FileIO } from '../../io/files/file-io.js';
+import { withReadBudget } from '../../io/read/budget.js';
 import type { TableMetadata, Snapshot, Schema } from '../../metadata/index.js';
-import { trackScanPlan } from '../metrics.js';
-import { scanManifestCacheFor } from '../manifest-cache.js';
-import { hasAvroReadLimits } from '../../io/read-limits.js';
+import { trackScanPlan } from '../metadata/metrics.js';
+import { scanManifestCacheFor } from '../metadata/manifest-cache.js';
+import { hasAvroReadLimits } from '../../io/read/limits.js';
 import { FileContent, manifestKey } from '../../manifests/model.js';
 import { readManifestBatches } from '../../manifests/read-batches.js';
 import type {
@@ -28,10 +28,10 @@ import {
   addColocatedDeletion,
 } from './manifest-read-plan.js';
 import { toBoundScanTask, toPlannedFile } from './planned-file.js';
-import { bindScanTasks } from '../task-context.js';
+import { bindScanTasks } from '../tasks/context.js';
 import { rememberManifestListCount } from './manifest-row-counts.js';
-import type { ScanTaskPlan } from '../task-types.js';
-import { prefersRangeReadAhead } from '../options.js';
+import type { ScanTaskPlan } from '../tasks/types.js';
+import { prefersRangeReadAhead } from './options.js';
 import type { manifestFilters } from './manifest-filters.js';
 
 interface SnapshotPlanExecution {

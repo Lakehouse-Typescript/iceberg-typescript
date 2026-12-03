@@ -1,6 +1,6 @@
 import type { Schema } from '../../../metadata/index.js';
 import { parquetNativeColumns } from '../../../metadata/name-mapping.js';
-import type { ParquetReadProjection } from '../../../io/read-projection.js';
+import type { ParquetReadProjection } from '../../../io/read/projection.js';
 import type { RowBatch } from '../../../rows/batches.js';
 import { parquetChildById, parquetSchema } from '../../schema.js';
 import type {
@@ -16,11 +16,11 @@ import {
   type ParquetFooterLayout,
   type ParquetReadLayout,
   type ParquetRowGroup,
-} from '../layout.js';
+} from '../file/layout.js';
 import {
   parquetRecordReader,
   type ParquetRowProjection,
-} from '../row-projection.js';
+} from '../projection/rows.js';
 import { cachedParquetChunks, type ParquetScanCache } from '../scan-cache.js';
 import { bytesPerKibibyte } from '../../../units/bytes.js';
 

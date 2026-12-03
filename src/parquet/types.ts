@@ -1,6 +1,6 @@
 import type { PackedUtf8 } from '../rows/packed-utf8.js';
 import type { NullableInt32Slice, PackedUtf8List } from '../rows/batches.js';
-import type { UniformBinaryPage } from './read/binary-page.js';
+import type { UniformBinaryPage } from './read/pages/binary.js';
 
 import type {
   parquetCodecs,

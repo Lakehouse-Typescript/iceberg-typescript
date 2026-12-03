@@ -1,10 +1,10 @@
-import { IcebergError } from '../../../errors.js';
-import type { ParquetReadProjection } from '../../../io/read-projection.js';
+import { requiredValue } from '../../../required-value.js';
+import type { ParquetReadProjection } from '../../../io/read/projection.js';
 import type { RowBatch } from '../../../rows/batches.js';
 import {
   readAheadBufferBudget, readAheadDemand,
-} from '../../../io/read-ahead-budget.js';
-import type { ParquetRowGroup } from '../layout.js';
+} from '../../../io/read/ahead-budget.js';
+import type { ParquetRowGroup } from '../file/layout.js';
 import {
   ParquetReadAheadCapacityError, parquetGroupRetention,
 } from './group-retention.js';
@@ -105,13 +105,10 @@ export async function* streamParquetGroups(
         nextGroup++;
         pending.set(next.index, schedule(next));
       }
-      const read = pending.get(index);
-      if (!read) {
-        throw new IcebergError(
-          'INTERNAL_ERROR',
-          `Missing scheduled Parquet row group ${index}`,
-        );
-      }
+      const read = requiredValue(
+        pending.get(index),
+        "streamParquetGroups lookup result",
+      );
       const result = await read;
       if ('error' in result) {
         throw result.error;

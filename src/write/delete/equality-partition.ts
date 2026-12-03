@@ -4,8 +4,8 @@ import { ManifestContent } from '../../manifests/wire.js';
 import type { RowDeleteOptions } from './index.js';
 import { IcebergError } from '../../errors.js';
 import { allowsPrimitivePromotion } from '../../table-evolution/index.js';
-import { fieldPath } from '../../metadata/fields.js';
-import { withReadSignal, type FileIO } from '../../io/file-io.js';
+import { fieldPath } from '../../metadata/schema/fields.js';
+import { withReadSignal, type FileIO } from '../../io/files/file-io.js';
 import {
   EntryStatus,
   hasPartitionSources,

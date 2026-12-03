@@ -46,12 +46,6 @@ export function r2Settings(options: R2EndpointOptions): {
 }
 
 export function createR2FileIO(options: R2FileIOOptions): R2FileIO {
-  if (!options.credentials) {
-    throw new IcebergError(
-      'AUTHENTICATION_FAILED',
-      'R2 storage credentials are required',
-    );
-  }
   const { deleteFileIfUnchanged: _conditionalDelete, ...io } = createS3FileIO({
     ...r2Settings(options),
     credentials: options.credentials,

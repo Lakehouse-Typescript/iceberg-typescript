@@ -1,6 +1,9 @@
 import { catalogError } from '../errors.js';
-import { createMetadata } from '../../metadata/schema-json.js';
-import { defaultFormatVersion, isRecord } from '../../metadata/values.js';
+import { createMetadata } from '../../metadata/schema/schema-json.js';
+import {
+  defaultFormatVersion,
+  isRecord,
+} from '../../metadata/schema/values.js';
 import type { TableMetadata, Schema } from '../../metadata/index.js';
 import { initialLastAssignedPartitionFieldId }
   from '../../partition/field-ids.js';

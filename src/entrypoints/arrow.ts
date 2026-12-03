@@ -5,17 +5,17 @@ export type { ScanPreparationOptions } from '../scan/prepare.js';
 
 import type { ArrowBatch } from '../arrow/index.js';
 import type { TableIdentifier } from '../catalog/types.js';
-import { cancellableReadIterator } from '../io/file-io.js';
+import { cancellableReadIterator } from '../io/files/file-io.js';
 import type { RestCatalog } from '../catalog/rest/catalog.js';
 import type { RestBatchScanOptions } from '../catalog/rest/scan/types.js';
 import type { RestTableReader } from '../catalog/rest/table.js';
-import type { ColumnScanOptions } from '../scan/options.js';
-import type { FileScanTask } from '../scan/planning.js';
-import { catalogScanOutput, tableScanOutput } from '../scan/table-output.js';
+import type { ColumnScanOptions } from '../scan/planning/options.js';
+import type { FileScanTask } from '../scan/planning/index.js';
+import { catalogScanOutput, tableScanOutput } from '../scan/output/table.js';
 import type { IcebergTable } from '../table/iceberg-table.js';
 
 export type { ArrowBatch, ArrowColumns } from '../arrow/index.js';
-export type { ArrowStringEncoding } from '../scan/options.js';
+export type { ArrowStringEncoding } from '../scan/planning/options.js';
 
 type ArrowTable = IcebergTable<string | undefined> | RestTableReader;
 type ArrowScanOptions = ColumnScanOptions | RestBatchScanOptions;

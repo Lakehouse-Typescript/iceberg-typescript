@@ -1,12 +1,15 @@
 import {
   hasLegacySpecs, recoverLegacySpecs,
 } from '../manifests/legacy-specs.js';
-import type { FileIO } from '../io/file-io.js';
+import type { FileIO } from '../io/files/file-io.js';
 import type { TableMetadata } from '../metadata/index.js';
 import { IcebergError } from '../errors.js';
 import { computePartitionStatistics } from '../partition-statistics/index.js';
 import { selectSnapshot } from '../metadata/index.js';
-import { cancellableReadIterator, withReadSignal } from '../io/file-io.js';
+import {
+  cancellableReadIterator,
+  withReadSignal,
+} from '../io/files/file-io.js';
 import type {
   MetadataTableType,
   MetadataScanOptions,

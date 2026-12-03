@@ -4,8 +4,8 @@ import type { Field, IcebergType, LongLike, Schema }
 import { elapsed } from '../metrics.js';
 import type { RestCounterResult, RestScanReport } from '../metrics.js';
 import type { RestScanOptions } from '../scan/index.js';
-import { projectedFields } from '../../../scan/output.js';
-import type { ManifestPlanCounts } from '../../../scan/planning.js';
+import { projectedFields } from '../../../scan/output/index.js';
+import type { ManifestPlanCounts } from '../../../scan/planning/index.js';
 import { wirePredicate } from '../scan/predicate.js';
 
 function projectedLeaves(

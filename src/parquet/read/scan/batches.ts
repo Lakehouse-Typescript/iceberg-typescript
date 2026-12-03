@@ -1,8 +1,8 @@
 import type { Schema } from '../../../metadata/index.js';
-import type { ParquetReadProjection } from '../../../io/read-projection.js';
+import type { ParquetReadProjection } from '../../../io/read/projection.js';
 import {
   createReadAheadBufferBudget, readAheadBufferBudget, readAheadDemand,
-} from '../../../io/read-ahead-budget.js';
+} from '../../../io/read/ahead-budget.js';
 import type { RowBatch } from '../../../rows/batches.js';
 import type { ModularParquet } from '../../encryption.js';
 import {
@@ -28,7 +28,7 @@ import {
   type ParquetFooterLayout,
   type ParquetReadLayout,
   type ParquetRowGroup,
-} from '../layout.js';
+} from '../file/layout.js';
 import {
   cachedParquetReadLayout,
   cacheParquetProjection,
@@ -39,7 +39,7 @@ import type { ParquetMembership } from '../pruning/types.js';
 import {
   parquetRecordReader,
   type ParquetRowProjection,
-} from '../row-projection.js';
+} from '../projection/rows.js';
 import { bytesPerMebibyteBigInt } from '../../../units/bytes.js';
 
 export type ParquetFileReader = (
@@ -277,7 +277,7 @@ export async function* parquetBatches(
   const prefix = parquetPrefix(projection, streamRowGroups);
   const groups = parquetPrefixGroups(fileRows, prefix);
   const pruning = projection.parquetPruning;
-  const pruningReader = pruning && await import('../pruning.js');
+  const pruningReader = pruning && await import('../projection/pruning.js');
   const missingColumns =
     pruningReader?.parquetMissingColumns(tree, schema, options) ?? [];
   const missingMatch = pruningReader?.matchMissingParquetColumns(

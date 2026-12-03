@@ -1,9 +1,9 @@
+import { requiredValue } from '../../required-value.js';
 import { randomUUID } from 'node:crypto';
 import { writeDeletionVectorPuffin }
   from '../../deletes/write-vector-puffin.js';
 import { sealFile, type EncryptionWriter } from '../../encryption/index.js';
-import { IcebergError } from '../../errors.js';
-import type { WritableFileIO } from '../../io/file-io.js';
+import type { WritableFileIO } from '../../io/files/file-io.js';
 import type { ContentFileDescriptor } from '../../manifests/index.js';
 import { retainedMetadataPath } from '../../metadata/location.js';
 import type { TableMetadata } from '../../metadata/index.js';
@@ -35,14 +35,14 @@ export async function writeColumnDeleteVectors(
   await io.write(path, encoded.bytes, signal);
   created.push(path);
   for (const [index, { offset, length, cardinality }] of blobs.entries()) {
-    const vector = vectors[index];
-    const file = vector && columnUpdates.get(vector.path);
-    if (!file) {
-      throw new IcebergError(
-        'INTERNAL_ERROR',
-        'Unexpected column-file deletion vector',
-      );
-    }
+    const vector = requiredValue(
+      vectors[index],
+      "writeColumnDeleteVectors vectors element",
+    );
+    const file = requiredValue(
+      columnUpdates.get(vector.path),
+      "writeColumnDeleteVectors lookup result",
+    );
     file.deletionVector = {
       location: path,
       offset,

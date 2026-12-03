@@ -1,6 +1,6 @@
 import { bloomInteger } from '../../values/conversion.js';
 import { bloomEpochDay } from '../../values/temporal.js';
-import { decimalParts, fixedSize } from '../../metadata/schema.js';
+import { decimalParts, fixedSize } from '../../metadata/schema/schema.js';
 import type { Primitive } from '../../metadata/index.js';
 import { Calendar, OrcKind, Stream, type OrcType } from '../schema.js';
 import { Proto } from '../wire.js';

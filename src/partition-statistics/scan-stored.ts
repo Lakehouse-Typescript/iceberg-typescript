@@ -1,17 +1,20 @@
 import type { Row } from '../rows/index.js';
-import type { FileIO } from '../io/file-io.js';
+import type { FileIO } from '../io/files/file-io.js';
 import type { TableMetadata, Field, Schema } from '../metadata/index.js';
-import { withReadSignal, cancellableReadIterator } from '../io/file-io.js';
+import {
+  withReadSignal,
+  cancellableReadIterator,
+} from '../io/files/file-io.js';
 import { selectSnapshot } from '../metadata/index.js';
 import {
   partitionProjection,
   resolvePartitionFields,
 } from '../partition/projection.js';
 import type { BoundPredicate } from '../predicate/index.js';
-import { projectedFields, projectRow } from '../scan/output.js';
+import { projectedFields, projectRow } from '../scan/output/index.js';
 import { bindPredicate } from '../predicate/index.js';
-import { fieldPath, includePath } from '../metadata/fields.js';
-import type { ReadProjection } from '../io/read-projection.js';
+import { fieldPath, includePath } from '../metadata/schema/fields.js';
+import type { ReadProjection } from '../io/read/projection.js';
 import type {
   ReadPartitionStatisticsOptions,
   PartitionStatistics,

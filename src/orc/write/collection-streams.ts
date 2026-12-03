@@ -1,6 +1,7 @@
+import { requiredValue } from '../../required-value.js';
 import { IcebergError } from '../../errors.js';
-import { jsonDefault } from '../../metadata/field-values.js';
-import { fileValue } from '../../values/file.js';
+import { jsonDefault } from '../../metadata/schema/field-values.js';
+import { fileValue } from '../../values/file-value.js';
 import { mapWriteEntries } from '../../values/map-write.js';
 import { isArray, object } from '../../metadata/index.js';
 import { OrcKind, Stream } from '../schema.js';
@@ -72,10 +73,10 @@ export function writeCollectionColumn(
       break;
     }
     case OrcKind.List: {
-      const [element] = children;
-      if (!element) {
-        throw new IcebergError('INTERNAL_ERROR', 'Missing ORC list element');
-      }
+      const element = requiredValue(
+        children[0],
+        "writeCollectionColumn children element",
+      );
       const lengths: bigint[] = [];
       const elements: unknown[] = [];
       for (const items of nonnull) {
@@ -96,13 +97,14 @@ export function writeCollectionColumn(
       break;
     }
     case OrcKind.Map: {
-      const [key, item] = children;
-      if (!key || !item) {
-        throw new IcebergError(
-          'INTERNAL_ERROR',
-          'Missing ORC map key or value',
-        );
-      }
+      const key = requiredValue(
+        children[0],
+        "writeCollectionColumn children element",
+      );
+      const item = requiredValue(
+        children[1],
+        "writeCollectionColumn children element",
+      );
       const keys: unknown[] = [];
       const entries: unknown[] = [];
       const lengths: bigint[] = [];
@@ -128,6 +130,8 @@ export function writeCollectionColumn(
       break;
     }
     default:
-      throw new IcebergError('INTERNAL_ERROR', 'Expected an ORC collection');
+      throw new IcebergError(
+        'INTERNAL_ERROR', 'Expected an ORC collection column',
+      );
   }
 }

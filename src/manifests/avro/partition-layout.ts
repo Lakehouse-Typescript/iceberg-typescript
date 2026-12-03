@@ -1,18 +1,18 @@
 import type { PartitionSpec, Primitive, Schema, TableMetadata }
   from '../../metadata/index.js';
-import { validateSchema } from '../../metadata/schema.js';
-import { INT_MAX, object, integer } from '../../metadata/values.js';
+import { validateSchema } from '../../metadata/schema/schema.js';
+import { INT_MAX, object, integer } from '../../metadata/schema/values.js';
 import { partitionTransformKey, specsFor, transformSourceIds }
-  from '../../metadata/layout.js';
+  from '../../metadata/partitioning/layout.js';
 import { parseIcebergJson } from '../../metadata/json.js';
 import { binary, formatUuid, formatDecimal, signedValue }
   from '../../values/index.js';
 import { IcebergError } from '../../errors.js';
 import type { AvroSchema, AvroNode, AvroContainer } from '../../avro/index.js';
-import { avroNodeResolver } from '../../avro/schema.js';
+import { avroNodeResolver } from '../../avro/schema/index.js';
 import { avroDecimalScale, avroDecimalType, avroPrimitiveType }
-  from '../../avro/primitive-type.js';
-import { avroRecordFieldIndex } from '../../avro/record-schema.js';
+  from '../../avro/schema/primitive-type.js';
+import { avroRecordFieldIndex } from '../../avro/records/schema.js';
 import { manifestField } from '../wire.js';
 import { entryFieldIds, fileFieldIds, partitionFieldIds } from './field-ids.js';
 import type { HistoricalPartitionLayout } from '../model.js';

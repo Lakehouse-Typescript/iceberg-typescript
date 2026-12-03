@@ -14,11 +14,14 @@ import {
   object,
   sameIcebergType,
 } from '../../metadata/index.js';
-import { indexedSchema, type IndexedSchema } from '../../metadata/schema.js';
+import {
+  indexedSchema,
+  type IndexedSchema,
+} from '../../metadata/schema/schema.js';
 import { IcebergError } from '../../errors.js';
 import { evolveSchema, allowsPrimitivePromotion }
   from '../../table-evolution/index.js';
-import type { AvroContainer } from '../../avro/container.js';
+import type { AvroContainer } from '../../avro/container/index.js';
 import { manifestPartitionTypes, partitionTypes }
   from '../../manifests/index.js';
 import { isKnownTransform, transformType } from '../../values/index.js';

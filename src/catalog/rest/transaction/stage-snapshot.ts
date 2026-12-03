@@ -1,20 +1,23 @@
 import { ENCRYPTION_KEY_ID, METADATA_PATH } from '../../../table/properties.js';
 import {
   assertWritableConstraints, constraintStatuses, type ConstraintStatuses,
-} from '../../../metadata/constraints.js';
+} from '../../../metadata/schema/constraints.js';
 import {
   validateLocalConstraints,
 } from '../../../write/constraint-validation.js';
 import type {
   ConstraintFunctionResolver,
 } from '../../../write/constraint-validation.js';
-import { resolveWriteRoot } from '../../../io/data-location.js';
+import { resolveWriteRoot } from '../../../io/locations/data-location.js';
 import type {
   EncryptionWriteOptions,
   EncryptionWriter,
   SnapshotKeyUpdates,
 } from '../../../encryption/index.js';
-import { withReadSignal, type WritableFileIO } from '../../../io/file-io.js';
+import {
+  withReadSignal,
+  type WritableFileIO,
+} from '../../../io/files/file-io.js';
 import type { EncryptedKey, Snapshot, TableMetadata }
   from '../../../metadata/index.js';
 import type { OrcKeyOptions } from '../../../orc/read/encryption.js';
@@ -23,7 +26,7 @@ import type { EncryptionUpdate, SnapshotUpdate } from '../commit-types.js';
 import type {
   TransformResolver,
 } from '../../../partition/runtime-transform.js';
-import { wireSnapshot } from '../../../metadata/schema-json.js';
+import { wireSnapshot } from '../../../metadata/schema/schema-json.js';
 import {
   assignSnapshotKey,
   persistSnapshotFiles,
@@ -134,6 +137,7 @@ export async function stageSnapshot(
   {
     files,
     engine,
+    snapshotSummary,
     transformResolver,
     guarded = false,
     signal,
@@ -143,6 +147,7 @@ export async function stageSnapshot(
   }: {
     files?: TransactionFiles;
     engine?: SnapshotEngineSummary | undefined;
+    snapshotSummary?: Readonly<Record<string, string>> | undefined;
     transformResolver?: TransformResolver | undefined;
     guarded?: boolean;
     signal?: AbortSignal | undefined;
@@ -171,6 +176,7 @@ export async function stageSnapshot(
     encryption,
     files,
     engine,
+    snapshotSummary,
     transformResolver,
   });
   const { snapshot, keyMetadata } = prepared;

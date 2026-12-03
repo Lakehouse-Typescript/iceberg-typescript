@@ -9,11 +9,11 @@ import type {
   ColumnMetaData, Compressors, DecodedArray, RowGroup,
 } from './types.js';
 import { readCompactStruct, wireStruct } from './thrift.js';
-import type { BufferRangeFile } from '../io/file-io.js';
+import type { BufferRangeFile } from '../io/files/file-io.js';
 import {
   decompressParquetValues,
   readParquetPlain,
-} from './read/values.js';
+} from './read/values/index.js';
 import { bytesPerKibibyte } from '../units/bytes.js';
 
 export type ParquetDictionaryReader = (

@@ -2,9 +2,11 @@ import type {
   DataFileDescriptor,
   DescribeDataFileOptions,
 } from '../write/append/index.js';
-import { deferredRead } from '../io/file-io.js';
-import type { FileIO } from '../io/file-io.js';
-import type { IncrementalAppendPlanOptions } from '../scan/incremental.js';
+import { deferredRead } from '../io/files/file-io.js';
+import type { FileIO } from '../io/files/file-io.js';
+import type {
+  IncrementalAppendPlanOptions,
+} from '../scan/changes/incremental.js';
 import type { Schema, TableMetadata } from '../metadata/index.js';
 import type {
   MetadataScanOptions,
@@ -12,7 +14,9 @@ import type {
   MetadataTableType,
 } from '../metadata-tables/index.js';
 import type { OrcColumnEncryptionOptions } from '../orc/write/encryption.js';
-import type { FileScanTask, ManifestPlanCounts } from '../scan/planning.js';
+import type {
+  FileScanTask, ManifestPlanCounts,
+} from '../scan/planning/index.js';
 
 export async function describeDataFile(
   io: FileIO,
@@ -40,7 +44,7 @@ export async function planAppendFiles(
   options: IncrementalAppendPlanOptions = {},
   counts?: ManifestPlanCounts,
 ): Promise<FileScanTask[]> {
-  const { planAppendFiles } = await import('../scan/incremental.js');
+  const { planAppendFiles } = await import('../scan/changes/incremental.js');
   return planAppendFiles(io, table, options, counts);
 }
 

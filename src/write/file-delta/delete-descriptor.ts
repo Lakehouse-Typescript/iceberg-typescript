@@ -1,5 +1,5 @@
-import { isFileFormat } from '../../io/formats.js';
-import type { FileIO } from '../../io/file-io.js';
+import { isFileFormat } from '../../io/files/formats.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import type { TableMetadata, PartitionSpec } from '../../metadata/index.js';
 import type { ContentFileDescriptor, HistoricalPartitionLayout, Partition }
   from '../../manifests/index.js';
@@ -18,9 +18,9 @@ import {
   defaultNameMappingProperty,
   parseNameMapping,
 } from '../../metadata/name-mapping.js';
-import { readRowBatches } from '../../io/read-data-file.js';
-import type { StoredFieldPath } from '../../io/read-projection.js';
-import { fieldPath } from '../../metadata/fields.js';
+import { readRowBatches } from '../../io/read/data-file.js';
+import type { StoredFieldPath } from '../../io/read/projection.js';
+import { fieldPath } from '../../metadata/schema/fields.js';
 import { hasBounds } from '../../metrics/index.js';
 import { allowsPrimitivePromotion } from '../../table-evolution/index.js';
 import type { DeleteFileDescriptor, RowDeltaOptions } from './types.js';

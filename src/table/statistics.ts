@@ -4,7 +4,7 @@ import { writeMetadataArtifact } from '../io/local/file-io.js';
 import { asLong, selectSnapshot } from '../metadata/index.js';
 import {
   statisticsSnapshotId, tableStatisticsEntries,
-} from '../metadata/statistics.js';
+} from '../metadata/metrics/statistics.js';
 import type {
   LongLike,
   PartitionStatisticsFile,
@@ -23,13 +23,14 @@ import type {
   WriteDistinctValueStatisticsOptions,
   WriteTableStatisticsOptions,
 } from '../metrics/table-statistics.js';
-import type { WritableFileIO } from '../io/file-io.js';
+import type { WritableFileIO } from '../io/files/file-io.js';
 import { WriteControl } from '../write/control.js';
 import type { LocalTable } from './local-table.js';
-import { LocalTableRowChanges } from './row-changes.js';
+import type { LocalTableInternal } from './local-table-internal.js';
+import { LocalTableStorage } from './storage.js';
 import { cleanupFailedCommit } from './setup.js';
 
-export abstract class LocalTableStatistics extends LocalTableRowChanges {
+export abstract class LocalTableStatistics extends LocalTableStorage {
   async writePartitionStatistics(
     options: WritePartitionStatisticsOptions = {},
   ): Promise<LocalTable> {
@@ -138,8 +139,8 @@ export abstract class LocalTableStatistics extends LocalTableRowChanges {
     });
   }
 
-  protected async registerLocalStatistics<T extends PartitionStatisticsFile>(
-    this: LocalTable,
+  async registerLocalStatistics<T extends PartitionStatisticsFile>(
+    this: LocalTableInternal,
     options: StatisticsCommitOptions,
     stage: (
       io: WritableFileIO,
@@ -150,7 +151,7 @@ export abstract class LocalTableStatistics extends LocalTableRowChanges {
     >,
     apply: (metadata: TableMetadata, file: T) => void,
     ownsFile = true,
-  ): Promise<LocalTable> {
+  ): Promise<LocalTableInternal> {
     const base = this[metadataState];
     const control = new WriteControl(options);
     control.signal?.throwIfAborted();
@@ -175,7 +176,7 @@ export abstract class LocalTableStatistics extends LocalTableRowChanges {
     const { statisticsKeysToAdd } =
       await import('../metrics/table-statistics.js');
     try {
-      const start: LocalTable = this;
+      const start = this.localTableHandle();
       return await retryCommitConflicts(
         start,
         waitForRetry,

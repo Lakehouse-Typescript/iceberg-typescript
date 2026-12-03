@@ -1,19 +1,19 @@
-import type { FileIO } from '../io/file-io.js';
+import type { FileIO } from '../io/files/file-io.js';
 import { isBuiltInLocalRead } from '../io/local/file-io.js';
 import { selectSnapshot } from '../metadata/index.js';
 import type { TableMetadata } from '../metadata/index.js';
 import type { Predicate } from '../predicate/index.js';
-import { scanManifestCacheFor } from './manifest-cache.js';
-import { hasAvroReadLimits } from '../io/read-limits.js';
-import { checkConcurrency } from './options.js';
-import type { CountRowsOptions, ScanOptions } from './options.js';
-import { countingOutput } from './output.js';
-import type { ScanOutput } from './output.js';
+import { scanManifestCacheFor } from './metadata/manifest-cache.js';
+import { hasAvroReadLimits } from '../io/read/limits.js';
+import { checkConcurrency } from './planning/options.js';
+import type { CountRowsOptions, ScanOptions } from './planning/options.js';
+import { countingOutput } from './output/index.js';
+import type { ScanOutput } from './output/index.js';
 import { countLocalManifestList } from './planning/manifest-row-counts.js';
 import { scanSchema } from './planning/manifest-pruning.js';
-import type { FileScanTask, PlanOptions } from './planning.js';
+import type { FileScanTask, PlanOptions } from './planning/index.js';
 import { cancellableScan } from './row-stream.js';
-import { scanResult } from './snapshot-output.js';
+import { scanResult } from './output/snapshot.js';
 
 export async function countScanRows<Options extends CountRowsOptions>(
   options: Options,

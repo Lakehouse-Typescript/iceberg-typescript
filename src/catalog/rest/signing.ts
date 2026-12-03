@@ -1,6 +1,6 @@
 import { catalogError } from '../errors.js';
 import { array, object, string } from '../../metadata/index.js';
-import { stringValues } from '../../metadata/values.js';
+import { stringValues } from '../../metadata/schema/values.js';
 
 const methods = stringValues(
   'PUT', 'GET', 'HEAD', 'POST', 'DELETE', 'PATCH', 'OPTIONS',

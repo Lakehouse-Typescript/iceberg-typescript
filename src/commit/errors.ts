@@ -1,5 +1,5 @@
 import type { OrphanFileCleanupResult }
-  from '../maintenance/orphan-files.js';
+  from '../maintenance/files/orphans.js';
 import { IcebergError } from '../errors.js';
 import type { DeepReadonly, TableMetadata } from '../metadata/index.js';
 

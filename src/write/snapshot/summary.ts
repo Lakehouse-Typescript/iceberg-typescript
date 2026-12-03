@@ -1,4 +1,4 @@
-import { LONG_MAX } from '../../metadata/values.js';
+import { LONG_MAX } from '../../metadata/schema/values.js';
 import { FileContent } from '../../manifests/index.js';
 import type { ContentFileDescriptor } from '../../manifests/index.js';
 import type { Snapshot } from '../../metadata/index.js';

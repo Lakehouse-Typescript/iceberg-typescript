@@ -1,21 +1,21 @@
-import type { ScanSourceTask } from './planning.js';
-import type { FileIO } from '../io/file-io.js';
+import type { ScanSourceTask } from './planning/index.js';
+import type { FileIO } from '../io/files/file-io.js';
 import type { Schema, TableMetadata } from '../metadata/index.js';
 import { specsFor } from '../metadata/index.js';
 import { isBuiltInLocalRangeRead, isLocalFileIO }
   from '../io/local/file-io.js';
 import type { Predicate } from '../predicate/index.js';
-import type { ScanOptions } from './options.js';
-import type { ScanOutput, ScanOutputInput } from './output.js';
+import type { ScanOptions } from './planning/options.js';
+import type { ScanOutput, ScanOutputInput } from './output/index.js';
 import {
   scanMetadataColumns,
   resolveScanMetadataColumns,
-} from './metadata-columns.js';
+} from './metadata/columns.js';
 import {
   withReadSignal, combineReadSignals, fileReadSignal, yieldToIO,
-} from '../io/file-io.js';
-import { withReadBudget } from '../io/read-budget.js';
-import { smallParquetRangeBytes } from '../io/read-projection.js';
+} from '../io/files/file-io.js';
+import { withReadBudget } from '../io/read/budget.js';
+import { smallParquetRangeBytes } from '../io/read/projection.js';
 import { projectedFields } from './projection.js';
 import { planIdentityRange } from './planning/identity-range.js';
 import { openingRemoteManifestList } from './planning/manifest-list-cache.js';
@@ -24,9 +24,9 @@ import type {
   ScanSource,
   ScanReadRestrictions,
   ScanContext,
-} from './task-types.js';
+} from './tasks/types.js';
 let taskReadPlanner:
-  typeof import('./task-read-planner.js').TaskReadPlanner | undefined;
+  typeof import('./tasks/read-planner.js').TaskReadPlanner | undefined;
 
 function localParquetReadAhead(
   io: FileIO, options: ScanOptions<object>, tasks: readonly ScanSourceTask[],
@@ -47,7 +47,7 @@ function localParquetReadAhead(
 }
 
 async function loadTaskReadPlanner() {
-  const { TaskReadPlanner } = await import('./task-read-planner.js');
+  const { TaskReadPlanner } = await import('./tasks/read-planner.js');
   return (taskReadPlanner = TaskReadPlanner);
 }
 
@@ -213,7 +213,7 @@ async function bindUserPredicate(
     }
   }
   const { bindPlanningPredicate } =
-    await import('../predicate/planning-binder.js');
+    await import('../predicate/expression/binder.js');
   return bindPlanningPredicate(
     schema, where, options.caseSensitive, options.functions,
   );
@@ -353,7 +353,7 @@ export async function openScan<T, Task extends ScanSourceTask>(
   const splitReaders = materialized.some(
     (task) => task.range && task.file.format === 'PARQUET',
   )
-    ? (await import('../parquet/read/splits.js')).splitParquetReaders(
+    ? (await import('../parquet/read/file/splits.js')).splitParquetReaders(
         scanIO,
         materialized,
         options.encryption?.allowParquetCtr,

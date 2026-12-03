@@ -1,7 +1,7 @@
 import type { ModularParquet } from '../../encryption.js';
 import { getIcebergErrorCode } from '../../../errors.js';
-import type { ReadLimits } from '../../../io/read-limits.js';
-import type { ReadAheadBufferBudget } from '../../../io/read-ahead-budget.js';
+import type { ReadLimits } from '../../../io/read/limits.js';
+import type { ReadAheadBufferBudget } from '../../../io/read/ahead-budget.js';
 import type { PageRanges, ParquetPageSelection } from '../../page-index.js';
 import type {
   ColumnData as ParquetChunk,
@@ -12,10 +12,10 @@ import { parquetRangeBuffer, type ParquetBuffer } from './buffer.js';
 import { coversParquetColumns, readParquetChunks } from './column-read.js';
 import type { IndexedParquetBatch } from './group-stream.js';
 import type { ParquetGroupRetention } from './group-retention.js';
-import type { ParquetReadLayout } from '../layout.js';
+import type { ParquetReadLayout } from '../file/layout.js';
 import type { CachedParquetRead } from './projection-cache.js';
-import { openPrefetchedParquetPages } from '../ranges.js';
-import type { ParquetRowProjection } from '../row-projection.js';
+import { openPrefetchedParquetPages } from '../file/ranges.js';
+import type { ParquetRowProjection } from '../projection/rows.js';
 import { cachedParquetChunks } from '../scan-cache.js';
 
 function rememberIndexedChunks(

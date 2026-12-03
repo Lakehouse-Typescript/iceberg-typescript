@@ -10,21 +10,26 @@ import { constants } from 'node:fs';
 import fs, { mkdir, open, rm, stat, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { dirname, parse, resolve } from 'node:path';
-import { literalHadoopPath } from '../data-location.js';
+import { literalHadoopPath } from '../locations/data-location.js';
 import {
   checkedRangeFile,
   deleteIndividualFiles,
   localPathResolvers,
   scanRangeOpeners,
   readWholeFile,
-} from '../file-io.js';
+} from '../files/file-io.js';
 import type {
   CoreWritableFileIO,
   FileIO,
   StagedFileWriter,
   WritableFileIO,
-} from '../file-io.js';
-import { deleteUnchangedLocalFile, listLocalFiles } from './listing.js';
+} from '../files/file-io.js';
+import type { FileVersion } from '../files/file-version.js';
+import {
+  deleteUnchangedLocalFile,
+  getLocalFileVersion,
+  listLocalFiles,
+} from './listing.js';
 import { syncLocalDirectory, writeStaged } from '../../table/local/metadata.js';
 import { isMissingFile, localPath, readLocal } from './path.js';
 
@@ -60,11 +65,17 @@ async function readLocalRange(
 }
 
 type LocalFileIO = CoreWritableFileIO &
-  Required<Pick<WritableFileIO, 'deleteFiles' | 'deletePrefix'>>;
+  Required<Pick<WritableFileIO, 'deleteFiles' | 'deletePrefix'>> & {
+    getFileVersion(
+      location: string,
+      signal?: AbortSignal,
+    ): Promise<FileVersion | undefined>;
+  };
 
 export const localFileIO: LocalFileIO = {
   read: (location, signal) =>
     readLocal(location, (path) => fs.readFile(path, signal && { signal })),
+  getFileVersion: getLocalFileVersion,
   size: (location, signal) =>
     readLocal(location, async (path) => {
       signal?.throwIfAborted();
@@ -303,7 +314,7 @@ for (const io of [localFileIO, bufferedLocalFileIO]) {
       }
       signal?.throwIfAborted();
       const input = await readLocal(location, (path) =>
-        open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0)),
+        open(path, constants.O_RDONLY | constants.O_NONBLOCK),
       );
       try {
         const stats = await input.stat({ bigint: true });

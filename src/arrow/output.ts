@@ -1,7 +1,7 @@
 import type { Schema } from '../metadata/index.js';
-import type { ColumnScanOptions } from '../scan/options.js';
-import { columnScanOutput } from '../scan/output.js';
-import type { NativeColumnBatch, ScanOutput } from '../scan/output.js';
+import type { ColumnScanOptions } from '../scan/planning/options.js';
+import { columnScanOutput } from '../scan/output/index.js';
+import type { NativeColumnBatch, ScanOutput } from '../scan/output/index.js';
 import { arrowBatchWriter } from './batches.js';
 import { scanArrowLayout, type ArrowBatch } from './schema.js';
 

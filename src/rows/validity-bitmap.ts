@@ -16,6 +16,11 @@ const nullsPerByte = Uint8Array.from(
   { length: 256 },
   (_, valid) => 8 - countByteBits(valid),
 );
+const nullsPerByteView = new DataView(
+  nullsPerByte.buffer,
+  nullsPerByte.byteOffset,
+  nullsPerByte.byteLength,
+);
 
 export function copyNullBits(
   source: Uint8Array,
@@ -32,7 +37,7 @@ export function copyNullBits(
     for (let index = 0; index < count; index++) {
       const valid = source[from + index] ?? 0;
       target[to + index] = (target[to + index] ?? 0) & valid;
-      nulls += nullsPerByte[valid] ?? 0;
+      nulls += nullsPerByteView.getUint8(valid);
     }
     start += count * 8;
     offset += count * 8;
@@ -47,7 +52,8 @@ export function copyNullBits(
       const shift = offset & 7;
       target[byte] = (target[byte] ?? 0) & ~(missing << shift);
       if (count + shift > 8) {
-        target[byte + 1] = (target[byte + 1] ?? 0) & ~(missing >>> (8 - shift));
+        target[byte + 1] =
+          (target[byte + 1] ?? 0) & ~(missing >>> (8 - shift));
       }
     }
     row += count;

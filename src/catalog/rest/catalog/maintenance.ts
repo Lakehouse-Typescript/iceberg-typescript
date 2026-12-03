@@ -1,5 +1,9 @@
+import { requiredValue } from '../../../required-value.js';
 import { assertNoReadRestrictions } from './restriction-shape.js';
-import { mainBranch, nextMetadataTimestamp } from '../../../metadata/values.js';
+import {
+  mainBranch,
+  nextMetadataTimestamp,
+} from '../../../metadata/schema/values.js';
 import { catalogError } from '../../errors.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { TableIdentifier } from '../../types.js';
@@ -12,25 +16,25 @@ import { commitStatusPolicy } from '../../../commit/status.js';
 import type {
   ValidateConstraintsOptions,
 } from '../../../write/constraint-validation.js';
-import { planConstraintEdits } from '../../../metadata/constraints.js';
+import { planConstraintEdits } from '../../../metadata/schema/constraints.js';
 import type {
   Constraint,
   ConstraintEdit,
-} from '../../../metadata/constraints.js';
+} from '../../../metadata/schema/constraints.js';
 import type {
   CompactOptions,
   CompactionBatch,
   CompactionPlan,
   CompactionPlanOptions,
-} from '../../../maintenance/compact.js';
+} from '../../../maintenance/compaction/index.js';
 import type {
   RewritePositionDeleteFilesOptions,
-} from '../../../maintenance/rewrite-position-deletes.js';
+} from '../../../maintenance/deletes/position-rewrite.js';
 import type { ConvertEqualityDeletesOptions }
-  from '../../../maintenance/convert-equality-deletes.js';
+  from '../../../maintenance/deletes/equality-conversion.js';
 import type {
   FileMetricsRepairReport, FileMetricsRepairResult, RepairFileMetricsOptions,
-} from '../../../maintenance/repair-file-metrics.js';
+} from '../../../maintenance/files/repair-metrics.js';
 import {
   array,
   object,
@@ -43,11 +47,23 @@ import { assertClientPlanning } from '../scan/planning-mode.js';
 import type { RestTableResponse } from '../types.js';
 import type {
   RewriteManifestsOptions,
-} from '../../../maintenance/rewrite-manifests.js';
+} from '../../../maintenance/manifests/rewrite.js';
 import type { DeleteOptions } from '../../../write/delete/index.js';
 import { WriteControl } from '../../../write/control.js';
 import { CatalogRowUpdates } from './row-updates.js';
 import { snapshotWriteAttempt, writableRestStorage } from './publication.js';
+
+function canonicalConstraints(
+  constraints: readonly Constraint[] = [],
+): unknown {
+  return parseIcebergJson(
+    stringifyIcebergJson(
+      constraints.toSorted(
+        (left, right) => left['constraint-id'] - right['constraint-id'],
+      ),
+    ),
+  );
+}
 
 export abstract class CatalogMaintenance extends CatalogRowUpdates {
   async updateConstraints(
@@ -71,14 +87,6 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
         'REST constraint edits require a table UUID',
       );
     }
-    const canonical = (constraints: readonly Constraint[] = []): unknown =>
-      parseIcebergJson(
-        stringifyIcebergJson(
-          constraints.toSorted(
-            (left, right) => left['constraint-id'] - right['constraint-id'],
-          ),
-        ),
-      );
     return this.retrySnapshotPublication(
       id,
       initial,
@@ -105,8 +113,14 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
             'Missing committed metadata location',
           );
         }
-        const constraints = next.constraints ?? [];
-        const lastConstraintId = next['last-constraint-id'] ?? 0;
+        const constraints = requiredValue(
+          next.constraints,
+          "updateConstraints next.constraints value",
+        );
+        const lastConstraintId = requiredValue(
+          next['last-constraint-id'],
+          "updateConstraints next element",
+        );
         const wire = array(
           encode({
             identifier: structuredClone(id),
@@ -133,7 +147,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
         }
         return {
           wire,
-          constraints: canonical(constraints),
+          constraints: canonicalConstraints(constraints),
           lastConstraintId,
           expectedMetadataLocation: current.metadataLocation,
         };
@@ -161,7 +175,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
               metadata['table-uuid'] === uuid &&
               metadata['last-constraint-id'] === next.lastConstraintId &&
               isDeepStrictEqual(
-                canonical(metadata.constraints),
+              canonicalConstraints(metadata.constraints),
                 next.constraints,
               ),
             message: 'REST catalog response omitted the committed constraints',
@@ -248,7 +262,9 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
     const table = await this.loadTableMetadata(id, scope);
     assertClientPlanning(table);
     assertNoReadRestrictions(table);
-    const { planCompaction } = await import('../../../maintenance/compact.js');
+    const { planCompaction } = await import(
+      '../../../maintenance/compaction/index.js'
+    );
     return planCompaction(
       await this.tables.fileIO(this.table(id), table, scope),
       table.metadata,
@@ -262,7 +278,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
   ): Promise<RestTableResponse> {
     const settings = { ...options };
     const { commitPartialCompaction, prepareCompaction } =
-      await import('../../../maintenance/compact.js');
+      await import('../../../maintenance/compaction/index.js');
     const apply = (settings: CompactOptions, batch?: CompactionBatch) =>
       this.applyRowChange(
         id,
@@ -291,7 +307,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
   ): Promise<RestTableResponse> {
     const settings = { ...options };
     const { preparePositionDeleteRewrite } =
-      await import('../../../maintenance/rewrite-position-deletes.js');
+      await import('../../../maintenance/deletes/position-rewrite.js');
     return this.applyRowChange(
       id,
       settings,
@@ -309,7 +325,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
       paths: [...options.paths],
     }) };
     const { prepareEqualityDeleteConversion } =
-      await import('../../../maintenance/convert-equality-deletes.js');
+      await import('../../../maintenance/deletes/equality-conversion.js');
     return this.applyRowChange(
       id,
       settings,
@@ -325,7 +341,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
   ): Promise<FileMetricsRepairResult<RestTableResponse>> {
     const settings = { ...options };
     const { fileMetricsRepairSnapshot, planFileMetricsRepair } =
-      await import('../../../maintenance/repair-file-metrics.js');
+      await import('../../../maintenance/files/repair-metrics.js');
     if (settings.dryRun !== false) {
       const scope = { signal: settings.signal };
       const table = await this.loadTableMetadata(id, scope);
@@ -345,12 +361,10 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
       report = plan.report;
       return plan.change;
     }, settings.retries);
-    if (!report) {
-      throw catalogError(
-        'INTERNAL_ERROR', 'Missing file metrics repair report',
-      );
-    }
-    return { ...report, table };
+    return { ...requiredValue(
+      report,
+      "repairFileMetrics report value",
+    ), table };
   }
 
   async rewriteManifests(
@@ -364,7 +378,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
     const waitForRetry = commitRetryPolicy(table.metadata, settings);
     const branch = settings.branch ?? mainBranch;
     const { planManifestRewrite } =
-      await import('../../../maintenance/rewrite-manifests.js');
+      await import('../../../maintenance/manifests/rewrite.js');
     return this.retrySnapshotPublication(
       id,
       table,

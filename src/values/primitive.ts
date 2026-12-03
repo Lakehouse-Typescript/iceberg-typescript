@@ -1,8 +1,8 @@
 import { IcebergError } from '../errors.js';
 import { geospatialType } from '../geospatial/index.js';
 import { validateWkbForWrite } from '../geospatial/wkb.js';
-import { decimalParts, fixedSize } from '../metadata/schema.js';
-import { asLong, string } from '../metadata/values.js';
+import { decimalParts, fixedSize } from '../metadata/schema/schema.js';
+import { asLong, string } from '../metadata/schema/values.js';
 import type { Primitive } from '../metadata/index.js';
 import {
   binary, decimalValue, formatDecimal, formatUuid, int32, uuidBytes,

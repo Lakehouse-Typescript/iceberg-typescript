@@ -1,6 +1,6 @@
 import { IcebergError } from '../../errors.js';
-import { checkedRangeReader } from '../file-io.js';
-import type { WritableFileIO } from '../file-io.js';
+import { checkedRangeReader } from '../files/file-io.js';
+import type { WritableFileIO } from '../files/file-io.js';
 
 interface R2File {
   readonly size: number;

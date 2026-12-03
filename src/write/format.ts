@@ -1,14 +1,14 @@
 import {
   WRITE_FORMAT, DELETE_FORMAT, DEFAULT_WRITE_FORMAT,
 } from '../table/properties.js';
-import { isWriteFormat } from '../io/formats.js';
+import { isWriteFormat } from '../io/files/formats.js';
 import type { IcebergType, TableMetadata, PartitionSpec, Schema }
   from '../metadata/index.js';
 import { IcebergError } from '../errors.js';
 import { retainedSchemaForPartitionSpec } from '../manifests/index.js';
 import type { WriteFormat } from './types.js';
 
-export { writeFileFormat } from '../io/formats.js';
+export { writeFileFormat } from '../io/files/formats.js';
 
 function needsAvroForUnknown(type: IcebergType): boolean {
   if (typeof type === 'string') {

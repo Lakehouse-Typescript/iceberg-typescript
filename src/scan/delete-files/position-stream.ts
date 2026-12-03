@@ -1,3 +1,4 @@
+import { requiredValue } from '../../required-value.js';
 import type { ContentFileDescriptor } from '../../manifests/index.js';
 import type { ExcludedRows } from '../../rows/batches.js';
 import { IcebergError } from '../../errors.js';
@@ -116,7 +117,13 @@ function overlappingPositions(
   }
   let count = 0;
   for (let i = 0; i < streamed.length; i++) {
-    count += (streamed[i] ?? 0) & (indexed[i] ?? 0);
+    count += requiredValue(
+      streamed[i],
+      "overlappingPositions streamed element",
+    ) & requiredValue(
+      indexed[i],
+      "overlappingPositions indexed element",
+    );
   }
   return count;
 }

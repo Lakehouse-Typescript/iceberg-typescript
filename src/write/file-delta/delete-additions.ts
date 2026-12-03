@@ -1,6 +1,6 @@
 import { ManifestContent } from '../../manifests/wire.js';
 import { IcebergError } from '../../errors.js';
-import type { FileIO } from '../../io/file-io.js';
+import type { FileIO } from '../../io/files/file-io.js';
 import {
   FileContent, historicalPartitionLayoutKey,
 } from '../../manifests/model.js';

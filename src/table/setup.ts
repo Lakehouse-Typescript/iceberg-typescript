@@ -1,9 +1,9 @@
 import { ENCRYPTION_KEY_ID } from './properties.js';
 import { IcebergError } from '../errors.js';
 import { isAbsolute, resolve } from 'node:path';
-import { literalHadoopPath } from '../io/data-location.js';
+import { literalHadoopPath } from '../io/locations/data-location.js';
 import type { EncryptionWriteOptions } from '../encryption/index.js';
-import { cleanupFiles } from '../io/file-io.js';
+import { cleanupFiles } from '../io/files/file-io.js';
 import { localFileIO } from '../io/local/file-io.js';
 import { LocalCommitUnknownError, metadataCodec } from './local/metadata.js';
 import { localPath } from '../io/local/path.js';
@@ -14,14 +14,14 @@ import type {
   Schema,
   TableMetadata,
 } from '../metadata/index.js';
-import type { WritableFileIO } from '../io/file-io.js';
+import type { WritableFileIO } from '../io/files/file-io.js';
 import {
   prepareInitialMetadata,
   wireMetadata,
-} from '../metadata/schema-json.js';
+} from '../metadata/schema/schema-json.js';
 import { TransactionFiles } from '../commit/transaction-files.js';
 import { type WriteControl } from '../write/control.js';
-import { validateLegacyWriteSchemas } from '../metadata/field-values.js';
+import { validateLegacyWriteSchemas } from '../metadata/schema/field-values.js';
 
 export function tablePath(location: string | URL): string {
   if (

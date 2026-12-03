@@ -9,27 +9,30 @@ import { ParquetEncryptionSizeError } from '../encryption/modules.js';
 import { EncryptedParquetAppender } from '../encryption/write.js';
 import { parquetSchema } from '../schema.js';
 import type { KeyValue } from '../types.js';
-import { configureParquetBlooms } from './bloom.js';
-import { parallelParquetColumnCount } from './buffered-workers.js';
-import { ByteWriter } from './byte-writer.js';
+import { configureParquetBlooms } from './encoding/bloom.js';
+import { parallelParquetColumnCount } from './column/buffered-workers.js';
+import { ByteWriter } from './pages/byte-writer.js';
 import {
   appendColumnFragments,
   finishParquetFile,
-} from './column-fragments.js';
-import type { ColumnFragment } from './column-fragments.js';
+} from './column/fragments.js';
+import type { ColumnFragment } from './column/fragments.js';
 import {
   encodeColumnsInParallel,
   hasIdleParquetWriteWorkers,
-} from './column-pool.js';
+} from './column/pool.js';
 import { ParquetWriter } from './file-writer.js';
-import type { FlatParquetRows } from './flat-rows.js';
+import type { FlatParquetRows } from './column/flat-rows.js';
 import { writeGeospatialStatistics } from './geospatial-statistics.js';
 import {
   parquetFileLayout,
   parquetWriterMetrics,
 } from './layout.js';
 import type { WrittenParquetMetadata } from './layout.js';
-import { prepareParquetBatch, type VariantLayouts } from './prepare-batch.js';
+import {
+  prepareParquetBatch,
+  type VariantLayouts,
+} from './column/prepare-batch.js';
 import {
   canEncodeWholeFlatGroup,
   writeSinglePageOffsetIndexes,
@@ -42,8 +45,8 @@ export {
   canUseBufferedParquetWorkers,
   encodeFlatPartitionInWorker,
   parallelParquetColumnCount,
-} from './buffered-workers.js';
-export { waitForIdleParquetWriteWorkers } from './column-pool.js';
+} from './column/buffered-workers.js';
+export { waitForIdleParquetWriteWorkers } from './column/pool.js';
 
 export function encodeParquet(
   schema: Schema,

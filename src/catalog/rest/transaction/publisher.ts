@@ -7,7 +7,7 @@ import {
   checkCommitStatus,
   commitStatusPolicy,
 } from '../../../commit/status.js';
-import { isWritableFileIO } from '../../../io/file-io.js';
+import { isWritableFileIO } from '../../../io/files/file-io.js';
 import type { TableMetadata } from '../../../metadata/index.js';
 import type { RestCatalog } from '../catalog.js';
 import {

@@ -1,7 +1,7 @@
 import { assertNoReadRestrictions } from './restriction-shape.js';
 import type { StatisticsUpdate } from '../commit-types.js';
 import { writableRestStorage } from './publication.js';
-import { mainBranch } from '../../../metadata/values.js';
+import { mainBranch } from '../../../metadata/schema/values.js';
 import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
 import {
@@ -11,7 +11,7 @@ import {
 } from '../../../commit/retry.js';
 import { commitStatusPolicy } from '../../../commit/status.js';
 import { asLong, selectSnapshot } from '../../../metadata/index.js';
-import { statisticsSnapshotId } from '../../../metadata/statistics.js';
+import { statisticsSnapshotId } from '../../../metadata/metrics/statistics.js';
 import type { Row, RowStream } from '../../../rows/index.js';
 import type {
   LongLike,
@@ -38,11 +38,11 @@ import type {
   RestTableResponse,
   TableUpdate,
 } from '../types.js';
-import type { WritableFileIO } from '../../../io/file-io.js';
+import type { WritableFileIO } from '../../../io/files/file-io.js';
 import {
   cancellableReadIterator,
   cleanupFiles,
-} from '../../../io/file-io.js';
+} from '../../../io/files/file-io.js';
 import type {
   StagedStatistics,
   StatisticsBlobInput,

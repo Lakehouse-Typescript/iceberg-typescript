@@ -1,7 +1,8 @@
-import type { Partition } from '../manifests/index.js';
+import type { ContentFileDescriptor, Partition } from '../manifests/model.js';
+import { FileContent } from '../manifests/wire.js';
 import type { SnapshotSelection, Snapshot } from '../metadata/index.js';
 import type { OrcKeyOptions } from '../orc/read/encryption.js';
-import type { ColumnReference } from '../metadata/fields.js';
+import type { ColumnReference } from '../metadata/schema/fields.js';
 import type { Predicate } from '../predicate/index.js';
 import type { EncryptionOptions } from '../encryption/index.js';
 import type { StatisticsCommitOptions } from '../metrics/table-statistics.js';
@@ -56,6 +57,45 @@ export interface CollectedPartitionStatistics extends PartitionStatistics {
   position_delete_file_count: number;
   equality_delete_record_count: bigint;
   equality_delete_file_count: number;
+}
+
+export function applyContentFileStatistics(
+  stats: PartitionStatistics,
+  file: ContentFileDescriptor,
+  sign: 1 | -1 = 1,
+): boolean {
+  const direction = BigInt(sign);
+  if (file.content === FileContent.Data) {
+    stats.data_record_count += direction * file.recordCount;
+    stats.data_file_count += sign;
+    stats.total_data_file_size_in_bytes += direction * file.fileSize;
+    if (file.deletionVector) {
+      stats.position_delete_record_count =
+        (stats.position_delete_record_count ?? 0n) +
+        direction * file.deletionVector.cardinality;
+      stats.dv_count = (stats.dv_count ?? 0) + sign;
+      return true;
+    }
+    return false;
+  }
+  if (file.content === FileContent.PositionDeletes) {
+    stats.position_delete_record_count =
+      (stats.position_delete_record_count ?? 0n) +
+      direction * file.recordCount;
+    if (file.format === 'PUFFIN') {
+      stats.dv_count = (stats.dv_count ?? 0) + sign;
+    } else {
+      stats.position_delete_file_count =
+        (stats.position_delete_file_count ?? 0) + sign;
+    }
+  } else {
+    stats.equality_delete_record_count =
+      (stats.equality_delete_record_count ?? 0n) +
+      direction * file.recordCount;
+    stats.equality_delete_file_count =
+      (stats.equality_delete_file_count ?? 0) + sign;
+  }
+  return true;
 }
 
 export function updateTime(

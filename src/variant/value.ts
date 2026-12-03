@@ -1,5 +1,5 @@
 import { IcebergError } from '../errors.js';
-import { object } from '../metadata/values.js';
+import { object } from '../metadata/schema/values.js';
 import { binary } from '../values/conversion.js';
 import { maxVariantDepth } from './limits.js';
 

@@ -1,7 +1,7 @@
 import { IcebergError } from '../../../errors.js';
-import { combineReadSignals } from '../../../io/file-io.js';
+import { combineReadSignals } from '../../../io/files/file-io.js';
 import { parquetNativeColumns } from '../../../metadata/name-mapping.js';
-import type { ParquetReadProjection } from '../../../io/read-projection.js';
+import type { ParquetReadProjection } from '../../../io/read/projection.js';
 import type { ModularParquet } from '../../encryption.js';
 import type { PageLocation, PageRanges } from '../../page-index.js';
 import type {
@@ -19,15 +19,15 @@ import {
   readFlatIndexedParquetChunks,
   readFlatParquetChunks,
   readNestedParquetChunks,
-} from '../chunks.js';
-import type { ParquetReadLayout } from '../layout.js';
+} from '../file/chunks.js';
+import type { ParquetReadLayout } from '../file/layout.js';
 import { parquetPageLimits } from '../limits.js';
 import {
   flattenParquetStructRead,
   validateParquetStructColumns,
   type ParquetStructColumns,
-} from '../struct-columns.js';
-import { parquetCompressors } from '../values.js';
+} from '../columns/structs.js';
+import { parquetCompressors } from '../values/index.js';
 import type { ParquetGroupRetention } from './group-retention.js';
 
 interface ParquetChunkReadOptions {

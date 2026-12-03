@@ -2,7 +2,7 @@ import { catalogError } from '../../errors.js';
 import type {
   CoreWritableFileIO,
   WritableFileIO,
-} from '../../../io/file-io.js';
+} from '../../../io/files/file-io.js';
 import type {
   RestFileIOContext, RestS3Options, RestTableResponse,
 } from '../types.js';
@@ -21,9 +21,9 @@ import type {
 import type { S3HttpAgents } from '../../../io/s3/file-io.js';
 import type { S3Location } from '../../../io/s3/location.js';
 import { storageCredentialScopes, withStorageCredentialRefresh }
-  from '../../../io/credentials.js';
+  from '../../../io/locations/credentials.js';
 import type { StorageBinding, StorageProperties as PropertyMap }
-  from '../../../io/credentials.js';
+  from '../../../io/locations/credentials.js';
 
 type S3Binding = ReturnType<typeof s3FileIOBinding>;
 

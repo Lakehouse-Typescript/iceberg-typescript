@@ -1,5 +1,5 @@
 import { assertNoReadRestrictions } from './restriction-shape.js';
-import { mainBranch } from '../../../metadata/values.js';
+import { mainBranch } from '../../../metadata/schema/values.js';
 import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
 import type { CherryPickOptions } from '../../../table/cherry-pick/index.js';
@@ -13,11 +13,11 @@ import type {
   planSnapshotExpiration,
   RefRetentionOptions,
   SnapshotExpirationPlan,
-} from '../../../maintenance/expiration.js';
+} from '../../../maintenance/expiration/index.js';
 import { asLong } from '../../../metadata/index.js';
 import {
   statisticsSnapshotId, tableStatisticsEntries,
-} from '../../../metadata/statistics.js';
+} from '../../../metadata/metrics/statistics.js';
 import type {
   LongLike,
   SnapshotReference,
@@ -237,7 +237,7 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
       );
     }
     const { cleanExpiredMetadata, planSnapshotExpiration } =
-      await import('../../../maintenance/expiration.js');
+      await import('../../../maintenance/expiration/index.js');
     return this.retrySnapshotPublication(
       id,
       base,
@@ -327,18 +327,6 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
     ) {
       return current;
     }
-    if (!this.metadataLocationGuard) {
-      throw catalogError(
-        'UNSUPPORTED_FEATURE',
-        'REST snapshot expiration requires a metadata location guard',
-      );
-    }
-    if (!current.metadataLocation) {
-      throw catalogError(
-        'INVALID_RESPONSE',
-        'Missing committed metadata location',
-      );
-    }
     const updates = refNames.map<TableUpdate>((name) => ({
       action: 'remove-snapshot-ref',
       'ref-name': name,
@@ -361,6 +349,20 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
     const expired = new Set(snapshotIds);
     const removedSchemas = new Set(schemaIds);
     const removedSpecs = new Set(specIds);
+    const refsToGuard = new Set([
+      mainBranch,
+      ...Object.keys(current.metadata.refs ?? {}),
+      ...refNames,
+    ]);
+    const expectedMetadataLocation = this.metadataLocationGuard
+      ? current.metadataLocation
+      : undefined;
+    if (this.metadataLocationGuard && !expectedMetadataLocation) {
+      throw catalogError(
+        'INVALID_RESPONSE',
+        'Missing committed metadata location',
+      );
+    }
     const stillRegistered = (file: unknown) => {
       const id = statisticsSnapshotId(file);
       return id !== undefined && expired.has(id);
@@ -381,10 +383,18 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
       refNames.every((name) => snapshotRef(metadata, name) === undefined);
     const change: TableCommit = {
       identifier: id,
+      ...(expectedMetadataLocation !== undefined && {
+        expectedMetadataLocation,
+      }),
       requirements: [
         { type: 'assert-table-uuid', uuid },
+        ...[...refsToGuard].map<CommitRequirement>((ref) => ({
+          type: 'assert-ref-snapshot-id',
+          ref,
+          'snapshot-id': snapshotRef(current.metadata, ref)?.['snapshot-id'] ??
+            null,
+        })),
       ],
-      expectedMetadataLocation: current.metadataLocation,
       updates,
     };
     return confirmRestCommit(

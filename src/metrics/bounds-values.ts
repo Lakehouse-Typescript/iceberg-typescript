@@ -1,7 +1,7 @@
 import { compareUtf8 } from '../values/utf8-order.js';
 import { IcebergError } from '../errors.js';
-import { decimalParts, fixedSize } from '../metadata/schema.js';
-import { string } from '../metadata/values.js';
+import { decimalParts, fixedSize } from '../metadata/schema/schema.js';
+import { string } from '../metadata/schema/values.js';
 import type { Primitive } from '../metadata/index.js';
 import {
   ambiguousUuidBounds,

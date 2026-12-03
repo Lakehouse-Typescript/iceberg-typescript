@@ -2,12 +2,16 @@
 
 export { IcebergError, getIcebergErrorCode } from '../errors.js';
 export type { IcebergErrorCode } from '../errors.js';
-export { indexSchema, schemaFor } from '../metadata/schema.js';
+export { indexSchema, schemaFor } from '../metadata/schema/schema.js';
 export { parseIcebergJson, stringifyIcebergJson } from '../metadata/json.js';
 export { parseMetadata } from '../metadata/table-metadata.js';
-export { selectSnapshot } from '../metadata/snapshots.js';
-export { specsFor } from '../metadata/layout.js';
-export { defineSchema, optional, required } from '../metadata/define-schema.js';
+export { selectSnapshot } from '../metadata/snapshot/index.js';
+export { specsFor } from '../metadata/partitioning/layout.js';
+export {
+  defineSchema,
+  optional,
+  required,
+} from '../metadata/schema/define-schema.js';
 export type {
   FieldDefinition,
   FieldOptions,
@@ -15,11 +19,13 @@ export type {
   SchemaRow,
   SchemaWithRow,
   TypeDefinition,
-} from '../metadata/define-schema.js';
+} from '../metadata/schema/define-schema.js';
 export { bucket, day, partitionBy, truncate }
-  from '../metadata/partition-by.js';
-export type { PartitionDefinition } from '../metadata/partition-by.js';
-export { createMetadata } from '../metadata/schema-json.js';
+  from '../metadata/partitioning/partition-by.js';
+export type {
+  PartitionDefinition,
+} from '../metadata/partitioning/partition-by.js';
+export { createMetadata } from '../metadata/schema/schema-json.js';
 export type {
   CreateMetadataOptions,
   EncryptedKey,
@@ -49,4 +55,4 @@ export type {
 } from '../metadata/index.js';
 
 export type { StatsOnlyField, StatsOnlyFieldInput }
-  from '../metadata/stats-fields.js';
+  from '../metadata/metrics/fields.js';

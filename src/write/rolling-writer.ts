@@ -1,10 +1,10 @@
 import {
   WRITE_TARGET_FILE_SIZE, DELETE_TARGET_FILE_SIZE,
 } from '../table/properties.js';
-import { encodeTableAvro } from '../avro/table-writer.js';
+import { encodeTableAvro } from '../avro/table/writer.js';
 import { sealFile } from '../encryption/index.js';
 import type { EncryptionWriter } from '../encryption/index.js';
-import { positiveLongProperty } from '../metadata/values.js';
+import { positiveLongProperty } from '../metadata/schema/values.js';
 import type { Schema } from '../metadata/index.js';
 import type { WriteFormat } from './index.js';
 import { OrcFileTailLimitError } from '../orc/write/limits.js';

@@ -7,6 +7,10 @@ export const maxMumblingBitmapPositions = positionsPerContainer * maxContainers;
 const limit = BigInt(maxMumblingBitmapPositions);
 const headerSize = 6;
 
+function byteView(bytes: ArrayBufferView): DataView {
+  return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+}
+
 export interface MumblingBitmap {
   readonly cardinality: number;
   readonly lastPosition: bigint;
@@ -15,7 +19,7 @@ export interface MumblingBitmap {
 }
 
 function packedValue(
-  bytes: Uint8Array,
+  bytes: DataView,
   start: number,
   width: number,
   index: number,
@@ -26,11 +30,11 @@ function packedValue(
   const bit = index * width;
   const offset = start + (bit >>> 3);
   const shift = 8 - (bit & 7) - width;
-  const first = bytes[offset] ?? 0;
+  const first = bytes.getUint8(offset);
   return (
     (shift >= 0
       ? first >>> shift
-      : (first << -shift) | ((bytes[offset + 1] ?? 0) >>> (8 + shift))) &
+      : (first << -shift) | (bytes.getUint8(offset + 1) >>> (8 + shift))) &
     ((1 << width) - 1)
   );
 }
@@ -40,17 +44,19 @@ function packValues(values: Uint8Array, width: number, shift: number): Buffer {
   if (width === 0) {
     return bytes;
   }
+  const input = byteView(values);
+  const output = byteView(bytes);
   const mask = (1 << width) - 1;
   for (let index = 0; index < values.length; index++) {
-    const value = ((values[index] ?? 0) >>> shift) & mask;
+    const value = (input.getUint8(index) >>> shift) & mask;
     const bit = index * width;
     const offset = bit >>> 3;
     const remaining = 8 - (bit & 7) - width;
     if (remaining >= 0) {
-      bytes[offset] = (bytes[offset] ?? 0) | (value << remaining);
+      output.setUint8(offset, output.getUint8(offset) | (value << remaining));
     } else {
-      bytes[offset] = (bytes[offset] ?? 0) | (value >>> -remaining);
-      bytes[offset + 1] = value << (8 + remaining);
+      output.setUint8(offset, output.getUint8(offset) | (value >>> -remaining));
+      output.setUint8(offset + 1, value << (8 + remaining));
     }
   }
   return bytes;
@@ -59,26 +65,35 @@ function packValues(values: Uint8Array, width: number, shift: number): Buffer {
 function encodeDescriptors(descriptors: Uint8Array, output: Buffer[]): void {
   for (let offset = 0; offset < descriptors.length; offset += 256) {
     const chunk = descriptors.slice(offset, offset + 256);
+    const chunkView = byteView(chunk);
     const min = Math.min(...chunk);
     const histogram = new Uint16Array(9);
+    const histogramView = byteView(histogram);
     let maxWidth = 0;
     for (let index = 0; index < chunk.length; index++) {
-      const value = (chunk[index] ?? 0) - min;
-      chunk[index] = value;
+      const value = chunkView.getUint8(index) - min;
+      chunkView.setUint8(index, value);
       const width = 32 - Math.clz32(value);
-      histogram[width] = (histogram[width] ?? 0) + 1;
+      const histogramOffset = width * Uint16Array.BYTES_PER_ELEMENT;
+      histogramView.setUint16(
+        histogramOffset,
+        histogramView.getUint16(histogramOffset, true) + 1,
+        true,
+      );
       maxWidth = Math.max(maxWidth, width);
     }
     let primaryWidth = maxWidth;
     let bestSize = Math.ceil((chunk.length * maxWidth) / 8);
     let exceptionCount = 0;
     for (let width = maxWidth - 1; width >= 0; width--) {
-      exceptionCount += histogram[width + 1] ?? 0;
+      const histogramOffset = (width + 1) * Uint16Array.BYTES_PER_ELEMENT;
+      exceptionCount += histogramView.getUint16(histogramOffset, true);
       const size =
         Math.ceil((chunk.length * width) / 8) +
         exceptionCount +
         Math.ceil((exceptionCount * (maxWidth - width)) / 8);
-      if (exceptionCount <= 255 && size < bestSize) {
+      // The minimum is never an exception, so at most 255 entries qualify.
+      if (size < bestSize) {
         bestSize = size;
         primaryWidth = width;
       }
@@ -86,9 +101,10 @@ function encodeDescriptors(descriptors: Uint8Array, output: Buffer[]): void {
     const offsets: number[] = [];
     const values: number[] = [];
     for (let index = 0; index < chunk.length; index++) {
-      if ((chunk[index] ?? 0) >>> primaryWidth) {
+      const value = chunkView.getUint8(index);
+      if (value >>> primaryWidth) {
         offsets.push(index);
-        values.push(chunk[index] ?? 0);
+        values.push(value);
       }
     }
     const exceptionWidth = maxWidth - primaryWidth;
@@ -102,6 +118,8 @@ function encodeDescriptors(descriptors: Uint8Array, output: Buffer[]): void {
 }
 
 function decodeDescriptors(bytes: Uint8Array, descriptors: Uint8Array): number {
+  const bytesView = byteView(bytes);
+  const descriptorsView = byteView(descriptors);
   let offset = headerSize;
   for (let start = 0; start < descriptors.length; start += 256) {
     const count = Math.min(256, descriptors.length - start);
@@ -111,9 +129,9 @@ function decodeDescriptors(bytes: Uint8Array, descriptors: Uint8Array): number {
         'Truncated Mumbling descriptor header',
       );
     }
-    const widths = bytes[offset++] ?? 0;
-    const exceptionCount = bytes[offset++] ?? 0;
-    const min = bytes[offset++] ?? 0;
+    const widths = bytesView.getUint8(offset++);
+    const exceptionCount = bytesView.getUint8(offset++);
+    const min = bytesView.getUint8(offset++);
     const primaryWidth = widths & 15;
     const exceptionWidth = widths >>> 4;
     if (
@@ -134,41 +152,43 @@ function decodeDescriptors(bytes: Uint8Array, descriptors: Uint8Array): number {
       throw new IcebergError('CORRUPT_DATA', 'Truncated Mumbling descriptors');
     }
     const high = new Uint8Array(count);
+    const highView = byteView(high);
     for (let index = 0; index < exceptionCount; index++) {
-      const target = bytes[offsets + index] ?? 0;
-      const value = packedValue(bytes, exceptions, exceptionWidth, index);
-      if (target >= count || high[target] || !value) {
+      const target = bytesView.getUint8(offsets + index);
+      const value = packedValue(bytesView, exceptions, exceptionWidth, index);
+      if (target >= count || highView.getUint8(target) || !value) {
         throw new IcebergError(
           'CORRUPT_DATA',
           'Invalid Mumbling descriptor exception',
         );
       }
-      high[target] = value;
+      highView.setUint8(target, value);
     }
     for (let index = 0; index < count; index++) {
       const value =
         min +
-        (packedValue(bytes, primary, primaryWidth, index) |
-          ((high[index] ?? 0) << primaryWidth));
+        (packedValue(bytesView, primary, primaryWidth, index) |
+          (highView.getUint8(index) << primaryWidth));
       if (value >= 64) {
         throw new IcebergError(
           'UNSUPPORTED_FEATURE',
           'Unsupported Mumbling container type',
         );
       }
-      descriptors[start + index] = value;
+      descriptorsView.setUint8(start + index, value);
     }
   }
   return offset;
 }
 
 function denseContains(
-  bytes: Uint8Array,
+  bytes: DataView,
   start: number,
   position: number,
 ): boolean {
   return (
-    ((bytes[start + (position >>> 3)] ?? 0) & (0x80 >>> (position & 7))) !== 0
+    (bytes.getUint8(start + (position >>> 3)) & (0x80 >>> (position & 7))) !==
+    0
   );
 }
 
@@ -176,7 +196,9 @@ export function encodeMumblingBitmap(
   positions: Iterable<bigint, unknown, unknown>,
 ): Uint8Array {
   const dense = Buffer.alloc(maxContainers * denseBytes);
+  const denseView = byteView(dense);
   const counts = new Uint16Array(maxContainers);
+  const countsView = byteView(counts);
   let cardinality = 0;
   let containerCount = 0;
   for (const position of positions) {
@@ -189,12 +211,17 @@ export function encodeMumblingBitmap(
     const n = Number(position);
     const byte = n >>> 3;
     const mask = 0x80 >>> (n & 7);
-    if ((dense[byte] ?? 0) & mask) {
+    if (denseView.getUint8(byte) & mask) {
       continue;
     }
     const container = n >>> 8;
-    dense[byte] = (dense[byte] ?? 0) | mask;
-    counts[container] = (counts[container] ?? 0) + 1;
+    denseView.setUint8(byte, denseView.getUint8(byte) | mask);
+    const countOffset = container * Uint16Array.BYTES_PER_ELEMENT;
+    countsView.setUint16(
+      countOffset,
+      countsView.getUint16(countOffset, true) + 1,
+      true,
+    );
     cardinality++;
     containerCount = Math.max(containerCount, container + 1);
   }
@@ -210,7 +237,8 @@ export function encodeMumblingBitmap(
   );
   let offset = 0;
   for (let container = 0; container < containerCount; container++) {
-    const count = counts[container] ?? 0;
+    const countOffset = container * Uint16Array.BYTES_PER_ELEMENT;
+    const count = countsView.getUint16(countOffset, true);
     if (!count) {
       continue;
     }
@@ -222,7 +250,7 @@ export function encodeMumblingBitmap(
     } else {
       descriptors[container] = count;
       for (let position = 0; position < positionsPerContainer; position++) {
-        if (denseContains(dense, start, position)) {
+        if (denseContains(denseView, start, position)) {
           payload[offset++] = position;
         }
       }
@@ -232,6 +260,30 @@ export function encodeMumblingBitmap(
   encodeDescriptors(descriptors, output);
   output.push(payload.subarray(0, offset));
   return Buffer.concat(output);
+}
+
+function lastBitmapPosition(
+  bytes: Buffer,
+  descriptors: DataView,
+  offsets: DataView,
+  container: number,
+): bigint {
+  const descriptor = descriptors.getUint8(container);
+  const start = offsets.getUint32(
+    container * Uint32Array.BYTES_PER_ELEMENT,
+    true,
+  );
+  let last: number;
+  if (descriptor >= denseBytes) {
+    last = positionsPerContainer - 1;
+    const bytesView = byteView(bytes);
+    while (!denseContains(bytesView, start, last)) {
+      last--;
+    }
+  } else {
+    last = byteView(bytes).getUint8(start + descriptor - 1);
+  }
+  return BigInt(container * positionsPerContainer + last);
 }
 
 export function decodeMumblingBitmap(input: Uint8Array): MumblingBitmap {
@@ -245,14 +297,20 @@ export function decodeMumblingBitmap(input: Uint8Array): MumblingBitmap {
     throw new IcebergError('CORRUPT_DATA', 'Invalid Mumbling bitmap size');
   }
   const descriptors = new Uint8Array(count);
+  const descriptorsView = byteView(descriptors);
   const offsets = new Uint32Array(count);
+  const offsetsView = byteView(offsets);
   let offset = decodeDescriptors(bytes, descriptors);
   let actual = 0;
   let lastContainer = -1;
   for (let container = 0; container < count; container++) {
-    const descriptor = descriptors[container] ?? 0;
+    const descriptor = descriptorsView.getUint8(container);
     const start = offset;
-    offsets[container] = start;
+    offsetsView.setUint32(
+      container * Uint32Array.BYTES_PER_ELEMENT,
+      start,
+      true,
+    );
     offset += Math.min(descriptor, denseBytes);
     if (offset > bytes.length) {
       throw new IcebergError(
@@ -264,8 +322,9 @@ export function decodeMumblingBitmap(input: Uint8Array): MumblingBitmap {
       lastContainer = container;
     }
     if (descriptor < 32) {
+      const bytesView = byteView(bytes);
       for (let index = start + 1; index < offset; index++) {
-        if ((bytes[index] ?? 0) <= (bytes[index - 1] ?? 0)) {
+        if (bytesView.getUint8(index) <= bytesView.getUint8(index - 1)) {
           throw new IcebergError(
             'CORRUPT_DATA',
             'Unordered Mumbling sparse container',
@@ -274,9 +333,10 @@ export function decodeMumblingBitmap(input: Uint8Array): MumblingBitmap {
       }
       actual += descriptor;
     } else {
+      const bytesView = byteView(bytes);
       let set = 0;
       for (let index = start; index < offset; index++) {
-        set += countByteBits(bytes[index] ?? 0);
+        set += countByteBits(bytesView.getUint8(index));
       }
       if (set < 32) {
         throw new IcebergError(
@@ -293,21 +353,9 @@ export function decodeMumblingBitmap(input: Uint8Array): MumblingBitmap {
       'Inconsistent Mumbling bitmap length or cardinality',
     );
   }
-  let lastPosition = -1n;
-  if (lastContainer >= 0) {
-    const descriptor = descriptors[lastContainer] ?? 0;
-    const start = offsets[lastContainer] ?? 0;
-    let last: number;
-    if (descriptor >= denseBytes) {
-      last = positionsPerContainer - 1;
-      while (!denseContains(bytes, start, last)) {
-        last--;
-      }
-    } else {
-      last = bytes[start + descriptor - 1] ?? 0;
-    }
-    lastPosition = BigInt(lastContainer * positionsPerContainer + last);
-  }
+  const lastPosition = lastContainer >= 0
+    ? lastBitmapPosition(bytes, descriptorsView, offsetsView, lastContainer)
+    : -1n;
   return {
     cardinality,
     lastPosition,
@@ -317,25 +365,32 @@ export function decodeMumblingBitmap(input: Uint8Array): MumblingBitmap {
       }
       const n = Number(position);
       const container = n >>> 8;
-      const descriptor = descriptors[container] ?? 0;
-      const start = offsets[container] ?? 0;
+      const descriptor = descriptorsView.getUint8(container);
+      const start = offsetsView.getUint32(
+        container * Uint32Array.BYTES_PER_ELEMENT,
+        true,
+      );
       const value = n & 255;
       return descriptor >= 32
-        ? denseContains(bytes, start, value)
+        ? denseContains(byteView(bytes), start, value)
         : bytes.subarray(start, start + descriptor).includes(value);
     },
     *positions(): IterableIterator<bigint, void, unknown> {
+      const bytesView = byteView(bytes);
       for (let container = 0; container < count; container++) {
-        const descriptor = descriptors[container] ?? 0;
-        const start = offsets[container] ?? 0;
+        const descriptor = descriptorsView.getUint8(container);
+        const start = offsetsView.getUint32(
+          container * Uint32Array.BYTES_PER_ELEMENT,
+          true,
+        );
         const base = container * positionsPerContainer;
         if (descriptor < 32) {
           for (let index = 0; index < descriptor; index++) {
-            yield BigInt(base + (bytes[start + index] ?? 0));
+            yield BigInt(base + bytesView.getUint8(start + index));
           }
         } else {
           for (let value = 0; value < positionsPerContainer; value++) {
-            if (denseContains(bytes, start, value)) {
+            if (denseContains(bytesView, start, value)) {
               yield BigInt(base + value);
             }
           }

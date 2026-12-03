@@ -4,8 +4,8 @@ import type { ColumnChunk, RowGroup, PageLocation as WirePageLocation }
 import type { ParquetColumnStatistics } from './layout.js';
 import { lowerBound } from '../values/binary-search.js';
 import { nullPrototypeRecord } from '../metadata/index.js';
-import { coalesceParquetPageReads } from './read/ranges.js';
-import type { ParquetByteRange } from './read/ranges.js';
+import { coalesceParquetPageReads } from './read/file/ranges.js';
+import type { ParquetByteRange } from './read/file/ranges.js';
 import type { PredicateMetrics } from '../predicate/index.js';
 
 import {
@@ -290,8 +290,8 @@ export async function selectParquetPages(
   );
   const bounds = await readIndexes<{ field: ParquetPageField; pages: Page[] }>(
     source,
-    filters.map(({ column, chunk, field, range }, i) => {
-      const locations = filterOffsets[i];
+    filters.map(({ column, chunk, field, range }, filterIndex) => {
+      const locations = filterOffsets[filterIndex];
       if (!locations) {
         return;
       }
@@ -332,8 +332,8 @@ export async function selectParquetPages(
           : offsetIndex(source, chunk, column, rows, limit),
       ),
     );
-    for (const [i, { chunk, parts }] of projected.entries()) {
-      const pages = layouts.get(chunk) ?? offsets[i];
+    for (const [columnIndex, { chunk, parts }] of projected.entries()) {
+      const pages = layouts.get(chunk) ?? offsets[columnIndex];
       if (pages) {
         locations[JSON.stringify(parts)] = pages;
       }

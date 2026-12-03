@@ -14,31 +14,35 @@ import {
   object,
   optionalMetadataValue,
   string,
-} from './values.js';
-import { validateTableConstraints } from './constraints.js';
+} from './schema/values.js';
+import { validateTableConstraints } from './schema/constraints.js';
 import {
   IcebergError, invalidMetadata, withIcebergErrorCode,
 } from '../errors.js';
-import { validateSchemaVersion } from './field-values.js';
+import { validateSchemaVersion } from './schema/field-values.js';
 import { gunzipMetadata } from './gzip.js';
 import {
   externalTableLocation, hasLocationScheme, legacyAbsoluteMetadataPath,
   legacyPathPrefix,
   resolveMetadataPath,
 } from './location.js';
-import { validateStatsOnlyFields } from './stats-fields.js';
+import { validateStatsOnlyFields } from './metrics/fields.js';
 import { isStoredValueExpression } from '../expressions/stored-expression.js';
 import { parseIcebergJson, stringifyIcebergJson } from './json.js';
 import {
   checkPartitionSpecs, checkSortOrders, singleTransformSource, specsFor,
-} from './layout.js';
-import { indexedSchema, indexSchema, schemaFor } from './schema.js';
-import { fieldPath } from './fields.js';
+} from './partitioning/layout.js';
+import { indexedSchema, indexSchema, schemaFor } from './schema/schema.js';
+import { fieldPath } from './schema/fields.js';
 import { isKnownTransform, transformType } from '../values/partition.js';
-import { checkRefs, checkSnapshotLog, checkSnapshots } from './snapshots.js';
+import {
+  checkRefs,
+  checkSnapshotLog,
+  checkSnapshots,
+} from './snapshot/index.js';
 import {
   checkStatisticsFiles, isStatisticsPath, tableStatisticsEntries,
-} from './statistics.js';
+} from './metrics/statistics.js';
 import type {
   Field, FormatVersion, Schema, TableMetadata, ValidatedTableMetadata,
 } from './types.js';

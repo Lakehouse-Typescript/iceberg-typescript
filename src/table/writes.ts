@@ -1,4 +1,4 @@
-import { mainBranch } from '../metadata/values.js';
+import { mainBranch } from '../metadata/schema/values.js';
 import type {
   AppendFilesOptions,
   DataFiles,
@@ -10,8 +10,8 @@ import { encryptionWriter as assertWritableMetadata }
 import { metadataState } from './iceberg-table.js';
 import { isLocalFileIO } from '../io/local/file-io.js';
 import { assertSnapshotRefsWritable, writeBranchSnapshot }
-  from '../metadata/snapshots.js';
-import type { RowWriteOperation } from '../write/row-write-plan.js';
+  from '../metadata/snapshot/index.js';
+import type { RowWriteOperation } from '../write/rows/plan.js';
 import type { SnapshotContent } from '../write/snapshot/prepare.js';
 import { WriteControl } from '../write/control.js';
 import type {
@@ -20,8 +20,9 @@ import type {
   Rows,
 } from '../write/index.js';
 import type { LocalTable } from './local-table.js';
+import type { LocalTableInternal } from './local-table-internal.js';
 import type { Snapshot, TableMetadata } from '../metadata/index.js';
-import { LocalTableTransactions } from './transactions.js';
+import { LocalTableStorage } from './storage.js';
 import { cleanupFailedCommit } from './setup.js';
 import type { LocalSnapshotPublication } from './setup.js';
 
@@ -64,7 +65,7 @@ function recordSnapshot(
   }
 }
 
-export abstract class LocalTableWrites extends LocalTableTransactions {
+export abstract class LocalTableWrites extends LocalTableStorage {
   async append(rows: Rows, options: AppendOptions = {}): Promise<LocalTable> {
     const self = this.localTableHandle();
     return self.writeRows(rows, options, 'append');
@@ -167,12 +168,12 @@ export abstract class LocalTableWrites extends LocalTableTransactions {
     return self.writeRows(rows, options, 'partition replacement');
   }
 
-  protected async writeRows(
-    this: LocalTable,
+  async writeRows(
+    this: LocalTableInternal,
     rows: Rows,
     options: ReplacePartitionsOptions,
     operation: RowWriteOperation,
-  ): Promise<LocalTable> {
+  ): Promise<LocalTableInternal> {
     options = { ...options };
     const control = new WriteControl(options);
     const io = control.fileIO(this.io);
@@ -205,19 +206,19 @@ export abstract class LocalTableWrites extends LocalTableTransactions {
       options,
       { overlapLocalWrites },
     );
-    if (!prepared.files.length) {
+    if (!prepared.files.length &&
+      (!overwrite || !options.overwriteByRowFilter)) {
       return this;
     }
     try {
-      const { RowWritePlan } = await import('../write/row-write-plan.js');
+      const { RowWritePlan } = await import('../write/rows/plan.js');
       const { loadSnapshotManifests } =
         await import('../manifests/snapshot-manifests.js');
       const plan = new RowWritePlan(
         prepared,
         operation,
         staging,
-        options.conflict,
-        options.transformResolver,
+        options,
       );
       return await this.retryWriteCommit(
         waitForRetry,
@@ -242,14 +243,15 @@ export abstract class LocalTableWrites extends LocalTableTransactions {
           }
           return plan.prepareContent(io, active, prior);
         },
-        (table, content) =>
-          table.commitContent(content, {
-            branch,
-            encryption: options.encryption,
-            stageOnly,
-            control,
-            waitForFinalWrite: prepared.waitForFinalWrite,
-          }),
+        (table, content) => content
+          ? table.commitContent(content, {
+              branch,
+              encryption: options.encryption,
+              stageOnly,
+              control,
+              waitForFinalWrite: prepared.waitForFinalWrite,
+            })
+          : Promise.resolve(table),
         control,
         base,
       );
@@ -270,8 +272,8 @@ export abstract class LocalTableWrites extends LocalTableTransactions {
     }
   }
 
-  protected async commitContent(
-    this: LocalTable,
+  async commitContent(
+    this: LocalTableInternal,
     content: SnapshotContent,
     {
       branch,
@@ -280,7 +282,7 @@ export abstract class LocalTableWrites extends LocalTableTransactions {
       control,
       waitForFinalWrite,
     }: LocalSnapshotPublication,
-  ): Promise<LocalTable> {
+  ): Promise<LocalTableInternal> {
     control?.signal?.throwIfAborted();
     const io = control?.fileIO(this.io) ?? this.io;
     const base = this[metadataState];
@@ -298,6 +300,7 @@ export abstract class LocalTableWrites extends LocalTableTransactions {
         content,
         files: this.stagedTransaction?.files,
         engine: control?.snapshotEngine,
+        snapshotSummary: control?.snapshotSummary,
         transformResolver: control?.transformResolver,
       });
     const prepared = await (control ? control.preparing(prepare) : prepare());

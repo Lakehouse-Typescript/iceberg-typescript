@@ -1,9 +1,9 @@
-import type { ParquetBloomReader } from '../bloom.js';
+import type { ParquetBloomReader } from '../encoding/bloom.js';
 import type { ParquetDictionaryReader } from '../../dictionary.js';
 import type { Primitive } from '../../../metadata/index.js';
-import type { ParquetReadProjection } from '../../../io/read-projection.js';
+import type { ParquetReadProjection } from '../../../io/read/projection.js';
 import type { RowGroup, SchemaTree } from '../../types.js';
-import type { ParquetVariantField } from '../variant-pruning.js';
+import type { ParquetVariantField } from '../projection/variant-pruning.js';
 
 export interface ParquetMembership {
   bloom: ParquetBloomReader;

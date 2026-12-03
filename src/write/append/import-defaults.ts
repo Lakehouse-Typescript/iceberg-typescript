@@ -1,10 +1,10 @@
 import { IcebergError } from '../../errors.js';
 import { isStoredValueExpression }
   from '../../expressions/stored-expression.js';
-import { schemaMembers } from '../../metadata/fields.js';
+import { schemaMembers } from '../../metadata/schema/fields.js';
 import type { IcebergType, Schema } from '../../metadata/index.js';
 import type { ReadProjection, validateImportDefaults }
-  from '../../io/read-projection.js';
+  from '../../io/read/projection.js';
 
 export type ImportDefaultCheck = NonNullable<
   ReadProjection[typeof validateImportDefaults]

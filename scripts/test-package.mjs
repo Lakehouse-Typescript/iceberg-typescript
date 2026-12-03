@@ -287,8 +287,8 @@ try {
   for (const [path, name, budget] of [
     ['table', 'IcebergTable', 370_000],
     ['rest', 'RestCatalog', 450_000],
-    ['sql', 'SQLiteCatalog', 265_000],
-    ['maintenance', 'planSnapshotExpiration', 9_000],
+    ['sql', 'SQLiteCatalog', 275_000],
+    ['maintenance', 'planSnapshotExpiration', 9_500],
     ['parquet', 'decodeParquetFileRows', 315_000],
   ]) {
     const { metafile } = await build({

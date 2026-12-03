@@ -17,45 +17,61 @@ export async function buildWeb({
   arrowPeer = false,
 }) {
   const src = join(root, 'src');
-  const web = (name) => join(src, 'web', name + '.ts');
+  const web = (path) => join(src, 'web', path + '.ts');
   const licenseFile = basename(outfile) + '.LICENSE.txt';
   const require = createRequire(join(root, 'package.json'));
   const platform = new Map([
     ['buffer', require.resolve('buffer/')],
-    ['node:buffer', web('node-api')],
-    ['node:crypto', web('crypto')],
-    ['node:module', web('node-api')],
-    ['node:os', web('node-api')],
-    ['node:path', web('path')],
-    ['node:process', web('process')],
-    ['node:timers/promises', web('timers')],
-    ['node:url', web('node-api')],
-    ['node:util', web('node-api')],
-    ['node:worker_threads', web('node-api')],
-    ['node:zlib', web(gzipOnly ? 'inflate' : 'zlib')],
+    ['node:buffer', web('runtime/node-api')],
+    ['node:crypto', web('crypto/crypto')],
+    ['node:module', web('runtime/node-api')],
+    ['node:os', web('runtime/node-api')],
+    ['node:path', web('storage/path')],
+    ['node:process', web('runtime/process')],
+    ['node:timers/promises', web('runtime/timers')],
+    ['node:url', web('runtime/node-api')],
+    ['node:util', web('runtime/node-api')],
+    ['node:worker_threads', web('runtime/node-api')],
+    ['node:zlib', web(gzipOnly ? 'codecs/inflate' : 'codecs/zlib')],
     [
       join(src, 'compression/avro-optional-codecs.js'),
-      web('avro-optional-codecs'),
+      web('codecs/avro-optional'),
     ],
-    [join(src, 'io/http/fetch-redirect.js'), web('fetch-redirect')],
-    [join(src, 'io/http/read-request.js'), web('http-read-request')],
-    [join(src, 'io/local/file-io.js'), web('local-file-io')],
-    [join(src, 'io/local/path.js'), web('local-path')],
-    [join(src, 'parquet/read/scan-cache.js'), web('parquet-scan-cache')],
+    [
+      join(src, 'io/http/fetch-redirect.js'),
+      web('storage/fetch-redirect'),
+    ],
+    [join(src, 'io/http/read-request.js'), web('storage/http-read-request')],
+    [join(src, 'io/local/file-io.js'), web('storage/local-file-io')],
+    [join(src, 'io/local/path.js'), web('storage/local-path')],
+    [join(src, 'parquet/read/scan-cache.js'), web('parquet/scan-cache')],
     [
       join(src, 'parquet/read/scan/projection-cache.js'),
-      web('parquet-projection-cache'),
+      web('parquet/projection-cache'),
     ],
-    [join(src, 'parquet/read/worker-pool.js'), web('parquet-workers')],
-    [join(src, 'parquet/read/gzip-run.js'), web('parquet-gzip')],
-    [join(src, 'parquet/write/column-pool.js'), web('parquet-workers')],
-    [join(src, 'parquet/write/long-order.js'), web('parquet-long-order')],
-    [join(src, 'catalog/rest/table-storage.js'), web('rest-table-storage')],
-    [join(src, 'runtime/codegen.js'), web('runtime-codegen')],
-    [join(src, 'runtime/random.js'), web('random')],
-    [join(src, 'scan/column-partitions.js'), web('column-partitions')],
-    [join(src, 'scan/manifest-cache.js'), web('manifest-cache')],
-    [join(src, 'values/utf8-length.js'), web('utf8-length')],
+    [join(src, 'parquet/read/worker-pool.js'), web('parquet/workers')],
+    [join(src, 'parquet/read/gzip-run.js'), web('parquet/gzip')],
+    [join(src, 'parquet/write/column/pool.js'), web('parquet/workers')],
+    [
+      join(src, 'parquet/write/encoding/long-order.js'),
+      web('parquet/long-order'),
+    ],
+    [
+      join(src, 'catalog/rest/table-storage.js'),
+      web('storage/rest-table-storage'),
+    ],
+    [join(src, 'runtime/codegen.js'), web('runtime/codegen')],
+    [join(src, 'runtime/random.js'), web('crypto/random')],
+    [join(src, 'scan/column-partitions.js'), web('parquet/column-partitions')],
+    [
+      join(src, 'scan/output/partitions.js'),
+      web('parquet/column-partitions'),
+    ],
+    [
+      join(src, 'scan/metadata/manifest-cache.js'),
+      web('parquet/manifest-cache'),
+    ],
+    [join(src, 'values/utf8-length.js'), web('runtime/utf8-length')],
   ]);
 
   const result = await build({
@@ -74,7 +90,7 @@ export async function buildWeb({
     metafile: true,
     external: arrowPeer ? ['apache-arrow'] : [],
     write: false,
-    inject: [web('globals')],
+    inject: [web('runtime/globals')],
     define: {
       global: 'globalThis',
       process: unsupportedProcess,

@@ -75,8 +75,8 @@ await readEventIds({
 ```
 
 Pass a short-lived, read-only token from your backend. Configure the catalog
-and file host to allow your app's origin. For signed file URLs, browser writes,
-and a complete setup, see [browser and Worker setup](docs/configuration.md#browsers-and-cloudflare-workers).
+and file host to allow your app's origin. For signed URLs and browser writes,
+see the [browser setup guide](docs/configuration.md).
 
 ## Connect a catalog
 

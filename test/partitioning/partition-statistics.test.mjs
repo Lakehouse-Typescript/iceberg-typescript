@@ -333,6 +333,96 @@ test(
   },
 );
 
+test(
+  'recomputes when the current snapshot contains row-delete files',
+  async (t) => {
+    let table = await createTable(t, {
+      properties: { 'write.delete.mode': 'merge-on-read' },
+    });
+    table = await table.append([
+      { id: 1n, region: 'north' },
+      { id: 2n, region: 'south' },
+    ]);
+    table = await table.deleteWhere({
+      op: 'eq', column: 'id', value: 1n,
+    });
+    table = await table.writePartitionStatistics({ format: 'avro' });
+    const statisticsPath =
+      table.metadata['partition-statistics'][0]['statistics-path'];
+    table = await table.append([{ id: 3n, region: 'north' }]);
+    assert.equal(
+      (await Array.fromAsync(table.scanMetadata('delete_files'))).length,
+      1,
+    );
+
+    const reads = [];
+    const metadataOnly = IcebergTable.fromMetadataJson(
+      stringifyIcebergJson(table.metadata),
+      table.metadataLocation,
+      {
+        async read(path, signal) {
+          reads.push(path);
+          return localFileIO.read(path, signal);
+        },
+      },
+    );
+    const actual = await metadataOnly.computePartitionStatistics();
+    assert.ok(!reads.includes(statisticsPath));
+
+    const withoutAncestor = IcebergTable.fromMetadataJson(
+      stringifyIcebergJson({
+        ...table.metadata,
+        'partition-statistics': [],
+      }),
+      table.metadataLocation,
+    );
+    assert.deepEqual(
+      actual,
+      await withoutAncestor.computePartitionStatistics(),
+    );
+  },
+);
+
+test(
+  'recomputes when manifest rewrites replace the entire incremental baseline',
+  async (t) => {
+    let table = await createTable(t);
+    for (let id = 0; id < 5; id++) {
+      table = await table.append([{ id: BigInt(id), region: `region-${id}` }]);
+    }
+    table = await table.writePartitionStatistics({ format: 'avro' });
+    const statisticsPath =
+      table.metadata['partition-statistics'][0]['statistics-path'];
+    table = await table.rewriteManifests({ targetSizeBytes: 1 });
+
+    const reads = [];
+    const metadataOnly = IcebergTable.fromMetadataJson(
+      stringifyIcebergJson(table.metadata),
+      table.metadataLocation,
+      {
+        async read(path, signal) {
+          reads.push(path);
+          return localFileIO.read(path, signal);
+        },
+      },
+    );
+    const actual = await metadataOnly.computePartitionStatistics();
+    assert.ok(!reads.includes(statisticsPath));
+
+    const withoutAncestor = IcebergTable.fromMetadataJson(
+      stringifyIcebergJson({
+        ...table.metadata,
+        'partition-statistics': [],
+      }),
+      table.metadataLocation,
+    );
+    assert.deepEqual(
+      actual,
+      await withoutAncestor.computePartitionStatistics(),
+    );
+  },
+);
+
 for (const format of ['avro', 'parquet']) {
   test(
     'partition statistics can filter on unprojected fields and ' +

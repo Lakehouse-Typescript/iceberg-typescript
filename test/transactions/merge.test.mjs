@@ -192,7 +192,7 @@ test(
     );
     await assert.rejects(
       table.mergeInto([{ id: 1 }, { id: 1n }]),
-      /Duplicate merge source key/,
+      /MERGE cardinality violation/u,
     );
 
     table = await table.mergeInto(
@@ -375,6 +375,32 @@ test(
     assert.deepEqual(positions, new Set([4n, 8n, 25n, 30n]));
   },
 );
+
+test('applies MERGE cardinality to source rows that match a target', async (t) => {
+  const duplicateSource = [row(7, 'first', 7), row(7, 'second', 8)];
+
+  let empty = await local(t);
+  empty = await empty.mergeInto(duplicateSource);
+  assert.deepEqual(await read(empty), duplicateSource);
+
+  let matched = await local(t);
+  matched = await matched.append([row(7, 'existing', 1)]);
+  await assert.rejects(
+    matched.mergeInto(duplicateSource),
+    /MERGE cardinality violation/u,
+  );
+
+  const skipped = await matched.mergeInto(duplicateSource, {
+    whenMatched: null,
+  });
+  assert.deepEqual(await read(skipped), [row(7, 'existing', 1)]);
+
+  const deleted = await matched.mergeInto(duplicateSource, {
+    whenMatched: () => ({ action: 'delete' }),
+    whenMatchedIsUnconditionalDelete: true,
+  });
+  assert.deepEqual(await read(deleted), []);
+});
 
 test('checks only target keys for insert-only merges', async (t) => {
   let table = await local(t, {

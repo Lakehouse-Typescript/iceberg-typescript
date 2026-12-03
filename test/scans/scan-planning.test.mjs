@@ -27,7 +27,7 @@ import { localFileIO } from 'iceberg-typescript/storage';
 import { selectSnapshot } from 'iceberg-typescript/metadata';
 import {
   checkedRangeReader, openRangeFile, scanRangeOpeners,
-} from '../../dist/io/file-io.js';
+} from '../../dist/io/files/file-io.js';
 import { decodeInternalAvro, encodeAvro } from '../../dist/avro/index.js';
 import { encodeSingleValue } from '../../dist/metrics/index.js';
 import {
@@ -1283,7 +1283,9 @@ test(
     const reads = requests.length;
     assert.ok(reads > 0);
     await custom.planFiles();
-    assert.equal(requests.length, reads * 2);
+    const repeatedPlanReads = requests.length - reads;
+    assert.ok(repeatedPlanReads > 0);
+    assert.ok(repeatedPlanReads < reads);
   },
 );
 

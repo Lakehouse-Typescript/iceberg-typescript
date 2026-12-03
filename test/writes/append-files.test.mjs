@@ -13,7 +13,7 @@ import { encodeOrc } from '../../dist/orc/write/index.js';
 import { partitionSourceBounds } from '../../dist/metrics/index.js';
 import { partitionParameter } from '../../dist/values/index.js';
 import { replacementPartitionGuard } from
-  '../../dist/write/replacement-partitions.js';
+  '../../dist/write/partitions/replacement.js';
 import {
   firstSpec,
   paths,

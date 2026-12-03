@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
-import { dataFileAppender } from '../../dist/write/data-file-appender.js';
+import { dataFileAppender } from '../../dist/write/data-files/appender.js';
 import { fileMetricsWriter } from '../../dist/metrics/index.js';
 import {
   directory,

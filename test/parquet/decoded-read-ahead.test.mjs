@@ -12,12 +12,12 @@ import {
 import { IcebergTable } from 'iceberg-typescript';
 import { LocalTable } from 'iceberg-typescript/table';
 import { localFileIO } from 'iceberg-typescript/storage';
-import { checkedRangeReader } from '../../dist/io/file-io.js';
+import { checkedRangeReader } from '../../dist/io/files/file-io.js';
 import { parquetMetadata } from './parquet-fixtures.mjs';
 import {
   ReadAheadBufferBudget, ReadAheadDemand,
   readAheadBufferBudget, readAheadDemand,
-} from '../../dist/io/read-ahead-budget.js';
+} from '../../dist/io/read/ahead-budget.js';
 import {
   streamParquetGroups,
 } from '../../dist/parquet/read/scan/group-stream.js';

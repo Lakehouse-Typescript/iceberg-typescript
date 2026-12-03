@@ -15,6 +15,7 @@ import {
   checkCommitStatus,
   commitStatusPolicy,
 } from '../../dist/commit/status.js';
+import { jitteredCommitBackoff } from '../../dist/runtime/retry-timing.js';
 
 const schema = {
   type: 'struct',
@@ -34,6 +35,23 @@ const retryProperties = {
   'commit.retry.min-wait-ms': '80',
   'commit.retry.max-wait-ms': '120',
 };
+
+test('commit retry jitter spreads retries without violating min-wait', () => {
+  const originalRandom = Math.random;
+  try {
+    Math.random = () => 0;
+    assert.equal(jitteredCommitBackoff(0, 100, 1_000), 100);
+    assert.equal(jitteredCommitBackoff(1, 100, 1_000), 200);
+    assert.equal(jitteredCommitBackoff(4, 100, 1_000), 500);
+
+    Math.random = () => 0.999999999;
+    assert.equal(jitteredCommitBackoff(0, 100, 1_000), 200);
+    assert.equal(jitteredCommitBackoff(1, 100, 1_000), 400);
+    assert.equal(jitteredCommitBackoff(4, 100, 1_000), 1_000);
+  } finally {
+    Math.random = originalRandom;
+  }
+});
 
 test(
   'commit status checks distinguish an absent receipt from a receipt read failure and can recover from both',
@@ -302,7 +320,7 @@ test(
       }
       assert.equal(files.size, 0);
     };
-    await append({}, [80, 120, 120]);
+    await append({}, [80, 80, 80]);
     await append({ retries: 0 }, []);
     state.properties['commit.retry.total-timeout-ms'] = '0';
     await append({}, [80]);

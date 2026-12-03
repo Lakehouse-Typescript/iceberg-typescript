@@ -8,8 +8,10 @@ import { parquetMetadata, readOffsetIndex } from './parquet-fixtures.mjs';
 import { IcebergTable, stringifyIcebergJson } from '../../dist/index.js';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
-import { scanRangeOpeners } from '../../dist/io/file-io.js';
-import { flatParquetColumnDecoder } from '../../dist/parquet/read/pages.js';
+import { scanRangeOpeners } from '../../dist/io/files/file-io.js';
+import {
+  flatParquetColumnDecoder,
+} from '../../dist/parquet/read/pages/index.js';
 
 const schema = {
   type: 'struct',

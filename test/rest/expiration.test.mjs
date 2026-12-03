@@ -38,14 +38,11 @@ const response = (metadata, number) => new Response(stringifyIcebergJson({
   'metadata-location': version(number),
 }));
 
-test('REST expiration replans after a concurrent tag commit', async () => {
+test('REST expiration retries when a concurrent tag pins a snapshot', async () => {
   const metadata = table();
   let revision = 1;
   const commits = [];
   const catalog = await RestCatalog.connect('https://catalog.invalid', {
-    metadataLocationGuard: (metadataLocation) => ({
-      type: 'assert-revision', metadataLocation,
-    }),
     async fetch(url, request) {
       if (url.pathname === '/v1/config') {
         return Response.json({});
@@ -54,30 +51,50 @@ test('REST expiration replans after a concurrent tag commit', async () => {
         return response(metadata, revision);
       }
 
-      const { requirements, updates } = parseIcebergJson(request.body);
-      commits.push({ requirements, updates });
+      const commit = parseIcebergJson(request.body);
+      const { requirements, updates } = commit;
+      commits.push(commit);
+      assert.equal(Object.hasOwn(commit, 'expected-metadata-location'), false);
       if (revision === 1) {
         metadata.refs.keep = { type: 'tag', 'snapshot-id': 1n };
         revision++;
       }
-      assert.equal(requirements.at(-1).type, 'assert-revision');
-      if (requirements.at(-1).metadataLocation !== version(revision)) {
+      const assertedRefs = new Map(requirements
+        .filter(({ type }) => type === 'assert-ref-snapshot-id')
+        .map(({ ref, 'snapshot-id': id }) => [ref, id]));
+      if (Object.entries(metadata.refs).some(([name, ref]) =>
+        assertedRefs.has(name) &&
+        BigInt(assertedRefs.get(name)) !== BigInt(ref['snapshot-id']))) {
         return Response.json({
           error: { type: 'CommitFailedException', message: 'Stale metadata' },
         }, { status: 409 });
       }
       const ids = updates[0]['snapshot-ids'];
+      const expiring = new Set(ids.map(BigInt));
+      if (Object.values(metadata.refs).some((ref) =>
+        expiring.has(ref['snapshot-id']))) {
+        return Response.json({
+          error: {
+            type: 'CommitFailedException',
+            message: 'Snapshot is pinned',
+          },
+        }, { status: 409 });
+      }
       metadata.snapshots = metadata.snapshots.filter(
-        (snapshot) => !ids.some((id) => BigInt(id) === snapshot['snapshot-id']),
+        (snapshot) => !expiring.has(snapshot['snapshot-id']),
       );
       return response(metadata, ++revision);
     },
   });
   const result = await catalog.expireSnapshots(identifier, { olderThan: 4 });
   assert.deepEqual(
-    commits.map(({ requirements }) => requirements.at(-1).metadataLocation),
-    [version(1), version(2)],
+    commits.map(({ requirements }) => requirements
+      .filter(({ type }) => type === 'assert-ref-snapshot-id')
+      .map(({ ref, 'snapshot-id': id }) => [ref, BigInt(id)])),
+    [[['main', 3n]], [['main', 3n], ['keep', 1n]]],
   );
+  assert.ok(commits.every(({ requirements }) =>
+    requirements.some(({ type }) => type === 'assert-table-uuid')));
   assert.deepEqual(commits.map(({ updates }) => updates), [
     [{ action: 'remove-snapshots', 'snapshot-ids': [1, 2] }],
     [{ action: 'remove-snapshots', 'snapshot-ids': [2] }],
@@ -89,23 +106,44 @@ test('REST expiration replans after a concurrent tag commit', async () => {
   );
 });
 
-test('REST expiration without a guard allows only a no-op', async () => {
-  const metadata = table();
-  const catalog = await RestCatalog.connect('https://catalog.invalid', {
-    async fetch(url, request) {
-      assert.equal(request.method, 'GET');
-      return url.pathname === '/v1/config'
-        ? Response.json({})
-        : response(metadata, 1);
-    },
+test('REST expiration publishes snapshots without a metadata location guard',
+  async () => {
+    const metadata = table();
+    let revision = 1;
+    const commits = [];
+    const catalog = await RestCatalog.connect('https://catalog.invalid', {
+      async fetch(url, request) {
+        if (url.pathname === '/v1/config') {
+          return Response.json({});
+        }
+        if (request.method === 'GET') {
+          return response(metadata, revision);
+        }
+        const commit = parseIcebergJson(request.body);
+        commits.push(commit);
+        assert.equal(
+          Object.hasOwn(commit, 'expected-metadata-location'), false,
+        );
+        Object.assign(
+          metadata,
+          applyTableCommit(metadata, commit.requirements, commit.updates),
+        );
+        return response(metadata, ++revision);
+      },
+    });
+    const result = await catalog.expireSnapshots(identifier, {
+      olderThan: 1,
+    });
+    assert.equal(result.metadata.snapshots.length, 3);
+    const expired = await catalog.expireSnapshots(identifier, { olderThan: 4 });
+    assert.deepEqual(
+      expired.metadata.snapshots.map(({ 'snapshot-id': id }) => id), [3n],
+    );
+    assert.equal(commits.length, 1);
+    assert.ok(commits[0].requirements.some(({ type, ref, 'snapshot-id': id }) =>
+      type === 'assert-ref-snapshot-id' && ref === 'main' &&
+      BigInt(id) === 3n));
   });
-  const result = await catalog.expireSnapshots(identifier, { olderThan: 1 });
-  assert.equal(result.metadata.snapshots.length, 3);
-  await assert.rejects(catalog.expireSnapshots(identifier, { olderThan: 4 }), {
-    icebergCode: 'UNSUPPORTED_FEATURE',
-    message: 'REST snapshot expiration requires a metadata location guard',
-  });
-});
 
 test('REST snapshot reference methods publish changes and preserve no-ops',
   async () => {

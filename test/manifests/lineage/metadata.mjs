@@ -27,7 +27,7 @@ import { encodeRows } from '../../../dist/entrypoints/avro.js';
 import {
   decodeInternalAvro,
   encodeAvro,
-} from '../../../dist/avro/container.js';
+} from '../../../dist/avro/container/index.js';
 import { lineageFields } from '../../../dist/metadata/index.js';
 import { checkRowIdAllocation } from
   '../../../dist/write/snapshot/prepare-manifest-list.js';

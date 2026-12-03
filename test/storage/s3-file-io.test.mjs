@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { createR2FileIO } from '../../dist/entrypoints/r2.js';
 import { createS3FileIO } from '../../dist/entrypoints/s3.js';
-import { openRangeFile } from '../../dist/io/file-io.js';
+import { openRangeFile } from '../../dist/io/files/file-io.js';
 import {
   credentials,
   requestBytes,

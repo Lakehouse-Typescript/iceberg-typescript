@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PostgreSQLCatalogNamespaces } from
-  '../../dist/catalog/sql/postgres/namespaces.js';
+  '../../dist/catalog/sql/postgres/namespaces/index.js';
 import { metastoreLocation } from
-  '../../dist/catalog/sql/location-base.js';
+  '../../dist/catalog/sql/locations/base.js';
 
 function database() {
   const properties = new Map();

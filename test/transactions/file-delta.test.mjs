@@ -7,8 +7,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RestCatalog, stringifyIcebergJson } from '../../dist/index.js';
 import { encodeRows } from '../../dist/entrypoints/avro.js';
 import { encodeParquet } from '../../dist/entrypoints/parquet.js';
-import { decodeVariant, encodeVariant }
-  from '../../dist/entrypoints/variant.js';
+import {
+  decodeVariant,
+  encodeVariant,
+  variantScalar,
+} from '../../dist/entrypoints/variant.js';
 import { encodeOrc } from '../../dist/orc/write/index.js';
 import { FileContent } from '../../dist/entrypoints/manifests.js';
 import { LocalTable } from '../../dist/entrypoints/table.js';
@@ -16,7 +19,7 @@ import { selectSnapshot } from '../../dist/entrypoints/metadata.js';
 import { writeDeletionVectorPuffin } from '../../dist/entrypoints/puffin.js';
 import { localFileIO } from '../../dist/io/local/file-io.js';
 import { prepareFileDelta } from '../../dist/write/file-delta/prepare.js';
-import { rebaseRowChange } from '../../dist/write/row-change-rebase.js';
+import { rebaseRowChange } from '../../dist/write/rows/change-rebase.js';
 import {
   positionDeleteSchema, positionSchema,
 } from '../../dist/scan/deletes.js';
@@ -193,11 +196,17 @@ test('v3 file rewrites compare Variant values independently of encoding',
       formatVersion: 3,
     });
     const base = await empty.append([{ id: 1,
-      value: encodeVariant({ z: 2n, a: 1n }),
+      value: encodeVariant({
+        z: 2n, a: 1n, nested: [Buffer.of(7), 3n],
+        scalar: variantScalar({ type: 'decimal', unscaled: 123n, scale: 2 }),
+      }),
     }]);
     const [original] = await base.planFiles();
     const [row] = await Array.fromAsync(base.scan({ lineage: true }));
-    const value = encodeVariant({ a: 1n, z: 2n });
+    const value = encodeVariant({
+      a: 1n, z: 2n, nested: [Buffer.of(7), 3n],
+      scalar: variantScalar({ type: 'decimal', unscaled: 123n, scale: 2 }),
+    });
     assert.notDeepEqual(value, row.value);
     const bytes = encodeRows({
       ...definition, fields: [...definition.fields, ...lineageFields([])],
@@ -214,6 +223,86 @@ test('v3 file rewrites compare Variant values independently of encoding',
     assert.equal(rewritten._row_id, row._row_id);
   },
 );
+
+test('file rewrite validation canonicalizes nested types', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'iceberg-nested-rewrite-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const definition = {
+    ...schema,
+    fields: [
+      ...schema.fields,
+      {
+        id: 2,
+        name: 'profile',
+        required: true,
+        type: {
+          type: 'struct',
+          fields: [{ id: 3, name: 'label', required: false, type: 'string' }],
+        },
+      },
+      {
+        id: 4,
+        name: 'items',
+        required: true,
+        type: {
+          type: 'list',
+          'element-id': 5,
+          'element-required': true,
+          element: {
+            type: 'struct',
+            fields: [{ id: 6, name: 'count', required: true, type: 'long' }],
+          },
+        },
+      },
+      {
+        id: 7,
+        name: 'attributes',
+        required: true,
+        type: {
+          type: 'map',
+          'key-id': 8,
+          'value-id': 9,
+          'value-required': false,
+          key: 'string',
+          value: {
+            type: 'struct',
+            fields: [{
+              id: 10, name: 'active', required: true, type: 'boolean',
+            }],
+          },
+        },
+      },
+    ],
+  };
+  const empty = await LocalTable.create(dir, definition, { formatVersion: 3 });
+  const base = await empty.append([{
+    id: 1,
+    profile: { label: null },
+    items: [{ count: 2n }],
+    attributes: new Map([['active', { active: true }], ['absent', null]]),
+  }]);
+  const [original] = await base.planFiles();
+  const [visible] = await Array.fromAsync(base.scan({ lineage: true }));
+  const bytes = encodeRows({
+    ...definition,
+    fields: [...definition.fields, ...lineageFields([])],
+  }, [visible]);
+  const path = join(dir, 'nested-rewrite.avro');
+  await writeFile(path, bytes);
+
+  const rewritten = await base.rewriteFiles({
+    removeDataFiles: [original.file.path],
+    addDataFiles: [{
+      path, format: 'AVRO', fileSize: bytes.length, recordCount: 1,
+    }],
+  }, {
+    signal: new AbortController().signal,
+    orc: { keyProvider: () => Buffer.alloc(16) },
+  });
+  assert.deepEqual(
+    await Array.fromAsync(rewritten.scan({ lineage: true })), [visible],
+  );
+});
 
 test('preserves v2 delete sequences through partition evolution and manifest rewrite',
   async (t) => {

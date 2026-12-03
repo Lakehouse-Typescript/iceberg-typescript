@@ -7,8 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { IcebergTable, LocalTable } from '../../dist/entrypoints/table.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
 import { writeDeletionVectorPuffin } from '../../dist/entrypoints/puffin.js';
-import { checkedRangeReader, scanRangeOpeners } from '../../dist/io/file-io.js';
-import { withReadBudget } from '../../dist/io/read-budget.js';
+import {
+  checkedRangeReader, scanRangeOpeners,
+} from '../../dist/io/files/file-io.js';
+import { withReadBudget } from '../../dist/io/read/budget.js';
 import { readVector, sharedPuffinReads } from '../../dist/scan/deletes.js';
 import {
   cachesLocalFiles,

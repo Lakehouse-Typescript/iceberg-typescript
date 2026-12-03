@@ -11,7 +11,9 @@ import {
 } from '../../dist/entrypoints/manifests.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
 import { selectSnapshot } from '../../dist/entrypoints/metadata.js';
-import { decodeInternalAvro, encodeAvro } from '../../dist/avro/container.js';
+import {
+  decodeInternalAvro, encodeAvro,
+} from '../../dist/avro/container/index.js';
 import {
   encodeManifest,
   manifestPartitionTypes,

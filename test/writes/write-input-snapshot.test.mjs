@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { LocalTable } from '../../dist/entrypoints/table.js';
-import { copyWriteRow } from '../../dist/write/copy-row.js';
+import { copyWriteRow } from '../../dist/write/rows/copy.js';
 import { sorted } from './write-snapshot-fixture.mjs';
 
 test(

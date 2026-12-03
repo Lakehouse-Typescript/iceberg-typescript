@@ -5,7 +5,7 @@ import { FileContent } from '../../dist/entrypoints/manifests.js';
 import {
   projectTaskStats,
   wireTasks,
-} from '../../dist/catalog/server/rest-scan-serialization.js';
+} from '../../dist/catalog/server/rest/scan/serialization.js';
 
 const schema = {
   'schema-id': 0,
@@ -217,3 +217,38 @@ test(
   assert.equal(nullable.deletes[0].file.columnSizes, null);
   },
 );
+
+test('wireTasks encodes date partition values as ISO dates', () => {
+  const dateSchema = {
+    'schema-id': 0,
+    type: 'struct',
+    fields: [{ id: 1, name: 'event_date', required: true, type: 'date' }],
+  };
+  const metadata = buildInitialMetadata(
+    'file:///warehouse/events',
+    dateSchema,
+    {
+      formatVersion: 2,
+      now: 1,
+      partitionSpec: {
+        'spec-id': 0,
+        fields: [{
+          name: 'event_day',
+          'field-id': 1000,
+          transform: 'day',
+          'source-id': 1,
+        }],
+      },
+    },
+  ).metadata;
+  const { task } = setup();
+  const result = wireTasks(metadata, dateSchema, [{
+    ...task,
+    file: { ...task.file, partition: { event_day: 0 } },
+  }], true, false);
+
+  assert.deepEqual(
+    result['file-scan-tasks'][0]['data-file'].partition,
+    { '1000': '1970-01-01' },
+  );
+});

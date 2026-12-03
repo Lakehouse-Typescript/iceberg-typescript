@@ -8,7 +8,7 @@ import {
   loadCredentials,
   loadTable,
   unregisterTable,
-} from '../../dist/catalog/server/rest-table-actions.js';
+} from '../../dist/catalog/server/rest/table/actions.js';
 
 const identifier = { namespace: ['events'], name: 'records' };
 const metadata = {
@@ -185,6 +185,9 @@ test('soft-deletes with retention and reports missing or unsupported tables',
   let deleted;
   const authorize = async () => {};
   const softContext = context({
+    async loadTable() {
+      return { metadata, metadataLocation: 'file:///warehouse/metadata.json' };
+    },
     async softDeleteTabular(id, kind, expiresAt) {
       deleted = { id, kind, expiresAt };
       return true;
@@ -205,6 +208,9 @@ test('soft-deletes with retention and reports missing or unsupported tables',
   assert.ok(deleted.expiresAt >= start + 5_000);
 
   const missing = context({
+    async loadTable() {
+      return { metadata, metadataLocation: 'file:///warehouse/metadata.json' };
+    },
     async softDeleteTabular() { return false; },
   }, { softDelete: { retentionMs: 5_000 } });
   await assert.rejects(

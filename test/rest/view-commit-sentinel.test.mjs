@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { planViewReplacement } from '../../dist/catalog/rest/view.js';
-import { routeViewNamespace } from '../../dist/catalog/server/rest-views.js';
+import {
+  routeViewNamespace,
+} from '../../dist/catalog/server/rest/table/views.js';
 import {
   parseViewMetadataObject,
   parseViewVersion,

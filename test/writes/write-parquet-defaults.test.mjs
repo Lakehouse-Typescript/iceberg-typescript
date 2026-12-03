@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 import { decodeSingleValue, fileMetricsWriter }
   from '../../dist/metrics/index.js';
-import { FlatParquetRows } from '../../dist/parquet/write/flat-rows.js';
+import { FlatParquetRows } from '../../dist/parquet/write/column/flat-rows.js';
 import { sorted } from './write-snapshot-fixture.mjs';
 
 test(

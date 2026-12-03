@@ -57,7 +57,7 @@ import {
   readParquetDictionaryPage,
 } from '../../dist/parquet/dictionary.js';
 import { openModularParquet } from '../../dist/parquet/encryption.js';
-import { FlatParquetRows } from '../../dist/parquet/write/flat-rows.js';
+import { FlatParquetRows } from '../../dist/parquet/write/column/flat-rows.js';
 import {
   countRowsByFile,
   positionSchema,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isDeepStrictEqual as nodeEqual } from 'node:util';
-import { isDeepStrictEqual } from '../../dist/web/equality.js';
+import { isDeepStrictEqual } from '../../dist/web/crypto/equality.js';
 
 test('browser equality matches Node for Iceberg metadata and row values', () => {
   const values = [

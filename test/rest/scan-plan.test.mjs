@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import { FileContent } from '../../dist/entrypoints/manifests.js';
 import { buildInitialMetadata } from '../../dist/metadata/index.js';
 import { cancelScanPlan, fetchScanTasks, readScanPlan }
-  from '../../dist/catalog/server/rest-scan.js';
+  from '../../dist/catalog/server/rest/scan/handler.js';
 import { planTableScan } from
-  '../../dist/catalog/server/rest-scan-plan.js';
+  '../../dist/catalog/server/rest/scan/plan.js';
 
 const identifier = { namespace: ['sales'], name: 'events' };
 const schema = {

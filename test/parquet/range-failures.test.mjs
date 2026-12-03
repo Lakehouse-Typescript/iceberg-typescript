@@ -11,7 +11,7 @@ import { localFileIO } from '../../dist/entrypoints/storage.js';
 import { openEncryptedRange, sealFile } from '../../dist/encryption/index.js';
 import {
   checkedRangeReader, openRangeFile, scanRangeOpeners,
-} from '../../dist/io/file-io.js';
+} from '../../dist/io/files/file-io.js';
 import { openModularParquet } from '../../dist/parquet/encryption.js';
 import { fixtureEncryption } from '../encryption/encryption-fixture.mjs';
 import {

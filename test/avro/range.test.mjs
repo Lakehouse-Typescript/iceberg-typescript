@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { IcebergTable } from '../../dist/index.js';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
-import { scanRangeOpeners } from '../../dist/io/file-io.js';
+import { scanRangeOpeners } from '../../dist/io/files/file-io.js';
 import {
   AVRO_READ_WINDOW,
   compile,
@@ -17,7 +17,7 @@ import {
 } from '../../dist/avro/index.js';
 import {
   avroBlockLimits, readAvroBlockPrefix,
-} from '../../dist/avro/container.js';
+} from '../../dist/avro/container/index.js';
 import {
   fixtureEncryption,
   fixtureMasterKeyId,

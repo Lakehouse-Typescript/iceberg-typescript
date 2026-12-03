@@ -21,7 +21,7 @@ import {
 import { SQLiteCatalog } from '../../dist/entrypoints/sql.js';
 import { stringifyIcebergJson } from '../../dist/index.js';
 import { bufferedLocalFileIO } from '../../dist/io/local/file-io.js';
-import { metastoreLocation } from '../../dist/catalog/sql/location-base.js';
+import { metastoreLocation } from '../../dist/catalog/sql/locations/base.js';
 
 const schema = {
   type: 'struct',

@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { BlobServiceClient } from '@azure/storage-blob';
 import { DataLakeServiceClient } from '@azure/storage-file-datalake';
@@ -68,6 +71,46 @@ test('GCS credential vending validates delegated scopes before token exchange',
     await assert.rejects(bounded(context()), hasCode('INVALID_ARGUMENT'));
   },
 );
+
+test('retries Google default client loading after an initial failure', async (t) => {
+  try {
+    await import('google-auth-library');
+  } catch {
+    t.skip('google-auth-library is not installed');
+    return;
+  }
+  const directory = await mkdtemp(join(tmpdir(), 'iceberg-gcs-auth-retry-'));
+  const previousCredentialsPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  const missingCredentialsPath = join(directory, 'missing.json');
+  const invalidCredentialsPath = join(directory, 'credentials.json');
+  const vendor = createGcsStorageCredentialVendor();
+  t.after(async () => {
+    if (previousCredentialsPath === undefined) {
+      delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    } else {
+      process.env.GOOGLE_APPLICATION_CREDENTIALS = previousCredentialsPath;
+    }
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  process.env.GOOGLE_APPLICATION_CREDENTIALS = missingCredentialsPath;
+  let initialError;
+  await assert.rejects(vendor(context()), (error) => {
+    initialError = error;
+    return true;
+  });
+  assert.match(initialError.message, /GOOGLE_APPLICATION_CREDENTIALS/u);
+
+  await writeFile(invalidCredentialsPath, JSON.stringify({
+    type: 'authorized_user',
+    client_id: 'test-client',
+    client_secret: 'test-secret',
+  }));
+  process.env.GOOGLE_APPLICATION_CREDENTIALS = invalidCredentialsPath;
+  await assert.rejects(vendor(context()), (error) =>
+    error.message !== initialError.message &&
+    !error.message.includes(missingCredentialsPath));
+});
 
 test('Azure credential vending validates account roots and OneLake scope',
   async () => {

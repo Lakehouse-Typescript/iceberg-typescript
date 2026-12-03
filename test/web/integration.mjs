@@ -193,7 +193,7 @@ test('web bundle matches native AES-CTR and AES-GCM', async (t) => {
   t.after(() => rm(dir, { recursive: true, force: true }));
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const outfile = join(dir, 'bundle.mjs');
-  await buildWeb({ root, entryPoint: 'src/web/crypto.ts', outfile });
+  await buildWeb({ root, entryPoint: 'src/web/crypto/crypto.ts', outfile });
   const web = await import(pathToFileURL(outfile));
   const plaintext = Buffer.from('Multiple AES blocks across a scan');
   const aad = Buffer.from('manifest');

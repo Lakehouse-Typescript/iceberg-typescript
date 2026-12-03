@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { zstdDecompressSync } from 'node:zlib';
 import test from 'node:test';
 import { compressZstd } from 'iceberg-typescript/zstd';
-import { decompressZstd } from '../../dist/web/zstd.js';
+import { decompressZstd } from '../../dist/web/zstd/index.js';
 
 const blockSize = 128 * 1024;
 

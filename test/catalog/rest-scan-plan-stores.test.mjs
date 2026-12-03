@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { PostgreSQLRestScanPlanStore } from
-  '../../dist/catalog/sql/postgres/rest-scan-plan-store.js';
+  '../../dist/catalog/sql/postgres/scan/plan-store.js';
 import { SQLiteRestScanPlanStore } from
-  '../../dist/catalog/sql/sqlite/rest-scan-plan-store.js';
+  '../../dist/catalog/sql/sqlite/scan/plan-store.js';
 
 class MemoryPostgreSQL {
   plans = new Map();

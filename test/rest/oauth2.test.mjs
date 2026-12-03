@@ -3,6 +3,7 @@ import { inspect } from 'node:util';
 import { test } from 'node:test';
 import { RestCatalog, RestCatalogError } from '../../dist/index.js';
 import { RestOAuth2Error } from '../../dist/entrypoints/rest.js';
+import { RestOAuth2Session } from '../../dist/catalog/rest/oauth2-session.js';
 import { mockMethod } from '../runtime/helpers.mjs';
 import {
   accessType,
@@ -498,5 +499,361 @@ test(
     assert.equal(grants, 2);
     await catalog.loadNamespace(['test']);
     assert.equal(grants, 3);
+  },
+);
+
+test(
+  'validates OAuth2 session settings and reuses an initial token',
+  async () => {
+  const base = new URL(catalogUrl);
+  const settings = {
+    tokenUrl,
+    clientSecret: 'secret',
+    clientAuth: 'client_secret_post',
+  };
+  const neverFetch = async () => {
+    throw new Error('unexpected token request');
+  };
+  for (const [options, message] of [
+    [{ ...settings, tokenHeaders: { authorization: 'Bearer supplied' } },
+      /manages the token endpoint Authorization header/],
+    [{ ...settings, tokenExpiresInMs: 0 }, /Invalid OAuth2 token lifetime/],
+    [{ ...settings, clientAuth: 'private_key_jwt' },
+      /Invalid OAuth2 client authentication method/],
+    [{ ...settings, clientSecret: '' }, /needs an ID and secret/],
+    [{ ...settings, initialToken: 'token with spaces' },
+      /Invalid initial OAuth2 bearer token/],
+    [{
+      tokenUrl,
+      grantType: 'token_exchange',
+      subjectToken: 'subject',
+      actorTokenType: accessType,
+    }, /actor token type requires an actor token/],
+  ]) {
+    assert.throws(
+      () => new RestOAuth2Session(base, options, neverFetch),
+      message,
+    );
+  }
+
+  const session = new RestOAuth2Session(
+    base,
+    { ...settings, initialToken: 'opaque-token', refresh: false },
+    neverFetch,
+  );
+  assert.equal((await session.token()).value, 'opaque-token');
+  },
+);
+
+test(
+  'handles OAuth2 token source, response, redirect, and timeout failures',
+  async () => {
+  const base = new URL(catalogUrl);
+  const tokenError = (code) =>
+    (error) => error instanceof RestOAuth2Error && error.code === code;
+
+  const subject = new RestOAuth2Session(base, {
+    tokenUrl,
+    grantType: 'token_exchange',
+    subjectToken: () => {
+      throw new Error('private subject token');
+    },
+  }, async () => {
+    throw new Error('unexpected token request');
+  });
+  await assert.rejects(subject.token(), tokenError('invalid_source_token'));
+  const emptySubject = new RestOAuth2Session(base, {
+    tokenUrl,
+    grantType: 'token_exchange',
+    subjectToken: '',
+  }, async () => {
+    throw new Error('unexpected token request');
+  });
+  await assert.rejects(
+    emptySubject.token(),
+    tokenError('invalid_source_token'),
+  );
+
+  let actorRequests = 0;
+  const actor = RestOAuth2Session.scoped(base, {
+    tokenUrl,
+    grantType: 'token_exchange',
+    subjectToken: 'subject',
+    actorToken: 'actor\nwith newline',
+  }, async () => {
+    actorRequests++;
+    return json({});
+  });
+  await assert.rejects(actor.token(), tokenError('invalid_source_token'));
+  assert.equal(actorRequests, 0);
+
+  const cases = [
+    [
+      async () => {
+        throw new Error('private transport details');
+      },
+      'request_failed',
+    ],
+    [async () => new Response('not JSON'), 'invalid_response'],
+    [async () => Response.json('scalar'), 'invalid_response'],
+    [async () => ({
+      redirected: true,
+      type: 'default',
+      status: 302,
+      body: null,
+    }), 'unexpected_redirect'],
+    [async () => ({
+      redirected: false,
+      type: 'opaqueredirect',
+      status: 0,
+      body: null,
+    }), 'unexpected_redirect'],
+    [async () => ({
+      redirected: true,
+      type: 'default',
+      status: 302,
+      body: { cancel: async () => {} },
+    }), 'unexpected_redirect'],
+    [async () => json({ error: 'provider_specific_error' }, { status: 400 }),
+      'http_error'],
+    [async () => json({
+      access_token: 'token', token_type: 'Bearer', expires_in: '60',
+    }), 'invalid_response'],
+    [async () => json({
+      access_token: 'token', token_type: 'Bearer', refresh_token: '',
+    }), 'invalid_response'],
+    [async () => json({
+      access_token: 'header.eyJleHAiOjF9.signature',
+      token_type: 'Bearer',
+      expires_in: 60,
+    }), 'expired_response'],
+  ];
+  for (const [transport, code] of cases) {
+    const session = new RestOAuth2Session(
+      base,
+      { tokenUrl, clientSecret: 'secret', clientAuth: 'client_secret_post' },
+      transport,
+    );
+    await assert.rejects(session.token(), tokenError(code));
+  }
+
+  const timedOut = new RestOAuth2Session(
+    base,
+    { tokenUrl, clientSecret: 'secret', clientAuth: 'client_secret_post' },
+    () => new Promise(() => {}),
+    5,
+  );
+  await assert.rejects(timedOut.token(), tokenError('timeout'));
+
+  const tokenValue = 'header.W10.signature';
+  const resourceSession = new RestOAuth2Session(
+    base,
+    {
+      tokenUrl,
+      clientSecret: 'secret',
+      clientAuth: 'client_secret_post',
+      resource: 'https://one.invalid',
+    },
+    async (_url, request) => {
+      const form = new URLSearchParams(request.body);
+      assert.deepEqual(form.getAll('resource'), ['https://one.invalid']);
+      return json({ access_token: tokenValue, token_type: 'Bearer' });
+    },
+  );
+  assert.equal((await resourceSession.token()).value, tokenValue);
+  },
+);
+
+test('scoped OAuth2 exchanges only its configured optional fields', async () => {
+  const requests = [];
+  const transport = async (_url, request) => {
+    requests.push({
+      authorization: request.headers.get('authorization'),
+      form: new URLSearchParams(request.body),
+    });
+    return json({
+      access_token: 'header.bm90IGpzb24.signature',
+      token_type: 'Bearer',
+    });
+  };
+  const parent = new RestOAuth2Session(
+    new URL(catalogUrl),
+    {
+      tokenUrl,
+      grantType: 'token_exchange',
+      subjectToken: 'parent-subject',
+      initialToken: 'actor-token',
+    },
+    transport,
+  );
+
+  const scoped = parent.scoped('table-subject', 'table-subject-type');
+  assert.equal(
+    (await scoped.token()).value,
+    'header.bm90IGpzb24.signature',
+  );
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].authorization, 'Bearer actor-token');
+  assert.deepEqual(Object.fromEntries(requests[0].form), {
+    grant_type: exchangeGrant,
+    subject_token: 'table-subject',
+    subject_token_type: 'table-subject-type',
+    requested_token_type: accessType,
+    actor_token: 'actor-token',
+    actor_token_type: accessType,
+  });
+});
+
+test(
+  'scoped OAuth2 refreshes through its actor and keeps its token parameters',
+  async (t) => {
+    let now = 1_000;
+    mockMethod(t, Date, 'now', () => now);
+    const requests = [];
+    const parent = new RestOAuth2Session(
+      new URL(catalogUrl),
+      {
+        tokenUrl,
+        grantType: 'token_exchange',
+        subjectToken: 'parent-subject',
+        scope: 'lake read',
+        audience: 'iceberg',
+        resource: ['https://one.invalid', 'https://two.invalid'],
+        tokenHeaders: { 'x-issuer-only': 'yes' },
+        refresh: true,
+        tokenExpiresInMs: 10_000,
+        initialToken: 'actor-token',
+      },
+      async (_url, request) => {
+        const form = new URLSearchParams(request.body);
+        requests.push({
+          authorization: request.headers.get('authorization'),
+          issuer: request.headers.get('x-issuer-only'),
+          form,
+        });
+        return json({
+          access_token: `child-${requests.length}`,
+          token_type: 'Bearer',
+          expires_in: requests.length === 1 ? 1 : 10,
+          ...(requests.length === 1 && { refresh_token: 'child-refresh' }),
+        });
+      },
+    );
+    const scoped = parent.scoped('table-subject', 'table-subject-type');
+
+    assert.equal((await scoped.token()).value, 'child-1');
+    now += 2_000;
+    assert.equal((await scoped.token()).value, 'child-2');
+    assert.equal(requests.length, 2);
+    for (const request of requests) {
+      assert.equal(request.authorization, 'Bearer actor-token');
+      assert.equal(request.issuer, 'yes');
+      assert.equal(request.form.get('scope'), 'lake read');
+      assert.equal(request.form.get('audience'), 'iceberg');
+      assert.deepEqual(request.form.getAll('resource'), [
+        'https://one.invalid',
+        'https://two.invalid',
+      ]);
+    }
+    assert.equal(requests[1].form.get('grant_type'), 'refresh_token');
+    assert.equal(requests[1].form.get('refresh_token'), 'child-refresh');
+    assert.equal(requests[1].form.has('actor_token'), false);
+  },
+);
+
+test('does not retry a refresh after a token endpoint network failure',
+  async (t) => {
+    let now = 1_000;
+    mockMethod(t, Date, 'now', () => now);
+    let requests = 0;
+    const session = new RestOAuth2Session(
+      new URL(catalogUrl),
+      {
+        tokenUrl,
+        clientId: 'client',
+        clientSecret: 'secret',
+        tokenExpiresInMs: 1_000,
+      },
+      async () => {
+        if (++requests > 1) {
+          throw new Error('private transport details');
+        }
+        return json({
+          access_token: 'first-token',
+          token_type: 'Bearer',
+          expires_in: 1,
+          refresh_token: 'first-refresh',
+        });
+      },
+    );
+
+    await session.token();
+    now += 2_000;
+    await assert.rejects(
+      session.token(),
+      (error) => error instanceof RestOAuth2Error &&
+        error.code === 'request_failed',
+    );
+    assert.equal(requests, 2);
+  },
+);
+
+test('client-secret POST includes a configured client ID', async () => {
+  const session = new RestOAuth2Session(
+    new URL(catalogUrl),
+    {
+      tokenUrl,
+      clientId: 'post-client',
+      clientSecret: 'secret',
+      clientAuth: 'client_secret_post',
+    },
+    async (_url, request) => {
+      const form = new URLSearchParams(request.body);
+      assert.equal(form.get('client_id'), 'post-client');
+      assert.equal(form.get('client_secret'), 'secret');
+      return json({ access_token: 'post-token', token_type: 'Bearer' });
+    },
+  );
+  assert.equal((await session.token()).value, 'post-token');
+});
+
+test('falls back to client credentials when a refresh grant is unsupported',
+  async (t) => {
+    let now = 1_000;
+    mockMethod(t, Date, 'now', () => now);
+    const grants = [];
+    const session = new RestOAuth2Session(
+      new URL(catalogUrl),
+      {
+        tokenUrl,
+        clientId: 'client',
+        clientSecret: 'secret',
+        tokenExpiresInMs: 1_000,
+      },
+      async (_url, request) => {
+        const form = new URLSearchParams(request.body);
+        grants.push(form.get('grant_type'));
+        if (form.get('grant_type') === 'refresh_token') {
+          return json({ error: 'unsupported_grant_type' }, { status: 400 });
+        }
+        return json({
+          access_token: 'token-' + grants.length,
+          token_type: 'Bearer',
+          ...(grants.length === 1 && {
+            expires_in: 1,
+            refresh_token: 'refresh-one',
+          }),
+        });
+      },
+    );
+
+    assert.equal((await session.token()).value, 'token-1');
+    now += 2_000;
+    assert.equal((await session.token()).value, 'token-3');
+    assert.deepEqual(grants, [
+      'client_credentials',
+      'refresh_token',
+      'client_credentials',
+    ]);
   },
 );

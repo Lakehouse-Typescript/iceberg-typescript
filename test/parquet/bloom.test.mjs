@@ -8,7 +8,7 @@ import {
   parquetBloomValue,
   plaintextParquetBloomModules,
   readParquetBloom,
-} from '../../dist/parquet/read/bloom.js';
+} from '../../dist/parquet/read/encoding/bloom.js';
 
 function bloomHeader(size, overrides = {}) {
   return Buffer.from(compactStruct({

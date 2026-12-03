@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import {
   packParquetUtf8List,
   packedUtf8ListElement,
-} from '../../dist/parquet/read/lists.js';
+} from '../../dist/parquet/read/values/lists.js';
 import { planParquetNestedField } from
-  '../../dist/parquet/read/nested.js';
+  '../../dist/parquet/read/values/nested.js';
 import { parquetSchema } from '../../dist/parquet/schema.js';
 import { packUtf8 } from '../../dist/rows/packed-utf8.js';
 

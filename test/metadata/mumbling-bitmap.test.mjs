@@ -65,3 +65,105 @@ test(
     );
   },
 );
+
+test('rejects malformed Mumbling headers and descriptor streams', () => {
+  const header = (cardinality, containers) => {
+    const bytes = Buffer.alloc(6);
+    bytes[0] = 1;
+    bytes.writeUIntLE(cardinality, 1, 3);
+    bytes.writeUInt16LE(containers, 4);
+    return bytes;
+  };
+  const corrupt = (input) => assert.throws(
+    () => decodeMumblingBitmap(input),
+    { icebergCode: 'CORRUPT_DATA' },
+  );
+
+  corrupt(Buffer.alloc(5));
+  corrupt(Buffer.from([0, 0, 0, 0, 0, 0]));
+  corrupt(header(0, 8_193));
+  corrupt(header(257, 1));
+  corrupt(Buffer.concat([header(0, 1), Buffer.of(0)]));
+  corrupt(Buffer.concat([header(0, 1), Buffer.of(9, 0, 0)]));
+  corrupt(Buffer.concat([header(0, 1), Buffer.of(1, 1, 0)]));
+  corrupt(Buffer.concat([header(0, 1), Buffer.of(0, 2, 0)]));
+  corrupt(Buffer.concat([header(0, 1), Buffer.of(1, 0, 0)]));
+
+  corrupt(Buffer.concat([
+    header(0, 1), Buffer.of(0x11, 1, 0, 0, 1, 0x80),
+  ]));
+  corrupt(Buffer.concat([
+    header(0, 1), Buffer.of(0x11, 1, 0, 0, 0, 0),
+  ]));
+  corrupt(Buffer.concat([
+    header(0, 2), Buffer.of(0x11, 2, 0, 0, 0, 0xc0),
+  ]));
+  assert.throws(
+    () => decodeMumblingBitmap(Buffer.concat([
+      header(0, 1), Buffer.of(0, 0, 64),
+    ])),
+    { icebergCode: 'UNSUPPORTED_FEATURE' },
+  );
+});
+
+test('rejects malformed Mumbling containers and invalid encoder positions', () => {
+  const header = (cardinality, containers) => {
+    const bytes = Buffer.alloc(6);
+    bytes[0] = 1;
+    bytes.writeUIntLE(cardinality, 1, 3);
+    bytes.writeUInt16LE(containers, 4);
+    return bytes;
+  };
+  const corrupt = (input) => assert.throws(
+    () => decodeMumblingBitmap(input),
+    { icebergCode: 'CORRUPT_DATA' },
+  );
+
+  corrupt(Buffer.concat([header(32, 1), Buffer.of(0, 0, 32)]));
+  corrupt(Buffer.concat([
+    header(32, 1), Buffer.of(0, 0, 32), Buffer.alloc(32),
+  ]));
+  corrupt(Buffer.concat([
+    header(2, 1), Buffer.of(2, 0, 0, 0x80, 2, 1),
+  ]));
+  corrupt(Buffer.concat([
+    header(2, 1), Buffer.of(1, 0, 0, 0x80, 0),
+  ]));
+  corrupt(Buffer.concat([header(0, 0), Buffer.of(0)]));
+
+  assert.throws(() => encodeMumblingBitmap([1]), {
+    icebergCode: 'INVALID_ARGUMENT',
+  });
+  assert.throws(() => encodeMumblingBitmap([-1n]), {
+    icebergCode: 'INVALID_ARGUMENT',
+  });
+  const empty = decodeMumblingBitmap(encodeMumblingBitmap([]));
+  assert.equal(empty.cardinality, 0);
+  assert.equal(empty.lastPosition, -1n);
+  assert.equal(empty.has(-1n), false);
+  assert.deepEqual([...empty.positions()], []);
+});
+
+test('encodes dense containers and PFOR descriptor exceptions', () => {
+  const roundTrip = (counts) => {
+    const positions = [];
+    for (let container = 0; container < counts.length; container++) {
+      for (let position = 0; position < counts[container]; position++) {
+        positions.push(BigInt(container * 256 + position));
+      }
+    }
+    if (positions.length) {
+      positions.push(positions[0]);
+    }
+    const expected = [...new Set(positions)];
+    const bitmap = decodeMumblingBitmap(encodeMumblingBitmap(positions));
+
+    assert.equal(bitmap.cardinality, expected.length);
+    assert.deepEqual([...bitmap.positions()], expected);
+    assert.equal(bitmap.has(expected.at(-1)), true);
+    assert.equal(bitmap.has(expected.at(-1) + 1n), false);
+  };
+
+  roundTrip([15, 32]);
+  roundTrip([0, ...Array(254).fill(15), 32]);
+});

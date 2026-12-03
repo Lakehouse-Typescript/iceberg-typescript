@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { catalogError } from '../../dist/catalog/errors.js';
 import { createIdempotencyContext } from
-  '../../dist/catalog/server/rest-idempotency-config.js';
+  '../../dist/catalog/server/rest/transport/idempotency-config.js';
 import {
   prepareIdempotency,
   runIdempotentMutation,
-} from '../../dist/catalog/server/rest-idempotency.js';
+} from '../../dist/catalog/server/rest/transport/idempotency.js';
 
 const key = '01890f3e-7c00-7000-8000-000000000001';
 const store = { async run(_input, execute) { return execute(); } };

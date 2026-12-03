@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PostgreSQLRestAuthorizationAuditStore } from
-  '../../dist/catalog/sql/postgres/authorization-audit.js';
+  '../../dist/catalog/sql/postgres/authorization/audit.js';
 
 function database() {
   const calls = [];

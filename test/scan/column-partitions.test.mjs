@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { buildInitialMetadata } from '../../dist/metadata/index.js';
 import { runLocalColumnPartitions } from
-  '../../dist/scan/column-partitions.js';
+  '../../dist/scan/output/partitions.js';
 
 const schema = {
   'schema-id': 0,

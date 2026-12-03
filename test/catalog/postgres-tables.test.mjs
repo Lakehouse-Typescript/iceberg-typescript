@@ -4,7 +4,7 @@ import { buildInitialMetadata } from '../../dist/metadata/index.js';
 import { stringifyIcebergJson } from '../../dist/index.js';
 import { commitStatusPolicy } from '../../dist/commit/status.js';
 import { PostgreSQLCatalogTables } from
-  '../../dist/catalog/sql/postgres/tables.js';
+  '../../dist/catalog/sql/postgres/tables/index.js';
 
 const warehouse = 's3://warehouse/';
 const id = { namespace: ['events'], name: 'records' };

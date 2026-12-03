@@ -8,7 +8,7 @@ import { LocalTable } from '../../dist/entrypoints/table.js';
 import { encodeParquet } from '../../dist/entrypoints/parquet.js';
 import { encodeRows } from '../../dist/entrypoints/avro.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
-import { encodeAvro } from '../../dist/avro/container.js';
+import { encodeAvro } from '../../dist/avro/container/index.js';
 
 const id = { id: 1, name: 'id', type: 'int', required: true };
 const key = { id: 2, name: 'key', type: 'int', required: false };

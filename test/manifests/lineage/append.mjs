@@ -19,7 +19,7 @@ import { lineageFields } from '../../../dist/metadata/index.js';
 import { loadSnapshotManifests } from
   '../../../dist/manifests/snapshot-manifests.js';
 import { decodeInternalAvro, encodeAvro } from '../../../dist/avro/index.js';
-import { readAvroHeader } from '../../../dist/avro/container.js';
+import { readAvroHeader } from '../../../dist/avro/container/index.js';
 import {
   firstSpec,
   paths,

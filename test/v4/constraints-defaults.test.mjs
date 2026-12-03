@@ -11,7 +11,7 @@ import {
   upgradeTableMetadata,
   validateSchemaChange,
 } from '../../dist/table-evolution/index.js';
-import { wireMetadata } from '../../dist/metadata/schema-json.js';
+import { wireMetadata } from '../../dist/metadata/schema/schema-json.js';
 import {
   apply,
   check,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PostgreSQLCatalogObjectListings } from
-  '../../dist/catalog/sql/postgres/object-listings.js';
+  '../../dist/catalog/sql/postgres/catalog/object-listings.js';
 
 function catalog({ responses = [], functions = true, views = true } = {}) {
   const calls = [];

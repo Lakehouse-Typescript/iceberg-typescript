@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { IcebergTable } from '../../dist/index.js';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
-import { openRangeFile } from '../../dist/io/file-io.js';
+import { openRangeFile } from '../../dist/io/files/file-io.js';
 import { openModularParquet } from '../../dist/parquet/encryption.js';
 import {
   fixtureEncryption,

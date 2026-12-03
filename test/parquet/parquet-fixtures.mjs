@@ -1,5 +1,5 @@
 import { crc32 } from 'node:zlib';
-import { parseParquetFooter } from '../../dist/parquet/read/footer.js';
+import { parseParquetFooter } from '../../dist/parquet/read/file/footer.js';
 import { compactStruct, readCompactStruct } from '../../dist/parquet/thrift.js';
 
 export function parquetMetadata(bytes) {

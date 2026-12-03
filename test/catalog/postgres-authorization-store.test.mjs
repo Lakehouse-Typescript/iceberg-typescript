@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PostgreSQLRestAuthorizationStore } from
-  '../../dist/catalog/sql/postgres/authorization.js';
+  '../../dist/catalog/sql/postgres/authorization/authorization.js';
 
 const catalogId = 'warehouse-a';
 const catalog = { type: 'catalog' };

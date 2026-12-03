@@ -24,7 +24,7 @@ import {
   MAX_USER_FIELD_ID,
 } from '../dist/metadata/index.js';
 import { geospatialType } from '../dist/geospatial/index.js';
-import { wireSchema } from '../dist/metadata/schema-json.js';
+import { wireSchema } from '../dist/metadata/schema/schema-json.js';
 
 const upstream = 'https://github.com/apache/iceberg-verification.git';
 const revision = '583c0c1cc29e2ef92f2fd5f8a02f16946bedb3e1';

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { encodeParquet } from '../../dist/entrypoints/parquet.js';
-import { checkedRangeReader } from '../../dist/io/file-io.js';
-import { readRows } from '../../dist/io/read-data-file.js';
+import { checkedRangeReader } from '../../dist/io/files/file-io.js';
+import { readRows } from '../../dist/io/read/data-file.js';
 import { prefetchParquetOpening }
-  from '../../dist/parquet/read/opening-range.js';
+  from '../../dist/parquet/read/file/opening-range.js';
 
 test('checked Parquet ranges start before the cold reader loads', {
   skip: Boolean(process.versions.bun || process.versions.deno),

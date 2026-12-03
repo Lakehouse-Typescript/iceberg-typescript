@@ -19,7 +19,7 @@ import { createS3FileIO } from '../../dist/entrypoints/s3.js';
 import { encodeParquet } from '../../dist/entrypoints/parquet.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
 import { selectSnapshot } from '../../dist/entrypoints/metadata.js';
-import { withReadSignal } from '../../dist/io/file-io.js';
+import { withReadSignal } from '../../dist/io/files/file-io.js';
 import { readMetadataArtifact } from '../../dist/io/local/file-io.js';
 
 const schema = {

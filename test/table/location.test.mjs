@@ -19,7 +19,7 @@ import {
   fixtureEncryption as encryption,
   fixtureMasterKeyId,
 } from '../encryption/encryption-fixture.mjs';
-import { wireMetadata } from '../../dist/metadata/schema-json.js';
+import { wireMetadata } from '../../dist/metadata/schema/schema-json.js';
 
 const schema = {
   type: 'struct',

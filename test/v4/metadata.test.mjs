@@ -16,7 +16,7 @@ import {
   relativizeMetadataPath,
   resolveMetadataPath,
 } from '../../dist/metadata/location.js';
-import { wireMetadata } from '../../dist/metadata/schema-json.js';
+import { wireMetadata } from '../../dist/metadata/schema/schema-json.js';
 import {
   RestDraftMetadata,
 } from '../../dist/catalog/rest/transaction/metadata.js';

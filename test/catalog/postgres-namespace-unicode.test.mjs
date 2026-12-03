@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PostgreSQLCatalogNamespaces } from
-  '../../dist/catalog/sql/postgres/namespaces.js';
+  '../../dist/catalog/sql/postgres/namespaces/index.js';
 
 test('PostgreSQL namespace pages count Unicode characters in SQL', async () => {
   let query;

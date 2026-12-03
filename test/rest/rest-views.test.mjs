@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { routeViewNamespace, registerView, renameView } from
-  '../../dist/catalog/server/rest-views.js';
+  '../../dist/catalog/server/rest/table/views.js';
 import { parseViewMetadataObject } from '../../dist/catalog/view.js';
 import { stringifyIcebergJson } from '../../dist/index.js';
 
@@ -277,6 +277,9 @@ test('drops views with hard deletion or configured soft deletion', async () => {
 
   let deletion;
   const soft = context({
+    async loadView() {
+      return responseView();
+    },
     async softDeleteTabular(identifier, kind, expiresAt) {
       deletion = { identifier, kind, expiresAt };
       return true;

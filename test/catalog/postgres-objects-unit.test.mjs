@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { PostgreSQLCatalogObjects } from
-  '../../dist/catalog/sql/postgres/catalog-objects.js';
+  '../../dist/catalog/sql/postgres/catalog/objects.js';
 import { functionDefinitionId } from '../../dist/function-metadata/index.js';
 import { parseViewMetadataObject } from '../../dist/catalog/view.js';
 import { stringifyIcebergJson } from '../../dist/index.js';

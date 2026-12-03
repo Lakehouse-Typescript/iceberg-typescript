@@ -15,7 +15,7 @@ import {
 } from '../../dist/avro/index.js';
 import {
   AvroCursor, AvroWriter, readAvroCollection,
-} from '../../dist/avro/datum.js';
+} from '../../dist/avro/records/datum.js';
 import { schema } from './range-fixture.mjs';
 
 test('Avro arrays read byte-sized blocks and resolve projected records', () => {

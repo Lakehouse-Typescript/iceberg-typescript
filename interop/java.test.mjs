@@ -58,8 +58,8 @@ import {
   sealFile,
   unwrapSnapshotKey,
 } from '../dist/encryption/index.js';
-import { openRangeFile } from '../dist/io/file-io.js';
-import { readParquetBloom } from '../dist/parquet/read/bloom.js';
+import { openRangeFile } from '../dist/io/files/file-io.js';
+import { readParquetBloom } from '../dist/parquet/read/encoding/bloom.js';
 import { openModularParquet } from '../dist/parquet/encryption.js';
 import { Proto } from '../dist/orc/wire.js';
 import { parseRestPredicate } from '../dist/catalog/rest/expressions.js';

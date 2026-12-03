@@ -87,7 +87,7 @@ try {
       'parquet/index.js',
       'parquet/read/plaintext.js',
       'orc/write/index.js',
-      'maintenance/compact.js',
+      'maintenance/compaction/index.js',
       'write/append/index.js',
       'write/index.js',
       'scan/incremental.js',

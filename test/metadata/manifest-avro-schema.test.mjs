@@ -17,8 +17,8 @@ import { LocalTable } from '../../dist/entrypoints/table.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
 import { selectSnapshot } from '../../dist/entrypoints/metadata.js';
 import { decodeInternalAvro, encodeAvro, readAvroHeader }
-  from '../../dist/avro/container.js';
-import { AvroCursor, AvroWriter } from '../../dist/avro/datum.js';
+  from '../../dist/avro/container/index.js';
+import { AvroCursor, AvroWriter } from '../../dist/avro/records/datum.js';
 import { selectedFileMetrics } from '../../dist/manifests/avro/file-metrics.js';
 
 function changeArraySchema(parent, fieldId, variant) {

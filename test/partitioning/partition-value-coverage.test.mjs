@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  applyTransform,
+  bucketHash,
+  isKnownTransform,
+  overflowedJavaIntTruncate,
+  partitionKey,
+  partitionParameter,
+  partitionTypeMayWiden,
+  partitionValueString,
+  transformType,
+} from '../../dist/values/partition.js';
+
+test('formats partition keys and values across primitive types', () => {
+  assert.equal(partitionKey({ value: -0 }), '[["number","-0"]]');
+  assert.equal(partitionKey({ value: 3n }), '[["integer","3"]]');
+  assert.equal(partitionKey({ value: Uint8Array.of(1, 2) }),
+    '[["bytes","AQI="]]');
+  assert.equal(partitionKey({ value: Number.NaN }),
+    '[["number","NaN"]]');
+  assert.equal(partitionKey({ value: 'text' }), '["text"]');
+
+  assert.equal(partitionValueString('date', 'year', -1n), '1969');
+  assert.equal(partitionValueString('date', 'year', -1971n), '-001');
+  assert.equal(partitionValueString('date', 'month', -1n), '1969-12');
+  assert.equal(partitionValueString('int', 'identity', null), 'null');
+  assert.equal(partitionValueString('date', 'identity', 0), '1970-01-01');
+  assert.equal(partitionValueString('timestamp', 'hour', 0n),
+    '1970-01-01-00');
+  assert.equal(partitionValueString('time', 'identity', '12:34:00'),
+    '12:34');
+  assert.equal(partitionValueString('time', 'identity', '12:34:56.1'),
+    '12:34:56.100');
+  assert.equal(partitionValueString('time', 'identity', '12:34:56.123456'),
+    '12:34:56.123456');
+  assert.equal(partitionValueString(
+    'timestamptz_ns', 'identity', '1969-12-31T23:59:59.999999999Z',
+  ), '1969-12-31T23:59:59.999999999+00:00');
+  assert.equal(partitionValueString('binary', 'identity', Uint8Array.of(1, 2)),
+    'AQI=');
+  assert.equal(partitionValueString('fixed[2]', 'identity',
+    Uint8Array.of(1, 2)), 'AQI=');
+  assert.equal(partitionValueString('double', 'identity', 1e-10),
+    '1.0E-10');
+  assert.equal(partitionValueString('double', 'identity', 1e8), '1.0E8');
+  assert.equal(partitionValueString('double', 'identity', 0), '0.0');
+  assert.equal(partitionValueString('double', 'identity', 5), '5.0');
+  assert.equal(partitionValueString('double', 'identity', -1.25), '-1.25');
+  assert.equal(partitionValueString('double', 'identity', 2.5), '2.5');
+  assert.equal(partitionValueString('float', 'identity', Math.fround(1.2)),
+    '1.2');
+  assert.equal(partitionValueString('float', 'identity', -0), '-0.0');
+  assert.equal(
+    partitionValueString('double', 'identity', Number.POSITIVE_INFINITY),
+    'Infinity',
+  );
+  assert.equal(partitionValueString('double', 'identity', Number.NaN), 'NaN');
+  assert.equal(partitionValueString('decimal(18,8)', 'identity', '0.00000012'),
+    '1.2E-7');
+  assert.equal(partitionValueString('decimal(18,8)', 'identity', '-0.00000012'),
+    '-1.2E-7');
+  assert.equal(
+    partitionValueString('decimal(18,8)', 'identity', '0.0000001'),
+    '1.0E-7',
+  );
+  assert.equal(
+    partitionValueString('decimal(18,8)', 'identity', '0.00000001'),
+    '1E-8',
+  );
+  assert.equal(partitionValueString('decimal(18,2)', 'identity', '123.45'),
+    '123.45');
+  assert.equal(partitionValueString('int', 'identity', 10), '10');
+  assert.throws(() => partitionValueString('float', 'identity', '1.25'),
+    { icebergCode: 'INVALID_ARGUMENT' });
+});
+
+test('parses, types, and validates supported partition transforms', () => {
+  assert.deepEqual(partitionParameter('bucket[8]'), {
+    kind: 'bucket', width: 8,
+  });
+  assert.deepEqual(partitionParameter('truncate[3]'), {
+    kind: 'truncate', width: 3,
+  });
+  assert.deepEqual(partitionParameter('year'), { kind: 'year' });
+  assert.equal(partitionParameter('unknown'), undefined);
+  assert.equal(partitionParameter('bucket[x]'), undefined);
+  assert.equal(isKnownTransform('identity'), true);
+  assert.equal(isKnownTransform('unknown'), false);
+  assert.throws(() => partitionParameter('bucket[0]'),
+    { icebergCode: 'INVALID_ARGUMENT' });
+  assert.throws(() => partitionParameter('bucket[2147483648]'),
+    { icebergCode: 'INVALID_ARGUMENT' });
+
+  assert.equal(transformType('identity', 'boolean'), 'boolean');
+  assert.equal(transformType('identity', 'decimal(9,2)'), 'decimal(9,2)');
+  assert.equal(transformType('identity', 'fixed[4]'), 'fixed[4]');
+  assert.equal(transformType('void', 'string'), 'string');
+  assert.equal(transformType('truncate[2]', 'binary'), 'binary');
+  assert.equal(transformType('bucket[8]', 'date'), 'int');
+  assert.equal(transformType('bucket[8]', 'decimal(9,2)'), 'int');
+  assert.equal(transformType('bucket[8]', 'fixed[4]'), 'int');
+  assert.equal(transformType('void', { type: 'struct', fields: [] }), 'int');
+  assert.throws(() => transformType('identity', 'file'),
+    { icebergCode: 'UNSUPPORTED_FEATURE' });
+  assert.throws(() => transformType('identity', 'geography'),
+    { icebergCode: 'UNSUPPORTED_FEATURE' });
+  assert.throws(() => transformType('truncate[2]', 'uuid'),
+    { icebergCode: 'UNSUPPORTED_FEATURE' });
+  assert.throws(() => transformType('day', 'string'),
+    { icebergCode: 'UNSUPPORTED_FEATURE' });
+  assert.throws(() => transformType('year', 'string'),
+    { icebergCode: 'UNSUPPORTED_FEATURE' });
+  assert.throws(() => transformType('bucket[8]', 'boolean'),
+    { icebergCode: 'UNSUPPORTED_FEATURE' });
+
+  assert.equal(partitionTypeMayWiden('identity', 'int'), true);
+  assert.equal(partitionTypeMayWiden('truncate[2]', 'float'), true);
+  assert.equal(partitionTypeMayWiden('identity', 'unknown'), true);
+  assert.equal(partitionTypeMayWiden('truncate[2]', 'decimal(9,2)'), true);
+  assert.equal(partitionTypeMayWiden('bucket[8]', 'int'), false);
+  assert.equal(overflowedJavaIntTruncate(2_147_483_646, 2_147_483_647),
+    -2_147_483_647);
+  assert.equal(overflowedJavaIntTruncate(2_147_483_647, 2_147_483_647),
+    undefined);
+});
+
+test('applies supported transforms and rejects unsupported value types', () => {
+  assert.equal(applyTransform('identity', 'int', null), null);
+  assert.equal(applyTransform('identity', 'int', 8), 8);
+  assert.equal(
+    applyTransform('void', { type: 'struct', fields: [] }, {}),
+    null,
+  );
+  assert.equal(applyTransform('bucket[8]', 'string', 'iceberg'),
+    bucketHash('string', 'iceberg') % 8);
+  assert.equal(applyTransform('truncate[3]', 'string', 'iceberg'), 'ice');
+  assert.deepEqual(applyTransform('truncate[2]', 'binary',
+    Uint8Array.of(1, 2, 3)), Uint8Array.of(1, 2));
+  assert.equal(applyTransform('truncate[3]', 'int', -23), -24);
+  assert.equal(applyTransform('truncate[3]', 'long', -23n), -24n);
+  assert.equal(applyTransform('truncate[2]', 'decimal(9,2)', '-1.23'),
+    '-1.24');
+  assert.equal(applyTransform('year', 'date', '1969-12-31'), -1);
+  assert.equal(applyTransform('month', 'date', '1969-12-31'), -1);
+  assert.equal(applyTransform('day', 'date', '1969-12-31'), -1);
+  assert.equal(applyTransform('day', 'timestamp', '1970-01-02T00:00:00'), 1);
+  assert.equal(applyTransform('hour', 'timestamp', '1969-12-31T23:00:00'), -1);
+  assert.equal(applyTransform(
+    'hour', 'timestamp_ns', '1969-12-31T23:00:00.000000000',
+  ), -1);
+  assert.equal(typeof bucketHash('timestamp_ns', -1n), 'number');
+  assert.equal(typeof bucketHash(
+    'uuid', '00000000-0000-0000-0000-000000000001',
+  ), 'number');
+  assert.equal(typeof bucketHash('binary', Uint8Array.of(1, 2)), 'number');
+  assert.equal(typeof bucketHash('fixed[2]', Uint8Array.of(1, 2)), 'number');
+  assert.equal(typeof bucketHash('decimal(9,2)', '1.23'), 'number');
+  assert.throws(() => bucketHash('boolean', true),
+    { icebergCode: 'UNSUPPORTED_FEATURE' });
+  assert.throws(() => bucketHash('double', 1.25),
+    { icebergCode: 'UNSUPPORTED_FEATURE' });
+  assert.throws(() => applyTransform('unknown', 'int', 1),
+    { icebergCode: 'UNSUPPORTED_FEATURE' });
+  assert.throws(() => applyTransform('identity', { type: 'struct', fields: [] },
+    {}), { icebergCode: 'UNSUPPORTED_FEATURE' });
+});

@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { SQLiteCatalog } from '../../dist/entrypoints/sql.js';
 import { runWithCatalogChangeEventContext } from
-  '../../dist/catalog/sql/catalog-change-event-context.js';
+  '../../dist/catalog/sql/events/context.js';
 
 const schema = {
   type: 'struct',

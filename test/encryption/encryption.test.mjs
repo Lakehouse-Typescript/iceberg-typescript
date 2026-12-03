@@ -9,7 +9,7 @@ import { LocalTable } from '../../dist/entrypoints/table.js';
 import { encodeParquet } from '../../dist/entrypoints/parquet.js';
 import { encodeRows } from '../../dist/entrypoints/avro.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
-import { dataFileAppender } from '../../dist/write/data-file-appender.js';
+import { dataFileAppender } from '../../dist/write/data-files/appender.js';
 import {
   encryptionWriter,
   openBlock,
@@ -19,7 +19,7 @@ import {
   sealBlock,
   sealFile,
 } from '../../dist/encryption/index.js';
-import { openRangeFile } from '../../dist/io/file-io.js';
+import { openRangeFile } from '../../dist/io/files/file-io.js';
 import { openModularParquet } from '../../dist/parquet/encryption.js';
 import { parquetColumnSizes } from '../../dist/parquet/layout.js';
 import {

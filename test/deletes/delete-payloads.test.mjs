@@ -8,7 +8,7 @@ import { localFileIO } from '../../dist/entrypoints/storage.js';
 import { stringifyIcebergJson } from '../../dist/index.js';
 import { readPositionDeleteRecords } from '../../dist/write/delete/payload.js';
 import { POSITION_DELETE_ROW_ID } from '../../dist/scan/deletes.js';
-import { readRows } from '../../dist/io/read-data-file.js';
+import { readRows } from '../../dist/io/read/data-file.js';
 
 const schema = {
   type: 'struct',

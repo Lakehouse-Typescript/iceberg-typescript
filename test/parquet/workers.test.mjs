@@ -13,15 +13,84 @@ import { LocalTable } from 'iceberg-typescript/table';
 import { localFileIO } from 'iceberg-typescript/storage';
 import { readCompactStruct } from '../../dist/parquet/thrift.js';
 import { ParquetBatchEncoder } from '../../dist/parquet/write/index.js';
+import { decodeFlatParquetInWorker } from
+  '../../dist/parquet/read/worker-pool.js';
 
 import { hasIdleParquetWriteWorkers } from
-  '../../dist/parquet/write/column-pool.js';
+  '../../dist/parquet/write/column/pool.js';
 
 async function waitForWriteWorker(signal) {
   while (!hasIdleParquetWriteWorkers(3)) {
     await delay(25, undefined, { signal });
   }
 }
+
+test('skips worker requests for ineligible flat Parquet ranges', () => {
+  const bytes = new Uint8Array([1]);
+  const stringRange = {
+    offset: 0,
+    end: 1,
+    rowStart: 0,
+    rowEnd: 1,
+    column: { type: 'BYTE_ARRAY' },
+    element: { converted_type: 'UTF8' },
+  };
+  const decode = (input, ranges, packStrings = true, rowsPerRange = 1) =>
+    decodeFlatParquetInWorker(
+      input,
+      0,
+      ranges,
+      packStrings,
+      undefined,
+      undefined,
+      rowsPerRange,
+    );
+
+  assert.equal(decode(bytes, []), undefined);
+  assert.equal(decode(bytes, [{
+    ...stringRange,
+    column: { type: 'INT32' },
+  }]), undefined);
+  assert.equal(decode(bytes, [stringRange], true, 2), undefined);
+  assert.equal(decode(bytes, [{
+    ...stringRange,
+    column: { type: 'BOOLEAN' },
+  }]), undefined);
+  assert.equal(decode(bytes, [stringRange], false), undefined);
+  assert.equal(decode(bytes, [{ ...stringRange, element: {} }]), undefined);
+  assert.equal(decode(bytes, [{
+    ...stringRange,
+    rowEnd: 2_097_153,
+  }]), undefined);
+  assert.equal(decode(new Uint8Array(8 * 1024 * 1024 + 1), [stringRange]),
+    undefined);
+
+  const reason = new Error('cancel this range');
+  assert.throws(
+    () => decodeFlatParquetInWorker(
+      bytes,
+      0,
+      [stringRange],
+      true,
+      AbortSignal.abort(reason),
+      undefined,
+      1,
+    ),
+    (error) => error === reason,
+  );
+
+  let requests = 0;
+  assert.equal(decodeFlatParquetInWorker(
+    bytes,
+    0,
+    [stringRange],
+    true,
+    undefined,
+    () => requests++,
+    1,
+  ), undefined);
+  assert.equal(requests, 1);
+});
 
 test('preserves the error code in Parquet worker replies', async (t) => {
   const worker = new Worker(

@@ -11,8 +11,8 @@ import {
   jsonDefault,
   missingValue,
   valueForWrite,
-} from '../../dist/metadata/field-values.js';
-import { wireMetadata } from '../../dist/metadata/schema-json.js';
+} from '../../dist/metadata/schema/field-values.js';
+import { wireMetadata } from '../../dist/metadata/schema/schema-json.js';
 import { scanPartitionReader } from '../../dist/catalog/rest/scan/partition.js';
 import {
   widenRetainedFloatDefaults,

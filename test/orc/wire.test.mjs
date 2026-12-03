@@ -1,13 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { deflateRawSync } from 'node:zlib';
+import { brotliCompressSync, deflateRawSync } from 'node:zlib';
 import { decodeOrc, decodeOrcFile } from '../../dist/orc/index.js';
 import {
   integerRle,
   integerRleInt32,
   integerRleNumbers,
 } from '../../dist/orc/read/integer-rle.js';
-import { orcDecompress } from '../../dist/orc/wire.js';
+import {
+  byteRle,
+  Bytes,
+  orcDecompress,
+  Proto,
+  safeNumber,
+  zigzag,
+} from '../../dist/orc/wire.js';
 import { orcWriteCompression } from '../../dist/orc/write/wire.js';
 import { mockMethod } from '../runtime/helpers.mjs';
 
@@ -77,6 +84,18 @@ function packBits(values, width) {
     (bits << BigInt(padding)).toString(16).padStart(byteLength * 2, '0'),
     'hex',
   );
+}
+
+function compressedOrcBlock(bytes) {
+  const header = Buffer.alloc(3);
+  header.writeUIntLE(bytes.length * 2, 0, 3);
+  return Buffer.concat([header, bytes]);
+}
+
+function storedOrcBlock(bytes) {
+  const header = Buffer.alloc(3);
+  header.writeUIntLE(bytes.length * 2 + 1, 0, 3);
+  return Buffer.concat([header, bytes]);
 }
 
 function patchedRun({
@@ -227,6 +246,10 @@ test('decodes ORC fixed, wide direct, and partially sought integer runs', () => 
 
   const v1 = Buffer.from([253, 2, 4, 6]);
   assert.deepEqual(integerRleNumbers(v1, 1, false, false, 1), [4]);
+  assert.deepEqual(
+    integerRle(Buffer.from([254, 10, 20]), 1, false, false, 1),
+    [20n],
+  );
   assert.throws(
     () => integerRleNumbers(v1, 1, false, false),
     /ORC integer run exceeds expected values/,
@@ -353,6 +376,174 @@ test('decodes single ORC compression blocks with owned output', () => {
       assert.deepEqual(input.subarray(3), onDisk);
     }
   }
+});
+
+test('covers ORC wire primitives and malformed protobuf boundaries', () => {
+  const bytes = new Bytes(Buffer.from([0x7f, 0x80, 0x01, 0x01]));
+  assert.equal(bytes.byte(), 0x7f);
+  assert.equal(bytes.smallVarint(), 128);
+  assert.equal(bytes.smallVarint(), 1);
+  assert.equal(bytes.remaining, 0);
+  assert.throws(() => bytes.byte(), /Truncated ORC stream/);
+  assert.equal(
+    new Bytes(Buffer.from([...Array(7).fill(0x80), 1])).smallVarint(),
+    1n << 49n,
+  );
+  assert.throws(() => new Bytes(Buffer.from([0x80])).varint(7),
+    /ORC varint overflow/);
+  assert.equal(new Bytes(Buffer.from([1, 2])).bigEndian(2), 0x0102n);
+  assert.throws(() => new Bytes(Buffer.alloc(1)).take(2),
+    /Truncated ORC stream/);
+  assert.throws(() => new Bytes(Buffer.alloc(1)).take(-1),
+    /Truncated ORC stream/);
+  assert.throws(() => new Bytes(Buffer.alloc(1)).take(0.5),
+    /Truncated ORC stream/);
+  assert.equal(safeNumber(12n, 'value'), 12);
+  assert.throws(() => safeNumber(-1n, 'value'), /Invalid ORC value/);
+  assert.throws(() => safeNumber(BigInt(Number.MAX_SAFE_INTEGER) + 1n, 'value'),
+    /Invalid ORC value/);
+  assert.equal(zigzag(0n), 0n);
+  assert.equal(zigzag(3n), -2n);
+
+  const fixed = Buffer.alloc(8);
+  fixed.writeDoubleLE(3.5);
+  const nested = Buffer.from([8, 7]);
+  const proto = new Proto(Buffer.concat([
+    Buffer.from([8, 1, 8, 2]),
+    Buffer.from([17]), fixed,
+    Buffer.from([26, 2, 0x61, 0x62]),
+    Buffer.from([34, nested.length]), nested,
+    Buffer.from([37, 1, 2, 3, 4]),
+    Buffer.from([42, 8]), fixed,
+  ]));
+  assert.equal(proto.has(1), true);
+  assert.equal(proto.has(99), false);
+  assert.equal(proto.uint(1), 2n);
+  assert.equal(proto.uint(99, 42n), 42n);
+  assert.equal(proto.number(1), 2);
+  assert.deepEqual(proto.uints(1), [1, 2]);
+  assert.equal(proto.double(2), 3.5);
+  assert.deepEqual(proto.fixed64(99), []);
+  assert.deepEqual(proto.fixed64(2), [fixed]);
+  assert.deepEqual(proto.fixed64(5), [fixed]);
+  assert.deepEqual(proto.buffers(3), [Buffer.from('ab')]);
+  assert.deepEqual(proto.texts(3), ['ab']);
+  assert.equal(proto.text(3), 'ab');
+  assert.equal(proto.text(99), undefined);
+  assert.deepEqual(proto.messages(4).map((message) => message.uint(1)), [7n]);
+  assert.deepEqual(proto.buffers(99), []);
+  assert.deepEqual(proto.messages(99), []);
+
+  assert.throws(
+    () => new Proto(Buffer.from([0])), /Invalid ORC protobuf field/,
+  );
+  assert.throws(() => new Proto(Buffer.from([11])),
+    /Unsupported ORC protobuf wire type/);
+  assert.throws(() => new Proto(Buffer.from([13, 1])),
+    /Truncated ORC stream/);
+  assert.throws(() => new Proto(Buffer.from([18, 2, 1])),
+    /Truncated ORC stream/);
+  assert.throws(() => new Proto(Buffer.from([8])).uint(1),
+    /Truncated ORC stream/);
+
+  const length = new Proto(Buffer.from([10, 1, 97]));
+  assert.throws(() => length.uint(1), /Invalid ORC protobuf integer/);
+  assert.throws(() => length.double(1), /Invalid ORC protobuf double/);
+  assert.throws(() => length.fixed64(1), /Invalid ORC protobuf fixed64/);
+  assert.deepEqual(length.uints(1), [97]);
+  assert.deepEqual(length.buffers(1), [Buffer.from('a')]);
+  assert.throws(() => length.number(1), /Invalid ORC protobuf integer/);
+  assert.equal(new Proto(Buffer.alloc(0)).double(1), undefined);
+  assert.throws(() => new Proto(Buffer.from([10, 1, 0x80])).texts(1),
+    /valid for encoding utf-8/);
+  assert.throws(() => new Proto(Buffer.from([10, 1, 0])).messages(1),
+    /Invalid ORC protobuf field/);
+  assert.throws(() => new Proto(Buffer.from([10, 5, 255, 255, 255, 255, 16]))
+    .uints(1, 32), /packed protobuf integer|varint overflow/);
+  assert.throws(() => new Proto(Buffer.from([10, 1, 1])).fixed64(1),
+    /Invalid ORC protobuf fixed64/);
+  const fixedField = new Proto(Buffer.concat([Buffer.from([9]), fixed]));
+  assert.throws(() => fixedField.uints(1), /Invalid ORC protobuf packed/);
+  assert.throws(() => fixedField.buffers(1), /Invalid ORC protobuf bytes/);
+  assert.throws(() => new Proto(Buffer.from([10, 1, 1])).number(1),
+    /Invalid ORC protobuf integer/);
+  assert.throws(() => new Proto(Buffer.from([
+    8, 255, 255, 255, 255, 255, 255, 255, 127,
+  ])).number(1), /Invalid ORC protobuf field/);
+});
+
+test('covers ORC byte RLE literal, repeat, seek, and bounds cases', () => {
+  assert.deepEqual(byteRle(Buffer.from([0, 0x2a]), 3),
+    Buffer.from([0x2a, 0x2a, 0x2a]));
+  assert.deepEqual(byteRle(Buffer.from([0xfd, 1, 2, 3]), 3),
+    Buffer.from([1, 2, 3]));
+  assert.deepEqual(byteRle(Buffer.from([0xfd, 1, 2, 3]), 2, 1),
+    Buffer.from([2, 3]));
+  assert.deepEqual(byteRle(Buffer.from([0, 9, 0xfd, 1, 2, 3]), 2, 3),
+    Buffer.from([1, 2]));
+  assert.throws(() => byteRle(Buffer.from([0xfd, 1]), 2, 1),
+    /Truncated ORC stream/);
+  assert.throws(() => byteRle(Buffer.from([0, 1]), 2),
+    /ORC byte run exceeds expected values/);
+  assert.throws(() => byteRle(Buffer.from([0, 1, 0]), 3),
+    /Unexpected bytes after ORC byte stream/);
+  assert.deepEqual(byteRle(Buffer.alloc(0), 0), Buffer.alloc(0));
+  assert.deepEqual(byteRle(Buffer.from([0, 1]), 0, 1), Buffer.alloc(0));
+});
+
+test('covers ORC compression codec and partial block boundaries', () => {
+  const lzo = Buffer.from([18, 0x41, 17, 0, 0]);
+  assert.deepEqual(orcDecompress(compressedOrcBlock(lzo), 3, 16),
+    Buffer.from('A'));
+  const brotli = Buffer.from('ORC Brotli block');
+  assert.deepEqual(
+    orcDecompress(compressedOrcBlock(brotliCompressSync(brotli)), 6, 256),
+    brotli,
+  );
+  assert.throws(
+    () => orcDecompress(compressedOrcBlock(Buffer.from([0])), 7, 8),
+    { icebergCode: 'UNSUPPORTED_FEATURE' },
+  );
+
+  const repeatedLzo = Buffer.from([
+    21, 0x61, 0x61, 0x61, 0x61, 0xe0, 0, 17, 0, 0,
+  ]);
+  assert.throws(
+    () => orcDecompress(compressedOrcBlock(repeatedLzo), 3, 10),
+    { icebergCode: 'CORRUPT_DATA' },
+  );
+  assert.throws(
+    () => orcDecompress(compressedOrcBlock(repeatedLzo), 3, 10, false, {
+      storedBytes: 20,
+      decodedBytes: 5,
+    }),
+    { icebergCode: 'DATA_SIZE_LIMIT' },
+  );
+
+  for (const partial of [Buffer.from([1]), Buffer.from([1, 2])]) {
+    assert.deepEqual(orcDecompress(partial, 1, 16, true), Buffer.alloc(0));
+  }
+  assert.deepEqual(
+    orcDecompress(Buffer.from([5, 0, 0, 0x41]), 1, 16, true),
+    Buffer.alloc(0),
+  );
+  assert.throws(() => orcDecompress(Buffer.from([0, 0, 0]), 1, 16),
+    /Invalid ORC compression block size/);
+  assert.throws(() => orcDecompress(storedOrcBlock(Buffer.from([1, 2])), 1, 1),
+    /Invalid ORC compression block size/);
+  const fullLimit = Buffer.concat([
+    storedOrcBlock(Buffer.from([1])),
+    storedOrcBlock(Buffer.from([2])),
+  ]);
+  assert.throws(
+    () => orcDecompress(fullLimit, 1, 4, false, {
+      storedBytes: fullLimit.length,
+      decodedBytes: 1,
+    }),
+    { icebergCode: 'DATA_SIZE_LIMIT' },
+  );
+  assert.throws(() => orcDecompress(Buffer.from([1]), 1, 16),
+    /Truncated ORC stream/);
 });
 
 test('bounds ORC compression output across blocks', () => {

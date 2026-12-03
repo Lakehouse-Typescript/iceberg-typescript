@@ -5,8 +5,8 @@ import {
   encodeParquet,
 } from '../../dist/entrypoints/parquet.js';
 import { parquetMetadata } from './parquet-fixtures.mjs';
-import { readParquetAlp } from '../../dist/parquet/read/alp.js';
-import { encodeParquetAlp } from '../../dist/parquet/write/alp.js';
+import { readParquetAlp } from '../../dist/parquet/read/encoding/alp.js';
+import { encodeParquetAlp } from '../../dist/parquet/write/encoding/alp.js';
 
 function bits(values, width) {
   const view = new DataView(

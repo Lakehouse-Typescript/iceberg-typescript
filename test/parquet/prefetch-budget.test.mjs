@@ -10,9 +10,11 @@ import {
 import { IcebergTable } from '../../dist/index.js';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
-import { openPrefetchedParquetPages } from '../../dist/parquet/read/ranges.js';
+import {
+  openPrefetchedParquetPages,
+} from '../../dist/parquet/read/file/ranges.js';
 import { createReadAheadBufferBudget }
-  from '../../dist/io/read-ahead-budget.js';
+  from '../../dist/io/read/ahead-budget.js';
 import {
   fixtureEncryption, fixtureMasterKeyId,
 } from '../encryption/encryption-fixture.mjs';

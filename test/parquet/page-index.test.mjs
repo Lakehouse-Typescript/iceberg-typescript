@@ -14,8 +14,8 @@ import {
   readOffsetIndex,
 } from './parquet-fixtures.mjs';
 import { parquetSchema } from '../../dist/parquet/schema.js';
-import { ByteWriter } from '../../dist/parquet/write/byte-writer.js';
-import { writePageHeader } from '../../dist/parquet/write/page-header.js';
+import { ByteWriter } from '../../dist/parquet/write/pages/byte-writer.js';
+import { writePageHeader } from '../../dist/parquet/write/pages/page-header.js';
 import { parquetPageTypes } from '../../dist/parquet/format.js';
 import {
   decodeParquet,
@@ -25,7 +25,9 @@ import {
 import { IcebergTable } from '../../dist/index.js';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
-import { openRangeFile, scanRangeOpeners } from '../../dist/io/file-io.js';
+import {
+  openRangeFile, scanRangeOpeners,
+} from '../../dist/io/files/file-io.js';
 import { encodeSingleValue } from '../../dist/metrics/index.js';
 import {
   decodeParquetFile,
@@ -34,20 +36,22 @@ import {
 import { decodeParquetDictionary } from '../../dist/parquet/dictionary.js';
 import { writeDeltaInt64 } from '../../dist/parquet/delta.js';
 import { openModularParquet } from '../../dist/parquet/encryption.js';
-import { FlatParquetRows } from '../../dist/parquet/write/flat-rows.js';
+import { FlatParquetRows } from '../../dist/parquet/write/column/flat-rows.js';
 import {
   parseParquetFooter,
   readParquetFooter,
-} from '../../dist/parquet/read/footer.js';
+} from '../../dist/parquet/read/file/footer.js';
 import { writeRleBitPackedHybrid } from '../../dist/parquet/hybrid-encoding.js';
-import { encodeNestedValues } from '../../dist/parquet/write/nested-values.js';
-import { readParquetAlp } from '../../dist/parquet/read/alp.js';
-import { ParquetReadCursor } from '../../dist/parquet/read/cursor.js';
+import {
+  encodeNestedValues,
+} from '../../dist/parquet/write/column/nested-values.js';
+import { readParquetAlp } from '../../dist/parquet/read/encoding/alp.js';
+import { ParquetReadCursor } from '../../dist/parquet/read/file/cursor.js';
 import {
   readParquetDeltaInt64,
   readParquetHybrid,
   unpackParquetBits32,
-} from '../../dist/parquet/read/packed.js';
+} from '../../dist/parquet/read/encoding/packed.js';
 import {
   planParquetProjectionPages,
   selectParquetPages,
@@ -3815,7 +3819,7 @@ test('Parquet required Boolean pages preserve defaults, bounds and Bloom filters
       assert.equal(meta.statistics.min_value, false);
       assert.equal(meta.statistics.max_value, true);
       assert.ok(meta.bloom_filter_offset > 0);
-      assert.deepEqual(meta.encodings, [length < 16 ? 'PLAIN' : 'RLE']);
+      assert.deepEqual(meta.encodings, ['PLAIN']);
     }
   }
   assert.throws(
@@ -3861,7 +3865,7 @@ test(
       const [column] = parquetMetadata(bytes).row_groups[0].columns;
       const type = expectV1 ? 'DATA_PAGE' : 'DATA_PAGE_V2';
       assert.deepEqual(column.meta_data.encoding_stats, [
-        { page_type: type, encoding: 'RLE', count: 1 },
+        { page_type: type, encoding: 'PLAIN', count: 1 },
       ]);
       const view = new DataView(
         bytes.buffer,

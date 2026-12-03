@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { initializePostgreSQLCatalogSchema } from
-  '../../dist/catalog/sql/postgres/catalog-schema.js';
+  '../../dist/catalog/sql/postgres/catalog/schema.js';
 
 function database({
   ready = false,
@@ -172,7 +172,7 @@ test('leaves a current prefix index unchanged on read-only initialization',
       typedRecords: false,
       functionRelation: false,
       cleanupManaged: true,
-      locationVersion: 5,
+      locationVersion: 6,
       locationTriggers: existingTriggers,
       maintenanceTriggers: [
         'iceberg_catalog_maintenance_table_change',

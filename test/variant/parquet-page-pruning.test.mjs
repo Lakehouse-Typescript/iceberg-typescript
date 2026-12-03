@@ -7,11 +7,11 @@ import { parquetMetadata } from '../parquet/parquet-fixtures.mjs';
 import { parquetSchema } from '../../dist/parquet/schema.js';
 import { encodeParquet } from '../../dist/entrypoints/parquet.js';
 import { LocalTable } from '../../dist/entrypoints/table.js';
-import { parseParquetFooter } from '../../dist/parquet/read/footer.js';
+import { parseParquetFooter } from '../../dist/parquet/read/file/footer.js';
 import {
   parquetVariantField,
   parquetVariantGroupRanges,
-} from '../../dist/parquet/read/variant-pruning.js';
+} from '../../dist/parquet/read/projection/variant-pruning.js';
 import { bindPredicate } from '../../dist/predicate/index.js';
 import {
   fixtureEncryption as encryption,

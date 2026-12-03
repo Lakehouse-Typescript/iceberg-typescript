@@ -19,7 +19,7 @@ import {
   encodeParquet,
 } from 'iceberg-typescript/parquet';
 import { encodeOrc } from '../../dist/orc/write/index.js';
-import { readRowBatches } from '../../dist/io/read-data-file.js';
+import { readRowBatches } from '../../dist/io/read/data-file.js';
 import { FileContent } from '../../dist/manifests/index.js';
 
 function field(id, name, type) {

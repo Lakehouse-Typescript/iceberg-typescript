@@ -10,12 +10,12 @@ import { LocalTable } from 'iceberg-typescript/table';
 import { packUtf8, packUtf8Dictionary } from '../../dist/rows/packed-utf8.js';
 import { decodeParquetBatches } from '../../dist/parquet/index.js';
 import { ParquetColumnCursor } from
-  '../../dist/parquet/read/column-batch-cursor.js';
+  '../../dist/parquet/read/columns/batch-cursor.js';
 import {
   excludeParquetInts,
   readSortedParquetInts,
   selectParquetIntegers,
-} from '../../dist/parquet/read/integer-column-selection.js';
+} from '../../dist/parquet/read/projection/integer-columns.js';
 import {
   collectIntegerPositions,
   directIntBatch,
@@ -23,9 +23,9 @@ import {
   sortedInt32Range,
   takeNullableParquetInts,
   takeParquetInts,
-} from '../../dist/parquet/read/integer-columns.js';
+} from '../../dist/parquet/read/columns/integers.js';
 import { nativeParquetAppender } from
-  '../../dist/parquet/read/native-column-appender.js';
+  '../../dist/parquet/read/columns/native-appender.js';
 
 test('checks a date range before other Parquet filter columns', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'iceberg-staged-filters-'));

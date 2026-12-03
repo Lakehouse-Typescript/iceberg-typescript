@@ -11,6 +11,8 @@ import { LocalTable } from '../../dist/entrypoints/table.js';
 import { encodeSingleValue } from '../../dist/metrics/index.js';
 import { encodeOrc } from '../../dist/orc/write/index.js';
 import { positionSchema } from '../../dist/scan/deletes.js';
+import { importedDeletePartition }
+  from '../../dist/write/file-delta/delete-descriptor.js';
 
 const schema = {
   type: 'struct',
@@ -23,11 +25,11 @@ const writers = {
   ORC: (schema, rows) => encodeOrc(schema, rows).bytes,
 };
 
-async function fixture(t) {
+async function fixture(t, formatVersion = 2) {
   const directory = await mkdtemp(join(tmpdir(), 'iceberg-delete-import-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const table = await LocalTable.create(directory, schema, {
-    formatVersion: 2,
+    formatVersion,
     properties: { 'commit.retry.min-wait-ms': '0' },
   });
   async function write(name, rows, fields = schema, format = 'AVRO') {
@@ -57,6 +59,108 @@ const equality = (file) => ({
 const positions = (file) => ({
   ...file,
   content: FileContent.PositionDeletes,
+});
+
+test('rejects invalid imported delete-file metadata', async (t) => {
+  const { table, write } = await fixture(t);
+  const file = positions(await write(
+    'invalid', [{ file_path: 'file:///data.parquet', pos: 0n }], positionSchema,
+  ));
+  const invalid = [
+    [{ ...file, content: FileContent.Data }, /requires position or equality/],
+    [{ ...file, recordCount: -1 }, /Invalid imported delete file length/],
+    [{ ...file, fileSize: file.fileSize + 1 }, /Invalid imported delete file/],
+    [{ ...file, contentOffset: 0 }, /Only deletion vectors use blob offsets/],
+    [{ ...file, equalityIds: [1] }, /cannot contain equality field IDs/],
+    [{ ...file, keyMetadata: Uint8Array.of(1) }, /Invalid delete key metadata/],
+    [{ ...file, format: 'UNKNOWN' }, /Unsupported delete file format/],
+  ];
+  for (const [index, [descriptor, error]] of invalid.entries()) {
+    await assert.rejects(
+      table.rowDelta({ addDeleteFiles: [descriptor] }),
+      error,
+      `invalid descriptor ${index}`,
+    );
+  }
+});
+
+test('enforces imported position-delete formats for v3 and v4', async (t) => {
+  for (const version of [3, 4]) {
+    const { table, write } = await fixture(t, version);
+    const file = positions(await write(
+      `position-v${version}`,
+      [{ file_path: 'file:///data.parquet', pos: 0n }],
+      positionSchema,
+    ));
+    await assert.rejects(
+      table.rowDelta({
+        addDeleteFiles: [{ ...file, format: 'PARQUET' }],
+      }),
+      { icebergCode: 'UNSUPPORTED_FEATURE' },
+    );
+  }
+});
+
+test('requires byte key metadata on a v3 delete file', async (t) => {
+  const { table, write } = await fixture(t, 3);
+  const file = equality(await write('v3-equality', [{ id: 1 }]));
+  await assert.rejects(
+    table.rowDelta({
+      addDeleteFiles: [{ ...file, keyMetadata: 'invalid' }],
+    }),
+    /Invalid delete key metadata/,
+  );
+});
+
+test('normalizes imported delete partitions and validates their fields', async (
+  t,
+) => {
+  const { table } = await fixture(t);
+  const spec = {
+    'spec-id': 0,
+    fields: [{
+      'source-id': 1,
+      'field-id': 1000,
+      name: 'id',
+      transform: 'identity',
+    }],
+  };
+  assert.deepEqual(
+    importedDeletePartition(table.metadata, spec, { id: 7 }, {}),
+    { id: 7 },
+  );
+  assert.throws(
+    () => importedDeletePartition(table.metadata, spec, { other: 7 }, {}),
+    /Unexpected delete partition field/,
+  );
+  assert.throws(
+    () => importedDeletePartition(table.metadata, spec, {}, {}),
+    /Missing delete partition field id/,
+  );
+
+  const voidSpec = {
+    ...spec,
+    fields: [{ ...spec.fields[0], transform: 'void' }],
+  };
+  assert.deepEqual(
+    importedDeletePartition(table.metadata, voidSpec, {}, {}),
+    { id: null },
+  );
+  assert.throws(
+    () => importedDeletePartition(table.metadata, voidSpec, { id: 7 }, {}),
+    /Void partition field id must be null/,
+  );
+
+  const layout = {
+    schema: table.metadata.schemas[0],
+    types: new Map(),
+  };
+  assert.throws(
+    () => importedDeletePartition(
+      table.metadata, spec, {}, {}, layout,
+    ),
+    /Missing delete partition field id/,
+  );
 });
 
 for (const format of Object.keys(writers)) {

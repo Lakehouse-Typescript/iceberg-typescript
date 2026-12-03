@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createMetadata } from 'iceberg-typescript';
 import { LocalTable } from 'iceberg-typescript/table';
-import { withReadSignal } from '../../dist/io/file-io.js';
+import { withReadSignal } from '../../dist/io/files/file-io.js';
 import { localFileIO } from '../../dist/io/local/file-io.js';
 import { Encoding, Stream } from '../../dist/orc/schema.js';
 import { orcWriteStream } from '../../dist/orc/write/encryption.js';
@@ -18,7 +18,7 @@ import {
   orcWriteIntegers,
 } from '../../dist/orc/write/wire.js';
 import { readEqualityKeys } from '../../dist/scan/deletes.js';
-import { readRowBatches } from '../../dist/io/read-data-file.js';
+import { readRowBatches } from '../../dist/io/read/data-file.js';
 
 test('checks local ORC length before reading a file marked as small', async (
   t) => {

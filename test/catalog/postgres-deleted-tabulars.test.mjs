@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { buildInitialMetadata } from '../../dist/metadata/index.js';
 import { stringifyIcebergJson } from '../../dist/index.js';
 import { PostgreSQLCatalogDeletedTabulars, hasSharedPurgeMetadata } from
-  '../../dist/catalog/sql/postgres/deleted-tabulars.js';
+  '../../dist/catalog/sql/postgres/tables/deleted-tabulars.js';
 
 const warehouse = 's3://warehouse/';
 const id = { namespace: ['events', 'daily'], name: 'records' };
@@ -30,6 +30,7 @@ function deletedRow(options = {}) {
     table_name: id.name,
     object_type: options.type ?? 'TABLE',
     metadata_location: metadataLocation,
+    table_location: options.location ?? 's3://warehouse/events/daily/records/',
     previous_metadata_location: options.previousMetadataLocation ?? null,
     deleted_at_ms: options.deletedAt ?? 1,
     expires_at_ms: options.expiresAt ?? Date.now() + 60_000,
@@ -107,12 +108,16 @@ test('soft deletes tables and views with their metadata pointers', async () => {
     }
     return { rows: [], rowCount: 1 };
   });
-  const deleted = await value.softDeleteTabular(id, 'table', 10, 1);
+  const tableLocation = tableMetadata().location;
+  const deleted = await value.softDeleteTabular(
+    id, 'table', 10, 1, tableLocation,
+  );
 
   assert.equal(deleted.type, 'table');
   assert.deepEqual(deleted.identifier, id);
   assert.equal(deleted.deletedAt, 1);
   assert.equal(deleted.expiresAt, 10);
+  assert.equal(deleted.location, tableLocation);
   assert.deepEqual(value.namespaceChanges, [['events.daily']]);
   assert.ok(calls.some(({ sql }) =>
     sql.includes('previous_metadata_location')
@@ -175,6 +180,7 @@ test('lists scoped deleted-tabular pages and rejects invalid page requests',
     assert.equal(page.values.length, 1);
     assert.equal(page.values[0].type, 'table');
     assert.deepEqual(page.values[0].identifier, id);
+    assert.equal(page.values[0].location, first.table_location);
     assert.equal(typeof page.nextPageToken, 'string');
     assert.match(calls[0].sql, /deleted_id > \$2 ORDER BY deleted_id/);
     await assert.rejects(

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { buildInitialMetadata } from '../../dist/metadata/index.js';
 import { stringifyIcebergJson } from '../../dist/index.js';
 import { PostgreSQLCatalogLocationIndex } from
-  '../../dist/catalog/sql/postgres/location-index.js';
+  '../../dist/catalog/sql/postgres/locations/index.js';
 
 const warehouse = 's3://warehouse/';
 const key = ['main', 'events', 'current'];

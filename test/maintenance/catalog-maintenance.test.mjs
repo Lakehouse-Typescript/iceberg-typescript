@@ -9,11 +9,11 @@ import {
   maintenanceDedupeKey,
   numberSetting,
   reconcileTrackedCatalogMaintenance,
-} from '../../dist/maintenance/catalog-maintenance-scheduler.js';
+} from '../../dist/maintenance/catalog/scheduler.js';
 import {
   runCatalogTaskWorker,
   runDeletedTabularPurgeWorker,
-} from '../../dist/maintenance/task-worker.js';
+} from '../../dist/maintenance/tasks/worker.js';
 import {
   processDataCompaction,
   processDanglingDeleteRemoval,
@@ -22,7 +22,7 @@ import {
   processOrphanFileRemoval,
   processPositionDeleteRewrite,
   processSnapshotExpiry,
-} from '../../dist/maintenance/catalog-maintenance-operations.js';
+} from '../../dist/maintenance/catalog/operations.js';
 
 const first = { namespace: ['team'], name: 'events' };
 const second = { namespace: ['team', 'nested'], name: 'history' };

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PostgreSQLCatalogTaskQueue } from
-  '../../dist/catalog/sql/postgres/task-queue.js';
+  '../../dist/catalog/sql/postgres/tasks/queue.js';
 
 function database() {
   const tasks = new Map();

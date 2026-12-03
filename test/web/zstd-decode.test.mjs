@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { constants, zstdCompressSync } from 'node:zlib';
 import test from 'node:test';
-import { decompressZstd } from '../../dist/web/zstd.js';
+import { decompressZstd } from '../../dist/web/zstd/index.js';
+import { ZstdInput } from '../../dist/web/zstd/bits.js';
+import { ZstdLiterals } from '../../dist/web/zstd/literals.js';
 
 function nativeFrame(bytes, level, checksum, includeSize = true) {
   return zstdCompressSync(bytes, {
@@ -61,4 +63,119 @@ test('Zstandard checks concatenated frames, limits and checksums', () => {
     icebergCode: 'CORRUPT_DATA',
     message: /Zstandard content checksum/,
   });
+});
+
+function literalsHeader(type, format, size, payloadLength) {
+  if (type < 2) {
+    if (format & 1) {
+      return (size << 4) | (format << 2) | type;
+    }
+    return (size << 3) | ((format & 1) << 2) | type;
+  }
+  let payloadShift = 14;
+  if (format === 2) {
+    payloadShift += 4;
+  } else if (format === 3) {
+    payloadShift += 8;
+  }
+  return (payloadLength << payloadShift) | (size << 4) | (format << 2) | type;
+}
+
+function literalsHeaderWidth(type, format) {
+  if (type < 2) {
+    switch (format) {
+      case 0:
+      case 2:
+        return 1;
+      case 1:
+        return 2;
+      default:
+        return 3;
+    }
+  }
+  switch (format) {
+    case 0:
+    case 1:
+      return 3;
+    case 2:
+      return 4;
+    default:
+      return 5;
+  }
+}
+
+function literalsInput(type, format, size, payload) {
+  const header = literalsHeader(type, format, size, payload.length);
+  const width = literalsHeaderWidth(type, format);
+  return new ZstdInput(Uint8Array.from([
+    ...Array.from({ length: width }, (_, i) => (header >>> (8 * i)) & 255),
+    ...payload,
+  ]));
+}
+
+test('Zstandard reads raw and repeated literals across header formats', () => {
+  for (const [format, size] of [[0, 5], [2, 23], [1, 257], [3, 4097]]) {
+    const expected = Uint8Array.from({ length: size }, (_, i) => i & 255);
+    const raw = new ZstdLiterals().read(
+      literalsInput(0, format, size, expected), size,
+    );
+    assert.deepEqual(raw, expected);
+
+    const repeated = new ZstdLiterals().read(
+      literalsInput(1, format, size, Uint8Array.of(0x5a)), size,
+    );
+    assert.deepEqual(repeated, new Uint8Array(size).fill(0x5a));
+  }
+
+  assert.throws(() => new ZstdLiterals().read(
+    literalsInput(0, 0, 5, Uint8Array.of(1, 2, 3, 4, 5)), 4,
+  ), { icebergCode: 'CORRUPT_DATA', message: /exceed the block size/ });
+});
+
+test('Zstandard rejects treeless literals before a Huffman tree exists', () => {
+  assert.throws(() => new ZstdLiterals().read(
+    literalsInput(3, 0, 1, Uint8Array.of(0)), 1,
+  ), {
+    icebergCode: 'CORRUPT_DATA',
+    message: /Missing previous Zstandard Huffman tree/,
+  });
+});
+
+test('Zstandard decodes single-stream Huffman literals', () => {
+  const literals = new ZstdLiterals();
+  assert.deepEqual(
+    literals.read(
+      literalsInput(2, 0, 1, Uint8Array.of(0x82, 0x11, 0x00, 0x04)), 1,
+    ),
+    Uint8Array.of(0),
+  );
+  assert.throws(() => literals.read(
+    literalsInput(3, 1, 2, new Uint8Array(6)), 2,
+  ), {
+    icebergCode: 'CORRUPT_DATA',
+    message: /Invalid Zstandard Huffman stream sizes/,
+  });
+});
+
+test('Zstandard rejects impossible Huffman weights and empty trees', () => {
+  for (const [weights, message] of [
+    [Uint8Array.of(0x80, 0x00), /Invalid Zstandard Huffman tree/],
+    [Uint8Array.of(0x80, 0xc0), /Invalid Zstandard Huffman weight/],
+    [Uint8Array.of(0x80, 0x20), /Invalid Zstandard Huffman tree/],
+  ]) {
+    assert.throws(() => new ZstdLiterals().read(
+      literalsInput(2, 0, 1, weights), 1,
+    ), { icebergCode: 'CORRUPT_DATA', message });
+  }
+});
+
+test('Zstandard rejects truncated and unconsumed Huffman bits', () => {
+  for (const [bits, message] of [
+    [0x01, /Truncated Zstandard bitstream/],
+    [0x0c, /Unconsumed bits in Zstandard bitstream/],
+  ]) {
+    assert.throws(() => new ZstdLiterals().read(
+      literalsInput(2, 0, 1, Uint8Array.of(0x82, 0x11, 0x00, bits)), 1,
+    ), { icebergCode: 'CORRUPT_DATA', message });
+  }
 });

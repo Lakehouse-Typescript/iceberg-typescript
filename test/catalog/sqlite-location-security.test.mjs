@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { stringifyIcebergJson } from '../../dist/index.js';
 import { SQLiteCatalog } from '../../dist/entrypoints/sql.js';
+import { storageLocationPrefixEntries } from
+  '../../dist/io/locations/storage-location.js';
 
 const schema = {
   type: 'struct',
@@ -23,6 +25,22 @@ async function workspace(t) {
   await catalog.createNamespace(['events']);
   return { root, warehouse: join(root, 'warehouse'), catalog };
 }
+
+test('indexes canonical prefixes for local table locations', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-local-prefixes-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const location = join(root, 'warehouse', 'events', 'table');
+  const prefixes = storageLocationPrefixEntries(location);
+
+  assert.ok(prefixes);
+  assert.ok(
+    prefixes.some(({ key }) => key === 'local:' + join(root, 'warehouse')),
+  );
+  assert.deepEqual(prefixes.filter(({ isRoot }) => isRoot), [{
+    key: 'local:' + location,
+    isRoot: true,
+  }]);
+});
 
 test('table creation and location changes stay inside non-overlapping roots',
   async (t) => {

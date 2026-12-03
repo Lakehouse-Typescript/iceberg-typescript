@@ -75,13 +75,20 @@ test(
         } else {
           posts++;
           const { requirements, updates } = parseIcebergJson(request.body);
-          assert.deepEqual(requirements, [
-            { type: 'assert-table-uuid', uuid: table.metadata['table-uuid'] },
-            {
-              type: 'assert-metadata-location',
-              location: table.metadataLocation,
-            },
-          ]);
+          assert.equal(requirements[0].type, 'assert-table-uuid');
+          assert.equal(
+            requirements[0].uuid,
+            table.metadata['table-uuid'],
+          );
+          assert.ok(requirements.some(({ type, ref, 'snapshot-id': id }) =>
+            type === 'assert-ref-snapshot-id' && ref === 'main' &&
+            id === head));
+          assert.ok(requirements.some(({ type, ref, 'snapshot-id': id }) =>
+            type === 'assert-ref-snapshot-id' && ref === 'short_lived' &&
+            id === old));
+          assert.ok(requirements.some(({ type, location: guardedLocation }) =>
+            type === 'assert-metadata-location' &&
+            guardedLocation === table.metadataLocation));
           assert.deepEqual(
             updates.map((update) =>
               update.action === 'remove-snapshots'

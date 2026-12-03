@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PostgreSQLCatalogRegistry } from
-  '../../dist/catalog/sql/postgres/registry.js';
+  '../../dist/catalog/sql/postgres/catalog/registry.js';
 
 const firstProject = '10000000-0000-4000-8000-000000000001';
 const secondProject = '10000000-0000-4000-8000-000000000002';

@@ -2,7 +2,7 @@ import { traceFileRanges } from '../runtime/test-files.mjs';
 import { parquetMetadata } from '../parquet/parquet-fixtures.mjs';
 import { IcebergTable } from '../../dist/index.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
-import { openRangeFile } from '../../dist/io/file-io.js';
+import { openRangeFile } from '../../dist/io/files/file-io.js';
 import { openModularParquet } from '../../dist/parquet/encryption.js';
 
 const schema = {

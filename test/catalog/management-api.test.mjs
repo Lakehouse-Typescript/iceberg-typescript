@@ -240,6 +240,131 @@ test('serves project and warehouse lifecycle routes with scoped access',
     }))).status, 403);
   });
 
+test('audits project and warehouse management actions', async () => {
+  const events = [];
+  const value = fixture({
+    auditStore: { async record(event) { events.push(event); } },
+    resolveAuditPrincipal: async () => ({ id: 'platform-admin' }),
+  });
+
+  const createdProject = await value.handler(request('/project', {
+    method: 'POST',
+    body: {
+      'project-id': '10000000-0000-4000-8000-000000000009',
+      'project-name': 'Research',
+    },
+  }));
+  assert.equal(createdProject.status, 201);
+
+  const createdWarehouse = await value.handler(request(
+    '/project/10000000-0000-4000-8000-000000000009/warehouse',
+    {
+      method: 'POST',
+      body: {
+        'warehouse-id': '20000000-0000-4000-8000-000000000009',
+        'warehouse-name': 'research',
+        'storage-location': 's3://warehouse/research',
+      },
+    },
+  ));
+  assert.equal(createdWarehouse.status, 201);
+  assert.deepEqual(
+    events.map(({ action, outcome }) => [action, outcome]),
+    [['project.create', 'allowed'], ['warehouse.create', 'allowed']],
+  );
+  assert.equal(events[0].principal.id, 'platform-admin');
+  assert.equal(events[1].projectId, '10000000-0000-4000-8000-000000000009');
+});
+
+test('clears custom grant-store entries before a catalog role ID is reused',
+  async () => {
+    const roles = new Map();
+    const grants = [];
+    const roleStore = {
+      async createCatalogRole(input) {
+        const value = {
+          catalogId: input.catalogId,
+          id: input.id,
+          properties: input.properties ?? {},
+          createdAt: 1,
+          lastUpdatedAt: 1,
+          entityVersion: 1,
+        };
+        roles.set(input.id, value);
+        return value;
+      },
+      async getCatalogRole(_catalogId, id) { return roles.get(id); },
+      async deleteCatalogRole(_catalogId, id) { return roles.delete(id); },
+    };
+    const equal = (left, right) =>
+      JSON.stringify(left) === JSON.stringify(right);
+    const grantStore = {
+      async apply(changes) {
+        for (const grant of changes.deletes) {
+          await this.revoke(grant);
+        }
+        for (const grant of changes.writes) {
+          if (!grants.some((stored) => equal(stored, grant))) {
+            grants.push(grant);
+          }
+        }
+      },
+      async list(catalogId) {
+        return grants.filter((grant) => grant.catalogId === catalogId);
+      },
+      async revoke(grant) {
+        const index = grants.findIndex((stored) => equal(stored, grant));
+        if (index < 0) {
+          return false;
+        }
+        grants.splice(index, 1);
+        return true;
+      },
+      async grant(grant) {
+        if (!grants.some((stored) => equal(stored, grant))) {
+          grants.push(grant);
+        }
+      },
+      async listResource({ catalogId, resource }) {
+        return {
+          grants: (await this.list(catalogId)).filter((grant) =>
+            equal(grant.resource, resource)),
+          nextPageToken: null,
+        };
+      },
+      async isAllowed() { return false; },
+    };
+    const value = fixture({ grantStore, catalogRoleStore: roleStore });
+    const send = (path, method = 'GET', body) => value.handler(request(path, {
+      method,
+      ...(body !== undefined && { body }),
+    }));
+
+    assert.equal((await send('/catalog/main/roles', 'POST', {
+      'role-id': 'reused',
+    })).status, 201);
+    const accessGrant = {
+      subject: { type: 'catalog-role', id: 'reused' },
+      resource: { type: 'namespace', namespace: ['events'] },
+      action: 'table.read',
+    };
+    assert.equal((await send('/catalog/main/grants', 'POST', {
+      writes: [accessGrant],
+      deletes: [],
+    })).status, 204);
+    assert.equal((await send('/catalog/main/roles/reused', 'DELETE')).status,
+      204);
+    assert.equal((await send('/catalog/main/roles', 'POST', {
+      'role-id': 'reused',
+    })).status, 201);
+
+    const page = await send(
+      '/catalog/main/grants?resourceType=namespace&namespace=events',
+    );
+    assert.equal(page.status, 200);
+    assert.deepEqual((await page.json()).grants, []);
+  });
+
 test('serves grant, catalog-role, binding, and audit routes', async () => {
   const roles = new Map();
   const bindings = new Map();
@@ -428,6 +553,8 @@ test('serves warehouse task, policy, deleted-object, and event routes',
       id: 'deleted-1',
       type: 'table',
       identifier: { namespace: ['events'], name: 'old' },
+      location: 's3://warehouse/events/old',
+      metadataLocation: 's3://warehouse/events/old/metadata/v1.json',
       deletedAt: 1,
       expiresAt: 2,
     };
@@ -442,6 +569,10 @@ test('serves warehouse task, policy, deleted-object, and event routes',
     };
     const calls = [];
     const catalog = {
+      warehouse: 's3://warehouse',
+      async loadNamespace() {
+        return { location: 's3://warehouse/events' };
+      },
       async listTasksPage(query) {
         calls.push(['listTasksPage', query]);
         return { values: [task], nextPageToken: 'task-next' };

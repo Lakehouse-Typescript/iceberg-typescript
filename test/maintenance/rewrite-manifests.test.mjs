@@ -12,7 +12,9 @@ import { decodeAvro } from '../../dist/entrypoints/avro.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
 import { encodeManifestList, readManifest }
   from '../../dist/entrypoints/manifests.js';
-import { decodeInternalAvro, encodeAvro } from '../../dist/avro/container.js';
+import {
+  decodeInternalAvro, encodeAvro,
+} from '../../dist/avro/container/index.js';
 import { selectSnapshot } from '../../dist/entrypoints/metadata.js';
 import { stringifyIcebergJson } from '../../dist/index.js';
 import { loadSnapshotManifests } from

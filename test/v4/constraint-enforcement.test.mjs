@@ -8,7 +8,7 @@ import { LocalTable } from '../../dist/entrypoints/table.js';
 import { encodeEncryptedOrc } from '../../dist/entrypoints/orc.js';
 import { selectSnapshot } from '../../dist/entrypoints/metadata.js';
 import { stringifyIcebergJson } from '../../dist/index.js';
-import { wireMetadata } from '../../dist/metadata/schema-json.js';
+import { wireMetadata } from '../../dist/metadata/schema/schema-json.js';
 import {
   apply,
   check,

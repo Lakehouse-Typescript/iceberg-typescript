@@ -14,7 +14,7 @@ import { encodeParquet } from 'iceberg-typescript/parquet';
 import { IcebergTable } from 'iceberg-typescript';
 import { LocalTable } from 'iceberg-typescript/table';
 import { localFileIO } from 'iceberg-typescript/storage';
-import { scanRangeOpeners } from '../../dist/io/file-io.js';
+import { scanRangeOpeners } from '../../dist/io/files/file-io.js';
 import {
   cachesLocalFiles,
   createTable,

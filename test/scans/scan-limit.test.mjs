@@ -11,7 +11,7 @@ import {
 } from 'iceberg-typescript';
 import { LocalTable } from 'iceberg-typescript/table';
 import { localFileIO } from 'iceberg-typescript/storage';
-import { checkedRangeReader } from '../../dist/io/file-io.js';
+import { checkedRangeReader } from '../../dist/io/files/file-io.js';
 
 const schema = {
   type: 'struct',

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { gzipSync as nodeGzipSync } from 'node:zlib';
 import { test } from 'node:test';
-import { prepareParquetGzip } from '../../dist/web/parquet-gzip.js';
+import { prepareParquetGzip } from '../../dist/web/parquet/gzip.js';
 import { parquetPageTypeId } from '../../dist/parquet/format.js';
 import {
   compactStruct,

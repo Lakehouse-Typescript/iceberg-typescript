@@ -66,6 +66,12 @@ function signedJwt(claims, protectedHeader, key) {
   return signingInput + '.' + signature.toString('base64url');
 }
 
+function compactJwt(protectedHeader, claims, signature = 'AA') {
+  const encode = (value) => Buffer.from(JSON.stringify(value))
+    .toString('base64url');
+  return `${encode(protectedHeader)}.${encode(claims)}.${signature}`;
+}
+
 test('OIDC resolver verifies local JWKS tokens and maps principal claims',
   async (t) => {
     const { privateKey, publicKey } = generateKeyPairSync('rsa', {
@@ -289,6 +295,167 @@ test('OIDC resolver verifies each supported public-key algorithm', async (t) => 
     assert.deepEqual(principal, { id: issuer + '#' + kid, roles: [] });
   }
 });
+
+test('OIDC resolver rejects malformed compact JWTs before fetching keys',
+  async (t) => {
+    let jwksRequests = 0;
+    const jwksServer = createServer((_request, response) => {
+      jwksRequests++;
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ keys: [] }));
+    });
+    const issuer = await listen(jwksServer);
+    t.after(() => close(jwksServer));
+    const resolver = await createIcebergRestOidcPrincipalResolver({
+      issuer,
+      audience: 'iceberg',
+      jwksUrl: issuer + '/keys',
+      algorithms: ['RS256'],
+    });
+    const claims = {
+      iss: issuer,
+      aud: 'iceberg',
+      exp: Math.floor(Date.now() / 1000) + 300,
+    };
+    const malformed = [
+      'a.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.AA',
+      '_w.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.AA',
+      compactJwt([], claims),
+      compactJwt({ alg: 'RS256', crit: [] }, claims),
+      compactJwt({ alg: 'RS256', b64: true }, claims),
+      compactJwt({ alg: 'RS256', kid: 7 }, claims),
+      compactJwt({ alg: 'RS256', kid: '' }, claims),
+      compactJwt({ alg: 7 }, claims),
+      compactJwt({ kid: 'key-1' }, claims),
+      compactJwt({ alg: 'none' }, claims),
+      compactJwt({ alg: 'RS384' }, claims),
+      compactJwt({ alg: 'RS256' }, []),
+    ];
+
+    for (const token of malformed) {
+      await assert.rejects(
+        resolver(new Request('https://catalog.invalid/v1', {
+          headers: { authorization: 'Bearer ' + token },
+        })),
+        hasCode('AUTHENTICATION_FAILED'),
+      );
+    }
+    assert.equal(jwksRequests, 0);
+  },
+);
+
+test('OIDC resolver filters JWKS keys and rejects ambiguous matches',
+  async (t) => {
+    const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+    });
+    const jwk = publicKey.export({ format: 'jwk' });
+    const signingKey = {
+      ...jwk,
+      alg: 'RS256',
+      kid: 'selected',
+      use: 'sig',
+      key_ops: ['verify'],
+    };
+    let keys = [
+      { ...signingKey, use: 'enc' },
+      { ...signingKey, alg: 'RS512' },
+      { ...signingKey, kid: 7 },
+      { ...signingKey, key_ops: 'verify' },
+      { ...signingKey, key_ops: ['sign'] },
+      { ...signingKey, d: 'private' },
+      { ...signingKey, n: undefined },
+      { ...signingKey, n: 7 },
+      { ...signingKey, kty: 'EC' },
+      { ...signingKey, kid: 'other' },
+      signingKey,
+    ];
+    let jwksRequests = 0;
+    const jwksServer = createServer((_request, response) => {
+      jwksRequests++;
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ keys }));
+    });
+    const issuer = await listen(jwksServer);
+    t.after(() => close(jwksServer));
+    const options = {
+      issuer,
+      audience: 'iceberg',
+      jwksUrl: issuer + '/keys',
+      algorithms: ['RS256'],
+      jwksCacheMaxAgeMs: 60_000,
+    };
+    const resolver = await createIcebergRestOidcPrincipalResolver(options);
+    const claims = {
+      iss: issuer,
+      aud: 'iceberg',
+      sub: 'alice',
+      exp: Math.floor(Date.now() / 1000) + 300,
+    };
+    const request = (token) => new Request('https://catalog.invalid/v1', {
+      headers: { authorization: 'Bearer ' + token },
+    });
+    const valid = signedJwt(claims, { alg: 'RS256', kid: 'selected' },
+      privateKey);
+    assert.deepEqual(await resolver(request(valid)), {
+      id: issuer + '#alice',
+      roles: [],
+    });
+    const missing = signedJwt(claims, { alg: 'RS256', kid: 'missing' },
+      privateKey);
+    await assert.rejects(resolver(request(missing)),
+      hasCode('AUTHENTICATION_FAILED'));
+    assert.equal(jwksRequests, 1);
+
+    keys = [signingKey, { ...signingKey }];
+    const ambiguousResolver = await createIcebergRestOidcPrincipalResolver(
+      options,
+    );
+    const ambiguous = signedJwt(claims, { alg: 'RS256' }, privateKey);
+    await assert.rejects(ambiguousResolver(request(ambiguous)),
+      hasCode('SERVICE_UNAVAILABLE'));
+    assert.equal(jwksRequests, 2);
+  },
+);
+
+test('OIDC resolver reports invalid JWKS responses as unavailable',
+  async (t) => {
+    let responseStatus = 200;
+    let responseBody = '{"keys":[]}';
+    const jwksServer = createServer((_request, response) => {
+      response.writeHead(responseStatus, {
+        'content-type': 'application/json',
+      });
+      response.end(responseBody);
+    });
+    const issuer = await listen(jwksServer);
+    t.after(() => close(jwksServer));
+    const resolver = await createIcebergRestOidcPrincipalResolver({
+      issuer,
+      audience: 'iceberg',
+      jwksUrl: issuer + '/keys',
+      algorithms: ['RS256'],
+    });
+    const token = compactJwt({ alg: 'RS256', kid: 'key-1' }, {
+      iss: issuer,
+      aud: 'iceberg',
+      exp: Math.floor(Date.now() / 1000) + 300,
+    });
+    const request = new Request('https://catalog.invalid/v1', {
+      headers: { authorization: 'Bearer ' + token },
+    });
+    for (const response of [
+      [503, '{"keys":[]}'],
+      [200, 'not-json'],
+      [200, '{}'],
+      [200, '{"keys":[{"kty":"RSA"},null]}'],
+    ]) {
+      [responseStatus, responseBody] = response;
+      await assert.rejects(resolver(request),
+        hasCode('SERVICE_UNAVAILABLE'));
+    }
+  },
+);
 
 test('OIDC resolver validates configuration and reports unavailable JWKS',
   async () => {

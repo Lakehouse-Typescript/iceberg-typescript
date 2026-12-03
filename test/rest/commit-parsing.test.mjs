@@ -5,7 +5,7 @@ import {
   hasFileBearingUpdate,
   parseCommitRequirement,
   parseTableUpdate,
-} from '../../dist/catalog/server/rest-commit-parsing.js';
+} from '../../dist/catalog/server/rest/commit/parsing.js';
 
 const schema = {
   'schema-id': 0,

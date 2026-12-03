@@ -34,6 +34,79 @@ const values = [
   'west',
 ];
 const where = { op: 'in', column: 'KEY', values: ['north', 'north', 'south'] };
+const maxLong = (1n << 63n) - 1n;
+
+function compactV3({
+  words = 2,
+  retained = 1,
+  flags = 0x1a,
+  theta = maxLong,
+  bigEndian = false,
+  length = (words + retained) * 8,
+  seed = exactV3.readUInt16LE(6),
+  version = 3,
+  family = 3,
+} = {}) {
+  const data = Buffer.alloc(length);
+  data[0] = words;
+  data[1] = version;
+  data[2] = family;
+  data[5] = flags;
+  if (length >= 8 && (flags & 4) === 0) {
+    if (bigEndian) {
+      data.writeUInt16BE(seed, 6);
+    } else {
+      data.writeUInt16LE(seed, 6);
+    }
+  }
+  if (words > 1 && length >= 12) {
+    if (bigEndian) {
+      data.writeInt32BE(retained, 8);
+    } else {
+      data.writeInt32LE(retained, 8);
+    }
+  }
+  if (words === 3 && length >= 24) {
+    if (bigEndian) {
+      data.writeBigUInt64BE(theta, 16);
+    } else {
+      data.writeBigUInt64LE(theta, 16);
+    }
+  }
+  return data;
+}
+
+function compactV4({
+  words = 1,
+  flags = 0x1a,
+  entryBits = 8,
+  countBytes = 1,
+  retained = 1,
+  theta = maxLong,
+  length = words * 8 + countBytes + Math.ceil(entryBits * retained / 8),
+} = {}) {
+  const data = Buffer.alloc(length);
+  data[0] = words;
+  data[1] = 4;
+  data[2] = 3;
+  data[3] = entryBits;
+  data[4] = countBytes;
+  data[5] = flags;
+  if (length >= 8 && (flags & 4) === 0) {
+    data.writeUInt16LE(exactV3.readUInt16LE(6), 6);
+  }
+  if (words === 2 && length >= 16) {
+    data.writeBigUInt64LE(theta, 8);
+  }
+  const offset = words * 8;
+  if (
+    countBytes > 0 && countBytes <= 4 &&
+    length >= offset + countBytes
+  ) {
+    data.writeUIntLE(retained, offset, countBytes);
+  }
+  return data;
+}
 
 async function initialTable(t) {
   const dir = await mkdtemp(join(tmpdir(), 'iceberg-puffin-estimates-'));
@@ -109,12 +182,117 @@ test(
     for (let id = 0; id < 10_000; id++) {
       sketch.update(Buffer.from(String(id)));
     }
+    sketch.update(Buffer.alloc(32, 0x5a));
     const { data } = sketch.compact();
     assert.equal(data[0], 3);
     const estimate = compactThetaEstimate(data);
     assert.ok(estimate > 9000n && estimate < 11_000n);
   },
 );
+
+test('rejects malformed compact theta v3 preambles', () => {
+  assert.equal(
+    compactThetaEstimate(compactV3({ words: 1, length: 16 })),
+    1n,
+  );
+  assert.equal(
+    compactThetaEstimate(compactV3({ words: 1, flags: 0x0a, length: 16 })),
+    undefined,
+  );
+  assert.equal(compactThetaEstimate(Buffer.alloc(7)), undefined);
+  assert.equal(compactThetaEstimate(compactV3({ family: 4 })), undefined);
+  assert.equal(compactThetaEstimate(compactV3({ flags: 0x02 })), undefined);
+  assert.equal(compactThetaEstimate(compactV3({ version: 5 })), undefined);
+  assert.equal(
+    compactThetaEstimate(compactV3({ version: 4, flags: 0x1b })),
+    undefined,
+  );
+  assert.equal(
+    compactThetaEstimate(compactV3({ seed: exactV3.readUInt16LE(6) + 1 })),
+    undefined,
+  );
+  assert.equal(
+    compactThetaEstimate(compactV3({ words: 2, flags: 0x1e, length: 8 })),
+    undefined,
+  );
+  assert.equal(compactThetaEstimate(compactV3({ words: 4, length: 8 })),
+    undefined);
+  assert.equal(compactThetaEstimate(compactV3({ words: 3, length: 8 })),
+    undefined);
+  assert.equal(compactThetaEstimate(compactV3({ retained: -1 })), undefined);
+  assert.equal(compactThetaEstimate(compactV3({ length: 32 })), undefined);
+  assert.equal(
+    compactThetaEstimate(compactV3({ words: 3, theta: 0n })),
+    undefined,
+  );
+  assert.equal(
+    compactThetaEstimate(compactV3({ words: 3, theta: 1n << 63n })),
+    undefined,
+  );
+  assert.equal(
+    compactThetaEstimate(compactV3({
+      words: 3, bigEndian: true, flags: 0x1b,
+    })),
+    1n,
+  );
+});
+
+test('validates compact theta v4 counts, flags, and theta values', () => {
+  assert.equal(compactThetaEstimate(compactV4({ flags: 0x0a })), undefined);
+  assert.equal(compactThetaEstimate(compactV4({ flags: 0x1e })), undefined);
+  assert.equal(compactThetaEstimate(compactV4({ words: 3 })), undefined);
+  assert.equal(compactThetaEstimate(compactV4({ entryBits: 0 })), undefined);
+  assert.equal(compactThetaEstimate(compactV4({ entryBits: 64 })), undefined);
+  assert.equal(compactThetaEstimate(compactV4({ countBytes: 0 })), undefined);
+  assert.equal(compactThetaEstimate(compactV4({ countBytes: 5 })), undefined);
+  assert.equal(compactThetaEstimate(compactV4({ length: 8 })), undefined);
+  assert.equal(compactThetaEstimate(compactV4({ retained: 0 })), undefined);
+  assert.equal(
+    compactThetaEstimate(compactV4({
+      words: 1, countBytes: 4, retained: 0x80000000, length: 12,
+    })),
+    undefined,
+  );
+  assert.equal(compactThetaEstimate(compactV4({ length: 17 })), undefined);
+  assert.equal(compactThetaEstimate(compactV4({ words: 2, theta: 0n })),
+    undefined);
+  assert.equal(
+    compactThetaEstimate(compactV4({ words: 2, theta: 1n << 63n })),
+    undefined,
+  );
+  assert.equal(compactThetaEstimate(compactV4({ words: 2 })), 1n);
+});
+
+test('compacts empty, single, and multi-entry alpha theta sketches', () => {
+  const empty = new AlphaThetaSketch();
+  empty.update(Buffer.alloc(0));
+  assert.equal(empty.compact().estimate, 0n);
+
+  const single = new AlphaThetaSketch();
+  single.update(Buffer.from('single'));
+  single.update(Buffer.from('single'));
+  const singleResult = single.compact();
+  assert.equal(singleResult.data[0], 1);
+  assert.equal(singleResult.estimate, 1n);
+
+  const multiple = new AlphaThetaSketch();
+  multiple.update(Buffer.from('first'));
+  multiple.update(Buffer.from('second'));
+  const multipleResult = multiple.compact();
+  assert.equal(multipleResult.data[0], 2);
+  assert.equal(multipleResult.estimate, 2n);
+
+  const pruned = new AlphaThetaSketch();
+  for (let id = 0; id < 12_000; id++) {
+    pruned.update(Buffer.from(`pruned-${id}`));
+  }
+  assert.equal(pruned.compact().data[0], 3);
+
+  const saturated = new AlphaThetaSketch();
+  saturated.theta = 1n;
+  saturated.hashes.add(0n);
+  assert.equal(saturated.compact().estimate, maxLong);
+});
 
 test(
   'uses snapshot-matched metadata NDV without reading the Puffin file',

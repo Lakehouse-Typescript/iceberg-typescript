@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
 import { selectSnapshot } from '../../dist/entrypoints/metadata.js';
-import { manifestMergeBins } from '../../dist/maintenance/manifest-merge.js';
+import { manifestMergeBins } from '../../dist/maintenance/manifests/merge.js';
 import { EntryStatus, loadManifest } from '../../dist/manifests/index.js';
 import { loadSnapshotManifests } from
   '../../dist/manifests/snapshot-manifests.js';

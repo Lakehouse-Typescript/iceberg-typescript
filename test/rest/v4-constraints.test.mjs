@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -52,7 +52,7 @@ const ids = async (catalog, id) =>
     .map((row) => row.id)
     .sort((a, b) => a - b);
 
-async function create(t, constraints) {
+async function create(t, constraints, properties = {}) {
   const location = await mkdtemp(join(tmpdir(), 'iceberg-rest-v4-guard-'));
   t.after(() => rm(location, { force: true, recursive: true }));
   const table = await LocalTable.create(location, schema, {
@@ -61,6 +61,7 @@ async function create(t, constraints) {
     properties: {
       'commit.retry.min-wait-ms': '0',
       'commit.status-check.num-retries': '0',
+      ...properties,
     },
   });
   return table.append([{ id: 1 }]);
@@ -163,12 +164,37 @@ function server(tables) {
   };
 }
 
-const connect = (catalog, guarded = true) =>
+const connect = (catalog, guarded = true, extensions = {}) =>
   RestCatalog.connect('http://iceberg.test', {
     allowLocalFileIO: true,
     fetch: catalog.fetch.bind(catalog),
     ...(guarded && { metadataLocationGuard: requirement }),
+    ...extensions,
   });
+
+const encodeConstraintUpdates = ({ constraints, lastConstraintId }) => [{
+  action: 'test-set-constraints',
+  constraints,
+  'last-constraint-id': lastConstraintId,
+}];
+
+function replaceUuidAfterConflict(mock) {
+  mock.beforeCommit = () => {
+    const current = mock.state.get('a');
+    current['metadata-location'] =
+      current.metadata.location + '/metadata/concurrent.json';
+    mock.beforeCommit = undefined;
+  };
+  const fetch = mock.fetch.bind(mock);
+  let replaced = false;
+  mock.fetch = async (input, init) => {
+    if (!replaced && init.method === 'GET' && mock.commits.length) {
+      mock.state.get('a').metadata['table-uuid'] = randomUUID();
+      replaced = true;
+    }
+    return fetch(input, init);
+  };
+}
 
 test('guarded REST v3 publication rejects stale native ORC policy', async (
   t) => {
@@ -223,9 +249,7 @@ test(
       (await connect(mock)).updateConstraints(id, add),
       /requires? a constraint update adapter/,
     );
-    const catalog = await RestCatalog.connect('http://iceberg.test', {
-      fetch: mock.fetch.bind(mock),
-      metadataLocationGuard: requirement,
+    const catalog = await connect(mock, true, {
       constraintUpdates({ previous, constraints, lastConstraintId }) {
         assert.equal(previous.length, constraints.length === 1 ? 0 : 1);
         return [
@@ -253,8 +277,196 @@ test(
     ]);
     assert.deepEqual(removed.metadata.constraints, []);
     assert.equal(removed.metadata['last-constraint-id'], 1);
+    const beforeNoop = mock.commits.length;
+    const unchanged = await catalog.updateConstraints(id, []);
+    assert.equal(mock.commits.length, beforeNoop);
+    assert.equal(unchanged.metadata['last-constraint-id'], 1);
   },
 );
+
+test('REST constraint edits reject missing UUIDs and invalid adapter output',
+  async (t) => {
+    const location = await mkdtemp(
+      join(tmpdir(), 'iceberg-rest-v1-without-uuid-'),
+    );
+    t.after(() => rm(location, { force: true, recursive: true }));
+    const uuidless = await LocalTable.create(location, schema, {
+      formatVersion: 1,
+    });
+    const missingUuid = server({ a: uuidless });
+    missingUuid.state.get('a').metadata['table-uuid'] = undefined;
+    const id = identifier('a');
+    const constraintUpdates = () => encodeConstraintUpdates({
+      constraints: [key],
+      lastConstraintId: 1,
+    });
+    await assert.rejects(
+      connect(missingUuid, true, { constraintUpdates })
+        .then((catalog) => catalog.updateConstraints(id, [
+          { action: 'add', constraint: key },
+        ])),
+      { icebergCode: 'INVALID_METADATA' },
+    );
+
+    const locationless = await create(t);
+    const missingLocation = server({ a: locationless });
+    const locationCatalog = await connect(missingLocation, true, {
+      constraintUpdates,
+    });
+    const loadTableMetadata = locationCatalog.loadTableMetadata.bind(
+      locationCatalog,
+    );
+    locationCatalog.loadTableMetadata = async (...args) => ({
+      ...await loadTableMetadata(...args),
+      metadataLocation: undefined,
+    });
+    await assert.rejects(
+      locationCatalog.updateConstraints(id, [
+        { action: 'add', constraint: key },
+      ]),
+      { icebergCode: 'INVALID_RESPONSE' },
+    );
+
+    const table = await create(t);
+    const mock = server({ a: table });
+    const badAction = connect(mock, true, {
+      constraintUpdates: () => [{ action: '  ' }],
+    });
+    await assert.rejects(
+      badAction.then((catalog) => catalog.updateConstraints(id, [
+        { action: 'add', constraint: key },
+      ])),
+      { icebergCode: 'INVALID_ARGUMENT' },
+    );
+    const emptyActions = connect(mock, true, { constraintUpdates: () => [] });
+    await assert.rejects(
+      emptyActions.then((catalog) => catalog.updateConstraints(id, [
+        { action: 'add', constraint: key },
+      ])),
+      { icebergCode: 'INVALID_ARGUMENT' },
+    );
+    assert.equal(mock.commits.length, 0);
+  },
+);
+
+test(
+  'REST constraint edits reject a replacement table after a retry',
+  async (t) => {
+    const table = await create(t, undefined, {
+      'commit.retry.num-retries': '1',
+    });
+    const mock = server({ a: table });
+    const id = identifier('a');
+    replaceUuidAfterConflict(mock);
+    const catalog = await connect(mock, true, {
+      constraintUpdates: encodeConstraintUpdates,
+    });
+    await assert.rejects(
+      catalog.updateConstraints(id, [{ action: 'add', constraint: key }]),
+      { icebergCode: 'COMMIT_BASE_REPLACED' },
+    );
+    assert.equal(mock.commits.length, 1);
+  },
+);
+
+test(
+  'REST maintenance no-work paths preserve the current snapshot',
+  async (t) => {
+    const location = await mkdtemp(
+      join(tmpdir(), 'iceberg-rest-maintenance-no-work-'),
+    );
+    t.after(() => rm(location, { force: true, recursive: true }));
+    const table = await LocalTable.create(location, schema, {
+      formatVersion: 4,
+      properties: { 'commit.retry.min-wait-ms': '0' },
+    });
+    const mock = server({ a: table });
+    const id = identifier('a');
+    const catalog = await connect(mock);
+    const head = table.metadata['current-snapshot-id'];
+
+    const validation = await catalog.validateConstraints(id);
+    assert.equal(validation.metadata['current-snapshot-id'], head);
+    assert.equal(mock.commits.length, 0);
+    await catalog.planCompaction(id, {
+      signal: new AbortController().signal,
+    });
+    assert.equal(mock.commits.length, 0);
+    await catalog.compact(id, { partialProgress: { maxCommits: 1 } });
+    assert.equal(mock.commits.length, 0);
+    await catalog.compact(id);
+    assert.equal(mock.commits.length, 0);
+    await catalog.convertEqualityDeletes(id, { paths: [] });
+    assert.equal(mock.commits.length, 0);
+    const preview = await catalog.repairFileMetrics(id);
+    assert.ok(preview.table);
+    const repaired = await catalog.repairFileMetrics(id, { dryRun: false });
+    assert.ok(repaired.table);
+    assert.equal(mock.commits.length, 0);
+    await catalog.rewriteManifests(id, {
+      signal: new AbortController().signal,
+    });
+    await catalog.rewriteManifests(id);
+
+    assert.equal(mock.commits.length, 0);
+    assert.equal((await catalog.loadTableMetadata(id)).metadata[
+      'current-snapshot-id'
+    ], head);
+  },
+);
+
+test(
+  'REST validation and manifest rewrite reject replaced tables on retry',
+  async (t) => {
+    const constraint = {
+      type: 'check',
+      name: 'all_twos',
+      enforced: false,
+      expression: {
+        type: 'eq',
+        left: { type: 'reference', id: 1 },
+        right: 1,
+      },
+    };
+    const validatingTable = await create(t, [constraint], {
+      'commit.retry.num-retries': '1',
+    });
+    const validationMock = server({ a: validatingTable });
+    replaceUuidAfterConflict(validationMock);
+    const id = identifier('a');
+    const validatingCatalog = await connect(validationMock);
+    await assert.rejects(
+      validatingCatalog.validateConstraints(id, { retries: 1 }),
+      { icebergCode: 'COMMIT_BASE_REPLACED' },
+    );
+    assert.equal(validationMock.commits.length, 1);
+
+    const rewritingTable = await create(t, undefined, {
+      'commit.retry.num-retries': '1',
+    });
+    const rewriteMock = server({ a: rewritingTable });
+    replaceUuidAfterConflict(rewriteMock);
+    const rewritingCatalog = await connect(rewriteMock);
+    await assert.rejects(
+      rewritingCatalog.rewriteManifests(id, { targetSizeBytes: 1 }),
+      { icebergCode: 'COMMIT_BASE_REPLACED' },
+    );
+    assert.equal(rewriteMock.commits.length, 1);
+  },
+);
+
+test('REST publishes a prepared manifest rewrite', async (t) => {
+  const table = await create(t);
+  const mock = server({ a: table });
+  const id = identifier('a');
+  const catalog = await connect(mock);
+  const rewritten = await catalog.rewriteManifests(id, { targetSizeBytes: 1 });
+  assert.equal(mock.commits.length, 1);
+  assert.notEqual(
+    rewritten.metadata['current-snapshot-id'],
+    table.metadata['current-snapshot-id'],
+  );
+});
 
 test(
   'REST validates existing rows under a metadata pointer guard without replacing data files',
@@ -291,6 +503,14 @@ test(
     );
     assert.deepEqual(snapshot['constraint-statuses'], { invalid: [1] });
     assert.deepEqual(await ids(catalog, id), [1]);
+    const selected = await catalog.validateConstraints(id, {
+      names: ['all_twos'],
+      retries: 1,
+    });
+    assert.deepEqual(
+      selected.metadata.snapshots.at(-1)['constraint-statuses'],
+      { invalid: [1] },
+    );
   },
 );
 

@@ -36,7 +36,7 @@ test('pages deleted tables and views, then restores them and cancels purge tasks
     const secondTableId = { namespace: ['events'], name: 'archive' };
     const viewId = { namespace: ['events'], name: 'summary' };
     const table = await catalog.createTable(tableId, schema);
-    await catalog.createTable(secondTableId, schema);
+    const secondTable = await catalog.createTable(secondTableId, schema);
     const view = await catalog.createView(viewId, {
       schema,
       representations: [{
@@ -47,19 +47,37 @@ test('pages deleted tables and views, then restores them and cancels purge tasks
     });
     const expiresAt = Date.now() + 60_000;
     const deleted = [
-      catalog.softDeleteTabular(tableId, 'table', expiresAt),
-      catalog.softDeleteTabular(secondTableId, 'table', expiresAt),
-      catalog.softDeleteTabular(viewId, 'view', expiresAt),
+      catalog.softDeleteTabular(
+        tableId, 'table', expiresAt, Date.now(), table.metadata.location,
+      ),
+      catalog.softDeleteTabular(
+        secondTableId,
+        'table',
+        expiresAt,
+        Date.now(),
+        secondTable.metadata.location,
+      ),
+      catalog.softDeleteTabular(
+        viewId, 'view', expiresAt, Date.now(), view.metadata.location,
+      ),
     ];
     assert.deepEqual(
       deleted.map((item) => item.type).sort(),
       ['table', 'table', 'view'],
+    );
+    assert.deepEqual(
+      deleted.map((item) => item.location).sort(),
+      [table.metadata.location, secondTable.metadata.location,
+        view.metadata.location].sort(),
     );
 
     const firstPage = catalog.listDeletedTabularsPage({
       catalogName: 'iceberg', pageToken: '', pageSize: 2,
     });
     assert.equal(firstPage.values.length, 2);
+    assert.ok(firstPage.values.every((item) =>
+      typeof item.location === 'string'
+    ));
     assert.ok(firstPage.nextPageToken);
     const secondPage = catalog.listDeletedTabularsPage({
       catalogName: 'iceberg',

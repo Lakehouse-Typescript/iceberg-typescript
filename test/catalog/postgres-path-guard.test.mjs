@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildInitialMetadata } from '../../dist/metadata/index.js';
 import { stringifyIcebergJson } from '../../dist/index.js';
-import { locationIdentity } from '../../dist/catalog/sql/location.js';
+import { locationIdentity } from '../../dist/catalog/sql/locations/location.js';
 import { allowedTableSnapshotFiles } from
-  '../../dist/catalog/sql/table-paths.js';
+  '../../dist/catalog/sql/locations/table-paths.js';
 import { PostgreSQLCatalogPathGuard } from
-  '../../dist/catalog/sql/postgres/path-guard.js';
+  '../../dist/catalog/sql/postgres/security/path-guard.js';
 
 const warehouse = 's3://warehouse/';
 const key = ['main', 'events', 'current'];

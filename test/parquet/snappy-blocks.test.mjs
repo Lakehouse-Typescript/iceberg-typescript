@@ -6,7 +6,7 @@ import {
   decompressSnappy,
   decompressSnappyBounded,
 } from '../../dist/compression/snappy.js';
-import { parquetCompressors } from '../../dist/parquet/read/values.js';
+import { parquetCompressors } from '../../dist/parquet/read/values/index.js';
 
 test(
   'checks Snappy block lengths and decodes overlapping and distant copies',

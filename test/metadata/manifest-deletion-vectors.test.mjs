@@ -6,7 +6,9 @@ import {
   FileContent,
   readManifest,
 } from '../../dist/entrypoints/manifests.js';
-import { decodeInternalAvro, encodeAvro } from '../../dist/avro/container.js';
+import {
+  decodeInternalAvro, encodeAvro,
+} from '../../dist/avro/container/index.js';
 
 const schema = {
   type: 'struct',

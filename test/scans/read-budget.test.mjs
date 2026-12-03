@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate as nextTick } from 'node:timers/promises';
-import { readWholeFile, withReadSignal } from '../../dist/io/file-io.js';
-import { withReadBudget } from '../../dist/io/read-budget.js';
+import { readWholeFile, withReadSignal } from '../../dist/io/files/file-io.js';
+import { withReadBudget } from '../../dist/io/read/budget.js';
 import { readManifestBatches } from '../../dist/manifests/read-batches.js';
 
 test('shares read reservations across signals and releases errors', async (

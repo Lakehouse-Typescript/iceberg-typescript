@@ -8,7 +8,7 @@ import {
   createDecipheriv,
   createHash,
   getCiphers,
-} from '../../dist/web/crypto.js';
+} from '../../dist/web/crypto/crypto.js';
 import {
   brotliCompressSync,
   brotliDecompressSync,
@@ -18,7 +18,7 @@ import {
   inflateRawSync,
   zstdCompressSync,
   zstdDecompressSync,
-} from '../../dist/web/zlib.js';
+} from '../../dist/web/codecs/zlib.js';
 import {
   createRequire,
   endianness,
@@ -28,7 +28,7 @@ import {
   isUtf8,
   pathToFileURL,
   types,
-} from '../../dist/web/node-api.js';
+} from '../../dist/web/runtime/node-api.js';
 
 const input = Buffer.from('Iceberg metadata codec round trip '.repeat(80));
 

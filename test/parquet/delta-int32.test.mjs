@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ByteWriter } from '../../dist/parquet/write/byte-writer.js';
+import { ByteWriter } from '../../dist/parquet/write/pages/byte-writer.js';
 import { writeDeltaInt32 } from '../../dist/parquet/delta.js';
-import { ParquetReadCursor } from '../../dist/parquet/read/cursor.js';
-import { readParquetDeltaInt32 } from '../../dist/parquet/read/packed.js';
+import { ParquetReadCursor } from '../../dist/parquet/read/file/cursor.js';
+import {
+  readParquetDeltaInt32,
+} from '../../dist/parquet/read/encoding/packed.js';
 
 test('truncated Parquet value reads report corrupt data', () => {
   const truncated = new ParquetReadCursor(Uint8Array.of(128));

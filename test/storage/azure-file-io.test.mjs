@@ -5,7 +5,7 @@ import {
   AzureFileIOError,
   createAzureFileIO,
 } from '../../dist/entrypoints/azure.js';
-import { openRangeFile } from '../../dist/io/file-io.js';
+import { openRangeFile } from '../../dist/io/files/file-io.js';
 import {
   baseLocation,
   blobHost,

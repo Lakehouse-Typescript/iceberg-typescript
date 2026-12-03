@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 import { PostgreSQLCatalogTableTransactions } from
-  '../../dist/catalog/sql/postgres/table-transactions.js';
+  '../../dist/catalog/sql/postgres/tables/transactions.js';
 
 const schema = {
   type: 'struct',

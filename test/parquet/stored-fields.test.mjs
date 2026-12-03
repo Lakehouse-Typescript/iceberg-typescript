@@ -11,7 +11,7 @@ import {
 } from '../../dist/parquet/index.js';
 import { sealParquet } from '../../dist/parquet/encryption.js';
 import { parquetDecimalReader }
-  from '../../dist/parquet/read/decimal-reader.js';
+  from '../../dist/parquet/read/values/decimal.js';
 import { compactStruct, readCompactStruct } from '../../dist/parquet/thrift.js';
 import { bindPredicate } from '../../dist/predicate/index.js';
 import { parquetWithoutFieldIds } from './parquet-fixtures.mjs';

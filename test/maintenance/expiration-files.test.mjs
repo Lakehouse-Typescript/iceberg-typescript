@@ -12,11 +12,11 @@ import {
   LocalSnapshotCleanupError,
 } from '../../dist/entrypoints/maintenance.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
-import { cleanupFileKey } from '../../dist/io/file-identity.js';
+import { cleanupFileKey } from '../../dist/io/files/identity.js';
 import { readManifestList } from '../../dist/entrypoints/manifests.js';
 import {
   planSnapshotFileCleanup,
-} from '../../dist/maintenance/expiration-files.js';
+} from '../../dist/maintenance/expiration/files.js';
 import {
   fixtureEncryption,
   fixtureMasterKeyId,

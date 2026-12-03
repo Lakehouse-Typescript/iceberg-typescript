@@ -180,3 +180,134 @@ test('aggregates support scan metadata predicates, including deleted rows', asyn
     [1n, 20n, 20n],
   );
 });
+
+test('handles empty snapshots, count fast paths, and invalid aggregate requests', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-aggregate-empty-'));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  let table = await LocalTable.create(root, schema);
+
+  assert.deepEqual(
+    await table.aggregate([
+      { op: 'count' },
+      { op: 'count', column: 'id' },
+      { op: 'min', column: 'id' },
+      { op: 'max', column: 'id' },
+    ]),
+    [0n, 0n, null, null],
+  );
+  await assert.rejects(
+    table.aggregate([{ op: 'sum' }]),
+    /Unknown scan aggregate/,
+  );
+  await assert.rejects(
+    table.aggregate([{ op: 'min', column: 'info' }]),
+    /Cannot aggregate info with min/,
+  );
+  await assert.rejects(
+    table.aggregate([{ op: 'max', column: 'info' }]),
+    /Cannot aggregate info with max/,
+  );
+  await assert.rejects(
+    table.aggregate([{ op: 'count-null' }]),
+    /Unknown aggregate column/,
+  );
+
+  table = await table.append([
+    { id: 1n, label: 'a', info: null },
+    { id: 2n, label: 'b', info: null },
+  ]);
+  assert.deepEqual(
+    await table.aggregate([{ op: 'count' }, { op: 'count' }]),
+    [2n, 2n],
+  );
+  assert.deepEqual(
+    await table.aggregate([{ op: 'count' }], {
+      where: { op: 'eq', column: '_deleted', value: false },
+    }),
+    [2n],
+  );
+  await assert.rejects(
+    table.aggregate([{ op: 'count' }], { fileConcurrency: 0 }),
+    /fileConcurrency/,
+  );
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    table.aggregate([{ op: 'count' }], { signal: controller.signal }),
+    { name: 'AbortError' },
+  );
+});
+
+test('returns copied binary extrema from visible rows', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-aggregate-binary-'));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const binarySchema = {
+    type: 'struct',
+    'schema-id': 0,
+    fields: [{ id: 1, name: 'payload', type: 'binary', required: true }],
+  };
+  let table = await LocalTable.create(root, binarySchema);
+  table = await table.append(
+    [
+      { payload: Buffer.from([1, 2]) },
+      { payload: Buffer.from([1, 3]) },
+    ],
+    { format: 'avro' },
+  );
+
+  const [lower, upper] = await table.aggregate([
+    { op: 'min', column: 'payload' },
+    { op: 'max', column: 'payload' },
+  ]);
+  assert.ok(lower instanceof Uint8Array);
+  assert.ok(upper instanceof Uint8Array);
+  assert.deepEqual(Array.from(lower), [1, 2]);
+  assert.deepEqual(Array.from(upper), [1, 3]);
+});
+
+test('aggregates floating NaNs and scans when extrema bounds are absent', async (t) => {
+  const floatSchema = {
+    type: 'struct',
+    'schema-id': 0,
+    fields: [{ id: 1, name: 'measurement', type: 'double', required: false }],
+  };
+  const nanRoot = await mkdtemp(join(tmpdir(), 'iceberg-aggregate-nan-'));
+  t.after(() => rm(nanRoot, { force: true, recursive: true }));
+  let table = await LocalTable.create(nanRoot, floatSchema);
+  table = await table.append([
+    { measurement: 1.5 },
+    { measurement: NaN },
+    { measurement: null },
+  ]);
+  const [count, nonNull, nulls, min, max] = await table.aggregate([
+    { op: 'count' },
+    { op: 'count', column: 'measurement' },
+    { op: 'count-null', column: 'measurement' },
+    { op: 'min', column: 'measurement' },
+    { op: 'max', column: 'measurement' },
+  ]);
+  assert.deepEqual([count, nonNull, nulls, min], [3n, 2n, 1n, 1.5]);
+  assert.ok(Number.isNaN(max));
+
+  const countsRoot = await mkdtemp(
+    join(tmpdir(), 'iceberg-aggregate-no-bounds-'),
+  );
+  t.after(() => rm(countsRoot, { force: true, recursive: true }));
+  table = await LocalTable.create(countsRoot, floatSchema, {
+    properties: { 'write.metadata.metrics.default': 'counts' },
+  });
+  table = await table.append([
+    { measurement: 2.5 },
+    { measurement: 1.5 },
+    { measurement: null },
+  ]);
+  assert.deepEqual(
+    await table.aggregate([
+      { op: 'count' },
+      { op: 'count-null', column: 'measurement' },
+      { op: 'min', column: 'measurement' },
+      { op: 'max', column: 'measurement' },
+    ]),
+    [3n, 1n, 1.5, 2.5],
+  );
+});

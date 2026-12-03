@@ -15,34 +15,41 @@ import {
 } from '../../dist/entrypoints/parquet.js';
 import {
   parquetBinaryCursor, parquetUniformBinaryChunk,
-} from '../../dist/parquet/read/binary-page.js';
-import { flatParquetColumnDecoder } from '../../dist/parquet/read/pages.js';
+} from '../../dist/parquet/read/pages/binary.js';
+import {
+  flatParquetColumnDecoder,
+} from '../../dist/parquet/read/pages/index.js';
 import { compactStruct } from '../../dist/parquet/thrift.js';
 import { parquetSchema } from '../../dist/parquet/schema.js';
 import {
   readParquetDeltaInt32, readParquetDeltaInt64, unpackParquetBits32,
   validateDeltaByteLengths,
-} from '../../dist/parquet/read/packed.js';
-import { ParquetReadCursor } from '../../dist/parquet/read/cursor.js';
+} from '../../dist/parquet/read/encoding/packed.js';
+import { ParquetReadCursor } from '../../dist/parquet/read/file/cursor.js';
 import { dictionaryIndexes, dictionaryValues, readIntDictionary }
-  from '../../dist/parquet/read/dictionary.js';
+  from '../../dist/parquet/read/encoding/dictionary.js';
 import { writeRleBitPackedHybrid }
   from '../../dist/parquet/hybrid-encoding.js';
 import {
-  parquetCompressors, readParquetPlain,
-} from '../../dist/parquet/read/values.js';
+  parquetCompressors,
+  parquetDecodedValueReader,
+  decompressParquetValues,
+  parquetPrimitiveReader,
+  readParquetPlain,
+} from '../../dist/parquet/read/values/index.js';
+import { IcebergError } from '../../dist/errors.js';
 import { typedParquetRowCursor }
-  from '../../dist/parquet/read/typed-row-cursor.js';
+  from '../../dist/parquet/read/values/row-cursor.js';
 import { parquetGroupRetention }
   from '../../dist/parquet/read/scan/group-retention.js';
 import { retainGroupColumns }
   from '../../dist/parquet/read/scan-cache-columns.js';
 import { createReadAheadBufferBudget }
-  from '../../dist/io/read-ahead-budget.js';
+  from '../../dist/io/read/ahead-budget.js';
 import { copyUtf8Spans, packUtf8, packUtf8Dictionary, unpackUtf8 }
   from '../../dist/rows/packed-utf8.js';
 import { writeDeltaInt64 } from '../../dist/parquet/delta.js';
-import { ByteWriter } from '../../dist/parquet/write/byte-writer.js';
+import { ByteWriter } from '../../dist/parquet/write/pages/byte-writer.js';
 
 test('projects plain and dictionary Parquet FLOAT16 as Iceberg float', async () => {
   const schema = {
@@ -88,6 +95,189 @@ test('projects plain and dictionary Parquet FLOAT16 as Iceberg float', async () 
       await Array.fromAsync(decodeParquetFile(source, schema)), expected,
     );
   }
+});
+
+test('decodes Parquet unsigned integers, UUIDs, and FLOAT16 edge values', () => {
+  const decode = (element) => {
+    const reader = parquetDecodedValueReader(element);
+    assert.ok(reader);
+    return reader;
+  };
+  assert.equal(decode({ converted_type: 'UINT_32' })(-1), 0xffff_ffff);
+  assert.equal(
+    decode({ converted_type: 'UINT_64' })(-1n), 0xffff_ffff_ffff_ffffn,
+  );
+  assert.equal(
+    decode({ logical_type: { type: 'STRING' } })(Buffer.from('text')),
+    'text',
+  );
+  assert.equal(
+    decode({ logical_type: { type: 'UUID' } })(Buffer.alloc(16, 0)),
+    '00000000-0000-0000-0000-000000000000',
+  );
+
+  const half = decode({ logical_type: { type: 'FLOAT16' } });
+  const fromBits = (bits) => Buffer.of(bits & 255, bits >>> 8);
+  assert.equal(half(fromBits(0x3c00)), 1);
+  assert.equal(half(fromBits(0x0001)), 2 ** -24);
+  assert.equal(half(fromBits(0x8000)), -0);
+  assert.equal(half(fromBits(0x7c00)), Infinity);
+  assert.equal(half(fromBits(0xfc00)), -Infinity);
+  assert.ok(Number.isNaN(half(fromBits(0x7c01))));
+
+  assert.throws(() => decode({ converted_type: 'INTERVAL' }), {
+    icebergCode: 'UNSUPPORTED_FEATURE',
+  });
+  assert.throws(() => half(Buffer.of(0)), { icebergCode: 'CORRUPT_DATA' });
+});
+
+test('converts Parquet date, time, and timestamp units', () => {
+  const read = (element, target) => parquetPrimitiveReader(element, target);
+  assert.equal(read({
+    type: 'INT32', logical_type: { type: 'DATE' },
+  }, 'timestamp')(2), 172_800_000_000n);
+  assert.equal(read({
+    type: 'INT32', converted_type: 'DATE',
+  }, 'timestamp_ns')(2), 172_800_000_000_000n);
+  assert.equal(read({
+    type: 'INT32', converted_type: 'TIME_MILLIS',
+  }, 'time')(2), 2_000n);
+  assert.equal(read({
+    type: 'INT64', logical_type: {
+      type: 'TIMESTAMP', unit: 'MILLIS', isAdjustedToUTC: true,
+    },
+  }, 'timestamp_ns')(2n), 2_000_000n);
+  assert.equal(read({
+    type: 'INT64', converted_type: 'TIMESTAMP_MILLIS',
+  }, 'timestamp')(2n), 2_000n);
+  assert.equal(read({
+    type: 'INT64', converted_type: 'TIMESTAMP_MICROS',
+  }, 'timestamp_ns')(2n), 2_000n);
+  assert.equal(read({
+    type: 'INT64', logical_type: {
+      type: 'TIMESTAMP', unit: 'NANOS', isAdjustedToUTC: false,
+    },
+  }, 'timestamp')(2_001n), 2n);
+  assert.equal(read({
+    type: 'INT64', logical_type: {
+      type: 'TIMESTAMP', unit: 'NANOS', isAdjustedToUTC: false,
+    },
+  }, 'timestamp_ns')(2_001n), 2_001n);
+  assert.equal(read({
+    type: 'INT64', logical_type: {
+      type: 'TIMESTAMP', unit: 'MICROS', isAdjustedToUTC: false,
+    },
+  }, 'timestamp_ns')(2n), 2_000n);
+});
+
+test('routes Parquet values through matching logical and legacy annotations', () => {
+  const read = (element, target) => parquetPrimitiveReader(element, target);
+  const u32 = parquetDecodedValueReader({ converted_type: 'UINT_32' });
+  const u64 = parquetDecodedValueReader({ converted_type: 'UINT_64' });
+  assert.throws(() => u32('1'), { icebergCode: 'CORRUPT_DATA' });
+  assert.throws(() => u64(1), { icebergCode: 'CORRUPT_DATA' });
+  assert.equal(parquetDecodedValueReader({ logical_type: {
+    type: 'INTEGER', bitWidth: 32, isSigned: false,
+  } })(-1), 0xffff_ffff);
+  assert.equal(parquetDecodedValueReader({ logical_type: {
+    type: 'INTEGER', bitWidth: 64, isSigned: false,
+  } })(-1n), 0xffff_ffff_ffff_ffffn);
+
+  const int96 = parquetDecodedValueReader({ type: 'INT96' });
+  assert.throws(() => int96(1), { icebergCode: 'CORRUPT_DATA' });
+  assert.equal(typeof int96(0n), 'bigint');
+  assert.equal(read({ type: 'INT96' }, 'timestamp')(1_001n), 1n);
+  assert.equal(read({ type: 'INT96' }, 'timestamp_ns')(1_001n), 1_001n);
+  assert.throws(() => read({ type: 'INT96' }, 'timestamp')(1), {
+    icebergCode: 'CORRUPT_DATA',
+  });
+
+  assert.equal(read({ type: 'INT32', logical_type: {
+    type: 'TIME', unit: 'MILLIS', isAdjustedToUTC: false,
+  } }, 'time')(3), 3_000n);
+  assert.equal(read({ type: 'INT32', logical_type: {
+    type: 'TIME', unit: 'MICROS', isAdjustedToUTC: false,
+  } }, 'time')(3), 3n);
+
+  const string = read({ type: 'BYTE_ARRAY', logical_type: { type: 'STRING' } },
+    'string');
+  assert.equal(string('value'), 'value');
+  assert.equal(string(Buffer.from('value')), 'value');
+  assert.equal(read({ type: 'BYTE_ARRAY' }, 'string')('value'), 'value');
+  const binary = read({ type: 'BYTE_ARRAY' }, 'binary');
+  assert.deepEqual(binary('value'), Buffer.from('value'));
+  assert.deepEqual(binary(Uint8Array.of(1, 2)), Uint8Array.of(1, 2));
+  assert.equal(binary(null), null);
+
+  const uuid = read({ type: 'FIXED_LEN_BYTE_ARRAY', type_length: 16 }, 'uuid');
+  assert.equal(uuid(Buffer.alloc(16)), '00000000-0000-0000-0000-000000000000');
+  assert.deepEqual(
+    read({ type: 'BYTE_ARRAY', logical_type: { type: 'GEOMETRY' } },
+      'geometry')(Uint8Array.of(1, 2)),
+    Uint8Array.of(1, 2),
+  );
+  assert.throws(() => read({ type: 'INT32' }, 'geometry')(1), {
+    icebergCode: 'UNSUPPORTED_FEATURE',
+  });
+
+  const decimal = read({ type: 'INT32', logical_type: {
+    type: 'DECIMAL', precision: 9, scale: 2,
+  } }, 'decimal(9,2)');
+  assert.equal(decimal(123), '1.23');
+  assert.throws(() => read({ type: 'INT32', converted_type: 'DECIMAL',
+    precision: 9, scale: 2 }, 'decimal(9,3)')(123), {
+    icebergCode: 'UNSUPPORTED_FEATURE',
+  });
+});
+
+test('rejects malformed Parquet PLAIN sizes and wraps codec failures', () => {
+  assert.equal(readParquetPlain(Uint8Array.of(1, 2, 3), 'BYTE_ARRAY', 1),
+    undefined);
+  assert.equal(readParquetPlain(Uint8Array.of(2, 0, 0, 0, 1),
+    'BYTE_ARRAY', 1), undefined);
+  assert.equal(readParquetPlain(new Uint8Array(), 'FIXED_LEN_BYTE_ARRAY', 0),
+    undefined);
+  assert.equal(readParquetPlain(new Uint8Array(), 'FIXED_LEN_BYTE_ARRAY', 0, 0),
+    undefined);
+  assert.equal(readParquetPlain(new Uint8Array(), 'FIXED_LEN_BYTE_ARRAY', 1, 1),
+    undefined);
+  assert.equal(readParquetPlain(new Uint8Array(11), 'INT96', 1), undefined);
+  assert.equal(readParquetPlain(new Uint8Array(2), 'BOOLEAN', 1), undefined);
+  assert.equal(readParquetPlain(new Uint8Array(3), 'INT32', 1), undefined);
+  assert.deepEqual(readParquetPlain(Uint8Array.of(5), 'BOOLEAN', 3),
+    [true, false, true]);
+  assert.deepEqual(readParquetPlain(new Uint8Array(12), 'INT96', 1), [0n]);
+  assert.deepEqual(readParquetPlain(new Uint8Array(8), 'INT64', 1),
+    BigInt64Array.of(0n));
+  assert.deepEqual(readParquetPlain(new Uint8Array(4), 'FLOAT', 1),
+    Float32Array.of(0));
+  assert.deepEqual(readParquetPlain(new Uint8Array(8), 'DOUBLE', 1),
+    Float64Array.of(0));
+
+  const incomplete = new ByteWriter();
+  for (let index = 0; index < 511; index++) {
+    const value = index === 0 ? Buffer.from('é') : Buffer.of(97);
+    incomplete.appendUint32(value.length);
+    incomplete.appendBytes(value);
+  }
+  incomplete.appendBytes(Uint8Array.of(1, 2));
+  assert.equal(readParquetPlain(
+    incomplete.getBytes(), 'BYTE_ARRAY', 512, undefined, true,
+  ), undefined);
+
+  const bytes = Uint8Array.of(1, 2);
+  assert.equal(decompressParquetValues(bytes, 2, 'UNCOMPRESSED', {}), bytes);
+  assert.deepEqual(
+    decompressParquetValues(Uint8Array.of(1, 0, 42), 1, 'SNAPPY', {}),
+    Uint8Array.of(42),
+  );
+  assert.equal(decompressParquetValues(bytes, 2, 'GZIP', {}), undefined);
+  assert.throws(() => decompressParquetValues(bytes, 2, 'GZIP', {
+    GZIP: () => { throw new Error('bad gzip'); },
+  }), { icebergCode: 'CORRUPT_DATA', message: /Invalid compressed/ });
+  assert.throws(() => decompressParquetValues(bytes, 2, 'GZIP', {
+    GZIP: () => { throw new IcebergError('CORRUPT_DATA', 'bad parquet'); },
+  }), { icebergCode: 'CORRUPT_DATA', message: 'bad parquet' });
 });
 
 test('copies nullable dictionary spans and counts retained dictionary bytes',

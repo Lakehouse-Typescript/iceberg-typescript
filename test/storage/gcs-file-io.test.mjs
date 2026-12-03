@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { createGcsFileIO } from '../../dist/entrypoints/gcs.js';
-import { openRangeFile } from '../../dist/io/file-io.js';
+import { openRangeFile } from '../../dist/io/files/file-io.js';
 import { chunkSize, storage } from './gcs-file-io-fixture.mjs';
 
 const kmsKeyName =

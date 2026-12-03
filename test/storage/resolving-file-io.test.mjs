@@ -18,7 +18,7 @@ import {
 } from '../../dist/entrypoints/storage.js';
 import { IcebergTable } from '../../dist/index.js';
 import { LocalTable } from '../../dist/entrypoints/table.js';
-import { checkedRangeReader } from '../../dist/io/file-io.js';
+import { checkedRangeReader } from '../../dist/io/files/file-io.js';
 
 async function temporaryDirectory(t) {
   const dir = await mkdtemp(join(tmpdir(), 'iceberg-resolving-io-'));

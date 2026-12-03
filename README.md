@@ -1,8 +1,7 @@
 # iceberg-typescript
 
-Apache Iceberg is a format for storing large datasets as tables. This package
-lets JavaScript and TypeScript apps read and write those tables. It supports
-Iceberg v1, v2, and v3, plus the current v4 draft when you opt in.
+Apache Iceberg stores large datasets in tables. This package reads and writes
+Iceberg v1–v3 tables, with opt-in support for the pinned v4 draft.
 Run it in Node.js, Bun, Deno, a browser, or a Cloudflare Worker. See the
 [feature guide](docs/feature-status.md) for details.
 

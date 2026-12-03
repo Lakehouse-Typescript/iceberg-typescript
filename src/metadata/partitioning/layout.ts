@@ -394,7 +394,10 @@ export function validatePartitionWrite(
   storedTypes?: ReadonlyMap<string, Primitive>,
   javaCompatible = false,
 ): void {
-  if (!javaCompatible) {
+  for (const { transform } of spec.fields) {
+    partitionParameter(transform);
+  }
+  if (!javaCompatible && version !== 1) {
     return;
   }
   for (const field of spec.fields) {

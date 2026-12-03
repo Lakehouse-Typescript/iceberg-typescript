@@ -60,8 +60,8 @@ import {
 } from '../../../write/update.js';
 import type { AppendOptions, ReplacePartitionsOptions, Rows }
   from '../../../write/index.js';
-import {
-  RestDraftMetadata, replayTableOperations, type RestDraftOptions,
+import { RestDraftMetadata, replayTableOperations, verifyReplaySchema,
+  type RestDraftOptions,
 } from './metadata.js';
 import {
   RestDraftLifecycle,

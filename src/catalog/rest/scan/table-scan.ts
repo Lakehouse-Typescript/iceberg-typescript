@@ -499,7 +499,7 @@ export class RestTableScan {
   }
 }
 
-const restIncrementalOptionNames = [
+const restIncrementalOptionNames: readonly string[] = [
   'referencedBy', 'planning', 'planningTimeoutMs', 'predicateEncoding',
   'statsFields', 'serverStart',
-] as const;
+];

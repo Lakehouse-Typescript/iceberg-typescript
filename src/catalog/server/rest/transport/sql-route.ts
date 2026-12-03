@@ -41,9 +41,12 @@ export async function routeSql(
     if (body.parameters !== undefined && !Array.isArray(body.parameters)) {
       throw catalogError('INVALID_ARGUMENT', 'Expected SQL parameters');
     }
+    const parameters = body.parameters === undefined
+      ? undefined
+      : body.parameters.map((parameter: unknown) => parameter);
     const result = await executeSql({
       sql,
-      ...(body.parameters !== undefined && { parameters: body.parameters }),
+      ...(parameters !== undefined && { parameters }),
       request,
       signal: request.signal,
       ...(actionState.principal && { principal: actionState.principal }),

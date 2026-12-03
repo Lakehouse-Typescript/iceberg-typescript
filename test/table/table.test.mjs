@@ -6506,7 +6506,7 @@ test(
       table.scanAppends({
         ...query,
         fromSnapshotExclusive: oldSnapshot,
-        toSnapshotInclusive: nativeSnapshot['snapshot-id'],
+        toSnapshot: nativeSnapshot['snapshot-id'],
       }),
     );
     assert.deepEqual(

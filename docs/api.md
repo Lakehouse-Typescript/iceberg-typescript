@@ -110,6 +110,9 @@ name. Pass the target `formatVersion` to validate for that version.
 `LocalTable.create(directory, schema, options)` accepts the same schema and
 partition spec. Creation also accepts Iceberg schema and partition objects
 directly. Use `updatePartitionSpec()` to change partitioning for future writes.
+V1 integer `truncate` partitions use Java-compatible widths. For V2 and later,
+set `write.partition.truncate-mode` to `java-compatible` to apply the same
+restriction; the default accepts widths allowed by the Iceberg spec.
 [Iceberg partition transforms]
 
 ### List catalog resources

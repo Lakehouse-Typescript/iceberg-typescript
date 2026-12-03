@@ -1,4 +1,5 @@
 import {
+  catalogCommitConflictError,
   catalogLocalCommitUnknownError,
   catalogError,
   hasErrorCode,
@@ -38,7 +39,7 @@ import {
   tableKey,
   transaction,
 } from '../database.js';
-import type { TableKey } from '../database.js';
+import type { CatalogObjectKind, TableKey } from '../database.js';
 import type { LocalTableCommitStore } from '../../../../table/local-table.js';
 import { commitStatusPolicy } from '../../../../commit/status.js';
 import { PostgreSQLCatalogPointerInserts } from './inserts.js';

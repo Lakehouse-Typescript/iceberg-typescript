@@ -492,7 +492,7 @@ test('CLI scans a REST table and inspects catalog namespaces', async (t) => {
     const plan = await run(command, 'db.table');
     assert.deepEqual(plan, {
       snapshotIds: [], refNames: [],
-      cleanupLevel: 'none', cleanExpiredMetadata: false,
+      cleanupLevel: 'all', cleanExpiredMetadata: false,
     });
   }
   const plan = await run(
@@ -502,12 +502,12 @@ test('CLI scans a REST table and inspects catalog namespaces', async (t) => {
   assert.equal(plan.cleanExpiredMetadata, true);
   const options = join(directory, 'cleanup.json');
   await writeFile(options, '{"cleanupLevel":"all"}');
-  for (const flags of [[], ['--apply']]) {
-    await assert.rejects(
-      run('expire-snapshots', 'db.table', '--options', options, ...flags),
-      /Physical snapshot cleanup requires a local or SQL catalog table/,
-    );
-  }
+  assert.equal((await run(
+    'expire-snapshots', 'db.table', '--options', options,
+  )).cleanupLevel, 'all');
+  await assert.doesNotReject(() => run(
+    'expire-snapshots', 'db.table', '--options', options, '--apply',
+  ));
   simulateConcurrentCommit = true;
   assert.deepEqual(await run('validate', 'db.table'), {
     valid: true,

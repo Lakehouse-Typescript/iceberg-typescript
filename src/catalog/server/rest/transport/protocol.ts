@@ -383,6 +383,9 @@ export function createRestServerContext(
       options.reportMetrics !== undefined,
       options.issueOAuthToken !== undefined,
       basePath,
+      options.executeSql !== undefined &&
+        (options.loadTableEnrichment === undefined ||
+          options.executeSqlEnforcesReadRestrictions === true),
     ),
     ...(idempotency && { idempotency }),
   };
@@ -420,8 +423,10 @@ export function parseRequestPath(
   const oauthTokenRoute =
     pathParts.length === 2 && pathParts[0] === 'oauth' &&
     pathParts[1] === 'tokens';
+  const sqlRoute =
+    pathParts.length === 1 && pathParts[0] === 'sql' && method === 'POST';
   if (
-    !configRoute && !oauthTokenRoute &&
+    !configRoute && !oauthTokenRoute && !sqlRoute &&
     context.prefixSegments.some((part, index) => pathParts[index] !== part)
   ) {
     throw catalogError('CATALOG_NOT_FOUND', 'No REST endpoint');
@@ -429,7 +434,7 @@ export function parseRequestPath(
   return {
     url,
     method,
-    parts: configRoute || oauthTokenRoute
+    parts: configRoute || oauthTokenRoute || sqlRoute
       ? pathParts
       : pathParts.slice(context.prefixSegments.length),
   };

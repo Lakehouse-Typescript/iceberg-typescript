@@ -251,6 +251,7 @@ export class PostgreSQLCatalogTables
     metadataLocation: string | URL,
     options: {
       signal?: AbortSignal;
+      overwrite?: boolean;
       validate?: (metadata: TableMetadata, metadataLocation: string) =>
         Promise<void>;
     } = {},
@@ -290,6 +291,7 @@ export class PostgreSQLCatalogTables
     options.signal?.throwIfAborted();
     await this.insert(
       key, 'table', location, commitStatusPolicy(state), true, state,
+      options.overwrite,
     );
     const { openStoredLocalTable } =
       await import('../../../../table/local-table.js');

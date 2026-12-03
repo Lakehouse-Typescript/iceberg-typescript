@@ -218,7 +218,7 @@ export function validateLegacyTableLayout(
   version: 1 | 2,
   spec: PartitionSpec = { 'spec-id': 0, fields: [] },
   order: SortOrder = { 'order-id': 0, fields: [] },
-  javaCompatible = true,
+  javaCompatible = false,
 ): void {
   const specId = spec['spec-id'];
   if (!Number.isInteger(specId) || specId < 0 || specId > INT_MAX) {

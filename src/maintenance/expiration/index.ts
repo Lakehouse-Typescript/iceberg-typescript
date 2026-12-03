@@ -27,7 +27,7 @@ import { loadSnapshotManifests } from '../../manifests/snapshot-manifests.js';
 
 import type { SnapshotExpirationOptions } from './plan.js';
 
-export { planSnapshotExpiration } from './plan.js';
+export { planSnapshotExpiration, removeExpiredSnapshots } from './plan.js';
 export type {
   RefRetentionOptions,
   SnapshotExpirationOptions,

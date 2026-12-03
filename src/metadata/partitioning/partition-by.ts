@@ -59,7 +59,8 @@ export function partitionBy(
         );
       }
       const columnName = path.map((field) => field.name).join('.');
-      const suffix = transform.split('[', 1)[0];
+      const transformName = transform.split('[', 1)[0];
+      const suffix = transformName === 'truncate' ? 'trunc' : transformName;
       return {
         'field-id': legacyPartitionFieldIdStart + index,
         'source-id': source.id,

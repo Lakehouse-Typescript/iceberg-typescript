@@ -40,6 +40,7 @@ import { routeTableSubresource } from '../table/routes.js';
 import { listIcebergResources } from './listings.js';
 import { issueOAuthToken } from '../../oauth-tokens.js';
 import { createStagedTable } from '../table/staged-create.js';
+import { routeSql } from './sql-route.js';
 
 interface NamespaceAccess {
   namespace?: Namespace;
@@ -71,6 +72,10 @@ export async function dispatchRestRequest(
   parts: string[],
   actionState: RestActionState,
 ): Promise<Response> {
+  const sqlRoute = await routeSql(context, request, parts, method, actionState);
+  if (sqlRoute) {
+    return sqlRoute;
+  }
   if (parts.length === 1 && parts[0] === 'config' && method === 'GET') {
     await authorize(context, request, actionState, 'catalog.read');
     return jsonResponse({

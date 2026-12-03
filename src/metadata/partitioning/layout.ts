@@ -44,12 +44,8 @@ export function usesJavaV4Preview(
 export function requiresJavaCompatibleTruncate(
   table: Pick<TableMetadata, 'format-version' | 'properties'>,
 ): boolean {
-  const version = table['format-version'];
-  if (version === 4) {
-    return usesJavaV4Preview(table);
-  }
-  return version === 1 ||
-    table.properties?.['write.partition.truncate-mode'] !== 'spec';
+  return table.properties?.['write.partition.truncate-mode'] ===
+    'java-compatible';
 }
 
 export function validateV4LayoutChange(
@@ -396,7 +392,7 @@ export function validatePartitionWrite(
   spec: PartitionSpec,
   version: FormatVersion,
   storedTypes?: ReadonlyMap<string, Primitive>,
-  javaCompatible = version < 4,
+  javaCompatible = false,
 ): void {
   if (!javaCompatible) {
     return;

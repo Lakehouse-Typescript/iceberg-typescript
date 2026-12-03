@@ -19,7 +19,7 @@ import type { AppendOptions, ContentGroup } from '../../write/index.js';
 
 export type CherryPickOptions = Pick<
   AppendOptions,
-  'encryption' | 'retries' | 'engineName' | 'engineVersion'
+  'branch' | 'encryption' | 'retries' | 'engineName' | 'engineVersion'
 >;
 
 interface ReplaySnapshot {
@@ -39,7 +39,7 @@ export async function planCherryPick(
   snapshotId: bigint,
   options: CherryPickOptions,
 ): Promise<CherryPickPlan> {
-  const selection = selectCherryPick(table, snapshotId);
+  const selection = selectCherryPick(table, snapshotId, options.branch);
   if ('fastForward' in selection) {
     return selection;
   }

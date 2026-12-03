@@ -554,9 +554,12 @@ state through `tx.table(id)`.
 
 REST transactions start with `catalog.transaction(id, work)` or
 `catalog.transaction(ids, work)`. Call write operations on `tx` for one table or
-`tx.table(id)` in a batch. Multi-table commits require server support. Use
+`tx.table(id)` in a batch. Multi-table commits use server support. Use
 `createTransaction()` or `replaceTransaction()` to publish an initial or
-replacement set of rows with the table metadata.
+replacement set of rows with the table metadata. Call
+`tx.cherryPick(snapshotId, options)` to publish a staged snapshot within the
+transaction; append changes can be replayed on the transaction's current branch
+head.
 
 Use `onProgress` to follow a long write and `signal` to cancel it. If you
 cancel before publication starts, the writer cleans up its staged files once
@@ -598,7 +601,8 @@ branch to a descendant of its current snapshot.
 
 To review an append or partition replacement before publishing it, set
 `stageOnly: true`. Scan the resulting snapshot by ID, then publish it with
-`cherryPick()`.
+`cherryPick()`. Pass `{ branch: 'audit' }` to publish the staged changes on a
+named branch.
 
 `rollback()` moves the current snapshot to an ancestor. `rollbackToTime()`
 selects the latest ancestor strictly before the given time.
@@ -682,9 +686,11 @@ both blob readers validate the payload when accessed.
 2. Run `expireSnapshots()` to commit the retention changes. Local expiration
    defaults to `cleanupLevel: 'none'`. Select `'metadata-only'` to reclaim
    expired manifest and statistics files or `'all'` to also reclaim eligible
-   data and delete files. For REST, configure a catalog-supported
-   `metadataLocationGuard` so each expiration commit checks the metadata
-   version used to plan retention. Run storage cleanup as a separate step.
+   data and delete files. REST expiration defaults to `'all'` and uses writable
+   storage access to remove eligible files. Set `cleanupLevel: 'none'` to
+   defer file cleanup. For REST, configure a catalog-supported
+   `metadataLocationGuard` when pruning historical schema and partition-spec
+   metadata.
 3. Preview unreferenced files with `removeOrphanFiles()`. The default is a dry
    run with a three-day age cutoff. Review the candidates and choose a cutoff
    that gives active writers time to publish. To remove the files, enable

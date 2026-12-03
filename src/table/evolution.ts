@@ -160,19 +160,25 @@ export abstract class LocalTableEvolution extends LocalTableStorage {
     const base = await self.writeBase(control.signal);
     const before = schemaFor(base);
     const prior = base.schemas ?? [before];
-    const proposal =
+    const proposed =
       typeof input === 'function'
         ? (await import('../schema-update/index.js'))
           .proposeSchemaEdit(base, input)
-        : structuredClone(input);
+        : {
+          schema: structuredClone(input),
+          allowIncompatibleChanges: false,
+        };
     control.signal?.throwIfAborted();
-    if (!proposal) {
+    if (!proposed) {
       return self;
     }
+    const { schema: proposal, allowIncompatibleChanges } = proposed;
     widenRetainedFloatDefaults(before, proposal);
     const { validateSchemaChange } =
       await import('../table-evolution/index.js');
-    const highest = validateSchemaChange(base, proposal);
+    const highest = validateSchemaChange(
+      base, proposal, allowIncompatibleChanges,
+    );
     const definition = schemaDefinition(proposal);
     if (isDeepStrictEqual(schemaDefinition(before), definition)) {
       return self;

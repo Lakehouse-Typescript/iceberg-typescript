@@ -13,7 +13,7 @@ import type {
   FileDelta, RewriteFilesOptions, RowDeltaOptions,
 } from '../../../write/file-delta/index.js';
 import type { IcebergTable } from '../../../table/iceberg-table.js';
-import type { PartitionFieldInput, Schema, SortField }
+import type { LongLike, PartitionFieldInput, Schema, SortField }
   from '../../../metadata/index.js';
 import type { MergeOptions } from '../../../write/merge/index.js';
 import type { OverwriteFilesOptions } from '../../../write/overwrite-files.js';
@@ -31,6 +31,7 @@ import type { SnapshotWriteOptions } from '../../../write/control.js';
 import type {
   AppendOptions, ReplacePartitionsOptions, Rows,
 } from '../../../write/index.js';
+import type { CherryPickOptions } from '../../../table/cherry-pick/index.js';
 
 interface TransactionMetadataEdits {
   updateSchema(schema: Schema | SchemaEdit): void;
@@ -105,6 +106,10 @@ interface TransactionMaintenance {
 export interface RestTransaction<Location extends string | undefined = string>
   extends TransactionMetadataEdits, TransactionWrites, TransactionMaintenance {
   readonly table: IcebergTable<Location>;
+  cherryPick(
+    snapshotId: LongLike,
+    options?: CherryPickOptions & Pick<DeleteOptions, 'signal'>,
+  ): Promise<void>;
 }
 
 export interface RestMultiTableTransaction {

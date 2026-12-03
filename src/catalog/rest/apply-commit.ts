@@ -391,5 +391,6 @@ function validateCurrentSchemaChange(
     delete validationBase['current-schema-id'];
     validationBase.schema = originalSchema;
   }
-  validateSchemaChange(validationBase, currentSchema);
+  // The REST commit payload does not include the client's validation flag.
+  validateSchemaChange(validationBase, currentSchema, true);
 }

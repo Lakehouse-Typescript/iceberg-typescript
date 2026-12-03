@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { access, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   RestCatalog,
   createMetadata,
@@ -7,6 +11,7 @@ import {
   stringifyIcebergJson,
 } from '../../dist/index.js';
 import { applyTableCommit } from '../../dist/entrypoints/rest.js';
+import { LocalTable } from '../../dist/entrypoints/table.js';
 
 const identifier = { namespace: ['test'], name: 'events' };
 const location = 'file:///warehouse/events';
@@ -86,7 +91,9 @@ test('REST expiration retries when a concurrent tag pins a snapshot', async () =
       return response(metadata, ++revision);
     },
   });
-  const result = await catalog.expireSnapshots(identifier, { olderThan: 4 });
+  const result = await catalog.expireSnapshots(identifier, {
+    olderThan: 4, cleanupLevel: 'none',
+  });
   assert.deepEqual(
     commits.map(({ requirements }) => requirements
       .filter(({ type }) => type === 'assert-ref-snapshot-id')
@@ -132,10 +139,12 @@ test('REST expiration publishes snapshots without a metadata location guard',
       },
     });
     const result = await catalog.expireSnapshots(identifier, {
-      olderThan: 1,
+      olderThan: 1, cleanupLevel: 'none',
     });
     assert.equal(result.metadata.snapshots.length, 3);
-    const expired = await catalog.expireSnapshots(identifier, { olderThan: 4 });
+    const expired = await catalog.expireSnapshots(identifier, {
+      olderThan: 4, cleanupLevel: 'none',
+    });
     assert.deepEqual(
       expired.metadata.snapshots.map(({ 'snapshot-id': id }) => id), [3n],
     );
@@ -143,6 +152,54 @@ test('REST expiration publishes snapshots without a metadata location guard',
     assert.ok(commits[0].requirements.some(({ type, ref, 'snapshot-id': id }) =>
       type === 'assert-ref-snapshot-id' && ref === 'main' &&
       BigInt(id) === 3n));
+  });
+
+test('REST expiration removes files unique to expired snapshots by default',
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'iceberg-rest-expiration-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    let table = await LocalTable.create(root, schema, { formatVersion: 2 });
+    table = await table.append([{ id: 1n }], { format: 'avro' });
+    const [expiredFile] = await table.planFiles();
+    table = await table.replacePartitions([{ id: 2n }], { format: 'avro' });
+    const [retainedFile] = await table.planFiles();
+
+    let metadata = table.metadata;
+    let revision = 1;
+    const response = () => new Response(stringifyIcebergJson({
+      metadata,
+      'metadata-location': pathToFileURL(
+        join(root, 'metadata', `rest-${revision}.json`),
+      ).href,
+    }));
+    const catalog = await RestCatalog.connect('https://catalog.invalid', {
+      allowLocalFileIO: true,
+      async fetch(url, request) {
+        if (url.pathname === '/v1/config') {
+          return Response.json({});
+        }
+        if (request.method === 'GET') {
+          return response();
+        }
+        const commit = parseIcebergJson(request.body);
+        metadata = applyTableCommit(
+          metadata,
+          commit.requirements,
+          commit.updates,
+        );
+        revision++;
+        return response();
+      },
+    });
+
+    const result = await catalog.expireSnapshots(identifier, {
+      olderThan: Date.now() + 1_000,
+    });
+    assert.equal(result.metadata.snapshots.length, 1);
+    await assert.rejects(access(fileURLToPath(expiredFile.file.path)), {
+      code: 'ENOENT',
+    });
+    await access(fileURLToPath(retainedFile.file.path));
   });
 
 test('REST snapshot reference methods publish changes and preserve no-ops',

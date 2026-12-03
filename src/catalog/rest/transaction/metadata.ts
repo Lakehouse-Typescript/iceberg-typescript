@@ -15,7 +15,7 @@ import { catalogCommitConflictError, catalogError } from '../../errors.js';
 import {
   planPartitionSpecChange, upgradeTableMetadata, validateSchemaChange,
 } from '../../../table-evolution/index.js';
-import { asLong, schemaFor, sortOrderKey, specsFor }
+import { schemaFor, sortOrderKey, specsFor }
   from '../../../metadata/index.js';
 import type {
   PartitionFieldInput, PartitionSpec, Schema, SortField, SortOrder,
@@ -32,11 +32,13 @@ import { proposeSchemaEdit, type SchemaEdit }
   from '../../../schema-update/index.js';
 import { snapshotRef } from '../../../table/snapshot-refs.js';
 import type { SnapshotWriteOptions } from '../../../write/control.js';
+import type { SnapshotRefChanges } from '../../../table/snapshot-refs.js';
 import { rowOrdering } from '../../../write/sort.js';
 import { defaultPartitionSpec } from '../../../write/index.js';
 import {
   initialLastAssignedPartitionFieldId,
 } from '../../../partition/field-ids.js';
+import { recordDraftSnapshot } from './record-snapshot.js';
 
 export interface RestDraftOptions {
   mode?: { kind: 'create' } | { kind: 'replace'; state: TableMetadata };
@@ -229,18 +231,29 @@ export class RestDraftMetadata {
     this.state = state;
   }
 
-  updateSchema(input: Schema | SchemaEdit) {
+  updateSchema(
+    input: Schema | SchemaEdit,
+    allowIncompatibleChanges = false,
+  ) {
     const before = schemaFor(this.state);
     const prior = this.state.schemas ?? [before];
-    const candidate =
+    const proposed =
       typeof input === 'function'
         ? proposeSchemaEdit(this.state, input)
-        : structuredClone(input);
-    if (!candidate) {
+        : {
+          schema: structuredClone(input),
+          allowIncompatibleChanges: false,
+        };
+    if (!proposed) {
       return;
     }
+    const candidate = proposed.schema;
     widenRetainedFloatDefaults(before, candidate);
-    const highest = validateSchemaChange(this.state, candidate);
+    const highest = validateSchemaChange(
+      this.state,
+      candidate,
+      allowIncompatibleChanges || proposed.allowIncompatibleChanges,
+    );
     const definition = schemaDefinition(candidate);
     const existing = prior.find((schema) =>
       isDeepStrictEqual(schemaDefinition(schema), definition),
@@ -434,63 +447,52 @@ export class RestDraftMetadata {
     this.state = metadata;
   }
 
+  applyRefChanges(change: SnapshotRefChanges): void {
+    for (const [name] of change.expectedHeads) {
+      this.readBranches.add(name);
+    }
+    for (const [name, ref] of change.updates) {
+      if (ref) {
+        this.updates.push({
+          ...ref,
+          action: 'set-snapshot-ref',
+          'ref-name': name,
+        });
+        if (this.state['format-version'] > 1) {
+          this.state.refs = { ...this.state.refs, [name]: ref };
+        }
+        if (name === mainBranch) {
+          this.state['current-snapshot-id'] = ref['snapshot-id'];
+        }
+      } else {
+        this.updates.push({ action: 'remove-snapshot-ref', 'ref-name': name });
+        if (this.state.refs) {
+          const refs = { ...this.state.refs };
+          delete refs[name];
+          this.state.refs = refs;
+        }
+        if (name === mainBranch) {
+          this.state['current-snapshot-id'] =
+            this.state['format-version'] >= 3 ? null : -1n;
+        }
+      }
+      this.writtenBranches.add(name);
+    }
+  }
+
   recordSnapshot(
     base: TableMetadata,
     branch: string,
     receipt: Awaited<ReturnType<typeof stageSnapshot>>,
     stageOnly?: boolean,
   ): void {
-    const { snapshot, keys } = receipt;
-    const id = snapshot['snapshot-id'];
-    const time = snapshot['timestamp-ms'];
-    const next: TableMetadata = {
-      ...base,
-      snapshots: [...(base.snapshots ?? []), snapshot],
-      'last-updated-ms': time,
-    };
-    if (snapshot['sequence-number'] !== undefined) {
-      next['last-sequence-number'] = snapshot['sequence-number'];
-    }
-    if (snapshot['first-row-id'] !== undefined) {
-      const addedRows = snapshot['added-rows'];
-      if (addedRows === undefined) {
-        throw catalogError(
-          'INTERNAL_ERROR',
-          'Snapshot with a first row ID must include added rows',
-        );
-      }
-      next['next-row-id'] = asLong(
-        snapshot['first-row-id'] + addedRows,
-        'next row ID',
-      );
-    }
-    if (keys) {
-      next['encryption-keys'] = [
-        ...(base['encryption-keys'] ?? []),
-        ...keys.added,
-      ];
-    }
+    const state = recordDraftSnapshot(base, branch, receipt, stageOnly);
     if (!stageOnly) {
-      next.refs = {
-        ...base.refs,
-        [branch]: {
-          ...snapshotRef(base, branch),
-          type: 'branch',
-          'snapshot-id': id,
-        },
-      };
       this.writtenBranches.add(branch);
-      if (branch === mainBranch) {
-        next['current-snapshot-id'] = id;
-        next['snapshot-log'] = [
-          ...(base['snapshot-log'] ?? []),
-          { 'snapshot-id': id, 'timestamp-ms': time },
-        ];
-      }
     }
     this.readBranches.add(branch);
     this.updates.push(...snapshotUpdates(base, branch, receipt, stageOnly));
     this.receipts.push(receipt);
-    this.state = next;
+    this.state = state;
   }
 }

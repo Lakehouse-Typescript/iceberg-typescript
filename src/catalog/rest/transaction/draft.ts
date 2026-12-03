@@ -26,18 +26,24 @@ import type {
 } from '../../../write/file-delta/index.js';
 import type { FileIO, WritableFileIO } from '../../../io/files/file-io.js';
 import { IcebergTable } from '../../../table/iceberg-table.js';
-import { stringifyIcebergJson } from '../../../metadata/index.js';
+import { asLong, stringifyIcebergJson } from '../../../metadata/index.js';
+import type { CherryPickOptions } from '../../../table/cherry-pick/index.js';
 import type {
-  PartitionFieldInput, Schema, SortField, UpgradeFormatVersion,
+  LongLike,
+  PartitionFieldInput,
+  Schema,
+  SortField,
+  UpgradeFormatVersion,
 } from '../../../metadata/index.js';
 import { prepareMerge, type MergeOptions } from '../../../write/merge/index.js';
 import { prepareFileOverwrite, type OverwriteFilesOptions }
   from '../../../write/overwrite-files.js';
 import type { Predicate } from '../../../predicate/index.js';
+import type { SchemaEdit } from '../../../schema-update/index.js';
 import type { RestTableResponse } from '../types.js';
-import type {
-  RewriteManifestsOptions,
-} from '../../../maintenance/manifests/rewrite.js';
+import type { SnapshotWriteOptions } from '../../../write/control.js';
+import type { RewriteManifestsOptions }
+  from '../../../maintenance/manifests/rewrite.js';
 import {
   appendDraftManifests, finalizeRestV4Upgrade, rewriteDraftManifests,
 } from './operations.js';
@@ -48,24 +54,19 @@ import {
   prepareEqualityDeleteConversion, type ConvertEqualityDeletesOptions,
 } from '../../../maintenance/deletes/equality-conversion.js';
 import type { RowWriteOperation } from '../../../write/rows/plan.js';
-import type { SchemaEdit } from '../../../schema-update/index.js';
-import { proposeSchemaEdit } from '../../../schema-update/index.js';
 import { TransactionFiles } from '../../../commit/transaction-files.js';
 import {
   prepareUpdate, type RowUpdate, type UpdateOptions,
 } from '../../../write/update.js';
-import type { SnapshotWriteOptions } from '../../../write/control.js';
-import type {
-  AppendOptions, ReplacePartitionsOptions, Rows,
-} from '../../../write/index.js';
+import type { AppendOptions, ReplacePartitionsOptions, Rows }
+  from '../../../write/index.js';
 import {
-  RestDraftMetadata, replayTableOperations, verifyReplaySchema,
-  type RestDraftOptions,
+  RestDraftMetadata, replayTableOperations, type RestDraftOptions,
 } from './metadata.js';
 import {
-  finishDraft, matchesDraft, matchesSnapshotReceipt, matchesSnapshots,
-  referencesStagedFiles,
-} from './receipt.js';
+  RestDraftLifecycle,
+} from './draft-lifecycle.js';
+import { RestDraftSchemaOperations } from './draft-schema-operations.js';
 import { prepareRowWrite } from './row-write.js';
 import type { RestTransaction } from './types.js';
 
@@ -80,6 +81,8 @@ export class RestTransactionDraft<
   private readonly files: TransactionFiles | undefined;
   private readonly io: FileIO | undefined;
   private readonly metadata: RestDraftMetadata;
+  private readonly lifecycle: RestDraftLifecycle;
+  private readonly schemaOperations: RestDraftSchemaOperations<Location>;
   private readonly uuid: string;
   private readonly operations: ((draft: RestTransactionDraft<Location>) =>
     void | Promise<void>)[] = [];
@@ -109,6 +112,27 @@ export class RestTransactionDraft<
       : undefined;
     this.io = this.files?.io ?? io;
     this.metadata = new RestDraftMetadata(base.metadata, uuid, options.mode);
+    this.lifecycle = new RestDraftLifecycle(
+      this.base,
+      this.metadata,
+      this.uuid,
+      this.options,
+      this.files,
+      () => this.assertReady(),
+      () => this.close(),
+    );
+    this.schemaOperations = new RestDraftSchemaOperations(
+      this.metadata,
+      () => this.assertReady(),
+      (operation) => {
+        this.operations.push(operation);
+      },
+      (draft, before, proposal, allowIncompatibleChanges) => {
+        verifyReplaySchema(before, draft.metadata.state);
+        draft.applySchemaProposal(proposal, allowIncompatibleChanges);
+      },
+      this.recordOperations,
+    );
   }
 
   get table(): IcebergTable<Location> {
@@ -143,76 +167,79 @@ export class RestTransactionDraft<
   }
 
   updateSchema(input: Schema | SchemaEdit): void {
-    this.assertReady();
-    const before = this.metadata.state;
-    const proposal = typeof input === 'function'
-      ? proposeSchemaEdit(before, input) : structuredClone(input);
-    if (!proposal) {
-      return;
-    }
-    const properties = this.metadata.updateSchema(proposal);
-    if (properties) {
-      this.metadata.updateProperties(properties.updates, properties.removals);
-    }
-    if (this.recordOperations && this.metadata.state !== before) {
-      this.operations.push((draft) => {
-        verifyReplaySchema(before, draft.metadata.state);
-        draft.updateSchema(proposal);
-      });
-    }
+    this.schemaOperations.updateSchema(input);
+  }
+
+  private applySchemaProposal(
+    proposal: Schema,
+    allowIncompatibleChanges: boolean,
+  ): void {
+    this.schemaOperations.applySchemaProposal(
+      proposal, allowIncompatibleChanges,
+    );
   }
 
   updateProperties(
     updates: Record<string, string>,
     removals?: readonly string[],
   ): void {
-    this.assertReady();
-    this.metadata.updateProperties(updates, removals);
-    if (this.recordOperations) {
-      const set = { ...updates };
-      const remove = removals?.slice();
-      this.operations.push((draft) => draft.updateProperties(set, remove));
-    }
+    this.schemaOperations.updateProperties(updates, removals);
   }
 
   updatePartitionSpec(
     fields: readonly PartitionFieldInput[],
     settings?: Pick<SnapshotWriteOptions, 'transformResolver'>,
   ): void {
-    this.assertReady();
-    this.metadata.updatePartitionSpec(fields, settings);
-    if (this.recordOperations) {
-      const input = structuredClone(fields);
-      const options = settings && { ...settings };
-      this.operations.push((draft) =>
-        draft.updatePartitionSpec(input, options),
-      );
-    }
+    this.schemaOperations.updatePartitionSpec(fields, settings);
   }
 
   updateSortOrder(
     fields: readonly SortField[],
     settings?: Pick<SnapshotWriteOptions, 'transformResolver'>,
   ): void {
-    this.assertReady();
-    this.metadata.updateSortOrder(fields, settings);
-    if (this.recordOperations) {
-      const input = structuredClone(fields);
-      const options = settings && { ...settings };
-      this.operations.push((draft) => draft.updateSortOrder(input, options));
-    }
+    this.schemaOperations.updateSortOrder(fields, settings);
   }
 
   upgrade(formatVersion: UpgradeFormatVersion): void {
-    this.assertReady();
-    this.metadata.upgrade(formatVersion);
-    if (this.recordOperations) {
-      this.operations.push((draft) => draft.upgrade(formatVersion));
-    }
+    this.schemaOperations.upgrade(formatVersion);
   }
 
   async append(rows: Rows, options: AppendOptions = {}): Promise<void> {
     await this.writeRows(rows, { ...options }, 'append');
+  }
+
+  async cherryPick(
+    snapshotId: LongLike,
+    options: CherryPickOptions & Pick<DeleteOptions, 'signal'> = {},
+  ): Promise<void> {
+    this.assertReady();
+    options.signal?.throwIfAborted();
+    if (!this.io) {
+      throw catalogError(
+        'UNSUPPORTED_FEATURE',
+        'REST transaction cherry-pick requires file I/O',
+      );
+    }
+    const selected = asLong(snapshotId, 'snapshotId');
+    const settings = { ...options };
+    const { planCherryPick } =
+      await import('../../../table/cherry-pick/index.js');
+    const plan = await planCherryPick(
+      this.io, this.metadata.state, selected, settings,
+    );
+    options.signal?.throwIfAborted();
+    if ('fastForward' in plan) {
+      this.metadata.applyRefChanges(plan.fastForward);
+      if (this.recordOperations) {
+        this.operations.push((draft) => draft.cherryPick(selected, settings));
+      }
+      return;
+    }
+    await this.writeOperation(
+      settings,
+      async () => ({ ...plan.replay, created: [] }),
+      (draft) => draft.cherryPick(selected, settings),
+    );
   }
 
   async appendFiles(
@@ -437,6 +464,7 @@ export class RestTransactionDraft<
   private async writeOperation(
     options: DeleteOptions,
     prepare: PrepareDraftWrite,
+    replay?: (draft: RestTransactionDraft<Location>) => void | Promise<void>,
   ): Promise<void> {
     this.assertReady();
     options.signal?.throwIfAborted();
@@ -458,13 +486,15 @@ export class RestTransactionDraft<
           );
           if (this.recordOperations) {
             const settings = { ...options };
-            this.operations.push((draft) => draft.writeOperation(
-              settings,
-              replayDraftWrite(
-                this.base.metadata, draft.base.metadata, base, parent, planned,
+            this.operations.push(replay
+              ? (draft) => replay(draft)
+              : (draft) => draft.writeOperation(
                 settings,
-              ),
-            ));
+                replayDraftWrite(
+                  this.base.metadata, draft.base.metadata, base, parent,
+                  planned, settings,
+                ),
+              ));
           }
         },
       );
@@ -480,22 +510,15 @@ export class RestTransactionDraft<
   }
 
   finish(guardTable = false) {
-    this.assertReady();
-    this.close();
-    return finishDraft(this.base, this.metadata, this.uuid, {
-      guardTable,
-      replacing: this.replacesTable,
-      metadataLocationGuard: this.options.metadataLocationGuard === true,
-      creating: this.options.mode?.kind === 'create',
-    });
+    return this.lifecycle.finish(guardTable);
   }
 
   get hasSnapshotReceipt(): boolean {
-    return this.metadata.receipts.length > 0;
+    return this.lifecycle.hasSnapshotReceipt;
   }
 
   referencesStagedFiles(response: RestTableResponse): boolean {
-    return referencesStagedFiles(response, this.metadata, this.uuid);
+    return this.lifecycle.referencesStagedFiles(response);
   }
 
   get replacesTable(): boolean {
@@ -503,24 +526,11 @@ export class RestTransactionDraft<
   }
 
   matchesReceipt(response: RestTableResponse): boolean {
-    if (!this.hasSnapshotReceipt) {
-      return this.matches(response);
-    }
-    return matchesSnapshotReceipt(
-      response, this.metadata, this.uuid, this.options,
-    );
+    return this.lifecycle.matchesReceipt(response);
   }
 
   matches(response: RestTableResponse): boolean {
-    return (
-      matchesDraft(
-        response, this.base, this.metadata, this.uuid, !!this.options.mode,
-      ) &&
-      matchesSnapshots(
-        response, this.metadata, this.uuid,
-        this.options.metadataLocationGuard === true,
-      )
-    );
+    return this.lifecycle.matches(response);
   }
 
   private close(): void {
@@ -529,7 +539,6 @@ export class RestTransactionDraft<
   }
 
   async cleanup(retain: boolean): Promise<void> {
-    this.close();
-    await this.files?.cleanup(retain ? this.metadata.state : undefined);
+    await this.lifecycle.cleanup(retain);
   }
 }

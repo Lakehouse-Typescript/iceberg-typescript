@@ -232,6 +232,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
     metadataLocation: string | URL,
     options: {
       signal?: AbortSignal;
+      overwrite?: boolean;
       validate?: (metadata: TableMetadata, metadataLocation: string) =>
         Promise<void>;
     } = {},
@@ -273,6 +274,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
         this.assertCleanupReferences([location], state);
         this.insertObject(
           key, 'table', location, true, false, state.location,
+          undefined, false, options.overwrite,
         );
       });
     } else if (
@@ -284,6 +286,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
           this.assertCleanupReferences([location], state);
           this.insertObject(
             key, 'table', location, true, false, state.location,
+            undefined, false, options.overwrite,
           );
           return state;
         },
@@ -293,7 +296,10 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
       if (this.storageTransaction) {
         await this.storageTransaction.catch(() => {});
       }
-      this.insertObject(key, 'table', location, true, true, state.location);
+      this.insertObject(
+        key, 'table', location, true, true, state.location,
+        undefined, false, options.overwrite,
+      );
     }
     const { openStoredLocalTable } =
       await import('../../../../table/local-table.js');

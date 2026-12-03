@@ -44,7 +44,7 @@ import type {
 import {
   hasAvroRowIdAllocations, verifyAvroRowIdAllocations,
 } from '../planning/verify-row-ids.js';
-export { scanAppends } from './appends.js';
+export { scanAppends, validateIncrementalAppendOptions } from './appends.js';
 
 export interface IncrementalAppendPlanOptions extends Pick<
   PlanOptions,

@@ -1,6 +1,6 @@
 {
   "name": "iceberg-typescript",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Iceberg on Node, Bun, Deno, browsers & Cloudflare Workers",
   "keywords": [
     "apache-iceberg",

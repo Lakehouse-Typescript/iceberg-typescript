@@ -5,6 +5,7 @@ import {
   snapshotsById,
 } from '../../metadata/index.js';
 import type { Snapshot, TableMetadata } from '../../metadata/index.js';
+import { mainBranch } from '../../metadata/schema/values.js';
 import { planPublishSnapshot } from '../snapshot-refs.js';
 import type { SnapshotRefChanges } from '../snapshot-refs.js';
 
@@ -21,6 +22,7 @@ function assertNotPublished(
   ancestors: readonly Snapshot[],
   snapshotId: bigint,
   wapId: string | undefined,
+  branch: string,
 ): void {
   for (const snapshot of ancestors) {
     if (
@@ -29,7 +31,7 @@ function assertNotPublished(
     ) {
       throw new IcebergError(
         'INVALID_OPERATION',
-        `Snapshot ${snapshotId} is already published on main`,
+        `Snapshot ${snapshotId} is already published on ${branch}`,
       );
     }
     if (
@@ -39,7 +41,7 @@ function assertNotPublished(
     ) {
       throw new IcebergError(
         'INVALID_OPERATION',
-        `WAP ID ${wapId} is already published on main`,
+        `WAP ID ${wapId} is already published on ${branch}`,
       );
     }
   }
@@ -48,6 +50,7 @@ function assertNotPublished(
 export function selectCherryPick(
   table: TableMetadata,
   snapshotId: bigint,
+  branch = mainBranch,
 ): ReplaySelection | { fastForward: SnapshotRefChanges } {
   const snapshots = snapshotsById(table);
   const source = snapshots.get(snapshotId);
@@ -57,13 +60,13 @@ export function selectCherryPick(
       `Cannot cherry-pick unknown snapshot ${snapshotId}`,
     );
   }
-  const head = selectSnapshot(table);
+  const head = selectSnapshot(table, { ref: branch });
   const ancestors = Array.from(snapshotAncestors(head, snapshots));
   const wapId = source.summary?.['wap.id'];
-  assertNotPublished(ancestors, snapshotId, wapId);
+  assertNotPublished(ancestors, snapshotId, wapId, branch);
   const parent = source['parent-snapshot-id'];
   if (parent === head?.['snapshot-id']) {
-    return { fastForward: planPublishSnapshot(table, snapshotId) };
+    return { fastForward: planPublishSnapshot(table, snapshotId, branch) };
   }
 
   const operation = source.summary?.operation;
@@ -83,7 +86,8 @@ export function selectCherryPick(
   if (overwrite && parentIndex < 0) {
     throw new IcebergError(
       'INVALID_OPERATION',
-      `Overwrite snapshot ${snapshotId} must be based on an ancestor of main`,
+      `Overwrite snapshot ${snapshotId} must be based on ` +
+        `an ancestor of ${branch}`,
     );
   }
   return {

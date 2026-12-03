@@ -5,6 +5,7 @@ export function endpointList(
   metricsReporting: boolean,
   oauthTokenExchange: boolean,
   basePath: string,
+  sqlExecution = false,
 ): string[] {
   const namespaces = root + '/namespaces';
   const namespacePath = namespaces + '/{namespace}';
@@ -44,6 +45,7 @@ export function endpointList(
     `GET ${functions}`,
     `GET ${functionPath}`,
     ...(oauthTokenExchange ? [`POST ${basePath}/oauth/tokens`] : []),
+    ...(sqlExecution ? [`POST ${basePath}/sql`] : []),
     ...(remoteSigning ? [`POST ${table}/sign`] : []),
     ...(metricsReporting ? [`POST ${table}/metrics`] : []),
     ...(deferredScanPlanning

@@ -16,6 +16,7 @@ import {
   appendSnapshots,
   planAppendFiles,
   selectIncrementalSnapshots,
+  validateIncrementalAppendOptions,
 } from '../../../scan/changes/incremental.js';
 import { assertTableUuid, schemaFor, selectSnapshot }
   from '../../../metadata/index.js';
@@ -115,6 +116,7 @@ export class RestTableScan {
     id: TableIdentifier,
     options: RestIncrementalAppendOptions = {},
   ): Promise<RestScanPlan> {
+    validateIncrementalAppendOptions(options, restIncrementalOptionNames);
     const settings = { ...options };
     const route = this.access.tableRoute(id);
     const table = await this.access.tables.load(
@@ -241,6 +243,7 @@ export class RestTableScan {
     settings: RestIncrementalAppendOptions<object>,
     output: ScanOutput<T>,
   ): AsyncGenerator<T, void, unknown> {
+    validateIncrementalAppendOptions(settings, restIncrementalOptionNames);
     const route = this.access.tableRoute(id);
     const table = await this.access.tables.load(
       route.path,
@@ -495,3 +498,8 @@ export class RestTableScan {
     return plan;
   }
 }
+
+const restIncrementalOptionNames = [
+  'referencedBy', 'planning', 'planningTimeoutMs', 'predicateEncoding',
+  'statsFields', 'serverStart',
+] as const;

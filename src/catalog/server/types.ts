@@ -508,6 +508,15 @@ export interface IcebergRestServerOptions {
   reportMetrics?: (
     context: IcebergRestMetricsContext,
   ) => void | Promise<void>;
+  /** Execute one SQL statement for the optional `POST /sql` endpoint. */
+  executeSql?: (
+    context: IcebergRestSqlExecutionContext,
+  ) => unknown | Promise<unknown>;
+  /**
+   * Mark the SQL executor as applying every read restriction for each table
+   * it reads. SQL is denied when table enrichment is configured without this.
+   */
+  executeSqlEnforcesReadRestrictions?: boolean;
   /** Add request-aware configuration, restrictions, and labels to responses. */
   loadTableEnrichment?: (
     context: IcebergRestTableResponseContext,
@@ -528,6 +537,23 @@ export interface IcebergRestServerOptions {
   scanPlanBatchSize?: number;
   /** Lifetime for deferred REST scan plans. Defaults to 30 minutes. */
   scanPlanLifetimeMs?: number;
+}
+
+export interface IcebergRestSqlExecutionContext {
+  sql: string;
+  parameters?: readonly unknown[];
+  request: Request;
+  signal: AbortSignal;
+  principal?: IcebergRestAuthorizationPrincipal;
+  loadReadRestrictions: (
+    context: IcebergRestSqlReadRestrictionContext,
+  ) => Promise<unknown>;
+}
+
+export interface IcebergRestSqlReadRestrictionContext {
+  identifier: TableIdentifier;
+  metadata: DeepReadonly<TableMetadata>;
+  metadataLocation?: string | URL;
 }
 
 export interface RestServerContext {

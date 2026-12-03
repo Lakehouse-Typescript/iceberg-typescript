@@ -22,12 +22,9 @@ import {
 const cutoffOptions = ['older-than', 'retain-last', 'clean-expired-metadata'];
 
 function cleanupLevel(connection: Context['connection'], value: unknown) {
-  const level = value ?? 'none';
+  const level = value ?? (isRestCatalog(connection.catalog) ? 'all' : 'none');
   if (level !== 'none' && level !== 'metadata-only' && level !== 'all') {
     invalid('Snapshot cleanupLevel must be none, metadata-only, or all');
-  }
-  if (level !== 'none' && isRestCatalog(connection.catalog)) {
-    invalid('Physical snapshot cleanup requires a local or SQL catalog table');
   }
   return level;
 }
@@ -204,7 +201,10 @@ export const maintenanceCommands: Commands = {
     async run({ args, connection, output }) {
       const [target] = args.positions(1);
       await output.result(await expirationPreview(
-        connection, target, expiration(args),
+        connection,
+        target,
+        expiration(args),
+        cleanupLevel(connection, undefined),
       ));
     },
   },
@@ -234,7 +234,7 @@ export const maintenanceCommands: Commands = {
         await output.result(
           result(await connection.apply(target, 'expireSnapshots', {
             ...options,
-            ...(!isRestCatalog(connection.catalog) && { cleanupLevel: level }),
+            cleanupLevel: level,
           })),
         );
       } else {

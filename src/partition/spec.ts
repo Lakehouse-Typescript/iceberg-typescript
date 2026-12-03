@@ -88,7 +88,7 @@ export function validateSpec(
   version: FormatVersion,
   retainUnknown = false,
   resolve?: TransformResolver,
-  javaCompatible = version < 4,
+  javaCompatible = false,
 ): void {
   if (
     !Number.isInteger(spec['spec-id']) ||

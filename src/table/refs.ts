@@ -83,7 +83,7 @@ export abstract class LocalTableRefs extends LocalTableStorage {
           return table.commitRefs(base, plan.fastForward);
         }
         return table.commitContent(plan.replay, {
-          branch: mainBranch,
+          branch: settings.branch ?? mainBranch,
           encryption: settings.encryption,
           control,
         });

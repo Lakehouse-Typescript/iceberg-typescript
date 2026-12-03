@@ -14,9 +14,7 @@ import {
   metastoreMetadataVersion as metadataVersion,
   stageMetastoreMetadata,
 } from '../../catalog/metadata.js';
-import { initializeFunctionRelation } from '../../catalog/function.js';
 import {
-  assertLocalMetadataPresent,
   deleteUnreferencedMetadata,
   deleteUnreferencedRemoteMetadata,
   planMetadataRemovals,
@@ -35,17 +33,17 @@ import type {
 } from '../../../types.js';
 import type { TableMetadata } from '../../../../metadata/index.js';
 import { cleanupFiles } from '../../../../io/files/file-io.js';
-import { objectRelation, sqliteBusy } from '../database.js';
+import { sqliteBusy } from '../database.js';
 import type { CatalogObjectKey, CatalogObjectKind } from '../database.js';
 import type {
   LocalTableCommitStore,
   LocalTableVersion,
 } from '../../../../table/local-table.js';
 import { readTableMetadata } from '../../../../table/local/metadata-cache.js';
-import { SQLiteCatalogPathGuard } from '../security/path-guard.js';
+import { SQLiteCatalogPointerInserts } from './inserts.js';
 import { validateTablePaths } from '../../locations/table-paths.js';
 
-export class SQLiteCatalogCommitPointers extends SQLiteCatalogPathGuard {
+export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
   commitTableMetadata(
     id: TableIdentifier,
     expectedMetadataLocation: string,
@@ -107,111 +105,6 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPathGuard {
       }
     } catch {
       // SQLite has already committed by the time cleanup starts.
-    }
-  }
-  protected insertObject(
-    key: CatalogObjectKey,
-    kind: CatalogObjectKind,
-    location: string,
-    registering = false,
-    transaction = true,
-    tableLocation?: string,
-    previousMetadataLocation?: string,
-    requireLocationReservation = false,
-  ): void {
-    const insertObject = () => {
-      if (registering) {
-        this.assertCleanupReferences([location]);
-      }
-      if (registering && !this.storage) {
-        assertLocalMetadataPresent(location);
-      }
-      if (this.strictNamespaces && key[1] && !this.namespaces(key[1]).length) {
-        throw catalogCommitConflictError(
-          'No such SQLite catalog namespace ' + key[1],
-          'CATALOG_NOT_FOUND',
-        );
-      }
-      if (
-        kind !== 'function' &&
-        this.db
-          .prepare(
-            'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
-              'catalog_name = ? AND table_namespace = ? AND table_name = ?',
-          )
-          .get(...key)
-      ) {
-        throw catalogCommitConflictError(
-          'A deleted catalog object already uses ' + key.slice(1).join('.'),
-          'CATALOG_ALREADY_EXISTS',
-        );
-      }
-      if (kind === 'function') {
-        this.db.exec(initializeFunctionRelation);
-      }
-      if (kind === 'view' && !this.hasRecordType()) {
-        throw catalogCommitConflictError(
-          'SQLite catalog views require JDBC schema v1',
-          'UNSUPPORTED_FEATURE',
-        );
-      }
-      const base =
-        'INSERT INTO ' +
-        `${objectRelation(kind)}` +
-        ' (catalog_name, table_namespace, table_name, metadata_location, ' +
-        'previous_metadata_location';
-      const conflict = ' ON CONFLICT DO NOTHING';
-      const previous = previousMetadataLocation === undefined ? 'NULL' : '?';
-      const values = previousMetadataLocation === undefined
-        ? [...key, location]
-        : [...key, location, previousMetadataLocation];
-      const legacy =
-        base + ') VALUES (?, ?, ?, ?, ' + previous + ')' + conflict;
-      const insert =
-        kind === 'table'
-          ? this.prepareTableWrite(
-              base +
-                ", iceberg_type) VALUES (?, ?, ?, ?, " +
-                previous +
-                ", 'TABLE')" +
-                conflict,
-              legacy,
-              'table iceberg_tables has no column named iceberg_type',
-            )
-          : this.db.prepare(
-              kind === 'view'
-                ? base +
-                    ", iceberg_type) VALUES (?, ?, ?, ?, " +
-                    previous +
-                    ", 'VIEW')" +
-                    conflict
-                : legacy,
-            );
-      const changed = insert.run(...values).changes;
-      if (!changed) {
-        throw catalogCommitConflictError(
-          'SQLite catalog ' +
-            (kind === 'function' ? 'function' : 'table or view') +
-            ' already exists ' +
-            key.slice(1).join('.'),
-          'CATALOG_ALREADY_EXISTS',
-        );
-      }
-      if (kind === 'table' && tableLocation !== undefined) {
-        this.writeTableLocation(
-          key,
-          location,
-          tableLocation,
-          false,
-          requireLocationReservation,
-          true,
-        );
-      }
-    };
-    if (transaction) {
-      this.withTransaction(insertObject);
-    } else {
-      insertObject();
     }
   }
   protected renameObject(

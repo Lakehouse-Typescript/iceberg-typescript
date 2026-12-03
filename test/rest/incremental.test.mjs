@@ -360,7 +360,14 @@ test(
       },
     ]);
     const localRows = await Array.fromAsync(
-      table.scanAppends({ ...options, lineage: true }),
+      table.scanAppends({
+        fromSnapshotInclusive: options.fromSnapshotInclusive,
+        toSnapshot: options.toSnapshot,
+        columns: options.columns,
+        caseSensitive: options.caseSensitive,
+        where: options.where,
+        lineage: true,
+      }),
     );
     assert.deepEqual(rows, localRows.sort(byId));
     assert.ok(reads.every((location) => !location.includes('/metadata/')));

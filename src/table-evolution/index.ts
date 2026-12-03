@@ -80,8 +80,9 @@ function compatible(
   before: Field,
   after: Field,
   version: FormatVersion,
+  allowRequiredFieldChanges = false,
 ): boolean {
-  if (!before.required && after.required) {
+  if (!allowRequiredFieldChanges && !before.required && after.required) {
     return false;
   }
   const a = before.type;
@@ -114,9 +115,10 @@ export function allowsFieldEvolution(
   before: Field,
   after: Field,
   version: FormatVersion,
+  allowRequiredFieldChanges = false,
 ): boolean {
   return (
-    compatible(before, after, version) &&
+    compatible(before, after, version, allowRequiredFieldChanges) &&
     sameInitialDefault(
       before.type,
       after.type,
@@ -131,6 +133,7 @@ export function evolveSchema(
   after: IndexedSchema,
   version: FormatVersion,
   lastId: number,
+  allowRequiredFieldChanges = false,
 ): number {
   validateSchemaVersion(after.schema, version, after.fields.values());
   const old = before.fields;
@@ -143,7 +146,9 @@ export function evolveSchema(
     if (previous) {
       if (
         oldParents.get(field.id) !== newParents.get(field.id) ||
-        !allowsFieldEvolution(previous, field, version)
+        !allowsFieldEvolution(
+          previous, field, version, allowRequiredFieldChanges,
+        )
       ) {
         throw new IcebergError(
           'INVALID_ARGUMENT',
@@ -189,6 +194,7 @@ export function evolveSchema(
 export function validateSchemaChange(
   table: TableMetadata,
   schema: Schema,
+  allowRequiredFieldChanges = false,
 ): number {
   const version = table['format-version'];
   const before = schemaFor(table);
@@ -201,6 +207,7 @@ export function validateSchemaChange(
     next,
     version,
     table['last-column-id'],
+    allowRequiredFieldChanges,
   );
   if (table.constraints?.length) {
     validateTableConstraints(table, schema, () => next.fields);

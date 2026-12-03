@@ -33,13 +33,14 @@ function currentSpec(table) {
   );
 }
 
-test('checks Java-safe v2 truncate widths on creation and partition evolution',
+test('checks explicit Java-compatible v2 truncate widths on creation and evolution',
   async (t) => {
     const wide = {
       'source-id': 1, name: 'truncated', transform: 'truncate[1073741825]',
     };
     const settings = {
       formatVersion: 2,
+      properties: { 'write.partition.truncate-mode': 'java-compatible' },
       partitionSpec: {
         'spec-id': 0, fields: [{ ...wide, 'field-id': 1000 }],
       },
@@ -48,7 +49,9 @@ test('checks Java-safe v2 truncate widths on creation and partition evolution',
       () => createMetadata('file:///warehouse/table', schema, settings),
       /for Java compatibility/,
     );
-    const table = await create(t, 2, []);
+    const table = await (await create(t, 2, [])).updateProperties({
+      'write.partition.truncate-mode': 'java-compatible',
+    });
     await assert.rejects(
       table.updatePartitionSpec([wide]), /for Java compatibility/,
     );
@@ -63,7 +66,7 @@ test('checks Java-safe v2 truncate widths on creation and partition evolution',
   },
 );
 
-test('applies Java truncate restrictions only to the v4 preview layout',
+test('applies Java truncate restrictions only when requested',
   async (t) => {
     const field = {
       'source-id': 1, 'field-id': 1000, name: 'truncated',
@@ -74,9 +77,16 @@ test('applies Java truncate restrictions only to the v4 preview layout',
       'write.v4.manifest-layout': 'java-1.12-preview',
     });
     const row = { id: 1, region: 'west' };
-    await assert.rejects(preview.append([row]), /power-of-two int/);
+    const writtenPreview = await preview.append([row]);
+    assert.deepEqual(await Array.fromAsync(writtenPreview.scan()), [row]);
 
-    const safe = await preview.updatePartitionSpec([{
+    const restricted = await (await create(t, 4, [field])).updateProperties({
+      'write.v4.manifest-layout': 'java-1.12-preview',
+      'write.partition.truncate-mode': 'java-compatible',
+    });
+    await assert.rejects(restricted.append([row]), /power-of-two int/);
+
+    const safe = await restricted.updatePartitionSpec([{
       'source-id': 1, name: 'truncated_safe', transform: 'truncate[8]',
     }]);
     const written = await safe.append([row]);
@@ -89,27 +99,22 @@ test('applies Java truncate restrictions only to the v4 preview layout',
 );
 
 for (const version of [2, 3]) {
-  test(`opts v${version} writes into spec truncate widths`, async (t) => {
+  test(`writes v${version} spec truncate widths by default`, async (t) => {
     const field = {
       'source-id': 1, 'field-id': 1000, name: 'truncated',
       transform: 'truncate[10]',
     };
-    const properties = { 'write.partition.truncate-mode': 'spec' };
     const partitionSpec = { 'spec-id': 0, fields: [field] };
-    assert.throws(
+    assert.doesNotThrow(
       () => createMetadata('file:///warehouse/table', schema, {
         formatVersion: version, partitionSpec,
       }),
-      /for Java compatibility/,
     );
     assert.equal(createMetadata('file:///warehouse/table', schema, {
-      formatVersion: version, partitionSpec, properties,
+      formatVersion: version, partitionSpec,
     })['default-spec-id'], 0);
 
     let table = await create(t, version, []);
-    await assert.rejects(table.updatePartitionSpec([field]),
-      /for Java compatibility/);
-    table = await table.updateProperties(properties);
     table = await table.updatePartitionSpec([field]);
     const minimum = { id: -2_147_483_648, region: 'west' };
     const positive = { id: 21, region: 'west' };
@@ -139,7 +144,6 @@ test('routes v2 spec-width long deletes at the signed limits', async (t) => {
   }] };
   const initial = await LocalTable.create(dir, definition, {
     formatVersion: 2,
-    properties: { 'write.partition.truncate-mode': 'spec' },
     partitionSpec,
   });
   const minimum = { id: -(1n << 63n), region: 'west' };

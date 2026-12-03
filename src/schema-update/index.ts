@@ -64,6 +64,11 @@ function containsIdentifierField(
 
 export type SchemaEdit = (update: SchemaUpdate) => void | SchemaUpdate;
 
+export interface SchemaEditProposal {
+  schema: Schema;
+  allowIncompatibleChanges: boolean;
+}
+
 function samePathPart(
   left: string | undefined,
   right: string,
@@ -168,6 +173,10 @@ export class SchemaUpdate {
   allowIncompatibleChanges(): this {
     this.#allowIncompatibleChanges = true;
     return this;
+  }
+
+  allowsIncompatibleChanges(): boolean {
+    return this.#allowIncompatibleChanges;
   }
 
   addColumn(
@@ -409,7 +418,7 @@ export class SchemaUpdate {
 export function proposeSchemaEdit(
   metadata: TableMetadata,
   edit: SchemaEdit,
-): Schema | undefined {
+): SchemaEditProposal | undefined {
   const before = schemaFor(metadata);
   const update = new SchemaUpdate(
     before,
@@ -428,6 +437,9 @@ export function proposeSchemaEdit(
   }
   const after = update.proposal();
   if (!isDeepStrictEqual(before, after)) {
-    return after;
+    return {
+      schema: after,
+      allowIncompatibleChanges: update.allowsIncompatibleChanges(),
+    };
   }
 }

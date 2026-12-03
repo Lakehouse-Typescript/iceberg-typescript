@@ -24,17 +24,12 @@ import type { SnapshotFileCleanup } from '../maintenance/expiration/files.js';
 import type {
   LocalSnapshotExpirationOptions,
 } from '../maintenance/expiration/index.js';
+import { removeExpiredSnapshots } from '../maintenance/expiration/plan.js';
 import { metadataState } from './iceberg-table.js';
 import { isLocalFileIO } from '../io/local/file-io.js';
 import { CommitConflictError } from './local/metadata.js';
 import { isMissingFile } from '../io/local/path.js';
 import { planLocalSnapshotCleanup } from './local/snapshot-cleanup.js';
-import { asLong } from '../metadata/index.js';
-import {
-  statisticsSnapshotId, tableStatisticsEntries,
-} from '../metadata/metrics/statistics.js';
-import type { PartitionStatisticsFile, TableMetadata }
-  from '../metadata/index.js';
 import type {
   OrphanFileCleanupOptions,
   OrphanFileCleanupResult,
@@ -49,46 +44,6 @@ import type { LocalTableInternal } from './local-table-internal.js';
 import { assertLocalTableInternal } from './local-table-internal.js';
 import { LocalTableStorage } from './storage.js';
 import { cleanupLocalExpiredFiles } from './setup.js';
-
-function removeExpiredSnapshots(
-  before: TableMetadata,
-  snapshotIds: readonly bigint[],
-  refNames: readonly string[],
-): TableMetadata {
-  const expired = new Set(snapshotIds);
-  const metadata = { ...before };
-  if (before.refs) {
-    metadata.refs = { ...before.refs };
-  }
-  metadata.snapshots =
-    metadata.snapshots?.filter(
-      (snapshot) => !expired.has(snapshot['snapshot-id']),
-    ) ?? [];
-  if (metadata.refs) {
-    for (const name of refNames) {
-      delete metadata.refs[name];
-    }
-  }
-  if (metadata['snapshot-log']) {
-    const log = metadata['snapshot-log'];
-    metadata['snapshot-log'] = log.slice(
-      log.findLastIndex((entry) => expired.has(entry['snapshot-id'])) + 1,
-    );
-  }
-  const retainStatistics = (file: PartitionStatisticsFile): boolean =>
-    !expired.has(asLong(file['snapshot-id'], 'statistics snapshot ID'));
-  if (Array.isArray(metadata.statistics)) {
-    metadata.statistics = tableStatisticsEntries(metadata).filter((file) => {
-      const id = statisticsSnapshotId(file);
-      return id === undefined || !expired.has(id);
-    });
-  }
-  if (metadata['partition-statistics']) {
-    metadata['partition-statistics'] =
-      metadata['partition-statistics'].filter(retainStatistics);
-  }
-  return metadata;
-}
 
 export abstract class LocalTableMaintenance extends LocalTableStorage {
   async compact(options: CompactOptions = {}): Promise<LocalTable> {

@@ -56,6 +56,53 @@ Run `bun server.mjs`, then inspect the catalog configuration:
 curl http://127.0.0.1:8181/v1/config
 ```
 
+## Execute SQL
+
+Configure `executeSql` to add `POST /v1/sql` to the handler. The endpoint
+accepts a JSON object with a `sql` string and optional `parameters` array. It
+authorizes requests with the `catalog.sql` action and returns the executor's
+JSON result.
+
+```ts
+const handler = createIcebergRestHandler(catalog, {
+  authorize: authorizeCatalogRequest,
+  executeSql: ({ sql, parameters, signal }) =>
+    runSqlStatement(sql, { parameters, signal }),
+});
+```
+
+When `loadTableEnrichment` can return `readRestrictions`, configure the SQL
+executor to apply them for every table it reads. Set
+`executeSqlEnforcesReadRestrictions: true` for that executor. The handler
+advertises SQL execution when this policy-aware capability is enabled. The
+executor receives `loadReadRestrictions`, which resolves a table's restrictions
+using the current request and principal.
+
+```ts
+const handler = createIcebergRestHandler(catalog, {
+  authorize: authorizeCatalogRequest,
+  loadTableEnrichment: tablePolicyForRequest,
+  executeSqlEnforcesReadRestrictions: true,
+  executeSql: ({ sql, parameters, signal, loadReadRestrictions }) =>
+    runPolicyAwareSql(sql, {
+      parameters,
+      signal,
+      loadReadRestrictions,
+    }),
+});
+```
+
+The executor can route reads to a session's query method and DDL or mutations
+to its execute method. For dbt table models, connect a catalog that supports
+atomic table replacement so `CREATE OR REPLACE TABLE AS SELECT` commits as
+one operation.
+
+```sh
+curl -X POST http://127.0.0.1:8181/v1/sql \
+  -H 'Content-Type: application/json' \
+  -d '{"sql":"CREATE OR REPLACE TABLE analytics.daily AS SELECT 1 AS id"}'
+```
+
 This example binds to the local machine for development. For a shared
 deployment, add the authorization, storage, and retry options shown below.
 For Deno, host it with `Deno.serve({ port: 8181 }, handler)`. In Node.js,

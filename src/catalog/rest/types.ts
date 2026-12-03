@@ -5,6 +5,9 @@ import type { EncryptionOptions } from '../../encryption/index.js';
 import type {
   SnapshotExpirationOptions,
 } from '../../maintenance/expiration/index.js';
+import type {
+  SnapshotCleanupLevel,
+} from '../../maintenance/expiration/files.js';
 import type { FileIO } from '../../io/files/file-io.js';
 import type { FunctionMetadata } from '../../function-metadata/index.js';
 import type {
@@ -51,6 +54,8 @@ export interface RestTableLoadOptions extends RestLoadOptions {
 }
 export interface RestSnapshotExpirationOptions
   extends SnapshotExpirationOptions, RestLoadOptions {
+  /** File cleanup level; defaults to `all` for REST tables. */
+  cleanupLevel?: SnapshotCleanupLevel;
   /**
    * Prune historical schema and partition spec definitions with an atomic
    * metadata location guard.

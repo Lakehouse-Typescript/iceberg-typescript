@@ -54,10 +54,14 @@ test('selects the v4 manifest and truncate compatibility modes', () => {
   assert.equal(usesJavaV4Preview(preview), true);
   assert.equal(usesJavaV4Preview(native), false);
   assert.equal(usesJavaV4Preview({ 'format-version': 3 }), false);
-  assert.equal(requiresJavaCompatibleTruncate(preview), true);
+  assert.equal(requiresJavaCompatibleTruncate(preview), false);
   assert.equal(requiresJavaCompatibleTruncate(native), false);
-  assert.equal(requiresJavaCompatibleTruncate({ 'format-version': 1 }), true);
-  assert.equal(requiresJavaCompatibleTruncate({ 'format-version': 2 }), true);
+  assert.equal(requiresJavaCompatibleTruncate({ 'format-version': 1 }), false);
+  assert.equal(requiresJavaCompatibleTruncate({ 'format-version': 2 }), false);
+  assert.equal(requiresJavaCompatibleTruncate({
+    'format-version': 2,
+    properties: { 'write.partition.truncate-mode': 'java-compatible' },
+  }), true);
   assert.equal(requiresJavaCompatibleTruncate({
     'format-version': 2,
     properties: { 'write.partition.truncate-mode': 'spec' },
@@ -351,10 +355,13 @@ test('checks Java-compatible integral truncate widths', () => {
   }), 2);
   validatePartitionWrite(intSchema, spec(field(1, 'id', 'truncate[3]')), 2,
     undefined, false);
+  assert.doesNotThrow(() => validatePartitionWrite(intSchema,
+    spec(field(1, 'id', 'truncate[3]')), 2));
   assert.throws(() => validatePartitionWrite(intSchema,
-    spec(field(1, 'id', 'truncate[3]')), 2), /power-of-two int truncate width/);
+    spec(field(1, 'id', 'truncate[3]')), 2, undefined, true),
+  /power-of-two int truncate width/);
   assert.throws(() => validatePartitionWrite(longSchema,
-    spec(field(1, 'id', 'truncate[3]')), 2),
+    spec(field(1, 'id', 'truncate[3]')), 2, undefined, true),
   /power-of-two long truncate width/);
   validatePartitionWrite(schema(scalar(1, 'id', 'string')),
     spec(field(1, 'id', 'truncate[4]')), 2, new Map([['id', 'int']]));

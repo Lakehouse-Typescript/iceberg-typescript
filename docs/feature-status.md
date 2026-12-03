@@ -91,10 +91,10 @@ use Puffin.
 
 ### Java compatibility
 
-- For v1 through v3 tables and Java v4 preview tables, choose a power-of-two
-  width up to 1,073,741,824 for `int` and `long` truncate partitions. To move
-  an existing table to a compatible width, evolve its partition spec and
-  compact under the new spec.
+- Integer and long partition truncation accepts every positive width from the
+  Iceberg spec, including `truncate[10]`. Set
+  `write.partition.truncate-mode=java-compatible` for the power-of-two width
+  checks used by the previous Java range compatibility mode.
 - Use Avro or Parquet for UTC instants within 999 ms before the Unix epoch
   when exchanging data with Java readers. This applies to every Iceberg
   table format version.

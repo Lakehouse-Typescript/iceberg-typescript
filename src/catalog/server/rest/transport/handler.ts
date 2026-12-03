@@ -98,6 +98,8 @@ export type {
   IcebergRestPageRequest,
   IcebergRestServerCatalog,
   IcebergRestServerOptions,
+  IcebergRestSqlExecutionContext,
+  IcebergRestSqlReadRestrictionContext,
   IcebergRestScanPlanStore,
   IcebergRestStorageSignContext,
   IcebergRestStorageAccess,

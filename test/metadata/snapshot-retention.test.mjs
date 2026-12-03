@@ -58,7 +58,7 @@ test(
     table = await table.append([row(2)]);
     const head = table.metadata['current-snapshot-id'];
     const now = table.metadata['last-updated-ms'] + 100;
-    const options = { olderThan: now, now };
+    const options = { olderThan: now, now, cleanupLevel: 'none' };
     const files = await readdir(join(table.directory, 'data'));
     let posts = 0;
     const catalog = await RestCatalog.connect('http://catalog.invalid', {
@@ -153,7 +153,9 @@ test(
     table = await table.removeFiles([file.path]);
     table = await table.append([{ ...row(2), label: 'current' }]);
     const now = table.metadata['last-updated-ms'] + 1000;
-    const options = { olderThan: now, now, cleanExpiredMetadata: true };
+    const options = {
+      olderThan: now, now, cleanExpiredMetadata: true, cleanupLevel: 'none',
+    };
     const id = { namespace: ['test'], name: 'expiry' };
     const expectedRemovals = [
       { action: 'remove-schemas', 'schema-ids': [oldSchema] },

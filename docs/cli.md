@@ -401,14 +401,16 @@ support `--min-snapshots-to-keep` and `--max-snapshot-age-ms`.
 
 Preview compaction, snapshot expiration, and orphan cleanup by running them
 without flags. Add `--apply` to make the changes, and `--yes` when dropping a
-catalog object. By default, snapshot expiration updates table metadata.
-The expiration preview reports `cleanupLevel` and `cleanExpiredMetadata`.
-Use `--options` to set `cleanupLevel` to `metadata-only` or `all` for
-physical cleanup on local and SQL tables. Use `--clean-expired-metadata`
-to prune unused schema and partition spec definitions from table metadata.
-For REST snapshot expiration, configure
-`metadataLocationGuard` through `--catalog-module` to apply metadata updates
-atomically. A preview reports `applyRequires` when its changes need this guard.
+catalog object. Local snapshot expiration defaults to metadata-only updates.
+REST expiration defaults to `cleanupLevel: all`, which removes files used only
+by expired snapshots when the catalog provides writable storage access. Use
+`--options` to set `cleanupLevel` to `none`, `metadata-only`, or `all`. The
+expiration preview reports `cleanupLevel` and `cleanExpiredMetadata`. Use
+`--clean-expired-metadata` to prune unused schema and partition spec
+definitions from table metadata. For REST snapshot expiration, configure
+`metadataLocationGuard` through `--catalog-module` when pruning historical
+schema or partition-spec metadata. A preview reports `applyRequires` when its
+changes need this guard.
 
 | Operation | Local | SQL catalog | REST catalog |
 | --- | --- | --- | --- |

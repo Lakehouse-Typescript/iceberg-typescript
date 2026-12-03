@@ -499,22 +499,18 @@ For Java ORC readers, see the
 In Java's ORC reader, set `orc.proleptic.gregorian=true` to read dates before
 the 1582 calendar cutover.
 
-For v2 and v3 `int` and `long` truncate partitions, use a power-of-two width
-up to 1,073,741,824 for Java-compatible writes. Use `updatePartitionSpec()`
-to select a compatible width and compact to rewrite existing files under the
-new spec. TypeScript scans support historical specs.
+Integer and long partition truncation accepts every positive width from the
+Iceberg spec, including `truncate[10]`. This is the default for v1 through v4
+tables. Set `write.partition.truncate-mode=java-compatible` when you want the
+power-of-two width checks used by the previous Java range compatibility mode.
+Tables with `write.partition.truncate-mode=spec` continue to use spec widths.
+TypeScript scans support historical specs.
 
-For v2 and v3 tables read by TypeScript, set
-`write.partition.truncate-mode=spec`
-to use integral truncate widths such as `truncate[10]`. Use the default
-power-of-two policy to keep Java range scans correct near signed integer
-boundaries.
-
-For v1 `int` partitions and v1 and v2 `int` sort orders, use a truncate width
-of at most 1,073,741,824. To change a v1 partition field, keep the original
-field with a `void` transform and append the new partition field. For a wider
-order, new files are written as unsorted. Use `updateSortOrder()` to select a
-Java-compatible order for subsequent files.
+For Java-compatible v1 `int` partitions and v1 and v2 `int` sort orders, use a
+truncate width of at most 1,073,741,824. To change a v1 partition field, keep
+the original field with a `void` transform and append the new partition
+field. For a wider order, new files are written as unsorted. Use
+`updateSortOrder()` to select a Java-compatible order for subsequent files.
 
 Set `write.<format>.compression-codec` to choose a codec for Avro, Parquet, or
 ORC. Parquet also accepts per-leaf overrides for compression, encoding,

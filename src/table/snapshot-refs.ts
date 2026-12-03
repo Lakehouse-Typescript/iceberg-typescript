@@ -282,11 +282,21 @@ export function planSetCurrentSnapshot(
 export function planPublishSnapshot(
   table: TableMetadata,
   id: bigint,
+  branch = mainBranch,
 ): SnapshotRefChanges {
-  return changes(table, [
-    [
-      mainBranch,
-      { ...snapshotRef(table, mainBranch), type: 'branch', 'snapshot-id': id },
-    ],
-  ]);
+  namedRef(branch, true);
+  if (branch !== mainBranch) {
+    assertSnapshotRefsWritable(table);
+  }
+  const current = snapshotRef(table, branch);
+  if (current?.type === 'tag') {
+    throw new IcebergError(
+      'INVALID_OPERATION',
+      `Cannot publish to tag ${branch}`,
+    );
+  }
+  return changes(table, [[
+    branch,
+    { ...current, type: 'branch', 'snapshot-id': id },
+  ]]);
 }

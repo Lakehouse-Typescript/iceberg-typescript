@@ -3,90 +3,69 @@ import { mainBranch } from '../../../metadata/schema/values.js';
 import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
 import type { CherryPickOptions } from '../../../table/cherry-pick/index.js';
-import {
-  commitRetryPolicy,
-  metadataCommitRetryPolicy,
-} from '../../../commit/retry.js';
+import { commitRetryPolicy } from '../../../commit/retry.js';
 import { commitStatusPolicy } from '../../../commit/status.js';
+import { LocalSnapshotCleanupError } from '../../../commit/errors.js';
 import type {
   cleanExpiredMetadata,
   planSnapshotExpiration,
-  RefRetentionOptions,
+  removeExpiredSnapshots,
   SnapshotExpirationPlan,
 } from '../../../maintenance/expiration/index.js';
+import type {
+  SnapshotCleanupLevel,
+} from '../../../maintenance/expiration/files.js';
+import {
+  planLocalSnapshotCleanup,
+} from '../../../table/local/snapshot-cleanup.js';
+import { isMissingFile } from '../../../io/files/file-error.js';
+import { isWritableFileIO } from '../../../io/files/file-io.js';
+import type { WritableFileIO } from '../../../io/files/file-io.js';
 import { asLong } from '../../../metadata/index.js';
 import {
   statisticsSnapshotId, tableStatisticsEntries,
 } from '../../../metadata/metrics/statistics.js';
 import type {
   LongLike,
-  SnapshotReference,
   TableMetadata,
 } from '../../../metadata/index.js';
 import { confirmRestCommit } from '../errors.js';
 import { assertClientPlanning } from '../scan/planning-mode.js';
 import type {
   CommitRequirement,
-  RestLoadOptions,
   RestSnapshotExpirationOptions,
   RestTableResponse,
   TableCommit,
   TableUpdate,
 } from '../types.js';
-import type {
-  FastForwardBranchOptions,
-  SnapshotRefChanges,
-} from '../../../table/snapshot-refs.js';
 import { WriteControl } from '../../../write/control.js';
-import { CatalogMetadataEdits } from './metadata-edits.js';
+import { CatalogSnapshotRefs } from './snapshot-refs.js';
 import { snapshotWriteAttempt, writableRestStorage } from './publication.js';
 
-export abstract class CatalogSnapshots extends CatalogMetadataEdits {
-  async setRef(
-    id: TableIdentifier,
-    name: string,
-    snapshotId: LongLike,
-    type: SnapshotReference['type'] = 'branch',
-    retention: RefRetentionOptions & Pick<RestLoadOptions, 'signal'> = {},
-  ): Promise<RestTableResponse> {
-    const settings = { ...retention };
-    const { planSetRef } = await import('../../../table/snapshot-refs.js');
-    return this.updateRefs(
-      id, (metadata) => planSetRef(metadata, name, snapshotId, type, settings),
-      settings,
-    );
+function restSnapshotCleanupLevel(value: unknown): SnapshotCleanupLevel {
+  const level = value ?? 'all';
+  if (level === 'none' || level === 'metadata-only' || level === 'all') {
+    return level;
   }
+  throw catalogError(
+    'INVALID_ARGUMENT',
+    'Snapshot cleanupLevel must be none, metadata-only, or all',
+  );
+}
 
-  async createRef(
-    id: TableIdentifier,
-    name: string,
-    snapshotId: LongLike,
-    type: SnapshotReference['type'],
-    ifNotExists = false,
-    options: RestLoadOptions = {},
-  ): Promise<RestTableResponse> {
-    const { planSetRef } = await import('../../../table/snapshot-refs.js');
-    return this.updateRefs(
-      id,
-      (metadata) =>
-        planSetRef(metadata, name, snapshotId, type, {}, { ifNotExists }),
-      options,
-    );
-  }
+function referencesExpiredSnapshotStatistics(
+  metadata: TableMetadata,
+  expired: ReadonlySet<bigint>,
+): boolean {
+  const referencesExpired = (file: unknown) => {
+    const id = statisticsSnapshotId(file);
+    return id !== undefined && expired.has(id);
+  };
+  return tableStatisticsEntries(metadata).some(referencesExpired) ||
+    metadata['partition-statistics']?.some(referencesExpired) === true;
+}
 
-  async fastForwardBranch(
-    id: TableIdentifier,
-    from: string,
-    to: string,
-    options: FastForwardBranchOptions = {},
-  ): Promise<RestTableResponse> {
-    const settings = { ...options };
-    const { planFastForward } = await import('../../../table/snapshot-refs.js');
-    return this.updateRefs(
-      id, (metadata) => planFastForward(metadata, from, to, settings), settings,
-    );
-  }
-
+export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
   async cherryPick(
     id: TableIdentifier,
     snapshotId: LongLike,
@@ -122,9 +101,10 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
         if ('fastForward' in plan) {
           return this.commitRefChanges(id, current, plan.fastForward);
         }
+        const branch = settings.branch ?? mainBranch;
         const { parent, write } = snapshotWriteAttempt(
           current,
-          mainBranch,
+          branch,
           settings.encryption,
           this.metadataLocationGuard !== undefined,
         );
@@ -132,7 +112,7 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
           id,
           current,
           parent,
-          mainBranch,
+          branch,
           writableRestStorage(
             io, 'REST cherry-pick replay requires writable file I/O',
           ),
@@ -147,72 +127,7 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
     );
   }
 
-  async removeRef(
-    id: TableIdentifier,
-    name: string,
-    options: RestLoadOptions = {},
-  ): Promise<RestTableResponse> {
-    const { planRemoveRef } = await import('../../../table/snapshot-refs.js');
-    return this.updateRefs(
-      id, (metadata) => planRemoveRef(metadata, name), options,
-    );
-  }
-
-  async renameBranch(
-    id: TableIdentifier,
-    name: string,
-    newName: string,
-    options: RestLoadOptions = {},
-  ): Promise<RestTableResponse> {
-    const { planRenameBranch } =
-      await import('../../../table/snapshot-refs.js');
-    return this.updateRefs(
-      id, (metadata) => planRenameBranch(metadata, name, newName), options,
-    );
-  }
-
-  async rollback(
-    id: TableIdentifier,
-    snapshotId: LongLike,
-    options: RestLoadOptions = {},
-  ): Promise<RestTableResponse> {
-    const { planRollback } = await import('../../../table/snapshot-refs.js');
-    return this.updateRefs(
-      id, (metadata) => planRollback(metadata, snapshotId), options,
-    );
-  }
-
-  async rollbackToTime(
-    id: TableIdentifier,
-    timestamp: LongLike | Date,
-    options: RestLoadOptions = {},
-  ): Promise<RestTableResponse> {
-    const time = timestamp instanceof Date ? timestamp.getTime() : timestamp;
-    let selected: bigint | undefined;
-    const { planRollback, rollbackSnapshotIdAt } =
-      await import('../../../table/snapshot-refs.js');
-    return this.updateRefs(
-      id, (metadata) => planRollback(
-        metadata,
-        (selected ??= rollbackSnapshotIdAt(metadata, time)),
-      ),
-      options,
-    );
-  }
-
-  async setCurrentSnapshot(
-    id: TableIdentifier,
-    snapshotId: LongLike,
-    options: RestLoadOptions = {},
-  ): Promise<RestTableResponse> {
-    const { planSetCurrentSnapshot } =
-      await import('../../../table/snapshot-refs.js');
-    return this.updateRefs(
-      id, (metadata) => planSetCurrentSnapshot(metadata, snapshotId), options,
-    );
-  }
-
-  /** Expires snapshots and references in the catalog metadata. */
+  /** Expires snapshots and removes files used only by expired snapshots. */
   async expireSnapshots(
     id: TableIdentifier,
     options: RestSnapshotExpirationOptions = {},
@@ -236,7 +151,11 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
         'REST snapshot expiration requires a table UUID',
       );
     }
-    const { cleanExpiredMetadata, planSnapshotExpiration } =
+    const {
+      cleanExpiredMetadata,
+      planSnapshotExpiration,
+      removeExpiredSnapshots,
+    } =
       await import('../../../maintenance/expiration/index.js');
     return this.retrySnapshotPublication(
       id,
@@ -244,7 +163,7 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
       commitRetryPolicy(base.metadata, { signal: control.signal }),
       (current) => this.prepareExpiration(
         current, id, uuid, settings, cleanExpiredMetadata,
-        planSnapshotExpiration,
+        planSnapshotExpiration, removeExpiredSnapshots,
       ),
       (current, plan) => this.commitExpiration(
         id, uuid, control, current, plan,
@@ -262,6 +181,7 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
     settings: RestSnapshotExpirationOptions,
     clean: typeof cleanExpiredMetadata,
     expirationPlan: typeof planSnapshotExpiration,
+    removeExpired: typeof removeExpiredSnapshots,
   ) {
     const { metadata } = current;
     if (metadata['table-uuid'] !== uuid) {
@@ -271,6 +191,39 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
       );
     }
     const plan = expirationPlan(metadata, settings);
+    const cleanupLevel = restSnapshotCleanupLevel(settings.cleanupLevel);
+    let expiredFiles: string[] = [];
+    let cleanupIO: WritableFileIO | undefined;
+    if (cleanupLevel !== 'none' && plan.snapshotIds.length) {
+      assertNoReadRestrictions(current);
+      assertClientPlanning(current);
+      if (!current.metadataLocation) {
+        throw catalogError(
+          'INVALID_RESPONSE',
+          'Missing committed metadata location',
+        );
+      }
+      const io = await this.tables.fileIO(this.table(id), current);
+      if (!isWritableFileIO(io)) {
+        throw catalogError(
+          'UNSUPPORTED_FEATURE',
+          'REST snapshot cleanup requires writable FileIO',
+        );
+      }
+      cleanupIO = io;
+      expiredFiles = await planLocalSnapshotCleanup(
+        [{
+          before: metadata,
+          snapshotIds: plan.snapshotIds,
+          level: cleanupLevel,
+          encryption: settings.encryption,
+        }],
+        removeExpired(metadata, plan.snapshotIds, plan.refNames),
+        current.metadataLocation,
+        [],
+        io,
+      );
+    }
     let schemaIds: number[] = [];
     let specIds: number[] = [];
     if (settings.cleanExpiredMetadata) {
@@ -305,7 +258,9 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
           .filter((id) => !retainedSpecs.has(id));
       }
     }
-    return { ...plan, schemaIds, specIds };
+    return {
+      ...plan, schemaIds, specIds, cleanupLevel, expiredFiles, cleanupIO,
+    };
   }
 
   private async commitExpiration(
@@ -316,9 +271,14 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
     plan: SnapshotExpirationPlan & {
       schemaIds: number[];
       specIds: number[];
+      cleanupLevel: SnapshotCleanupLevel;
+      expiredFiles: string[];
+      cleanupIO?: WritableFileIO | undefined;
     },
   ): Promise<RestTableResponse> {
-    const { snapshotIds, refNames, schemaIds, specIds } = plan;
+    const {
+      snapshotIds, refNames, schemaIds, specIds, expiredFiles, cleanupIO,
+    } = plan;
     const { snapshotRef } = await import('../../../table/snapshot-refs.js');
     await control.committing();
     if (
@@ -363,17 +323,12 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
         'Missing committed metadata location',
       );
     }
-    const stillRegistered = (file: unknown) => {
-      const id = statisticsSnapshotId(file);
-      return id !== undefined && expired.has(id);
-    };
     const matches = ({ metadata }: RestTableResponse): boolean =>
       metadata['table-uuid'] === uuid &&
       !metadata.snapshots?.some((snapshot) =>
         expired.has(snapshot['snapshot-id']),
       ) &&
-      !tableStatisticsEntries(metadata).some(stillRegistered) &&
-      !metadata['partition-statistics']?.some(stillRegistered) &&
+      !referencesExpiredSnapshotStatistics(metadata, expired) &&
       !metadata.schemas?.some((schema) =>
         removedSchemas.has(schema['schema-id']),
       ) &&
@@ -397,7 +352,7 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
       ],
       updates,
     };
-    return confirmRestCommit(
+    const published = await confirmRestCommit(
       () => this.commitTable(change, { authConfig: current.config }),
       {
         policy: commitStatusPolicy(current.metadata),
@@ -408,100 +363,75 @@ export abstract class CatalogSnapshots extends CatalogMetadataEdits {
           'REST catalog response retained metadata selected for expiration',
       },
     );
-  }
-
-  private async updateRefs(
-    id: TableIdentifier,
-    plan: (metadata: TableMetadata) => SnapshotRefChanges | undefined,
-    options: RestLoadOptions = {},
-  ): Promise<RestTableResponse> {
-    const control = new WriteControl(options);
-    const base = await this.loadTableMetadata(id, { signal: control.signal });
-    const uuid = base.metadata['table-uuid'];
-    return this.retrySnapshotPublication(
-      id,
-      base,
-      metadataCommitRetryPolicy(base.metadata, control.signal),
-      async ({ metadata }) => {
-        if (metadata['table-uuid'] !== uuid) {
-          throw catalogError(
-            'COMMIT_BASE_REPLACED',
-            'Table UUID changed during reference update',
-          );
-        }
-        return plan(metadata);
-      },
-      async (current, change) => {
-        if (!change) {
-          control.signal?.throwIfAborted();
-          return current;
-        }
-        return this.commitRefChanges(id, current, change, control);
-      },
-      control,
-    );
-  }
-
-  private async commitRefChanges(
-    id: TableIdentifier,
-    base: RestTableResponse,
-    change: SnapshotRefChanges,
-    control?: WriteControl,
-  ): Promise<RestTableResponse> {
-    const uuid = base.metadata['table-uuid'];
-    if (!uuid) {
-      throw catalogError(
-        'INVALID_METADATA',
-        'REST reference changes require a table UUID',
+    if (expiredFiles.length) {
+      if (!cleanupIO) {
+        throw new LocalSnapshotCleanupError(
+          published.metadataLocation ?? current.metadataLocation ?? '',
+          expiredFiles,
+          [catalogError(
+            'UNSUPPORTED_FEATURE',
+            'REST snapshot cleanup requires writable FileIO',
+          )],
+        );
+      }
+      await this.deleteExpiredSnapshotFiles(
+        id, current, published, cleanupIO, expiredFiles, control.signal,
       );
     }
-    const { snapshotRef } = await import('../../../table/snapshot-refs.js');
-    const matches = ({ metadata }: RestTableResponse): boolean =>
-      metadata['table-uuid'] === uuid &&
-      change.updates.every(([name, ref]) => {
-        const actual = snapshotRef(metadata, name);
-        if (!ref) {
-          return actual === undefined;
-        }
-        return (
-          actual?.['snapshot-id'] === ref['snapshot-id'] &&
-          actual.type === ref.type &&
-          actual['max-ref-age-ms'] === ref['max-ref-age-ms'] &&
-          actual['max-snapshot-age-ms'] === ref['max-snapshot-age-ms'] &&
-          actual['min-snapshots-to-keep'] === ref['min-snapshots-to-keep']
-        );
-      });
-    await control?.committing();
-    return confirmRestCommit(
-      () =>
-        this.commitTable(
-          {
-            identifier: id,
-            requirements: [
-              { type: 'assert-table-uuid', uuid },
-              ...change.expectedHeads.map<CommitRequirement>(
-                ([ref, snapshotId]) => ({
-                  type: 'assert-ref-snapshot-id',
-                  ref,
-                  'snapshot-id': snapshotId,
-                }),
-              ),
-            ],
-            updates: change.updates.map(([name, ref]) =>
-              ref
-                ? { ...ref, action: 'set-snapshot-ref', 'ref-name': name }
-                : { action: 'remove-snapshot-ref', 'ref-name': name },
-            ),
-          },
-          { authConfig: base.config, signal: control?.signal },
-        ),
-      {
-        policy: commitStatusPolicy(base.metadata),
-        signal: control?.signal,
-        refresh: (signal) => this.loadTableMetadata(id, { signal }),
-        matches,
-        message: 'REST catalog response omitted the expected reference changes',
-      },
-    );
+    return published;
   }
+
+  private async deleteExpiredSnapshotFiles(
+    id: TableIdentifier,
+    before: RestTableResponse,
+    published: RestTableResponse,
+    io: WritableFileIO,
+    paths: string[],
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const metadataLocation = published.metadataLocation ??
+      before.metadataLocation ?? '';
+    try {
+      if (!metadataLocation) {
+        throw catalogError(
+          'INVALID_RESPONSE',
+          'Missing committed metadata location',
+        );
+      }
+      const latest = await this.loadTableMetadata(id, {
+        snapshots: 'all', signal,
+      });
+      if (
+        latest.metadataLocation !== metadataLocation ||
+        latest.metadata['table-uuid'] !== before.metadata['table-uuid']
+      ) {
+        throw catalogError(
+          'COMMIT_CONFLICT',
+          'Table metadata changed before REST snapshot file cleanup',
+        );
+      }
+      assertNoReadRestrictions(latest);
+      assertClientPlanning(latest);
+    } catch (error) {
+      throw new LocalSnapshotCleanupError(metadataLocation, paths, [error]);
+    }
+    const pending: string[] = [];
+    const errors: unknown[] = [];
+    for (const path of paths) {
+      try {
+        signal?.throwIfAborted();
+        await io.delete(path);
+      } catch (error) {
+        if (isMissingFile(error)) {
+          continue;
+        }
+        pending.push(path);
+        errors.push(error);
+      }
+    }
+    if (errors.length) {
+      throw new LocalSnapshotCleanupError(metadataLocation, pending, errors);
+    }
+  }
+
 }

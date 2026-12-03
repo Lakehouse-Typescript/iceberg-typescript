@@ -180,6 +180,23 @@ test(
 );
 
 test(
+  'preserves URI delimiter characters in native local paths',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const dir = await temporaryDirectory(t);
+    const io = createResolvingFileIO({ file: localFileIO });
+    const path = join(dir, '100% complete?#metadata.json');
+    const contents = Buffer.from('native path');
+
+    await io.write(path, contents);
+    assert.deepEqual(await io.read(path), contents);
+    assert.equal(await io.size(path), BigInt(contents.length));
+    await io.delete(path);
+    await assert.rejects(access(path), { code: 'ENOENT' });
+  },
+);
+
+test(
   'groups bulk deletes by shared adapter, falls back per file, and forwards native prefix deletes',
   async () => {
     const native = inMemoryIO();

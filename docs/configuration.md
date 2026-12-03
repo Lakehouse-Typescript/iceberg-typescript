@@ -232,9 +232,12 @@ file sizes. Pass `fetch: (url, init) => fetch(url, init)` to route requests
 through a configured Fetch dispatcher or Fetch instrumentation.
 
 Use `createResolvingFileIO()` to route multiple location types through one
-adapter. On a custom `FileIO`, implement `readRange()` and `size()` so readers
-can request only the bytes they need. Use the supplied abort signal to cancel
-pending reads.
+adapter. It selects a `FileIO` by URI scheme or an absolute local path. Native
+absolute paths are passed unchanged, so literal `%`, `?`, and `#` characters
+remain part of the filesystem path. URI locations use URI syntax and should
+encode those characters when they belong to a path component. On a custom
+`FileIO`, implement `readRange()` and `size()` so readers can request only the
+bytes they need. Use the supplied abort signal to cancel pending reads.
 
 The S3 adapter can confirm a write after a lost upload reply using object
 metadata. Direct AWS connections use this by default. Set

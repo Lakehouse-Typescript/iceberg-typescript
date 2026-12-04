@@ -1,21 +1,34 @@
 {
   "name": "iceberg-typescript",
   "version": "0.1.2",
-  "description": "Iceberg on Node, Bun, Deno, browsers & Cloudflare Workers",
+  "description": "Apache Iceberg tables for JavaScript and TypeScript.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lakehouse-Typescript/iceberg-typescript.git"
+  },
+  "homepage": "https://github.com/Lakehouse-Typescript/iceberg-typescript",
+  "bugs": {
+    "url": "https://github.com/Lakehouse-Typescript/iceberg-typescript/issues"
+  },
   "keywords": [
     "apache-iceberg",
     "iceberg",
-    "parquet",
+    "iceberg-table",
+    "table-format",
     "lakehouse",
     "data-lake",
     "data-engineering",
+    "parquet",
     "iceberg-rest-catalog",
     "catalog",
     "typescript",
-    "node",
+    "javascript",
+    "nodejs",
     "bun",
     "deno",
-    "iceberg-catalog"
+    "browser",
+    "cloudflare-workers",
+    "edge-computing"
   ],
   "bin": {
     "iceberg-ts": "./dist/cli.js",
@@ -184,6 +197,8 @@
     "lint:types": "node scripts/check-types.mjs",
     "test:types": "tsc -p test/types/tsconfig.json",
     "test:unit": "node scripts/run-unit-tests.mjs",
+    "pretest:catalog-conformance": "npm run build",
+    "test:catalog-conformance": "node --test conformance/catalog/*.test.mjs",
     "pretest:coverage": "npm run lint:types -- --build && npm run test:types",
     "test:coverage": "node scripts/run-coverage.mjs",
     "test:package": "node scripts/test-package.mjs",

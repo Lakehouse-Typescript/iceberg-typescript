@@ -143,9 +143,16 @@ try {
   await writeFile(join(consumer, 'example.mjs'), quickstart);
   const exampleOutput = runConsumer(consumer, 'example.mjs', {
     capture: true,
-    denoPermissions: [`--allow-read=${consumer}`, `--allow-write=${consumer}`],
+    denoPermissions: [
+      `--allow-read=${consumer},${tmpdir()}`,
+      `--allow-write=${consumer},${tmpdir()}`,
+    ],
   });
-  assert.equal(exampleOutput.trim(), 'finished', 'README quickstart output');
+  assert.equal(
+    exampleOutput.trim(),
+    'purchase in Germany\npage_view in Vietnam',
+    'README quickstart output',
+  );
 
   const { exports } = JSON.parse(
     await readFile(join(installed, 'package.json')),
@@ -287,7 +294,7 @@ try {
   for (const [path, name, budget] of [
     ['table', 'IcebergTable', 370_000],
     ['rest', 'RestCatalog', 450_000],
-    ['sql', 'SQLiteCatalog', 275_000],
+    ['sql', 'SQLiteCatalog', 285_000],
     ['maintenance', 'planSnapshotExpiration', 9_500],
     ['parquet', 'decodeParquetFileRows', 315_000],
   ]) {

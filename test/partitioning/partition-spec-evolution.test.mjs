@@ -98,7 +98,7 @@ test('applies Java truncate restrictions only when requested',
   },
 );
 
-for (const version of [2, 3]) {
+for (const version of [1, 2, 3]) {
   test(`writes v${version} spec truncate widths by default`, async (t) => {
     const field = {
       'source-id': 1, 'field-id': 1000, name: 'truncated',

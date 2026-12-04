@@ -397,7 +397,7 @@ export function validatePartitionWrite(
   for (const { transform } of spec.fields) {
     partitionParameter(transform);
   }
-  if (!javaCompatible && version !== 1) {
+  if (!javaCompatible) {
     return;
   }
   for (const field of spec.fields) {

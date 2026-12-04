@@ -366,6 +366,20 @@ test('checks Java-compatible integral truncate widths', () => {
   validatePartitionWrite(schema(scalar(1, 'id', 'string')),
     spec(field(1, 'id', 'truncate[4]')), 2, new Map([['id', 'int']]));
   validatePartitionWrite(
+    schema(scalar(1, 'id', 'string')),
+    spec(field(1, 'id', 'truncate[4]')),
+    2,
+    new Map([['id', 'int']]),
+    true,
+  );
+  validatePartitionWrite(
+    schema(scalar(1, 'id', 'string')),
+    spec(field(1, 'id', 'truncate[4]')),
+    2,
+    new Map([['id', 'long']]),
+    true,
+  );
+  validatePartitionWrite(
     intSchema,
     spec(field(99, 'missing', 'truncate[3]')),
     2,
@@ -375,6 +389,25 @@ test('checks Java-compatible integral truncate widths', () => {
   assert.throws(() => validatePartitionWrite(intSchema,
     spec(field(1, 'id', 'truncate[0]')), 2), /Invalid transform truncate\[0\]/);
   validatePartitionWrite(intSchema, spec(field(1, 'id', 'truncate[bad]')), 2);
+  validatePartitionWrite(
+    intSchema,
+    spec(field(1, 'id', 'truncate[bad]')),
+    2,
+    undefined,
+    true,
+  );
+  validatePartitionWrite(
+    intSchema,
+    spec({
+      'source-ids': [1, 2],
+      'field-id': 1000,
+      name: 'multi',
+      transform: 'truncate[3]',
+    }),
+    2,
+    undefined,
+    true,
+  );
 
   const wide = {
     'order-id': 1,

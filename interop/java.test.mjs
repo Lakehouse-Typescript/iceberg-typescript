@@ -813,29 +813,35 @@ test('scans Java v2 wide integer truncation and migrates to safe writes',
     t.after(() => rm(dir, { force: true, recursive: true }));
     await java('write-wide-truncate', dir);
     const javaTable = await LocalTable.open(dir);
+    const compatibleTable = await javaTable.updateProperties({
+      'write.partition.truncate-mode': 'java-compatible',
+    });
     const row = { id: 1_000_000_000 };
     const where = { op: 'eq', column: 'id', value: row.id };
-    assert.deepEqual(await Array.fromAsync(javaTable.scan({ where })), [row]);
-    assert.equal(await javaTable.countRows({ where }), 1n);
+    assert.deepEqual(await Array.fromAsync(compatibleTable.scan({ where })), [
+      row,
+    ]);
+    assert.equal(await compatibleTable.countRows({ where }), 1n);
     await assert.rejects(
-      javaTable.append([row], { format: 'avro' }), /for Java compatibility/,
+      compatibleTable.append([row], { format: 'avro' }),
+      /for Java compatibility/,
     );
     await assert.rejects(
-      javaTable.deleteEqual(['id'], [row], { partitionSpec: 'current' }),
+      compatibleTable.deleteEqual(['id'], [row], { partitionSpec: 'current' }),
       { icebergCode: 'INVALID_ARGUMENT', message: /for Java compatibility/ },
     );
     const files = (await readdir(join(dir, 'data'), { recursive: true }))
       .sort();
     for (const id of [row.id, 1, -2_147_483_648]) {
       await assert.rejects(
-        javaTable.replacePartitions([{ id }], { format: 'avro' }),
+        compatibleTable.replacePartitions([{ id }], { format: 'avro' }),
         { icebergCode: 'INVALID_ARGUMENT', message: /for Java compatibility/ },
       );
     }
     const reopened = await LocalTable.open(dir);
     assert.equal(
       reopened.metadata['current-snapshot-id'],
-      javaTable.metadata['current-snapshot-id'],
+      compatibleTable.metadata['current-snapshot-id'],
     );
     assert.deepEqual(
       (await readdir(join(dir, 'data'), { recursive: true })).sort()
@@ -861,11 +867,11 @@ test('distinguishes Java overflow from values in a negative partition',
     const negative = { id: -1 };
     await assert.rejects(
       table.replacePartitions([negative]),
-      { icebergCode: 'INVALID_ARGUMENT', message: /for Java compatibility/ },
+      { icebergCode: 'INVALID_ARGUMENT', message: /Ambiguous partition/ },
     );
     await assert.rejects(
       table.replacePartitions([{ id: 1 }]),
-      { icebergCode: 'INVALID_ARGUMENT', message: /for Java compatibility/ },
+      { icebergCode: 'INVALID_ARGUMENT', message: /Ambiguous partition/ },
     );
     const withoutOverflow = await table.deleteWhere(
       { op: 'eq', column: 'id', value: 1_400_000_000 },
@@ -886,9 +892,12 @@ test('reads Java v1 wide truncation and rewrites under a safe spec', async (t) =
   const next = { id: 1_600_000_000 };
   const where = { op: 'eq', column: 'id', value: row.id };
   await java('write-wide-truncate', dir, String(row.id), '1');
-  const table = await LocalTable.open(dir);
+  let table = await LocalTable.open(dir);
   assert.deepEqual(await Array.fromAsync(table.scan({ where })), [row]);
   assert.equal(await table.countRows({ where }), 1n);
+  table = await table.updateProperties({
+    'write.partition.truncate-mode': 'java-compatible',
+  });
   await assert.rejects(table.append([row]), /for Java compatibility/);
   await assert.rejects(
     table.replacePartitions([next]), /for Java compatibility/,
@@ -978,8 +987,11 @@ for (const version of [1, 4]) {
     const dir = await mkdtemp(join(tmpdir(), 'iceberg-java-truncate-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const properties = version === 4
-      ? { 'write.v4.manifest-layout': 'java-1.12-preview' }
-      : {};
+      ? {
+        'write.v4.manifest-layout': 'java-1.12-preview',
+        'write.partition.truncate-mode': 'java-compatible',
+      }
+      : { 'write.partition.truncate-mode': 'java-compatible' };
     const minimum = -2_147_483_648;
     const definition = {
       ...schema,
@@ -1027,7 +1039,10 @@ for (const version of [2, 3]) {
           'write-wide-truncate', legacy, String(id), String(version),
           String(width),
         );
-        const table = await LocalTable.open(legacy);
+        let table = await LocalTable.open(legacy);
+        table = await table.updateProperties({
+          'write.partition.truncate-mode': 'java-compatible',
+        });
         const spec = table.metadata['partition-specs'][0];
         const error = /requires a power-of-two int truncate width/;
         assert.deepEqual(await Array.fromAsync(table.scan()), [{ id }]);
@@ -1038,7 +1053,9 @@ for (const version of [2, 3]) {
         }]), error);
         await assert.rejects(
           LocalTable.create(join(legacy, 'new'), table.schema, {
-            formatVersion: version, partitionSpec: spec,
+            formatVersion: version,
+            partitionSpec: spec,
+            properties: { 'write.partition.truncate-mode': 'java-compatible' },
           }),
           error,
         );
@@ -1074,7 +1091,10 @@ for (const version of [2, 3]) {
       'write-wide-truncate', dir, String(minimum), String(version),
       '10', 'long',
     );
-    const table = await LocalTable.open(dir);
+    let table = await LocalTable.open(dir);
+    table = await table.updateProperties({
+      'write.partition.truncate-mode': 'java-compatible',
+    });
     const [spec] = table.metadata['partition-specs'];
     const error = /requires a power-of-two long truncate width/;
     const [file] = await table.planFiles();
@@ -1085,7 +1105,9 @@ for (const version of [2, 3]) {
     }]), error);
     await assert.rejects(
       LocalTable.create(join(dir, 'new'), table.schema, {
-        formatVersion: version, partitionSpec: spec,
+        formatVersion: version,
+        partitionSpec: spec,
+        properties: { 'write.partition.truncate-mode': 'java-compatible' },
       }),
       error,
     );

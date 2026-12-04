@@ -43,7 +43,6 @@ test('applies the same V1 layout rules to metadata and table creation',
     const cases = [
       [{ ...field, 'field-id': 2000 }, /Invalid partition field/],
       [{ ...field, transform: 'year' }, /transform year for int/],
-      [{ ...field, transform: 'truncate[1073741825]' }, /Java compatibility/],
     ];
     for (const [partition, error] of cases) {
       const options = {
@@ -60,6 +59,30 @@ test('applies the same V1 layout rules to metadata and table creation',
         error,
       );
     }
+    const wide = {
+      ...field, transform: 'truncate[1073741825]',
+    };
+    const specOptions = {
+      formatVersion: 1,
+      partitionSpec: { 'spec-id': 0, fields: [wide] },
+    };
+    assert.doesNotThrow(() =>
+      createMetadata(pathToFileURL(path).href, definition, specOptions)
+    );
+    await LocalTable.create(path, definition, specOptions);
+
+    const javaOptions = {
+      ...specOptions,
+      properties: { 'write.partition.truncate-mode': 'java-compatible' },
+    };
+    assert.throws(
+      () => createMetadata(pathToFileURL(path).href, definition, javaOptions),
+      /Java compatibility/,
+    );
+    await assert.rejects(
+      LocalTable.create(join(path, 'java-compatible'), definition, javaOptions),
+      /Java compatibility/,
+    );
   },
 );
 

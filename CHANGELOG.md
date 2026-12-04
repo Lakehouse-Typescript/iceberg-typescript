@@ -1,10 +1,12 @@
 # Changelog
 
-- Run an Iceberg REST catalog with SQLite or PostgreSQL, including catalog
-  management, access controls, audit history, and scheduled maintenance.
-- Connect REST clients to more catalog operations and server-side scan planning.
-- Read nested schemas and Iceberg v4 manifests more reliably, including during
-  file rewrites and compaction.
-- Scan Parquet and Arrow data faster with less memory.
-- Keep table files within the configured warehouse and improve catalog
-  initialization reliability.
+## 0.2.0
+
+- Expand REST, SQLite, and PostgreSQL catalogs with safer namespace paths,
+  transactional commits, metadata cleanup, and conformance coverage.
+- Add MERGE match predicates, empty append checkpoints, and conflict-safe row
+  updates.
+- Support Iceberg-spec integer truncate widths across v1 through v4, with an
+  optional Java-compatible mode.
+- Improve Avro, Parquet, ORC, v4 manifest, and cloud storage handling.
+- Refresh the quickstart, API guides, package metadata, and consumer checks.

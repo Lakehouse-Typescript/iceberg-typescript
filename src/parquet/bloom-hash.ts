@@ -78,6 +78,13 @@ function blockOffset(words: Uint32Array, hash: bigint): number {
   return Number(((hash >> 32n) * BigInt(blocks)) >> 32n) * salts.length;
 }
 
+function wordAt<K extends keyof Uint32Array>(
+  words: Uint32Array,
+  index: K,
+): Uint32Array[K] {
+  return words[index];
+}
+
 export function insertParquetBloomHash(words: Uint32Array, hash: bigint): void {
   let offset = blockOffset(words, hash);
   const low = Number(hash & 0xffff_ffffn);
@@ -106,10 +113,7 @@ export function containsParquetBloomHash(
     return true;
   }
   for (const salt of salts) {
-    const word = words[offset++];
-    if (word === undefined) {
-      return true;
-    }
+    const word = wordAt(words, offset++);
     if ((word & (1 << (Math.imul(low, salt) >>> 27))) === 0) {
       return false;
     }

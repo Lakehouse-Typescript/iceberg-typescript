@@ -5,6 +5,6 @@ export function isMissingFile(error: unknown): boolean {
     error !== null &&
     typeof error === 'object' &&
     'code' in error &&
-    error.code === 'ENOENT'
+    (error.code === 'ENOENT' || error.code === 'ENOTDIR')
   );
 }

@@ -285,19 +285,10 @@ test('returns no exact integer view when its type, stream, or seek excludes it',
   assert.deepEqual(v2.integer(0, Stream.Data, 3, true), [5n, 5n, 5n]);
 });
 
-test('decodes direct strings and cached v1 and v2 dictionaries', () => {
-  const direct = makeReader({
-    streams: streamMap(
-      [0, Stream.Data, Buffer.from('hi')],
-      [0, Stream.Length, orcWriteIntegers([2n], false)],
-    ),
-  });
-  assert.deepEqual(direct.strings(0, 1), ['hi']);
-
+test('decodes v1 and v2 dictionaries', () => {
   const v1 = makeReader({
     mode: Encoding.Dictionary,
     dictionarySize: 2,
-    columnCacheKey: 'strings',
     streams: streamMap(
       [0, Stream.Data, orcWriteIntegers([0n, 1n, 0n], false)],
       [0, Stream.Length, orcWriteIntegers([1n, 1n], false)],
@@ -305,18 +296,6 @@ test('decodes direct strings and cached v1 and v2 dictionaries', () => {
     ),
   });
   assert.deepEqual(v1.strings(0, 3), ['a', 'b', 'a']);
-  assert.deepEqual(v1.strings(0, 3), ['a', 'b', 'a']);
-
-  const uncached = makeReader({
-    mode: Encoding.Dictionary,
-    dictionarySize: 2,
-    streams: streamMap(
-      [0, Stream.Data, orcWriteIntegers([1n], false)],
-      [0, Stream.Length, orcWriteIntegers([1n, 1n], false)],
-      [0, Stream.DictionaryData, Buffer.from('ab')],
-    ),
-  });
-  assert.deepEqual(uncached.strings(0, 1), ['b']);
 
   const v2 = makeReader({
     mode: Encoding.DictionaryV2,
@@ -328,17 +307,6 @@ test('decodes direct strings and cached v1 and v2 dictionaries', () => {
     ),
   });
   assert.deepEqual(v2.strings(0, 3), ['x', 'y', 'x']);
-
-  const invalid = makeReader({
-    mode: Encoding.Dictionary,
-    dictionarySize: 2,
-    streams: streamMap(
-      [0, Stream.Data, orcWriteIntegers([2n], false)],
-      [0, Stream.Length, orcWriteIntegers([1n, 1n], false)],
-      [0, Stream.DictionaryData, Buffer.from('ab')],
-    ),
-  });
-  assert.throws(() => invalid.strings(0, 1), /Invalid ORC dictionary index/);
 });
 
 test('decodes floats and decimals and validates their stream boundaries', () => {

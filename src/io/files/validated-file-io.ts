@@ -12,12 +12,18 @@ export function withReadPathValidation(
   io: FileIO,
   validate: (location: string) => void,
 ): FileIO {
-  const { readRange, size, listFiles } = io;
+  const { readRange, size, listFiles, getFileVersion } = io;
   const validated: FileIO = {
     read(location, signal) {
       validate(location);
       return io.read(location, signal);
     },
+    ...(getFileVersion && {
+      getFileVersion(location, signal) {
+        validate(location);
+        return getFileVersion.call(io, location, signal);
+      },
+    }),
     ...(readRange && {
       readRange: checkedRangeReader(
         (location, offset, length, expectedSize, signal) => {

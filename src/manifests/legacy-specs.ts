@@ -281,8 +281,9 @@ export async function recoverLegacySpecs(
   const read = withReadBudget(
     withReadSignal(io, options?.signal), options?.readLimits?.inFlightReadBytes,
   );
+  const snapshots = options?.snapshots ?? table.snapshots ?? [];
   const { listed, paths } = await legacyManifestPaths(
-    read, table, options?.snapshots ?? table.snapshots ?? [],
+    read, table, snapshots,
     options?.readLimits,
   );
   const layouts = new Map<string, Awaited<ReturnType<typeof readSpec>>>();

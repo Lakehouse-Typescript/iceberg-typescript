@@ -111,6 +111,33 @@ test('compares local and remote roots without prefix or authority collisions',
   },
 );
 
+test('checks every decoding of Hadoop-style local data paths', async (t) => {
+  const root = await tempRoot(t);
+  const table = join(root, 'warehouse', 'ns', 'orders');
+  const sibling = join(root, 'warehouse', 'ns', 'refunds');
+  await mkdir(join(table, 'data'), { recursive: true });
+  await mkdir(join(sibling, 'data'), { recursive: true });
+  // A partition value of `../../escape` is one literal directory; decoded
+  // it still resolves inside the table.
+  const inside = `file:${table}/data/tenant=..%2F..%2Fescape/part.parquet`;
+  assert.equal(normalizeStorageLocation(inside)?.hasEncodedParentSegment,
+    true);
+  assert.equal(isStorageLocationWithin(table, inside), true);
+  assert.equal(storageLocationsOverlap(sibling, inside), false);
+  assert.equal(storageLocationsOverlap(inside, table), true);
+  // Decoded once or twice, these reach the sibling table.
+  for (const escape of [
+    `file:${table}/data/t=..%2F..%2F..%2F..%2Frefunds/data/p.parquet`,
+    `file:${table}/data/t=..%252F..%252F..%252F..%252Frefunds/p.parquet`,
+  ]) {
+    assert.equal(isStorageLocationWithin(table, escape), false);
+    assert.equal(storageLocationsOverlap(sibling, escape), true);
+  }
+  // A literal `..` is left to the filesystem and stays refused.
+  assert.equal(isStorageLocationWithin(table,
+    `file:${table}/data/x/../t=a%2F..%2Fb/part.parquet`), false);
+});
+
 test('creates local and remote prefix entries and lookup keys', async (t) => {
   const root = await tempRoot(t);
   const local = join(root, 'warehouse', 'table', 'metadata.json');

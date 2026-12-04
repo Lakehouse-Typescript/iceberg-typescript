@@ -1012,6 +1012,9 @@ test(
       assert.equal(parseTimestamp(type, value), expected);
       assert.equal(canonicalTemporalLiteral(type, value), value);
     }
+    assert.equal(parseTimestamp('timestamptz', -1), -1_000n);
+    assert.equal(parseTimestamp('timestamptz', 1n), 1n);
+    assert.equal(parseTimestamp('timestamp', -1), -1n);
     assert.equal(
       parseTimestamp('timestamptz_ns', '1969-12-31T23:30:00.000000001-00:30'),
       1n,
@@ -1031,6 +1034,19 @@ test(
       () => parseTimestamp('timestamptz', '1970-01-01T00:00:00+24:00'),
       /Invalid offset/,
     );
+    for (const offset of ['+18:00', '-18:00']) {
+      assert.doesNotThrow(() =>
+        parseTimestamp('timestamptz', `1970-01-01T00:00:00${offset}`)
+      );
+    }
+    for (const offset of [
+      '+18:01', '-18:01', '+18:00:01', '-18:00:01', '+23:59', '-23:59',
+    ]) {
+      assert.throws(
+        () => parseTimestamp('timestamptz', `1970-01-01T00:00:00${offset}`),
+        /Invalid offset/,
+      );
+    }
   },
 );
 

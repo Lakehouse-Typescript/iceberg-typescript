@@ -129,6 +129,14 @@ function parseClock(text: string, digits: number, label: string): bigint {
   );
 }
 
+function parseOffset(text: string): bigint {
+  const offset = parseClock(text, 0, 'offset');
+  if (offset > 18n * 60n * 60n) {
+    throw new IcebergError('INVALID_ARGUMENT', `Invalid offset ${text}`);
+  }
+  return offset;
+}
+
 export function parseTimestamp(type: string, value: unknown): bigint {
   const nanos = type.endsWith('_ns');
   if (value instanceof Date) {
@@ -138,6 +146,9 @@ export function parseTimestamp(type: string, value: unknown): bigint {
         : microsecondsPerMillisecond),
       type,
     );
+  }
+  if (typeof value === 'number' && type === 'timestamptz') {
+    return asLong(asLong(value, type) * microsecondsPerMillisecond, type);
   }
   if (typeof value === 'number' || typeof value === 'bigint') {
     return asLong(value, type);
@@ -159,7 +170,7 @@ export function parseTimestamp(type: string, value: unknown): bigint {
   const zone = match[3];
   const offset =
     zone && zone.length > 1
-      ? parseClock(zone.slice(1), 0, 'offset') *
+      ? parseOffset(zone.slice(1)) *
         (zone.startsWith('-') ? -1n : 1n)
       : 0n;
   return asLong(

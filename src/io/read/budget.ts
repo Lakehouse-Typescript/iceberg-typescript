@@ -90,7 +90,7 @@ export function withReadBudget(io: FileIO, limit?: number): FileIO {
   }
   const bytes = readLimit(limit, Infinity, 'inFlightReadBytes');
   const budget = new ReadBudget(bytes);
-  const { readRange, size } = io;
+  const { readRange, size, getFileVersion } = io;
   async function read(
     location: string,
     expectedSize?: bigint,
@@ -121,6 +121,10 @@ export function withReadBudget(io: FileIO, limit?: number): FileIO {
   const scoped: FileIO = {
     read: (location, signal) => read(location, undefined, signal),
     ...(size && { size: size.bind(io) }),
+    ...(getFileVersion && {
+      getFileVersion: (location, signal) =>
+        getFileVersion.call(io, location, fileReadSignal(io, signal)),
+    }),
     ...(readRange && {
       readRange: checkedRangeReader(
         (location, offset, length, expectedSize, requestSignal) => {

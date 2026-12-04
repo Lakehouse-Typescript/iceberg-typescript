@@ -40,6 +40,7 @@ import { dataManifests, entryCounts } from './groups.js';
 import { liveTracking } from './data-files.js';
 import { decodeV4Manifest } from './codec.js';
 import type { V4ColumnFile, V4TrackedFile, V4Tracking } from './codec.js';
+import type { V4TrackedManifestFile } from './types.js';
 import { matchesV4Leaf } from './leaf-predicate.js';
 
 export { liveTracking, v4DataEntry, v4DataSpec } from './data-files.js';
@@ -108,17 +109,11 @@ function validateRootTracking(
 
 function trackedManifestDescriptor(
   table: TableMetadata,
-  file: V4TrackedFile,
+  file: V4TrackedManifestFile,
   specId: number,
 ): ManifestReadDescriptor {
   validateRootTracking(file);
   const info = file.manifestInfo;
-  if (!info) {
-    throw new IcebergError(
-      'CORRUPT_DATA',
-      `Invalid tracked manifest ${file.location}`,
-    );
-  }
   const { snapshotId, dataSequenceNumber, firstRowId } = file.tracking;
   const path = resolveMetadataPath(table.location, file.location);
   return {
@@ -180,19 +175,19 @@ export async function readV4Leaf(
       `Leaf manifest entry count does not match record_count: ${file.location}`,
     );
   }
-  const counts = [
+  const counts: [number, number, number, number, number] = [
     info.existingFilesCount, info.addedFilesCount, info.deletedFilesCount,
     info.replacedFilesCount, info.modifiedFilesCount,
   ];
-  const rows = [
+  const rows: [bigint, bigint, bigint, bigint, bigint] = [
     info.existingRowsCount, info.addedRowsCount, info.deletedRowsCount,
     info.replacedRowsCount, info.modifiedRowsCount,
   ];
   // Compare the leaf entries before applying the root's position mask.
   for (const entry of manifest.files) {
     const status = entry.tracking.status;
-    counts[status] = (counts[status] ?? 0) - 1;
-    rows[status] = (rows[status] ?? 0n) - entry.recordCount;
+    counts[status] = counts[status] - 1;
+    rows[status] = rows[status] - entry.recordCount;
   }
   if (
     counts.some((count) => count !== 0) || rows.some((count) => count !== 0n)
@@ -295,7 +290,7 @@ function applyPositionMask(
 export async function loadV4LegacyManifest(
   io: FileIO,
   table: TableMetadata,
-  file: V4TrackedFile,
+  file: V4TrackedManifestFile,
   readLimits?: ReadLimits,
 ): Promise<{ descriptor: ManifestReadDescriptor; loaded: LoadedManifest }> {
   const path = resolveMetadataPath(table.location, file.location);
@@ -440,7 +435,7 @@ export async function readV4SnapshotManifestReads(
 
 function v4ManifestRead(
   table: TableMetadata,
-  file: V4TrackedFile,
+  file: V4TrackedManifestFile,
   planning: V4ManifestPlanning | undefined,
   readLimits: ReadLimits | undefined,
 ): ManifestRead<ManifestReadDescriptor[]> | undefined {

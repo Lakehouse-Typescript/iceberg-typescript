@@ -248,6 +248,7 @@ test(
     table = await table.append([
       { id: 8n, region: null },
       { id: 9n, region: 'region-1' },
+      { id: 10n, region: 'region-1' },
     ]);
     table = await table.removeFiles([removed]);
 
@@ -328,7 +329,7 @@ test(
     assert.equal(
       rows.find((row) => row.partition.region === 'region-1')
         .total_record_count,
-      1n,
+      2n,
     );
   },
 );
@@ -342,6 +343,7 @@ test(
     table = await table.append([
       { id: 1n, region: 'north' },
       { id: 2n, region: 'south' },
+      { id: 4n, region: 'north' },
     ]);
     table = await table.deleteWhere({
       op: 'eq', column: 'id', value: 1n,

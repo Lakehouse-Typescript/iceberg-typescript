@@ -1,9 +1,15 @@
-import type { GetObjectCommandOutput, S3Client } from '@aws-sdk/client-s3';
+import type {
+  GetObjectCommandOutput,
+  HeadObjectCommandOutput,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { IcebergError } from '../../errors.js';
 import { checkedRangeReader, contentRangeSize } from '../files/file-io.js';
 import type { ObjectStoreReadOperations } from '../types.js';
+import type { FileVersion } from '../files/file-version.js';
 import type { loadS3Sdk } from './sdk.js';
 import { s3Location } from './location.js';
+import { isS3EntityTag } from './upload.js';
 
 async function objectBytes(
   output: GetObjectCommandOutput,
@@ -86,5 +92,50 @@ export function s3ReadOperations(
       }
       return BigInt(length);
     },
+    async getFileVersion(location, signal): Promise<FileVersion | undefined> {
+      let output: HeadObjectCommandOutput;
+      try {
+        output = await client.send(
+          new HeadObjectCommand(s3Location(location)),
+          readOptions(signal),
+        );
+      } catch (error) {
+        if (isMissingS3Object(error)) {
+          return undefined;
+        }
+        throw error;
+      }
+      const version = output.ETag;
+      const lastModifiedMs = output.LastModified?.getTime();
+      if (
+        !isS3EntityTag(version) ||
+        typeof lastModifiedMs !== 'number' || !Number.isFinite(lastModifiedMs)
+      ) {
+        throw new IcebergError(
+          'INVALID_RESPONSE',
+          'S3 returned invalid object version metadata',
+        );
+      }
+      return { version, lastModifiedMs };
+    },
   };
+}
+
+function isMissingS3Object(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) {
+    return false;
+  }
+  const name = 'name' in error ? error.name : undefined;
+  const metadata = '$metadata' in error ? error.$metadata : undefined;
+  const metadataStatus = typeof metadata === 'object' && metadata !== null &&
+      'httpStatusCode' in metadata
+    ? metadata.httpStatusCode
+    : undefined;
+  const response = '$response' in error ? error.$response : undefined;
+  const responseStatus = typeof response === 'object' && response !== null &&
+      'statusCode' in response
+    ? response.statusCode
+    : undefined;
+  return metadataStatus === 404 || responseStatus === 404 ||
+    name === 'NoSuchKey' || name === 'NotFound';
 }

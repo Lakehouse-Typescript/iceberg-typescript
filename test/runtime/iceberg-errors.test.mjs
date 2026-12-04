@@ -42,6 +42,9 @@ test('reads the outer code and preserves provider fields and causes', () => {
 });
 
 test('recognizes codes from other copies and accepts other values', () => {
+  assert.equal(getIcebergErrorCode(null), undefined);
+  assert.equal(getIcebergErrorCode(undefined), undefined);
+  assert.equal(getIcebergErrorCode('INVALID_ARGUMENT'), undefined);
   const foreign = { icebergCode: 'INVALID_ARGUMENT' };
   assert.equal(getIcebergErrorCode(foreign), 'INVALID_ARGUMENT');
   assert.equal(getIcebergErrorCode({ icebergCode: 'EACCES' }), undefined);

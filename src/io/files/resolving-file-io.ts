@@ -37,6 +37,16 @@ function resolvingReads(
       return adapter(location).read(location, signal);
     },
   };
+  if (delegates.every((io) => io.getFileVersion)) {
+    read.getFileVersion = async (location, signal) => {
+      const io = adapter(location);
+      return requireOperation(io.getFileVersion, 'file versions').call(
+        io,
+        location,
+        signal,
+      );
+    };
+  }
   if (delegates.every((io) => io.readRange)) {
     read.readRange = checkedRangeReader(
       async (location, ...range) => {

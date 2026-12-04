@@ -4,8 +4,9 @@ import { readCloudRange } from '../http/cloud-range.js';
 import type { ObjectStoreReadOperations } from '../types.js';
 import { gcsLocation, type GcsLocation } from './location.js';
 import { buffer } from 'node:stream/consumers';
-import type { gcsRequest } from './request.js';
+import { GcsFileIOError, type gcsRequest } from './request.js';
 import { isRecord } from '../../metadata/index.js';
+import type { FileVersion } from '../files/file-version.js';
 
 export function gcsReadOperations(
   send: ReturnType<typeof gcsRequest>,
@@ -73,6 +74,43 @@ export function gcsReadOperations(
         );
       }
       return BigInt(size);
+    },
+    async getFileVersion(location, signal): Promise<FileVersion | undefined> {
+      try {
+        const url = urlFor(gcsLocation(location));
+        url.searchParams.set('fields', 'generation,metageneration,updated');
+        const response = await send('GET', url, {
+          signal,
+          headers: {
+            accept: 'application/json',
+            'accept-encoding': 'identity',
+          },
+        });
+        const metadata: unknown = JSON.parse(
+          (await buffer(response)).toString('utf8'),
+        );
+        const version = isRecord(metadata) &&
+            typeof metadata.generation === 'string' &&
+            typeof metadata.metageneration === 'string'
+          ? `${metadata.generation}:${metadata.metageneration}`
+          : undefined;
+        const lastModifiedMs = isRecord(metadata) &&
+            typeof metadata.updated === 'string'
+          ? Date.parse(metadata.updated)
+          : NaN;
+        if (!version || !Number.isFinite(lastModifiedMs)) {
+          throw new IcebergError(
+            'INVALID_RESPONSE',
+            'GCS returned invalid object version metadata',
+          );
+        }
+        return { version, lastModifiedMs };
+      } catch (error) {
+        if (error instanceof GcsFileIOError && error.status === 404) {
+          return undefined;
+        }
+        throw error;
+      }
     },
   };
 }

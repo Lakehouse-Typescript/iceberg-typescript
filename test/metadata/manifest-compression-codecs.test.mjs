@@ -62,6 +62,112 @@ const xzChecks = [
   ],
 ];
 const xzFilterPlain = 'checksums and filters\n';
+const bzipBlockMagic = 0x314159265359n;
+const bzipEndMagic = 0x177245385090n;
+
+class BitWriter {
+  bits = [];
+
+  write(value, width) {
+    const number = BigInt(value);
+    for (let bit = width - 1; bit >= 0; bit--) {
+      this.bits.push(Number((number >> BigInt(bit)) & 1n));
+    }
+  }
+
+  toBuffer() {
+    const output = Buffer.alloc(Math.ceil(this.bits.length / 8));
+    this.bits.forEach((value, index) => {
+      output[index >> 3] |= value << (7 - (index & 7));
+    });
+    return output;
+  }
+}
+
+function bzipBlock({
+  level = '1',
+  marker = bzipBlockMagic,
+  expectedCrc = 0,
+  randomized = 0,
+  original = 0,
+  groups = 0x8000,
+  usedMasks = [0xc000],
+  tableCount = 2,
+  selectorCount = 1,
+  selectorIndices = Array(selectorCount).fill(0),
+  tableLengths,
+  dataCodes = [],
+  dataRawBits,
+}) {
+  const writer = new BitWriter();
+  writer.write(0x425a68, 24);
+  writer.write(level.charCodeAt(0), 8);
+  writer.write(marker, 48);
+  writer.write(expectedCrc, 32);
+  if (marker !== bzipBlockMagic) {
+    return writer.toBuffer();
+  }
+  writer.write(randomized, 1);
+  writer.write(original, 24);
+  writer.write(groups, 16);
+  let alphabetSize = 0;
+  for (let group = 0; group < 16; group++) {
+    if (groups & (0x8000 >>> group)) {
+      const used = usedMasks[group] ?? 0;
+      writer.write(used, 16);
+      for (let bits = used; bits; bits &= bits - 1) {
+        alphabetSize++;
+      }
+    }
+  }
+  writer.write(tableCount, 3);
+  writer.write(selectorCount, 15);
+  for (const index of selectorIndices) {
+    for (let i = 0; i < index; i++) {
+      writer.write(1, 1);
+    }
+    writer.write(0, 1);
+  }
+  const size = alphabetSize + 2;
+  const lengths = tableLengths ?? Array.from(
+    { length: tableCount },
+    () => Array(size).fill(2),
+  );
+  for (const table of lengths) {
+    let length = table[0] ?? 2;
+    writer.write(length, 5);
+    for (const target of table) {
+      while (length !== target) {
+        writer.write(1, 1);
+        const decrease = target < length;
+        writer.write(decrease ? 1 : 0, 1);
+        length += decrease ? -1 : 1;
+      }
+      writer.write(0, 1);
+    }
+  }
+  for (const bit of dataRawBits ?? []) {
+    writer.write(bit, 1);
+  }
+  for (const code of dataCodes) {
+    writer.write(code, 2);
+  }
+  return writer.toBuffer();
+}
+
+function bzipEndMarkerPosition(input) {
+  for (let start = input.length * 8 - 80; start >= 0; start--) {
+    let marker = 0n;
+    for (let bit = 0; bit < 48; bit++) {
+      marker = (marker << 1n) |
+        BigInt((input[(start + bit) >> 3] >>
+          (7 - ((start + bit) & 7))) & 1);
+    }
+    if (marker === bzipEndMagic) {
+      return start;
+    }
+  }
+}
 
 function xzBlockLayout(stream, checkSize) {
   const footer = stream.length - 12;
@@ -126,6 +232,115 @@ test('Bzip2 decoder rejects malformed and randomized streams', () => {
     () => decompressBzip2(randomized, 1024),
     { icebergCode: 'UNSUPPORTED_FEATURE' },
   );
+});
+
+test('Bzip2 decoder rejects every truncated prefix of a valid stream', () => {
+  for (let end = 0; end < bzip2.length; end++) {
+    assert.throws(
+      () => decompressBzip2(bzip2.subarray(0, end), 1024),
+      { icebergCode: 'CORRUPT_DATA' },
+      `prefix length ${end}`,
+    );
+  }
+});
+
+test('Bzip2 decoder rejects malformed blocks and Huffman tables', () => {
+  const cases = [
+    ['block size', bzipBlock({ level: '0' }), 'bad block size'],
+    ['block signature', bzipBlock({ marker: 0n }), 'bad block signature'],
+    ['empty alphabet', bzipBlock({ groups: 0 }), 'empty block alphabet'],
+    ['table count', bzipBlock({ tableCount: 1 }), 'bad Huffman table count'],
+    [
+      'table selector',
+      bzipBlock({ selectorIndices: [2] }),
+      'bad Huffman table selector',
+    ],
+    [
+      'code length',
+      bzipBlock({ tableLengths: [[0, 0, 0, 0], [2, 2, 2, 2]] }),
+      'bad Huffman code length',
+    ],
+    [
+      'oversubscribed tree',
+      bzipBlock({ tableLengths: [[1, 1, 1, 1], [2, 2, 2, 2]] }),
+      'oversubscribed Huffman tree',
+    ],
+    [
+      'unknown code',
+      bzipBlock({
+        tableLengths: [[20, 20, 20, 20], [20, 20, 20, 20]],
+        dataRawBits: Array(20).fill(1),
+      }),
+      'unknown Huffman code',
+    ],
+    [
+      'selector exhaustion',
+      bzipBlock({ dataCodes: Array(50).fill(2) }),
+      'too few Huffman table selectors',
+    ],
+    [
+      'block size limit',
+      bzipBlock({
+        selectorCount: 2001,
+        dataCodes: Array(100_001).fill(2),
+      }),
+      'block exceeds its declared size',
+    ],
+    [
+      'run size limit',
+      bzipBlock({ dataCodes: Array(16).fill(1) }),
+      'block run exceeds its declared size',
+    ],
+    [
+      'inverse transform position',
+      bzipBlock({ original: 0xff_ffff, dataCodes: [2, 3] }),
+      'bad inverse transform position',
+    ],
+    [
+      'missing run length',
+      bzipBlock({ usedMasks: [0x8000], dataCodes: [1, 0, 2] }),
+      'missing run length',
+    ],
+    [
+      'run restoration',
+      bzipBlock({ usedMasks: [0x8000], dataCodes: [1, 1, 0, 2] }),
+      'bad block checksum',
+    ],
+    [
+      'nonzero run restoration',
+      bzipBlock({ original: 4, dataCodes: [1, 0, 2, 3] }),
+      'bad block checksum',
+    ],
+    [
+      'block checksum',
+      bzipBlock({ dataCodes: [2, 2, 2, 2, 2, 3] }),
+      'bad block checksum',
+    ],
+    [
+      'stream checksum',
+      bzipBlock({ marker: bzipEndMagic, expectedCrc: 1 }),
+      'bad stream checksum',
+    ],
+  ];
+  for (const [name, input, message] of cases) {
+    assert.throws(() => decompressBzip2(input, 1024), {
+      icebergCode: 'CORRUPT_DATA',
+      message: new RegExp(message),
+    }, name);
+  }
+});
+
+test('Bzip2 decoder rejects nonzero stream padding', () => {
+  const padding = Buffer.from(bzip2);
+  const endMarker = bzipEndMarkerPosition(padding);
+  assert.notEqual(endMarker, undefined);
+  const firstPaddingBit = endMarker + 80;
+  assert.notEqual(firstPaddingBit & 7, 0);
+  padding[firstPaddingBit >> 3] |= 1 << (7 - (firstPaddingBit & 7));
+  assert.throws(() => decompressBzip2(padding, 1024), {
+    icebergCode: 'CORRUPT_DATA',
+    message: /nonzero stream padding/,
+  });
 });
 
 test('XZ decoder supports checksummed and concatenated LZMA2 streams', () => {

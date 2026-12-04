@@ -289,6 +289,9 @@ test('round trips Hadoop blocks and rejects malformed chunk framing', () => {
   assert.throws(() => decodeHadoopLz4(Buffer.concat([
     u32be(1), u32be(1), Buffer.of(0),
   ]), 1), { icebergCode: 'CORRUPT_DATA' });
+  assert.throws(() => decodeHadoopLz4(Buffer.concat([
+    u32be(1), u32be(2), Buffer.of(0x10, 0x41),
+  ]), 2), /decoded 1 bytes; expected 2/);
 
   const incomplete = Buffer.concat([
     u32be(5), u32be(2), Buffer.of(0x10, 0x41),

@@ -4,6 +4,9 @@ import type { WritableFileIO } from '../files/file-io.js';
 
 interface R2File {
   readonly size: number;
+  readonly version?: string;
+  readonly etag?: string;
+  readonly uploaded?: Date;
 }
 
 interface R2Body extends R2File {
@@ -143,6 +146,23 @@ export function createR2BindingFileIO(
         throw new IcebergError('FILE_NOT_FOUND', 'R2 object does not exist');
       }
       return r2Size(object);
+    },
+    async getFileVersion(location, signal) {
+      signal?.throwIfAborted();
+      const object = await bucket.head(key(location));
+      signal?.throwIfAborted();
+      if (!object) {
+        return undefined;
+      }
+      const version = object.version ?? object.etag;
+      const lastModifiedMs = object.uploaded?.getTime();
+      if (
+        typeof version !== 'string' || !version ||
+        typeof lastModifiedMs !== 'number' || !Number.isFinite(lastModifiedMs)
+      ) {
+        return undefined;
+      }
+      return { version, lastModifiedMs };
     },
     readRange: r2RangeReader(bucket, key),
     async write(location, bytes, signal) {

@@ -142,13 +142,9 @@ function readRunContainer(
   if (total !== cardinality) {
     throw new IcebergError('CORRUPT_DATA', 'Invalid Roaring run container');
   }
-  const rangeAt = (index: number) => {
-    const range = ranges[index];
-    if (range === undefined) {
-      throw new IcebergError('CORRUPT_DATA', 'Invalid Roaring run index');
-    }
-    return range;
-  };
+  const rangeAt = <K extends keyof Uint32Array>(
+    index: K,
+  ): Uint32Array[K] => ranges[index];
   const container: Container = {
     cardinality,
     contains: (value) =>

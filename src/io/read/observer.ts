@@ -17,10 +17,13 @@ export function withReadObserver(io: FileIO, observe?: ReadObserver): FileIO {
     observe(path, bytes.byteLength);
     return bytes;
   };
-  const { readRange, size } = io;
+  const { readRange, size, getFileVersion } = io;
   const scoped: FileIO = {
     read: (location, signal) => report(location, io.read(location, signal)),
     ...(size && { size: size.bind(io) }),
+    ...(getFileVersion && {
+      getFileVersion: getFileVersion.bind(io),
+    }),
     ...(readRange && {
       readRange: checkedRangeReader(
         (path, offset, length, expected, signal) => report(

@@ -1,7 +1,9 @@
 import { buffer } from 'node:stream/consumers';
 import type { ObjectStoreReadOperations } from '../types.js';
+import type { FileVersion } from '../files/file-version.js';
 import { azureLocation } from './location.js';
 import { IcebergError } from '../../errors.js';
+import { AzureFileIOError } from './request-error.js';
 import { checkedRangeReader } from '../files/file-io.js';
 import { readCloudRange } from '../http/cloud-range.js';
 import type { azureSender } from './request.js';
@@ -49,6 +51,29 @@ export function azureReadOperations(
         );
       }
       return BigInt(value);
+    },
+    async getFileVersion(location, signal): Promise<FileVersion | undefined> {
+      try {
+        const response = await send('HEAD', location, 200, { signal });
+        const version = response.headers.etag;
+        const modified = response.headers['last-modified'];
+        response.resume();
+        const lastModifiedMs = typeof modified === 'string'
+          ? Date.parse(modified)
+          : NaN;
+        if (!version || !Number.isFinite(lastModifiedMs)) {
+          throw new IcebergError(
+            'INVALID_RESPONSE',
+            'Azure returned invalid object version metadata',
+          );
+        }
+        return { version, lastModifiedMs };
+      } catch (error) {
+        if (error instanceof AzureFileIOError && error.status === 404) {
+          return undefined;
+        }
+        throw error;
+      }
     },
   };
 }

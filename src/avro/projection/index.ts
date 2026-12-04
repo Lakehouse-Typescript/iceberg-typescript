@@ -21,7 +21,6 @@ import {
   formatDecimal,
   signedValue,
   int32,
-  decodeUtf8,
 } from '../../values/conversion.js';
 import { primitiveValue } from '../../values/primitive.js';
 import { dateToTimestamp } from '../../values/temporal.js';
@@ -29,7 +28,6 @@ import { variantBytes } from '../../variant/value.js';
 import type { AvroContainer } from '../container/index.js';
 import {
   avroPrimitiveType,
-  avroDecimalScale,
 } from '../schema/primitive-type.js';
 import { avroMapFields, validateAvroProjection } from './types.js';
 
@@ -43,7 +41,6 @@ import {
 } from '../records/stored-fields.js';
 import {
   microsecondsPerMillisecond,
-  nanosecondsPerMicrosecond,
   nanosecondsPerMillisecond,
 } from '../../units/time.js';
 
@@ -331,15 +328,6 @@ function primitiveProjector(
   const decimal = decimalParts(target);
   if (decimal) {
     return (value) => {
-      if (
-        from.logicalType !== 'decimal' ||
-        avroDecimalScale(from) !== decimal[1]
-      ) {
-        throw new IcebergError(
-          'UNSUPPORTED_FEATURE',
-          'Incompatible Avro decimal',
-        );
-      }
       return primitiveValue(
         target,
         formatDecimal(signedValue(binary(value)), decimal[1]),
@@ -360,25 +348,7 @@ function primitiveProjector(
     const scale = target.endsWith('_ns')
       ? nanosecondsPerMillisecond
       : microsecondsPerMillisecond;
-    if (from.type !== 'long') {
-      throw new IcebergError(
-        'CORRUPT_DATA',
-        'Invalid Avro millisecond timestamp type',
-      );
-    }
     return (value) => asLong(asLong(value, target) * scale, target);
-  }
-  if (target.endsWith('_ns') && from.logicalType === 'timestamp-micros') {
-    return (value) => asLong(
-      asLong(value, target) * nanosecondsPerMicrosecond,
-      target,
-    );
-  }
-  if (target === 'string' && from.type === 'bytes') {
-    return (value) => decodeUtf8(binary(value));
-  }
-  if (target === 'binary' && from.type === 'string') {
-    return (value) => Buffer.from(String(value));
   }
   return (value) => primitiveValue(target, value);
 }

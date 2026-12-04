@@ -1,6 +1,7 @@
 /** @module iceberg-typescript/storage */
 
 export type { FileIO, WritableFileIO } from '../scan/index.js';
+export type { FileVersion } from '../io/files/file-version.js';
 export { localFileIO } from '../io/local/file-io.js';
 export { withReadSignal } from '../io/files/file-io.js';
 export { createResolvingFileIO } from '../io/files/resolving-file-io.js';

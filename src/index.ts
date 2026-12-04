@@ -46,6 +46,7 @@ export type {
 }
   from './catalog/types.js';
 export type { FileIO, ScanOptions, WritableFileIO } from './scan/index.js';
+export type { FileVersion } from './io/files/file-version.js';
 export { IcebergTable } from './table/iceberg-table.js';
 export { IcebergTableScan, TableScan } from './scan/builder.js';
 export type { ReadLimits } from './io/read/limits.js';

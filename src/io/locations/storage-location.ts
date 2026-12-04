@@ -153,6 +153,38 @@ export function storageLocationIdentity(
   return JSON.stringify(['local', ...new Set(identities)]);
 }
 
+/**
+ * The literal path of a `file:` location and each successive
+ * percent-decoding of it. Only ASCII escapes are decoded, which are the ones
+ * that can spell `.`, `/`, or `\`.
+ */
+function fileLocationReadings(location: string): string[] {
+  if (!/^file:/iu.test(location)) {
+    return [];
+  }
+  const text = location.startsWith('file://')
+    ? location.slice(location.indexOf('/', 'file://'.length))
+    : location.slice('file:'.length);
+  // A literal `.` or `..` is resolved by the filesystem, through symlinks,
+  // so it cannot be checked by reading the text.
+  if (!isAbsolute(text) || text.split('/').some((part) =>
+    part === '.' || part === '..')) {
+    return [];
+  }
+  const readings = [resolve(text)];
+  let current = text;
+  for (let pass = 0; pass < 8; pass += 1) {
+    const next = current.replace(/%([0-7][\da-f])/giu, (_match, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16)));
+    if (next === current) {
+      break;
+    }
+    readings.push(resolve(next));
+    current = next;
+  }
+  return readings;
+}
+
 export function isStorageLocationWithin(
   root: string | URL,
   location: string | URL,
@@ -161,9 +193,17 @@ export function isStorageLocationWithin(
   try {
     const base = normalizeStorageLocation(root);
     const candidate = normalizeStorageLocation(location);
+    // A Hadoop-style data path keeps partition values encoded
+    // (`tenant=..%2Fx`). It stays where it is only if every way a reader
+    // could decode it stays inside the root.
+    const readings = base?.kind === 'local' && candidate?.kind === 'local' &&
+      !base.hasEncodedParentSegment && candidate.hasEncodedParentSegment
+      ? fileLocationReadings(String(location))
+      : [];
     if (
       !base || !candidate || base.kind !== candidate.kind ||
-      base.hasEncodedParentSegment || candidate.hasEncodedParentSegment
+      base.hasEncodedParentSegment ||
+      (candidate.hasEncodedParentSegment && !readings.length)
     ) {
       return false;
     }
@@ -183,7 +223,7 @@ export function isStorageLocationWithin(
     const roots = base.localPaths.map((path) =>
       canonicalLocalPath(path, pathCache)
     );
-    const candidates = candidate.localPaths
+    const candidates = [...candidate.localPaths, ...readings]
       .map((path) => canonicalLocalPath(path, pathCache));
     return candidates.every((path) => roots.some((rootPath) => {
       const remainder = relative(rootPath, path);
@@ -197,6 +237,34 @@ export function isStorageLocationWithin(
   }
 }
 
+/**
+ * Overlap of a local `file:` path whose text decodes to a `..` segment with
+ * a plain local location: they overlap if any reading of the encoded path
+ * does. Undefined when the readings cannot be listed.
+ */
+function encodedLocalOverlap(
+  encoded: string | URL,
+  normalizedEncoded: NormalizedStorageLocation | undefined,
+  plain: string | URL,
+  normalizedPlain: NormalizedStorageLocation | undefined,
+  pathCache?: StorageLocationPathCache,
+): boolean | undefined {
+  if (
+    normalizedEncoded?.kind !== 'local' || normalizedPlain?.kind !== 'local' ||
+    !normalizedEncoded.hasEncodedParentSegment ||
+    normalizedPlain.hasEncodedParentSegment
+  ) {
+    return undefined;
+  }
+  const readings = fileLocationReadings(String(encoded));
+  if (!readings.length) {
+    return undefined;
+  }
+  return [...normalizedEncoded.localPaths, ...readings].some((path) =>
+    isStorageLocationWithin(plain, path, pathCache) ||
+    isStorageLocationWithin(path, plain, pathCache));
+}
+
 export function storageLocationsOverlap(
   left: string | URL,
   right: string | URL,
@@ -204,6 +272,14 @@ export function storageLocationsOverlap(
 ): boolean {
   const normalizedLeft = normalizeStorageLocation(left);
   const normalizedRight = normalizeStorageLocation(right);
+  const precise = encodedLocalOverlap(
+    left, normalizedLeft, right, normalizedRight, pathCache,
+  ) ?? encodedLocalOverlap(
+    right, normalizedRight, left, normalizedLeft, pathCache,
+  );
+  if (precise !== undefined) {
+    return precise;
+  }
   if (
     normalizedLeft && normalizedRight &&
     normalizedLeft.kind === normalizedRight.kind &&

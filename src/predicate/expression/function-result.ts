@@ -3,7 +3,6 @@ import { parseFunctionType } from '../../function-metadata/parse.js';
 import type { FunctionDataType } from '../../function-metadata/index.js';
 import type { IcebergType } from '../../metadata/index.js';
 import { array, object } from '../../metadata/schema/values.js';
-import { fileValue } from '../../values/file-value.js';
 import { mapEntries, mapValue } from '../../values/map.js';
 import { primitiveValue } from '../../values/primitive.js';
 import { variantForWrite } from '../../variant/decode.js';
@@ -68,9 +67,6 @@ function resultValue(
     return null;
   }
   if (typeof type === 'string') {
-    if (type === 'file') {
-      return fileValue(value);
-    }
     return type === 'variant'
       ? variantForWrite(value) : primitiveValue(type, value);
   }

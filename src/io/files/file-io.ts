@@ -1,8 +1,11 @@
-import { IcebergError, withIcebergErrorCode } from '../../errors.js';
+import { IcebergError } from '../../errors.js';
 import type { IcebergErrorCode } from '../../errors.js';
+import type { FileVersion } from './file-version.js';
 import type { ReadBudget } from '../read/budget.js';
+import type { FileLocations } from './deletion.js';
 
-const individualDeleteBatchSize = 32;
+export { deleteFileBatches, deleteIndividualFiles } from './deletion.js';
+export type { FileLocations } from './deletion.js';
 
 export function storageHttpErrorCode(status: number): IcebergErrorCode {
   switch (status) {
@@ -48,6 +51,11 @@ export interface ListedFile {
 
 export interface FileIO {
   read(location: string, signal?: AbortSignal): Promise<Uint8Array>;
+  /** Return a stable version for one object without listing its directory. */
+  getFileVersion?(
+    location: string,
+    signal?: AbortSignal,
+  ): Promise<FileVersion | undefined>;
   /** Reads exactly length bytes at offset or rejects. */
   readRange?: RangeReader;
   size?(location: string, signal?: AbortSignal): Promise<bigint>;
@@ -93,11 +101,13 @@ export async function cleanupFiles(
   );
 }
 
-export type FileLocations =
-  Iterable<string, unknown, unknown> | AsyncIterable<string, unknown, unknown>;
 export type CoreWritableFileIO = Required<
-  Omit<WritableFileIO, 'deleteFiles' | 'deletePrefix' | 'deleteFileIfUnchanged'>
-> & Pick<WritableFileIO, 'deleteFileIfUnchanged'>;
+  Omit<
+    WritableFileIO,
+    'deleteFiles' | 'deletePrefix' | 'deleteFileIfUnchanged' |
+      'getFileVersion'
+  >
+> & Pick<WritableFileIO, 'deleteFileIfUnchanged' | 'getFileVersion'>;
 
 export interface StagedFileWriter {
   /** Appends the next chunk. Calls to append and finish are sequential. */
@@ -117,74 +127,6 @@ export function isWritableFileIO(io: FileIO): io is WritableFileIO {
     typeof io.write === 'function' &&
     'delete' in io &&
     typeof io.delete === 'function'
-  );
-}
-
-/** Attempt every batch and preserve the delegate's failures for the caller. */
-export async function deleteFileBatches(
-  locations: FileLocations,
-  batchSize: number,
-  remove: (batch: readonly string[]) => Promise<void>,
-  signal?: AbortSignal,
-): Promise<void> {
-  const errors: unknown[] = [];
-  let batch: string[] = [];
-  const flush = async (): Promise<void> => {
-    signal?.throwIfAborted();
-    const files = batch;
-    batch = [];
-    try {
-      await remove(files);
-    } catch (error) {
-      errors.push(error);
-    }
-    signal?.throwIfAborted();
-  };
-  signal?.throwIfAborted();
-  for await (const location of locations) {
-    signal?.throwIfAborted();
-    batch.push(location);
-    if (batch.length === batchSize) {
-      await flush();
-    }
-  }
-  if (batch.length) {
-    await flush();
-  }
-  if (errors.length) {
-    throw withIcebergErrorCode(
-      new AggregateError(errors, 'File deletion failed'),
-      'FILE_DELETE_INCOMPLETE',
-    );
-  }
-}
-
-export function deleteIndividualFiles(
-  locations: FileLocations,
-  remove: (location: string) => Promise<void>,
-  signal?: AbortSignal,
-): Promise<void> {
-  return deleteFileBatches(
-    locations,
-    individualDeleteBatchSize,
-    async (files) => {
-      const results = await Promise.allSettled(
-        files.map(async (path) => remove(path)),
-      );
-      const errors: unknown[] = [];
-      for (const result of results) {
-        if (result.status === 'rejected') {
-          errors.push(result.reason);
-        }
-      }
-      if (errors.length) {
-        throw withIcebergErrorCode(
-          new AggregateError(errors, 'One or more files could not be deleted'),
-          'FILE_DELETE_INCOMPLETE',
-        );
-      }
-    },
-    signal,
   );
 }
 
@@ -408,10 +350,16 @@ export function withReadSignal(io: FileIO, signal?: AbortSignal): FileIO {
       active.throwIfAborted();
     }
   };
-  const { size, readRange } = io;
+  const { size, readRange, getFileVersion } = io;
   const scoped: FileIO = {
     read: (location, requestSignal) =>
       read(requestSignal, (active) => io.read(location, active)),
+    ...(getFileVersion && {
+      getFileVersion: (location: string, requestSignal?: AbortSignal) =>
+        read(requestSignal, (active) =>
+          getFileVersion.call(io, location, active),
+        ),
+    }),
     ...(size && {
       size: (location: string, requestSignal?: AbortSignal) =>
         read(requestSignal, (active) => size.call(io, location, active)),

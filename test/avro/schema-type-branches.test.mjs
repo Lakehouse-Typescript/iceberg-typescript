@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { avroType } from '../../dist/avro/table/schema.js';
 import { compile } from '../../dist/avro/schema/type.js';
 
 function record(name, fields) {
@@ -9,6 +10,11 @@ function record(name, fields) {
 function expectIncompatible(run) {
   assert.throws(run, { icebergCode: 'INVALID_ARGUMENT' });
 }
+
+test('writes geospatial Iceberg fields as Avro bytes', () => {
+  assert.equal(avroType('geometry', 1), 'bytes');
+  assert.equal(avroType('geography', 2), 'bytes');
+});
 
 test('reports truncated, trailing, and invalid Avro datum cursors', () => {
   const type = compile('long');

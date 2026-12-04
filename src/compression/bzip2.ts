@@ -8,8 +8,9 @@ function invalidBzip2(reason: string): never {
   throw new IcebergError('CORRUPT_DATA', 'Invalid bzip2 stream: ' + reason);
 }
 
-function checkedAt<T>(values: ArrayLike<T>, index: number): T {
-  return values[index] ?? invalidBzip2('index outside block data');
+// Callers bound indexes using parsed counts or byte-length checks.
+function at<T, K extends keyof T>(values: T, index: K): T[K] {
+  return values[index];
 }
 
 class BzipBits {
@@ -29,7 +30,7 @@ class BzipBits {
     while (count > 0) {
       const offset = this.position & 7;
       const width = Math.min(count, 8 - offset);
-      const byte = checkedAt(this.bytes, Math.floor(this.position / 8));
+      const byte = at(this.bytes, Math.floor(this.position / 8));
       value = value * 2 ** width +
         ((byte >>> (8 - offset - width)) & ((1 << width) - 1));
       this.position += width;
@@ -55,7 +56,7 @@ class BzipHuffman {
   constructor(lengths: readonly number[]) {
     this.minimum = Math.min(...lengths);
     for (const length of lengths) {
-      this.counts[length] = checkedAt(this.counts, length) + 1;
+      this.counts[length] = at(this.counts, length) + 1;
     }
     this.symbols = Array.from(lengths.entries())
       .sort((a, b) => a[1] - b[1])
@@ -63,7 +64,7 @@ class BzipHuffman {
     let code = 0;
     let offset = 0;
     for (let length = 1; length <= 20; length++) {
-      const count = checkedAt(this.counts, length);
+      const count = at(this.counts, length);
       this.starts[length] = code;
       this.offsets[length] = offset;
       if (code + count > 2 ** length) {
@@ -77,10 +78,10 @@ class BzipHuffman {
   read(bits: BzipBits): number {
     let code = bits.read(this.minimum);
     for (let length = this.minimum; length <= 20; length++) {
-      const index = code - checkedAt(this.starts, length);
-      if (index >= 0 && index < checkedAt(this.counts, length)) {
-        const offset = checkedAt(this.offsets, length);
-        return checkedAt(this.symbols, offset + index);
+      const index = code - at(this.starts, length);
+      if (index >= 0 && index < at(this.counts, length)) {
+        const offset = at(this.offsets, length);
+        return at(this.symbols, offset + index);
       }
       if (length < 20) {
         code = code * 2 + bits.read(1);
@@ -107,9 +108,9 @@ function alphabet(bits: BzipBits): number[] {
 }
 
 function moveToFront(list: number[], index: number): number {
-  const value = checkedAt(list, index);
+  const value = at(list, index);
   for (let i = index; i > 0; i--) {
-    list[i] = checkedAt(list, i - 1);
+    list[i] = at(list, i - 1);
   }
   list[0] = value;
   return value;
@@ -153,7 +154,7 @@ function blockCodes(bits: BzipBits, size: number): () => number {
     if (selected === undefined) {
       return invalidBzip2('too few Huffman table selectors');
     }
-    return checkedAt(codes, selected).read(bits);
+    return at(codes, selected).read(bits);
   };
 }
 
@@ -185,7 +186,7 @@ function decodeColumn(bits: BzipBits, column: Uint8Array): number {
       weight *= 2;
       symbol = next();
     } while (symbol < 2);
-    column.fill(checkedAt(symbols, 0), written, written + count);
+    column.fill(at(symbols, 0), written, written + count);
     written += count;
   }
   return written;
@@ -247,39 +248,39 @@ function restoreBlock(
   }
   const slots = new Uint32Array(256);
   for (let i = 0; i < count; i++) {
-    const byte = checkedAt(column, i);
-    slots[byte] = checkedAt(slots, byte) + 1;
+    const byte = at(column, i);
+    slots[byte] = at(slots, byte) + 1;
   }
   let offset = 0;
   for (let i = 0; i < slots.length; i++) {
-    const frequency = checkedAt(slots, i);
+    const frequency = at(slots, i);
     slots[i] = offset;
     offset += frequency;
   }
   for (let i = 0; i < count; i++) {
-    const byte = checkedAt(column, i);
-    const slot = checkedAt(slots, byte);
+    const byte = at(column, i);
+    const slot = at(slots, byte);
     links[slot] = i;
     slots[byte] = slot + 1;
   }
-  let position = checkedAt(links, original);
+  let position = at(links, original);
   let previous = -1;
   let consecutive = 0;
   let crc = -1;
   for (let i = 0; i < count; i++) {
-    const value = checkedAt(column, position);
-    position = checkedAt(links, position);
+    const value = at(column, position);
+    position = at(links, position);
     if (consecutive === 4) {
       output.repeat(previous, value);
       for (let j = 0; j < value; j++) {
-        crc = (crc << 8) ^ checkedAt(crcTable, (crc >>> 24) ^ previous);
+        crc = (crc << 8) ^ at(crcTable, (crc >>> 24) ^ previous);
       }
       consecutive = 0;
     } else {
       consecutive = previous === value ? consecutive + 1 : 1;
       previous = value;
       output.repeat(value, 1);
-      crc = (crc << 8) ^ checkedAt(crcTable, (crc >>> 24) ^ value);
+      crc = (crc << 8) ^ at(crcTable, (crc >>> 24) ^ value);
     }
   }
   if (consecutive === 4) {

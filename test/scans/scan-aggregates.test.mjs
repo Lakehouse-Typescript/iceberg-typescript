@@ -246,7 +246,7 @@ test('returns copied binary extrema from visible rows', async (t) => {
     'schema-id': 0,
     fields: [{ id: 1, name: 'payload', type: 'binary', required: true }],
   };
-  let table = await LocalTable.create(root, binarySchema);
+  let table = await LocalTable.create(root, binarySchema, { formatVersion: 3 });
   table = await table.append(
     [
       { payload: Buffer.from([1, 2]) },
@@ -263,6 +263,13 @@ test('returns copied binary extrema from visible rows', async (t) => {
   assert.ok(upper instanceof Uint8Array);
   assert.deepEqual(Array.from(lower), [1, 2]);
   assert.deepEqual(Array.from(upper), [1, 3]);
+  assert.deepEqual(
+    await table.aggregate([{ op: 'min', column: 'payload' }], {
+      where: { op: 'gte', column: '_pos', value: 0n },
+      readLimits: { inFlightReadBytes: 1_000_000 },
+    }).then(([value]) => Array.from(value)),
+    [1, 2],
+  );
 });
 
 test('aggregates floating NaNs and scans when extrema bounds are absent', async (t) => {

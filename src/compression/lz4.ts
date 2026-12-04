@@ -358,6 +358,12 @@ export function decodeHadoopLz4(input: Uint8Array, length: number): Buffer {
       offset += size;
     }
   }
+  if (position !== length) {
+    throw new IcebergError(
+      'CORRUPT_DATA',
+      `Hadoop LZ4 block decoded ${position} bytes; expected ${length}`,
+    );
+  }
   return output;
 }
 

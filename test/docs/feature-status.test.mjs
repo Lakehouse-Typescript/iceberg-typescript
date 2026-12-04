@@ -7,9 +7,9 @@ test('README describes v1–v3 support and opt-in use of the pinned v4 draft', a
     new URL('../../README.md', import.meta.url),
     'utf8',
   );
-  const introduction = readme.split('\n').slice(2, 4).join(' ');
+  const introduction = readme.split(/^## /m, 1)[0].replace(/\s+/g, ' ');
 
-  assert.match(introduction, /v1–v3 tables/);
+  assert.match(introduction, /\bv1–v3\b/);
   assert.match(introduction, /opt[\s-]in.*pinned v4 draft/i);
 });
 

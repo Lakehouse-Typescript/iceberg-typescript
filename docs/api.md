@@ -110,9 +110,9 @@ name. Pass the target `formatVersion` to validate for that version.
 `LocalTable.create(directory, schema, options)` accepts the same schema and
 partition spec. Creation also accepts Iceberg schema and partition objects
 directly. Use `updatePartitionSpec()` to change partitioning for future writes.
-V1 integer `truncate` partitions use Java-compatible widths. For V2 and later,
-set `write.partition.truncate-mode` to `java-compatible` to apply the same
-restriction; the default accepts widths allowed by the Iceberg spec.
+Integer and long `truncate` partitions accept positive widths from the Iceberg
+spec in every format version. Set `write.partition.truncate-mode` to
+`java-compatible` when Java readers need power-of-two widths.
 [Iceberg partition transforms]
 
 ### List catalog resources
@@ -315,6 +315,9 @@ all matching values were null.
 | Decimals | Strings |
 | Binary values | Byte arrays |
 | Maps | JavaScript `Map` objects |
+
+Pass epoch milliseconds as a JavaScript number for `timestamptz` values.
+Pass a `bigint` to supply exact microseconds.
 
 A map with a `-0` key reads as ordered `[key, value]` pairs. This keeps `-0`
 and `0` distinct. Row writes accept maps and ordered pairs.
@@ -692,9 +695,9 @@ both blob readers validate the payload when accessed.
    expired manifest and statistics files or `'all'` to also reclaim eligible
    data and delete files. REST expiration defaults to `'all'` and uses writable
    storage access to remove eligible files. Set `cleanupLevel: 'none'` to
-   defer file cleanup. For REST, configure a catalog-supported
-   `metadataLocationGuard` when pruning historical schema and partition-spec
-   metadata.
+   defer file cleanup. Set `cleanExpiredMetadata: true` to prune schema and
+   partition-spec definitions that retained snapshots no longer use. REST
+   expiration refreshes metadata and replans after commit conflicts.
 3. Preview unreferenced files with `removeOrphanFiles()`. The default is a dry
    run with a three-day age cutoff. Review the candidates and choose a cutoff
    that gives active writers time to publish. To remove the files, enable

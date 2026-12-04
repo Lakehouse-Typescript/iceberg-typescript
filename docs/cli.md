@@ -407,17 +407,15 @@ by expired snapshots when the catalog provides writable storage access. Use
 `--options` to set `cleanupLevel` to `none`, `metadata-only`, or `all`. The
 expiration preview reports `cleanupLevel` and `cleanExpiredMetadata`. Use
 `--clean-expired-metadata` to prune unused schema and partition spec
-definitions from table metadata. For REST snapshot expiration, configure
-`metadataLocationGuard` through `--catalog-module` when pruning historical
-schema or partition-spec metadata. A preview reports `applyRequires` when its
-changes need this guard.
+definitions from table metadata. REST expiration commits these removals with
+the retained snapshot changes and replans them after commit conflicts.
 
 | Operation | Local | SQL catalog | REST catalog |
 | --- | --- | --- | --- |
 | Create, scan, and write rows | Yes | Yes | With storage access |
 | SQL views | — | Yes | By endpoint |
 | Multi-table transactions | — | Yes | By endpoint |
-| Apply snapshot expiration | Yes | Yes | With an atomic guard |
+| Apply snapshot expiration | Yes | Yes | With atomic metadata commits |
 | Apply orphan cleanup | Node.js and Bun | With file I/O | With file I/O |
 
 Deno supports orphan cleanup previews on local storage and can apply cleanup

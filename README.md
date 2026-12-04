@@ -1,9 +1,14 @@
 # iceberg-typescript
 
+[![npm version][badge-version]][npm-package]
+[![weekly downloads][badge-downloads]][npm-package]
+[![license][badge-license]][npm-package]
+[![TypeScript types][badge-types]][npm-package]
+
 Apache Iceberg stores large datasets in tables. This package reads and writes
 Iceberg v1–v3 tables, with opt-in support for the pinned v4 draft.
-Run it in Node.js, Bun, Deno, a browser, or a Cloudflare Worker. See the
-[feature guide](docs/feature-status.md) for details.
+It runs in Node.js, Bun, Deno, browsers, and Cloudflare Workers. See the
+[feature guide](docs/feature-status.md) for examples and feature details.
 
 ## Quickstart
 
@@ -17,31 +22,45 @@ Install the package:
 npm install iceberg-typescript
 ```
 
-Save this as `example.mjs`. It creates a temporary table, writes one row, and
-prints `finished`.
+Save this as `example.mjs`. It creates an analytics table, writes two events,
+and prints each event with its country.
 
 ```js
 import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defineSchema, required } from 'iceberg-typescript';
 import { LocalTable } from 'iceberg-typescript/table';
 
-const directory = await mkdtemp(join(import.meta.dirname, 'iceberg-'));
-try {
-  const schema = defineSchema([required('message', 'string')]);
-  let table = await LocalTable.create(directory, schema);
-  table = await table.append([{ message: 'finished' }]);
+const directory = await mkdtemp(join(tmpdir(), 'iceberg-'));
 
-  for await (const row of table.scan({ columns: ['message'] })) {
-    console.log(row.message);
+try {
+  const schema = defineSchema([
+    required('event', 'string'),
+    required('country', 'string'),
+  ]);
+  let table = await LocalTable.create(directory, schema);
+  table = await table.append([
+    { event: 'purchase', country: 'Germany' },
+    { event: 'page_view', country: 'Vietnam' },
+  ]);
+
+  for await (const row of table.scan({ columns: ['event', 'country'] })) {
+    console.log(row.event + ' in ' + row.country);
   }
 } finally {
   await rm(directory, { recursive: true, force: true });
 }
 ```
 
-Run it with `node example.mjs`. See the [API guide](docs/api.md) for more
-examples.
+Run it with `node example.mjs`. It prints:
+
+```text
+purchase in Germany
+page_view in Vietnam
+```
+
+See the [API guide](docs/api.md) for more examples.
 
 ## Browser quickstart
 
@@ -89,6 +108,8 @@ see the [browser setup guide](docs/configuration.md).
 ## Guides
 
 - [API guide](docs/api.md) and [command line guide](docs/cli.md)
+- Generate the public API reference with `npm run docs:api`; download the HTML
+  from CI as the `api-reference` artifact.
 - [Catalog and storage setup](docs/configuration.md)
 - [REST catalog server](docs/rest-server.md) and
   [projects and warehouses](docs/warehouse-catalogs.md)
@@ -105,6 +126,17 @@ and `npm test` to run the checks. See the
 [development guide](docs/development.md) for builds and interoperability.
 See [benchmark instructions](benchmarks/README.md) to compare engines.
 
+## Lakehouse TypeScript ecosystem
+
+Open-source data infrastructure libraries for TypeScript and JavaScript.
+
+- [iceberg-typescript][npm-package] — Apache Iceberg tables.
+- [delta-typescript][npm-delta] — Delta Lake tables.
+- [iceberg-sql][npm-sql] — Embedded SQL.
+- [iceberg-catalog][npm-catalog] — REST catalog and SQL server.
+- [parquet-typescript][npm-parquet] — Parquet files.
+- [avro-type][npm-avro] — Avro files and serialization.
+
 ## License
 
 [Apache License 2.0](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES)
@@ -116,3 +148,14 @@ See [benchmark instructions](benchmarks/README.md) to compare engines.
 [AWS Glue]: docs/cloud-catalogs.md#aws-glue
 [Google BigLake]: docs/cloud-catalogs.md#google-biglake
 [Fabric OneLake]: docs/cloud-catalogs.md#microsoft-fabric-onelake
+
+[badge-version]: https://img.shields.io/npm/v/iceberg-typescript
+[badge-downloads]: https://img.shields.io/npm/dw/iceberg-typescript
+[badge-license]: https://img.shields.io/npm/l/iceberg-typescript
+[badge-types]: https://img.shields.io/npm/types/iceberg-typescript
+[npm-package]: https://www.npmjs.com/package/iceberg-typescript
+[npm-delta]: https://www.npmjs.com/package/delta-typescript
+[npm-sql]: https://www.npmjs.com/package/iceberg-sql
+[npm-catalog]: https://www.npmjs.com/package/iceberg-catalog
+[npm-parquet]: https://www.npmjs.com/package/parquet-typescript
+[npm-avro]: https://www.npmjs.com/package/avro-type

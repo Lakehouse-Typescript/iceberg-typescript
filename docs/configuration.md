@@ -156,8 +156,8 @@ In Deno, grant network access to the catalog and storage hosts you use.
 Managed OAuth2 sessions can refresh once after a bare Bearer 401. A valid
 catalog idempotency key lets the client safely replay a mutation.
 
-REST table-property updates retry commit conflicts up to ten times by default,
-with randomized waits capped at one second. Set `commit.retry.num-retries` and
+REST table-property updates retry commit conflicts up to four times by default,
+with randomized waits capped at one minute. Set `commit.retry.num-retries` and
 `commit.retry.max-wait-ms` to tune the retry count and wait ceiling. Use `0` for
 a single attempt.
 
@@ -238,6 +238,10 @@ remain part of the filesystem path. URI locations use URI syntax and should
 encode those characters when they belong to a path component. On a custom
 `FileIO`, implement `readRange()` and `size()` so readers can request only the
 bytes they need. Use the supplied abort signal to cancel pending reads.
+Built-in local, S3, R2, GCS, and Azure adapters also provide
+`getFileVersion()` so manifest-list reads can reuse parsed results while
+confirming the object version stayed stable across the read. Custom adapters
+can provide the same optional method.
 
 The S3 adapter can confirm a write after a lost upload reply using object
 metadata. Direct AWS connections use this by default. Set

@@ -19,6 +19,7 @@ import { selectSnapshot } from '../../dist/entrypoints/metadata.js';
 import { writeDeletionVectorPuffin } from '../../dist/entrypoints/puffin.js';
 import { localFileIO } from '../../dist/io/local/file-io.js';
 import { prepareFileDelta } from '../../dist/write/file-delta/prepare.js';
+import { prepareEqualityDelete } from '../../dist/write/delete/equality.js';
 import { rebaseRowChange } from '../../dist/write/rows/change-rebase.js';
 import {
   positionDeleteSchema, positionSchema,
@@ -553,6 +554,131 @@ test('rebase permits equality deletes that still apply after a rewrite', async (
   );
   assert.ok(rebased);
 });
+
+test('rebase handles empty parents and rejects stale or fixed heads',
+  async (t) => {
+    const { table, data } = await fixture(t, 2);
+    const staged = await data('rebase-empty-parent', [9]);
+    const plan = await prepareFileDelta(
+      localFileIO,
+      table.metadata,
+      { addDataFiles: [staged] },
+      {},
+      false,
+    );
+    const current = await table.append([{ id: 1 }]);
+    const head = selectSnapshot(current.metadata);
+    const rebased = await rebaseRowChange(
+      localFileIO,
+      table.metadata,
+      current.metadata,
+      plan,
+      {},
+      { from: undefined, head },
+    );
+    assert.ok(rebased.prior?.length);
+
+    await assert.rejects(rebaseRowChange(
+      localFileIO,
+      table.metadata,
+      current.metadata,
+      plan,
+      {},
+      { from: head, head: undefined },
+    ), { icebergCode: 'COMMIT_CONFLICT' });
+
+    await assert.rejects(rebaseRowChange(
+      localFileIO,
+      table.metadata,
+      current.metadata,
+      { ...plan, conflictScope: { fixedHead: true } },
+      {},
+      { from: undefined, head },
+    ), { icebergCode: 'COMMIT_CONFLICT' });
+
+    const lost = { ...head, 'snapshot-id': -1n };
+    await assert.rejects(rebaseRowChange(
+      localFileIO,
+      table.metadata,
+      current.metadata,
+      plan,
+      {},
+      { from: lost, head },
+    ), { icebergCode: 'COMMIT_CONFLICT' });
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await assert.rejects(rebaseRowChange(
+      localFileIO,
+      table.metadata,
+      current.metadata,
+      plan,
+      { signal: aborted.signal },
+      { from: undefined, head },
+    ), { name: 'AbortError' });
+  });
+
+test('rebase compares nullable equality keys and tolerates unreadable bounds',
+  async (t) => {
+    async function setup(target) {
+      const { table } = await fixture(t, 2);
+      const nullable = await table.updateSchema({
+        ...schema,
+        fields: [{ ...schema.fields[0], required: false }],
+      });
+      const base = await nullable.append([{ id: target }]);
+      const pending = await prepareEqualityDelete(
+        localFileIO,
+        base.metadata,
+        base.directory,
+        ['id'],
+        [{ id: target }],
+        {},
+      );
+      const [file] = pending.groups.flatMap(({ files }) => files);
+      return { base, file, pending };
+    }
+
+    const matching = await setup(null);
+    const matchingCurrent = await matching.base.append([{ id: null }]);
+    await assert.rejects(rebaseRowChange(
+      localFileIO,
+      matching.base.metadata,
+      matchingCurrent.metadata,
+      matching.pending,
+      {},
+    ), { icebergCode: 'COMMIT_CONFLICT' });
+
+    const disjoint = await setup(1);
+    const disjointCurrent = await disjoint.base.append([{ id: 2 }]);
+    await rebaseRowChange(
+      localFileIO,
+      disjoint.base.metadata,
+      disjointCurrent.metadata,
+      disjoint.pending,
+      {},
+    );
+
+    const unreadable = await setup(1);
+    const malformed = {
+      ...unreadable.file,
+      lowerBounds: new Map([[1, new Uint8Array([1])]]),
+    };
+    const malformedPlan = {
+      ...unreadable.pending,
+      groups: unreadable.pending.groups.map((group) => ({
+        ...group, files: group.files.map(() => malformed),
+      })),
+    };
+    const unreadableCurrent = await unreadable.base.append([{ id: 2 }]);
+    await assert.rejects(rebaseRowChange(
+      localFileIO,
+      unreadable.base.metadata,
+      unreadableCurrent.metadata,
+      malformedPlan,
+      {},
+    ), { icebergCode: 'COMMIT_CONFLICT' });
+  });
 
 test('v2 rewrites preserve visible rows and their multiplicity', async (t) => {
   const { table, data } = await fixture(t, 2);

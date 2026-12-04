@@ -187,7 +187,7 @@ export class RowWritePlan {
         };
       }
       return {
-        groups: [group],
+        groups: files.length ? [group] : [],
         prior,
         removed: [],
         summary: { ...appendSummary(files), ...this.staging },
@@ -204,6 +204,21 @@ export class RowWritePlan {
         this.written,
         this.options,
       );
+      // A retry re-reads the latest table. Rows that another writer added
+      // under the filter since the first attempt were never read by this
+      // overwrite, so replacing them would drop them silently.
+      const targets = new Set(
+        (change?.removed ?? []).map((file) => fileIdentity(file)),
+      );
+      this.startingFiles ??= targets;
+      if (
+        this.options.conflict !== 'replace-latest' &&
+        !sameReplacement(this.startingFiles, targets)
+      ) {
+        throw new CommitConflictError(
+          'Data or deletes changed in the overwritten rows',
+        );
+      }
       return change
         ? { ...change, summary: { ...change.summary, ...this.staging } }
         : undefined;

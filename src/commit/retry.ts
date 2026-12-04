@@ -17,12 +17,12 @@ export function commitRetryPolicy(
   options: Pick<AppendOptions, 'retries' | 'signal'>,
 ) {
   const retries =
-    options.retries ?? propertyInt(metadata, 'commit.retry.num-retries', 10);
+    options.retries ?? propertyInt(metadata, 'commit.retry.num-retries', 4);
   if (!Number.isSafeInteger(retries) || retries < 0) {
     throw new IcebergError('INVALID_ARGUMENT', 'Invalid commit retry count');
   }
   const minWait = propertyInt(metadata, 'commit.retry.min-wait-ms', 100);
-  const maxWait = propertyInt(metadata, 'commit.retry.max-wait-ms', 1_000);
+  const maxWait = propertyInt(metadata, 'commit.retry.max-wait-ms', 60_000);
   const timeout = propertyInt(
     metadata,
     'commit.retry.total-timeout-ms',

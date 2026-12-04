@@ -39,6 +39,8 @@ interface AppendEncryption {
 }
 
 interface AppendPublication {
+  /** Publish an append snapshot even when the input contains no rows. */
+  commitEmpty?: boolean;
   stageOnly?: boolean;
   wapId?: string;
 }
@@ -64,7 +66,7 @@ export type { WriteFormat } from '../io/files/formats.js';
 export interface ReplacePartitionsOptions extends AppendOptions {
   conflict?: 'fail' | 'replace-latest';
   /** Replace rows matching this filter, including when the input is empty. */
-  overwriteByRowFilter?: Predicate;
+  overwriteByRowFilter?: Predicate | true;
 }
 
 export interface PreparedAppend {

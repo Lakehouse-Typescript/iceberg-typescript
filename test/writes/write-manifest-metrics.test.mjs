@@ -219,3 +219,34 @@ test(
     }
   },
 );
+
+test('local empty append can publish a checkpoint without adding data files',
+  async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'iceberg-empty-append-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const schema = {
+      type: 'struct',
+      'schema-id': 0,
+      fields: [{ id: 1, name: 'id', type: 'long', required: true }],
+    };
+    for (const formatVersion of [1, 2, 3, 4]) {
+      const empty = await LocalTable.create(
+        join(directory, String(formatVersion)), schema, { formatVersion },
+      );
+      const before = await empty.append([{ id: 1n }]);
+      const after = await before.append([], {
+        commitEmpty: true,
+        snapshotSummary: { 'test-checkpoint': '1' },
+      });
+      const snapshot = after.metadata.snapshots.at(-1);
+      assert.equal(snapshot.summary['test-checkpoint'], '1');
+      assert.equal(snapshot['parent-snapshot-id'],
+        before.metadata['current-snapshot-id']);
+      const files = async (table) => {
+        const planned = await table.planFiles();
+        return planned.map(({ file, deletes }) => ({ file, deletes }));
+      };
+      assert.deepEqual(await files(after), await files(before));
+    }
+  },
+);

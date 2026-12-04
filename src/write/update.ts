@@ -255,6 +255,9 @@ export async function prepareUpdate(
         groups: [{ content: ManifestContent.Data, spec, files }],
         removed: rewrite.removed,
         created: paths,
+        // Rows added under the filter after this UPDATE read the table
+        // were never updated; a rebase over them must conflict.
+        conflictScope: { filter: where },
         summary: fileChangeSummary(files, rewrite.removed, 'overwrite'),
         ...(lineage && { preservesUnchangedRows: true }),
       };
@@ -285,7 +288,7 @@ export async function prepareUpdate(
       ],
       removed,
       created: [...paths, ...deletes.created],
-      conflictScope: deletes.conflictScope,
+      conflictScope: { ...deletes.conflictScope, filter: where },
       summary: {
         ...summary,
         ...deletes.summary,

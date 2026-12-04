@@ -303,6 +303,21 @@ export async function preparePredicateDelete(
     if (!positions.size) {
       return;
     }
+    const wholeFiles = [...positions.values()].filter(
+      ({ task, values }) => BigInt(values.size) === task.file.recordCount,
+    );
+    if (wholeFiles.length === positions.size) {
+      const removed = await prepareRemoveFiles(
+        io,
+        table,
+        new Set(wholeFiles.map(({ task }) => task.file.path)),
+        options,
+      );
+      return removed && {
+        ...removed,
+        conflictScope: { filter: where },
+      };
+    }
     const prepared = await preparePositionDeletes(
       io, table, tableLocation, positions, options,
     );

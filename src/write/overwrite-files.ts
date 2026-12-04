@@ -55,9 +55,12 @@ export interface OverwriteFilesOptions extends Omit<
 
 function overwriteMatcher(
   table: TableMetadata,
-  where: Predicate,
+  where: Predicate | true,
   caseSensitive: boolean | undefined,
 ) {
+  if (where === true) {
+    return () => true;
+  }
   const schema = schemaFor(table);
   const predicate = bindPredicate(schema, where, false, caseSensitive);
   const fields = indexSchema(schema);
@@ -140,7 +143,7 @@ function overwriteParent(
 async function captureOverwriteTargets(
   io: FileIO,
   table: TableMetadata,
-  where: Predicate,
+  where: Predicate | true,
   options: OverwriteFilesOptions,
 ) {
   const ref = options.branch ?? mainBranch;
@@ -174,7 +177,7 @@ async function captureOverwriteTargets(
 
 function finishFileOverwrite(
   capture: Awaited<ReturnType<typeof captureOverwriteTargets>>,
-  where: Predicate,
+  where: Predicate | true,
   groups: ContentGroup[],
   additions: ContentFileDescriptor[],
   options: OverwriteFilesOptions,
@@ -233,7 +236,7 @@ function finishFileOverwrite(
 export async function prepareWrittenFileOverwrite(
   io: FileIO,
   table: TableMetadata,
-  where: Predicate,
+  where: Predicate | true,
   written: PreparedAppend,
   options: OverwriteFilesOptions,
 ): Promise<PreparedChange | undefined> {

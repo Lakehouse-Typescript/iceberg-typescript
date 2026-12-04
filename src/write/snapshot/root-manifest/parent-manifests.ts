@@ -24,7 +24,7 @@ import {
   v4DataSpec,
 } from '../../../manifests/v4/read-tree.js';
 import type {
-  V4TrackedDataFile, V4TrackedFile, V4TrackedManifestFile,
+  V4TrackedDataFile, V4TrackedManifestFile,
 } from '../../../manifests/v4/types.js';
 import { fileIdentity, schemaForPartitionSpec } from '../../index.js';
 import { trackChangedFiles, type FileChange, type ManifestChanges }
@@ -94,7 +94,7 @@ function applyInlineEntry(
 async function visitManifestEntries(
   { io, table }: V4SnapshotManifestOptions,
   stager: V4ManifestStager,
-  file: V4TrackedFile,
+  file: V4TrackedManifestFile,
   formatVersion: number,
   visit: (
     entry: ManifestEntry, spec: PartitionSpec, index: number,

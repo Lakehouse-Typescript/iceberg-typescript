@@ -207,7 +207,7 @@ export abstract class LocalTableWrites extends LocalTableStorage {
       { overlapLocalWrites },
     );
     if (!prepared.files.length &&
-      (!overwrite || !options.overwriteByRowFilter)) {
+      !(overwrite ? options.overwriteByRowFilter : options.commitEmpty)) {
       return this;
     }
     try {

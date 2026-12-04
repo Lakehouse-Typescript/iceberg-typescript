@@ -96,7 +96,7 @@ export class SQLiteCatalogTransactions
     }
     let committing = false;
     try {
-      this.withTransaction(() => {
+      await this.withTransactionAsync(() => {
         for (const { key, location } of expected) {
           if (this.readPointer(key, 'table') !== location) {
             throw catalogCommitConflictError(

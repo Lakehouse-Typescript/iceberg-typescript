@@ -26,14 +26,14 @@ function definition(sql = 'SELECT id') {
   };
 }
 
-function storedView(properties = {}) {
+function storedView(warehouse) {
   return parseViewMetadataObject({
     'view-uuid': '8f775f42-880d-4b03-a637-27ca3ab067c1',
     'format-version': 1,
-    location: 'file:///warehouse/views/sample',
+    location: join(warehouse, 'views', 'sample'),
     schemas: [schema],
     'current-version-id': 1,
-    properties,
+    properties: {},
     versions: [{
       'version-id': 1,
       'schema-id': 0,
@@ -47,9 +47,9 @@ function storedView(properties = {}) {
 }
 
 class TestObjects extends PostgreSQLCatalogObjects {
-  constructor() {
+  constructor(warehouse = 'file:///warehouse/') {
     super({ async query() { return { rows: [], rowCount: null }; } },
-      'main', 'file:///warehouse/', false, true);
+      'main', warehouse, false, true);
     this.objects = new Map();
     this.staged = new Map();
     this.version = 0;
@@ -165,10 +165,10 @@ test(
 test('registers a PostgreSQL view from its metadata file', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'iceberg-pg-view-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const metadata = storedView();
+  const metadata = storedView(directory);
   const path = join(directory, 'view.metadata.json');
   await writeFile(path, stringifyIcebergJson(metadata));
-  const catalog = new TestObjects();
+  const catalog = new TestObjects(directory);
   catalog.staged.set(path, metadata);
 
   const registered = await catalog.registerView(id, path);

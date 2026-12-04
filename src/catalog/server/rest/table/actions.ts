@@ -7,6 +7,7 @@ import { metricsRequest } from '../../../rest/metrics.js';
 import { runIdempotentMutation } from '../transport/idempotency.js';
 import { jsonResponse, noContent, readJson } from '../transport/protocol.js';
 import {
+  loadTableReadRestrictions,
   loadVendedCredentials,
   tableJsonResponse,
 } from './response.js';
@@ -253,6 +254,9 @@ export async function loadCredentials(
     metadata = staged;
   }
   const planId = url.searchParams.get('planId');
+  const readRestrictions = await loadTableReadRestrictions(
+    context, request, id, metadata,
+  );
   const credentials = await loadVendedCredentials(
     context,
     request,
@@ -261,6 +265,7 @@ export async function loadCredentials(
     metadata,
     planId ?? undefined,
     access,
+    readRestrictions,
   );
   return jsonResponse({ 'storage-credentials': credentials });
 }

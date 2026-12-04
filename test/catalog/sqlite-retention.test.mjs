@@ -88,11 +88,11 @@ test('SQLite cleans cloud metadata and rejects location aliases', async (t) => {
     await rm(root, { recursive: true, force: true });
   });
   for (const [name, location, warehouse] of [
-    ['s3', 's3a://warehouse/table', 's3://warehouse'],
-    ['gcs', 'gs://warehouse/table', 'gs://warehouse'],
+    ['s3', 's3a://warehouse/history/table', 's3://warehouse'],
+    ['gcs', 'gs://warehouse/history/table', 'gs://warehouse'],
     [
       'azure',
-      'abfss://warehouse@account.dfs.core.windows.net/table',
+      'abfss://warehouse@account.dfs.core.windows.net/history/table',
       'abfss://warehouse@account.dfs.core.windows.net',
     ],
   ]) {
@@ -278,9 +278,9 @@ test(
   'SQLite prunes imported numbered metadata while leaving history entries from another table intact',
   async (t) => {
     const { warehouse, catalog } = await workspace(t);
-    const owned = await LocalTable.create(join(warehouse, 'imported'), schema, {
-      formatVersion: 1,
-    });
+    const owned = await LocalTable.create(
+      join(warehouse, ...namespace, 'imported'), schema, { formatVersion: 1 },
+    );
     const foreign = await LocalTable.create(
       join(warehouse, 'foreign'),
       schema,
@@ -313,9 +313,9 @@ test(
   'SQLite removes legacy v1 metadata without a UUID after upgrading the table',
   async (t) => {
     const { warehouse, catalog } = await workspace(t);
-    const written = await LocalTable.create(join(warehouse, 'legacy'), schema, {
-      formatVersion: 1,
-    });
+    const written = await LocalTable.create(
+      join(warehouse, ...namespace, 'legacy'), schema, { formatVersion: 1 },
+    );
     const metadata = structuredClone(written.metadata);
     delete metadata['table-uuid'];
     metadata.properties = {
@@ -344,9 +344,9 @@ test(
 
 test('SQLite catalog commits can assign the first table UUID', async (t) => {
   const { warehouse, catalog } = await workspace(t);
-  const written = await LocalTable.create(join(warehouse, 'legacy'), schema, {
-    formatVersion: 1,
-  });
+  const written = await LocalTable.create(
+    join(warehouse, ...namespace, 'legacy'), schema, { formatVersion: 1 },
+  );
   const metadata = structuredClone(written.metadata);
   delete metadata['table-uuid'];
   const location = pathToFileURL(

@@ -304,7 +304,7 @@ function database() {
     false,
     false,
   );
-  return { calls, catalog, tasks };
+  return { calls, catalog, client, pool, tasks };
 }
 
 test('PostgreSQL task queue enqueues, deduplicates, pages, and counts tasks',
@@ -502,5 +502,114 @@ test(
     assert.equal(stale.id, exhausted.task.id);
     assert.equal(await catalog.claimTask('other', 1000, 3000), undefined);
     assert.equal((await catalog.getTask(stale.id)).status, 'failed');
+  },
+);
+
+test('covers optional and failure paths in the PostgreSQL task queue',
+  async () => {
+    const { catalog } = database();
+    const absentId = '00000000-0000-4000-8000-000000000099';
+    assert.equal(await catalog.getTask(absentId), undefined);
+    assert.equal(await catalog.getLatestTaskByDedupeKey('missing'), undefined);
+    assert.equal((await catalog.listTasksPage({
+      pageToken: '',
+      pageSize: 1,
+      status: 'queued',
+    })).values.length, 0);
+    assert.equal(await catalog.claimTask('worker', 1000, 100, []), undefined);
+
+    await assert.rejects(
+      catalog.getTaskQueueStats(-1),
+      { icebergCode: 'INVALID_ARGUMENT' },
+    );
+    await assert.rejects(
+      catalog.getLatestTaskByDedupeKey(' '),
+      { icebergCode: 'INVALID_ARGUMENT' },
+    );
+    await assert.rejects(
+      catalog.cancelTask(absentId, -1),
+      { icebergCode: 'INVALID_ARGUMENT' },
+    );
+
+    assert.equal(await catalog.completeTaskAndEnqueueTask(
+      absentId,
+      'worker',
+      null,
+      { type: 'table.expire', availableAt: 0 },
+      100,
+    ), false);
+
+    const task = await catalog.enqueueTask({
+      type: 'table.compact',
+      availableAt: 0,
+      maxAttempts: 1,
+    });
+    const claimed = await catalog.claimTask('worker', 1000, 100);
+    assert.equal(claimed.id, task.task.id);
+    assert.equal(await catalog.failTask(absentId, 'worker', 'missing', 100),
+      false);
+    assert.equal(await catalog.failTask(claimed.id, 'worker', 'exhausted', 100),
+      true);
+    assert.equal((await catalog.getTask(claimed.id)).status, 'failed');
+
+    const { catalog: chained } = database();
+    const parent = await chained.enqueueTask({
+      type: 'table.compact',
+      availableAt: 0,
+    });
+    const running = await chained.claimTask('worker', 1000, 100);
+    assert.equal(await chained.completeTaskAndEnqueueTask(
+      running.id,
+      'worker',
+      { compacted: true },
+      {
+        type: 'table.expire',
+        availableAt: 1000,
+        dedupeKey: 'expire:events',
+      },
+      100,
+    ), true);
+    assert.equal((await chained.getTask(parent.task.id)).status, 'succeeded');
+  },
+);
+
+test('covers dedupe enqueue races and maintenance policy write failures',
+  async () => {
+    const { catalog, client, pool } = database();
+    const query = client.query;
+    const racedQuery = async (sql, values) => {
+      if (sql.startsWith('INSERT INTO iceberg_catalog_tasks') &&
+          sql.includes('ON CONFLICT')) {
+        return { rows: [], rowCount: 0 };
+      }
+      return query(sql, values);
+    };
+    client.query = racedQuery;
+    pool.query = racedQuery;
+    await assert.rejects(
+      catalog.enqueueTask({
+        type: 'table.compact',
+        availableAt: 0,
+        dedupeKey: 'deleted-during-enqueue',
+      }),
+      { icebergCode: 'INVALID_OPERATION' },
+    );
+
+    const { catalog: policyCatalog, pool: policyPool } = database();
+    const policyQuery = policyPool.query;
+    policyPool.query = async (sql, values) => {
+      if (sql.startsWith('INSERT INTO iceberg_catalog_maintenance_policies')) {
+        return { rows: [], rowCount: 0 };
+      }
+      return policyQuery(sql, values);
+    };
+    await assert.rejects(
+      policyCatalog.putMaintenancePolicy(
+        'system.data-compaction',
+        { type: 'warehouse' },
+        { version: '1', enabled: true, config: {} },
+      ),
+      { icebergCode: 'INVALID_OPERATION' },
+    );
   },
 );

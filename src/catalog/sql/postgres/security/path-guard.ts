@@ -10,11 +10,18 @@ import type { TableKey } from '../database.js';
 import { tableKey, transaction } from '../database.js';
 import { PostgreSQLCatalogPointers } from '../pointers/pointers.js';
 import {
+  assertLocationStrictlyWithinRoot,
+  assertLocationWithinRoot,
   createStorageLocationPathCache,
   locationsOverlap,
+  metastoreDirectory,
+  metastoreLocation,
   tableLocationOverlapPrefixHashes,
 } from '../../locations/location.js';
 import type { StorageLocationPathCache } from '../../locations/location.js';
+import {
+  assertTableLocationDoesNotOverlapOtherNamespaces,
+} from '../../locations/namespace-boundary.js';
 import type { EncryptionOptions } from '../../../../encryption/index.js';
 import { UnverifiedTableLocationsError } from '../../locations/errors.js';
 
@@ -32,6 +39,29 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
     } = {},
   ): Promise<ReadonlySet<string>> {
     const pathCache = options.pathCache ?? createStorageLocationPathCache();
+    const namespace = key[1] ? key[1].split('.') : [];
+    const namespaceProperties =
+      await this.namespacePropertiesForTable(namespace);
+    const namespaceLocation = metastoreDirectory(
+      namespaceProperties.location ??
+        metastoreLocation(this.warehouse, ...namespace),
+      this.storage !== undefined,
+    );
+    assertLocationWithinRoot(
+      this.warehouse, namespaceLocation, 'INVALID_METADATA', pathCache,
+    );
+    assertLocationStrictlyWithinRoot(
+      namespaceLocation, metadata.location, 'INVALID_METADATA', pathCache,
+    );
+    assertTableLocationDoesNotOverlapOtherNamespaces(
+      metadata.location,
+      namespace,
+      await this.listNamespaceLocations(),
+      this.warehouse,
+      this.storage !== undefined,
+      'INVALID_METADATA',
+      pathCache,
+    );
     const previousLocation = await this.pointer(key, 'table');
     let allowedSnapshotFiles: ReadonlySet<string> | undefined;
     if (
@@ -118,7 +148,9 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
       );
       return;
     }
-    const all = [...new Set(prefixes.flatMap((prefix) => prefix?.all ?? []))];
+    const all = [...new Set(
+      prefixes.flatMap((prefix) => prefix?.all ?? []),
+    )];
     const roots = [...new Set(
       prefixes.flatMap((prefix) => prefix?.roots ?? []),
     )];

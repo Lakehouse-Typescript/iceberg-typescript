@@ -113,6 +113,7 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue {
         name,
         warehouse,
         options.strictNamespaces ?? false,
+        timeout,
         options.fileIO,
       );
       if (catalog.storageTransaction) {
@@ -166,7 +167,8 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue {
     const view = await this.readMetadata(
       this.objectKey(id),
       'view',
-      readMetastoreViewMetadata,
+      (io, location) =>
+        readMetastoreViewMetadata(io, location, this.warehouse),
     );
     if (
       expectedUuid !== undefined &&
@@ -206,7 +208,9 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue {
       metadataLocation instanceof URL
         ? metadataLocation.href
         : metadataLocation;
-    const metadata = await readMetastoreViewMetadata(this.io, location);
+    const metadata = await readMetastoreViewMetadata(
+      this.io, location, this.warehouse,
+    );
     metastoreDirectory(metadata.location, this.storage !== undefined);
     this.insertObject(key, 'view', location, true);
     return { metadata, metadataLocation: location };
@@ -256,7 +260,8 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue {
     const base = await this.readMetadata(
       key,
       'view',
-      readMetastoreViewMetadata,
+      (io, location) =>
+        readMetastoreViewMetadata(io, location, this.warehouse),
     );
     return updateMetastoreObject(
       base, expectedMetadataLocation, 'View', update,

@@ -10,6 +10,8 @@ import {
   stringifyIcebergJson,
 } from '../../dist/index.js';
 import { PartialCompactionError } from '../../dist/entrypoints/maintenance.js';
+import { commitPartialCompaction } from
+  '../../dist/maintenance/compaction/index.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
 import { compare, createTable, row } from './compact-fixture.mjs';
 
@@ -68,6 +70,55 @@ test(
     await assert.rejects(
       committed.transaction((tx) => tx.table.compact({ partialProgress })),
       /outside a transaction/,
+    );
+  },
+);
+
+test('validates partial compaction settings and propagates first-batch errors',
+  async () => {
+    const emptyPlan = {
+      snapshotId: null,
+      groups: [],
+      inputFiles: 0,
+      inputBytes: 0n,
+      skippedFiles: 0,
+      removedDeleteFiles: 0,
+    };
+    const plan = async () => emptyPlan;
+    const unusedCommit = async () =>
+      assert.fail('No batch should be committed');
+
+    await assert.rejects(
+      commitPartialCompaction({}, plan, unusedCommit),
+      { icebergCode: 'INVALID_ARGUMENT' },
+    );
+    await assert.rejects(
+      commitPartialCompaction({ partialProgress: { maxCommits: 0 } },
+        plan, unusedCommit),
+      { icebergCode: 'INVALID_ARGUMENT' },
+    );
+    assert.equal(await commitPartialCompaction({
+      partialProgress: {},
+      expectedSnapshotId: null,
+    }, plan, unusedCommit), undefined);
+
+    await assert.rejects(
+      commitPartialCompaction({
+        partialProgress: {},
+        expectedSnapshotId: 1n,
+      }, plan, unusedCommit),
+      { icebergCode: 'COMMIT_CONFLICT' },
+    );
+
+    const failure = new Error('first batch failed');
+    await assert.rejects(
+      commitPartialCompaction({ partialProgress: {} }, async () => ({
+        ...emptyPlan,
+        groups: [{ paths: ['data.parquet'], inputBytes: 1n }],
+      }), async () => {
+        throw failure;
+      }),
+      failure,
     );
   },
 );

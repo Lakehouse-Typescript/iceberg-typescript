@@ -262,7 +262,7 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
     contents: string,
     codec: ReturnType<typeof metadataCodec>,
     state: Parameters<typeof metastoreMetadataRoot>[0],
-    swap: (location: string) => void,
+    swap: (location: string) => void | Promise<void>,
     beforeCommit?: () => Promise<void>,
     tableKey?: CatalogObjectKey,
   ): Promise<string> {
@@ -298,7 +298,7 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
       if (this.storageTransaction) {
         await this.storageTransaction.catch(() => {});
       }
-      swap(location);
+      await swap(location);
     } catch (error) {
       if (
         this.closed ||
@@ -341,14 +341,14 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
           contents,
           codec,
           state,
-          (path) => {
+          async (path) => {
             const swap = () =>
               this.swapPointer(key, 'table', expected, path, state.location);
             if (!this.managesMetadataCleanup) {
-              this.withTransaction(swap);
+              await this.withTransactionAsync(swap);
               return;
             }
-            this.withTransaction(() => {
+            await this.withTransactionAsync(() => {
               this.assertCleanupReferences([path, expected], state);
               swap();
               if (previous) {

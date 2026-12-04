@@ -50,17 +50,10 @@ async function expirationPreview(
   const plan = planSnapshotExpiration(
     (await connection.table(target)).metadata, options,
   );
-  const { catalog } = connection;
-  const needsGuard = isRestCatalog(catalog) &&
-    options.cleanExpiredMetadata === true &&
-    !catalog.supportsMetadataLocationGuard;
   return {
     ...plan,
     cleanupLevel: level,
     cleanExpiredMetadata: options.cleanExpiredMetadata === true,
-    ...(needsGuard && {
-      applyRequires: 'A REST catalog module with a metadata location guard',
-    }),
   };
 }
 
@@ -210,7 +203,7 @@ export const maintenanceCommands: Commands = {
   },
   'expire-snapshots': {
     usage: 'TABLE [--older-than TIME] [--retain-last N] [--apply]',
-    description: 'Preview or expire snapshots (REST apply needs a guard)',
+    description: 'Preview or expire snapshots with metadata cleanup',
     options: [...cutoffOptions, 'apply', 'options'],
     async run(context) {
       const { args, connection, output, signal } = context;

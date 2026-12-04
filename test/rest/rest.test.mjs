@@ -3318,6 +3318,23 @@ test('REST imports external data files and keeps empty appends unchanged',
     const rows = await Array.fromAsync(imported.scan());
     assert.deepEqual(rows.map(({ id: value }) => value).sort((a, b) =>
       a < b ? -1 : 1), [42n, 43n]);
+
+    const empty = await catalog.append(id, []);
+    assert.equal(empty.metadataLocation, manifested.metadataLocation);
+    const checkpoint = await catalog.append(id, [], {
+      commitEmpty: true,
+      snapshotSummary: { 'test-checkpoint': '1' },
+    });
+    assert.equal(commits, 3);
+    const snapshot = checkpoint.metadata.snapshots.at(-1);
+    assert.equal(snapshot.summary['test-checkpoint'], '1');
+    assert.equal(snapshot['parent-snapshot-id'],
+      manifested.metadata['current-snapshot-id']);
+    const retained = await catalog.openTable(id);
+    assert.deepEqual(
+      (await Array.fromAsync(retained.scan(), ({ id }) => id)).sort(),
+      [42n, 43n],
+    );
   },
 );
 

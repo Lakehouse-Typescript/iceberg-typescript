@@ -183,7 +183,10 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
       settings,
       (io, base, root) =>
         prepareUpdate(io, base, root, where, update, settings),
-      settings.retries,
+      // An UPDATE retries by planning again on the latest snapshot, so a
+      // concurrent append never fails it and rows that append added under
+      // the filter are updated too.
+      settings.retries ?? 'replan',
     );
   }
 

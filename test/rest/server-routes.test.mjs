@@ -191,6 +191,63 @@ test('serves namespace, table, staged-create, and function routes', async (t) =>
   });
 });
 
+test('gates SQL execution and passes table read restrictions to its executor', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-rest-sql-'));
+  const catalog = await SQLiteCatalog.open(join(root, 'catalog.db'), {
+    warehouse: join(root, 'warehouse'),
+  });
+  t.after(async () => {
+    catalog.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const restrictions = {
+    rowFilter: { type: 'expression', value: 'tenant_id = 7' },
+  };
+  let executions = 0;
+  const denied = createIcebergRestHandler(catalog, {
+    authorize: () => true,
+    loadTableEnrichment: () => ({ readRestrictions: restrictions }),
+    executeSql: () => {
+      executions++;
+      return { rows: [] };
+    },
+  });
+  const deniedConfig = await denied(request('/config'));
+  assert.equal(
+    (await deniedConfig.json()).endpoints.includes('POST /v1/sql'),
+    false,
+  );
+  const deniedResponse = await denied(request('/sql', 'POST', {
+    sql: 'SELECT * FROM events.orders',
+  }));
+  assert.equal(deniedResponse.status, 403);
+  assert.equal(executions, 0);
+
+  let received;
+  const allowed = createIcebergRestHandler(catalog, {
+    authorize: () => true,
+    loadTableEnrichment: () => ({ readRestrictions: restrictions }),
+    executeSqlEnforcesReadRestrictions: true,
+    executeSql: async ({ loadReadRestrictions }) => {
+      received = await loadReadRestrictions({
+        identifier: { namespace: ['events'], name: 'orders' },
+        metadata: {},
+      });
+      return { rows: [] };
+    },
+  });
+  const allowedConfig = await allowed(request('/config'));
+  assert.equal(
+    (await allowedConfig.json()).endpoints.includes('POST /v1/sql'),
+    true,
+  );
+  const allowedResponse = await allowed(request('/sql', 'POST', {
+    sql: 'SELECT * FROM events.orders',
+  }));
+  assert.equal(allowedResponse.status, 200);
+  assert.deepEqual(received, restrictions);
+});
+
 test('serves view registration, reads, commits, and deletion routes', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'iceberg-rest-views-'));
   const catalog = await SQLiteCatalog.open(join(root, 'catalog.db'), {

@@ -1,4 +1,4 @@
-import { catalogCommitConflictError } from '../../../errors.js';
+import { catalogCommitConflictError, catalogError } from '../../../errors.js';
 import {
   metadataCodec,
 } from '../../../../table/local/metadata.js';
@@ -50,6 +50,9 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
     options: SQLiteCreateTableOptions & Pick<WriteOptions, 'signal'> = {},
   ): Promise<LocalTable> {
     options.signal?.throwIfAborted();
+    if (this.tableOrViewExists(id)) {
+      throw catalogError('CATALOG_ALREADY_EXISTS', 'Table already exists');
+    }
     const key = this.objectKey(id);
     const store = this.store(key);
     const { location: custom, signal, ...metadataOptions } = options;
@@ -58,7 +61,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
     );
     await this.assertTableLocationAvailable(id, root, {
       ...(custom === undefined && { namespaceLocation }),
-      checkEmpty: custom !== undefined && !this.tableOrViewExists(id),
+      checkEmpty: custom !== undefined,
       ...(custom !== undefined && { overlapCode: 'INVALID_ARGUMENT' }),
       ...(signal !== undefined && { signal }),
     });

@@ -13,19 +13,24 @@ import type {
   OrphanFileCleanupResult,
 } from '../maintenance/files/orphans.js';
 import type { LocalTable } from '../table/local-table.js';
-
-export {
-  runCatalogTaskWorker,
-  runDeletedTabularPurgeWorker,
+import type { CatalogTaskQueue } from '../catalog/sql/tasks/index.js';
+import type {
+  CatalogTaskProcessor,
+  CatalogTaskWorkerOptions,
+  DeletedTabularPurgeWorkerCatalog,
 } from '../maintenance/tasks/worker.js';
+import type {
+  CatalogMaintenanceWorkerCatalog,
+  CatalogMaintenanceWorkerOptions,
+} from '../maintenance/catalog/worker.js';
+
 export {
   catalogMaintenanceReconcileTaskType,
   catalogMaintenanceTaskType,
   defaultMaintenanceFullReconcileIntervalMs,
   defaultMaintenanceScheduleCheckIntervalMs,
-  reconcileCatalogMaintenance,
-  runCatalogMaintenanceWorker,
-} from '../maintenance/catalog/worker.js';
+} from '../maintenance/catalog/constants.js';
+
 export type {
   CatalogTaskProcessor,
   CatalogTaskWorkerOptions,
@@ -37,6 +42,40 @@ export type {
   MaintenancePage,
   MaintenancePageRequest,
 } from '../maintenance/catalog/worker.js';
+
+export async function runCatalogTaskWorker(
+  queue: CatalogTaskQueue,
+  processTask: CatalogTaskProcessor,
+  options: CatalogTaskWorkerOptions = {},
+): Promise<void> {
+  return (await import('../maintenance/tasks/worker.js'))
+    .runCatalogTaskWorker(queue, processTask, options);
+}
+
+export async function runDeletedTabularPurgeWorker(
+  catalog: DeletedTabularPurgeWorkerCatalog,
+  options: CatalogTaskWorkerOptions = {},
+): Promise<void> {
+  return (await import('../maintenance/tasks/worker.js'))
+    .runDeletedTabularPurgeWorker(catalog, options);
+}
+
+export async function reconcileCatalogMaintenance(
+  catalog: CatalogMaintenanceWorkerCatalog,
+  signal?: AbortSignal,
+  now?: number,
+): Promise<number> {
+  return (await import('../maintenance/catalog/scheduler.js'))
+    .reconcileCatalogMaintenance(catalog, signal, now);
+}
+
+export async function runCatalogMaintenanceWorker(
+  catalog: CatalogMaintenanceWorkerCatalog,
+  options: CatalogMaintenanceWorkerOptions = {},
+): Promise<void> {
+  return (await import('../maintenance/catalog/worker.js'))
+    .runCatalogMaintenanceWorker(catalog, options);
+}
 export type {
   CatalogMaintenanceChange,
   CatalogMaintenanceChangePage,

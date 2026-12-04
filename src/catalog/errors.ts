@@ -152,9 +152,6 @@ function statusFor(error: unknown, action: string): HttpFailure {
     if (action === 'catalog.read') {
       return { status: 404, type: 'NotFoundException' };
     }
-    if (error instanceof Error && /namespace/iu.test(error.message)) {
-      return { status: 404, type: 'NoSuchNamespaceException' };
-    }
     if (action.includes('table')) {
       return { status: 404, type: 'NoSuchTableException' };
     }

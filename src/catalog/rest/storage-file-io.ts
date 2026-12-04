@@ -3,7 +3,10 @@ import {
   checkedRangeReader, checksRangeSize, type CoreWritableFileIO,
 } from '../../io/files/file-io.js';
 
-type RemoteOperations = Omit<Required<CoreWritableFileIO>, 'createWriter'>;
+type RemoteOperations = Omit<
+  Required<Omit<CoreWritableFileIO, 'getFileVersion'>>,
+  'createWriter'
+> & Pick<CoreWritableFileIO, 'getFileVersion'>;
 
 interface StorageBinding<Target> {
   io: RemoteOperations;
@@ -36,6 +39,14 @@ export function restStorageFileIO<
       isRemote(path)
         ? use(path, ({ io }) => io.read(path, signal))
         : local.read(path, signal),
+    async getFileVersion(path, signal) {
+      if (isRemote(path)) {
+        return use(path, async ({ io }) =>
+          io.getFileVersion?.call(io, path, signal),
+        );
+      }
+      return local.getFileVersion?.(path, signal);
+    },
     readRange: checkedRangeReader(
       (path, ...range) =>
         isRemote(path)

@@ -34,7 +34,7 @@ async function responseBody(error, action) {
 test('maps catalog not-found errors by action and preserves safe messages', async () => {
   const cases = [
     ['catalog.read', 'missing', 'NotFoundException'],
-    ['catalog.table.load', 'namespace missing', 'NoSuchNamespaceException'],
+    ['catalog.table.load', 'namespace missing', 'NoSuchTableException'],
     ['catalog.table.load', 'table missing', 'NoSuchTableException'],
     ['catalog.view.load', 'view missing', 'NoSuchViewException'],
     ['catalog.function.load', 'function missing', 'NoSuchFunctionException'],

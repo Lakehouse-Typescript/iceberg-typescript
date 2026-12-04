@@ -29,7 +29,11 @@ import {
   jsonResponse,
   readJson,
 } from '../transport/protocol.js';
-import { loadVendedCredentials } from '../table/response.js';
+import {
+  assertNoRestrictedReadStorageAccess,
+  loadTableReadRestrictions,
+  loadVendedCredentials,
+} from '../table/response.js';
 import { authorizeStorageAccess } from '../storage/access.js';
 import { projectTaskStats, wireTasks } from './serialization.js';
 import { requireStore } from './handler.js';
@@ -295,6 +299,10 @@ export async function planTableScan(
     signal: request.signal,
   });
   const metadata = table.metadata;
+  const readRestrictions = await loadTableReadRestrictions(
+    context, request, identifier, metadata,
+  );
+  assertNoRestrictedReadStorageAccess(readRestrictions);
   const inclusive =
     context.defaults['rest-scan-planning.start-snapshot-inclusive'] === 'true';
   const selection = readScanRequest(body, metadata, inclusive);
@@ -327,6 +335,7 @@ export async function planTableScan(
   };
   const credentials = await loadVendedCredentials(
     context, request, actionState, identifier, metadata, planId, access,
+    readRestrictions,
   );
   request.signal.throwIfAborted();
   if (planId) {

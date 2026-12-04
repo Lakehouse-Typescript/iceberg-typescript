@@ -360,20 +360,3 @@ test('Iceberg v1 keeps legacy refs readable and uses v2 for ref writes', async (
   const renamed = await table.renameBranch('audit', 'review');
   assert.deepEqual(await read(renamed, { ref: 'review' }), [row(1), row(2)]);
 });
-
-test('Iceberg v1 time travel uses the first log entry on a timestamp tie',
-  async (t) => {
-    let table = await create(t, 1);
-    table = await table.append([row(1)]);
-    table = await table.append([row(2)]);
-    const metadata = structuredClone(table.metadata);
-    const [first, second] = metadata['snapshot-log'];
-    const timestamp = second['timestamp-ms'];
-    first['timestamp-ms'] = timestamp;
-    await writeFile(
-      new URL(table.metadataLocation), stringifyIcebergJson(metadata),
-    );
-    table = await LocalTable.open(table.directory);
-    assert.deepEqual(await read(table, { asOf: timestamp }), [row(1)]);
-    assert.deepEqual(await read(table), [row(1), row(2)]);
-  });

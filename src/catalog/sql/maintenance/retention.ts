@@ -84,7 +84,11 @@ interface MetadataCandidate {
   before: TableMetadata;
 }
 
-export function canCleanRemoteMetadata(io: WritableFileIO): boolean {
+export function canCleanRemoteMetadata(
+  io: WritableFileIO,
+): io is WritableFileIO & Required<
+  Pick<WritableFileIO, 'listFiles' | 'deleteFileIfUnchanged'>
+> {
   return Boolean(io.listFiles && io.deleteFileIfUnchanged);
 }
 

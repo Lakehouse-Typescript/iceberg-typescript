@@ -104,6 +104,34 @@ test('creates the audit table and indexes, then records normalized events',
     assert.equal(pool.events[0].principal_id, 'user:1');
     assert.equal(JSON.parse(pool.events[0].event_json).principal.roles[0],
       'analyst');
+    const scopedEvent = {
+      ...event('44444444-4444-4444-8444-444444444444', 4000, 'user:4',
+        'table.read', 'allowed'),
+      projectId: 'project-1',
+      warehouseId: 'warehouse-1',
+      principal: { id: 'user:4' },
+      resources: [
+        { type: 'catalog' },
+        { type: 'namespace', namespace: ['analytics'] },
+        {
+          type: 'table',
+          identifier: { namespace: ['analytics'], name: 'orders' },
+        },
+        {
+          type: 'view',
+          identifier: { namespace: ['analytics'], name: 'recent_orders' },
+        },
+        {
+          type: 'function',
+          identifier: { namespace: ['analytics'], name: 'active_users' },
+        },
+      ],
+    };
+    await store.record(scopedEvent);
+    const scopedJson = JSON.parse(pool.events.at(-1).event_json);
+    assert.equal(scopedJson.projectId, 'project-1');
+    assert.equal(scopedJson.warehouseId, 'warehouse-1');
+    assert.deepEqual(scopedJson.resources, scopedEvent.resources);
     await assert.rejects(store.record(events[0]), {
       icebergCode: 'CATALOG_ALREADY_EXISTS',
     });
@@ -157,6 +185,10 @@ test('rejects invalid filters and malformed persisted audit rows', async () => {
   for (const input of [
     { catalogId: '', pageToken: '', pageSize: 1 },
     { catalogId, pageToken: '', pageSize: 0 },
+    { catalogId, pageToken: '', pageSize: 1001 },
+    { catalogId, pageToken: '', pageSize: 1, principalId: ' ' },
+    { catalogId, pageToken: '', pageSize: 1, action: 'a'.repeat(256) },
+    { catalogId, pageToken: 1, pageSize: 1 },
     { catalogId, pageToken: '', pageSize: 1, outcome: 'unknown' },
   ]) {
     await assert.rejects(store.list(input), {
@@ -164,9 +196,57 @@ test('rejects invalid filters and malformed persisted audit rows', async () => {
     });
   }
 
+  const invalidCursorToken = (cursor) => Buffer.from(JSON.stringify([
+    JSON.stringify([catalogId, null, null, null]), cursor,
+  ])).toString('base64url');
+  for (const cursor of ['{', JSON.stringify([1, 'invalid'])]) {
+    await assert.rejects(store.list({
+      catalogId,
+      pageToken: invalidCursorToken(cursor),
+      pageSize: 1,
+    }), { icebergCode: 'INVALID_ARGUMENT' });
+  }
+
+  const validEvent = event(
+    '55555555-5555-4555-8555-555555555555', 5000, 'user:5',
+    'table.read', 'allowed',
+  );
+  for (const invalidEvent of [
+    null,
+    { ...validEvent, id: 'invalid' },
+    { ...validEvent, occurredAt: -1 },
+    { ...validEvent, projectId: 1 },
+    { ...validEvent, warehouseId: ' ' },
+    { ...validEvent, action: ' ' },
+    { ...validEvent, action: 'a'.repeat(256) },
+    { ...validEvent, outcome: 'unknown' },
+    { ...validEvent, principal: null },
+    { ...validEvent, principal: { id: ' ' } },
+    { ...validEvent, principal: { id: 'user:5', roles: 'analyst' } },
+    { ...validEvent, principal: { id: 'user:5', roles: [' '] } },
+    { ...validEvent, resources: 'catalog' },
+    { ...validEvent, resources: Array(257).fill({ type: 'catalog' }) },
+    { ...validEvent, resources: [null] },
+    {
+      ...validEvent,
+      resources: [{ type: 'namespace', namespace: 'analytics' }],
+    },
+    { ...validEvent, resources: [{ type: 'table', identifier: null }] },
+    { ...validEvent, resources: [{ type: 'unknown' }] },
+  ]) {
+    await assert.rejects(store.record(invalidEvent), {
+      icebergCode: 'INVALID_ARGUMENT',
+    });
+  }
+
   await store.record(events[0]);
   const stored = pool.events[0];
   stored.event_json = '{';
+  await assert.rejects(
+    store.list({ catalogId, pageToken: '', pageSize: 10 }),
+    { icebergCode: 'INTERNAL_ERROR' },
+  );
+  stored.event_json = JSON.stringify({});
   await assert.rejects(
     store.list({ catalogId, pageToken: '', pageSize: 10 }),
     { icebergCode: 'INTERNAL_ERROR' },

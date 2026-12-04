@@ -289,7 +289,8 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
     const stageOnly = options.stageOnly === true;
     const { staging, tablePath, storageError, initialIO, prepared } =
       await this.prepareRows(id, table, rows, options, control, operation);
-    if (!prepared.files.length) {
+    if (!prepared.files.length &&
+      (operation !== 'append' || options.commitEmpty !== true)) {
       return table;
     }
 

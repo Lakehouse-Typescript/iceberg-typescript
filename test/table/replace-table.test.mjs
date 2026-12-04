@@ -117,7 +117,7 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
         minSnapshotsToKeep: 2,
       });
       const nextRow = { id: 9n, details: { score: 'okay' }, state: 'new' };
-      const location = join(warehouse, 'replacement');
+      const location = join(warehouse, ...namespace, 'replacement');
       let times = 0;
       let draft;
       const next = await first.replaceTransaction(

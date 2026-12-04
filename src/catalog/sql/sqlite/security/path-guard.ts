@@ -9,11 +9,18 @@ import {
 import type { CatalogObjectKey } from '../database.js';
 import { SQLiteCatalogPointers } from '../pointers/pointers.js';
 import {
+  assertLocationStrictlyWithinRoot,
+  assertLocationWithinRoot,
   createStorageLocationPathCache,
   locationsOverlap,
+  metastoreDirectory,
+  metastoreLocation,
   tableLocationOverlapPrefixHashes,
 } from '../../locations/location.js';
 import type { StorageLocationPathCache } from '../../locations/location.js';
+import {
+  assertTableLocationDoesNotOverlapOtherNamespaces,
+} from '../../locations/namespace-boundary.js';
 import type { EncryptionOptions } from '../../../../encryption/index.js';
 
 export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
@@ -30,6 +37,28 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
     } = {},
   ): Promise<ReadonlySet<string>> {
     const pathCache = options.pathCache ?? createStorageLocationPathCache();
+    const namespace = key[1] ? key[1].split('.') : [];
+    const namespaceProperties = this.namespacePropertiesForTable(namespace);
+    const namespaceLocation = metastoreDirectory(
+      namespaceProperties.location ??
+        metastoreLocation(this.warehouse, ...namespace),
+      this.storage !== undefined,
+    );
+    assertLocationWithinRoot(
+      this.warehouse, namespaceLocation, 'INVALID_METADATA', pathCache,
+    );
+    assertLocationStrictlyWithinRoot(
+      namespaceLocation, metadata.location, 'INVALID_METADATA', pathCache,
+    );
+    assertTableLocationDoesNotOverlapOtherNamespaces(
+      metadata.location,
+      namespace,
+      this.listNamespaceLocations(),
+      this.warehouse,
+      this.storage !== undefined,
+      'INVALID_METADATA',
+      pathCache,
+    );
     const previousLocation = this.readPointer(key, 'table');
     let allowedSnapshotFiles: ReadonlySet<string> | undefined;
     if (

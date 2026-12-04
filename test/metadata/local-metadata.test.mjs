@@ -229,7 +229,7 @@ test('checks the declared schema version when strict checking is requested',
 );
 
 test(
-  'time travel selects the greatest eligible log timestamp and the first entry on a tie',
+  'time travel selects the latest eligible snapshot and keeps the last timestamp tie',
   async (t) => {
     let table = await create(t, 'none');
     for (const id of [1n, 2n, 3n]) {
@@ -249,13 +249,39 @@ test(
       stringifyIcebergJson(metadata),
       table.metadataLocation,
     );
-    assert.equal(await opened.countRows({ asOf: new Date(300) }), 3n);
+    assert.equal(await opened.countRows({ asOf: new Date(300) }), 2n);
     assert.equal(await opened.countRows({ asOf: 250 }), 2n);
     assert.equal(await opened.countRows({ asOf: 100 }), 1n);
     await assert.rejects(
       opened.planFiles({ asOf: 99 }),
       /No snapshot at or before 99/,
     );
+
+    const legacyDirectory = await fs.mkdtemp(
+      join(tmpdir(), 'iceberg-v1-time-travel-'),
+    );
+    t.after(() => fs.rm(legacyDirectory, { recursive: true, force: true }));
+    let legacy = await LocalTable.create(legacyDirectory, schema, {
+      formatVersion: 1,
+    });
+    legacy = await legacy.append([{ id: 1n }]);
+    legacy = await legacy.append([{ id: 2n }]);
+    const legacyMetadata = structuredClone(legacy.metadata);
+    const [legacyFirst, legacySecond] = legacyMetadata['snapshot-log'];
+    const tiedTimestamp = legacySecond['timestamp-ms'];
+    legacyFirst['timestamp-ms'] = tiedTimestamp;
+    await fs.writeFile(
+      new URL(legacy.metadataLocation), stringifyIcebergJson(legacyMetadata),
+    );
+    const reopenedLegacy = await LocalTable.open(legacyDirectory);
+    const readLegacy = async (options) =>
+      (await Array.fromAsync(reopenedLegacy.scan(options))).sort(
+        (left, right) => Number(left.id - right.id),
+      );
+    assert.deepEqual(await readLegacy({ asOf: tiedTimestamp }), [
+      { id: 1n }, { id: 2n },
+    ]);
+    assert.deepEqual(await readLegacy(), [{ id: 1n }, { id: 2n }]);
   },
 );
 

@@ -35,6 +35,9 @@ import {
   metastoreLocation,
   metastoreObjectLocation,
 } from '../../locations/location.js';
+import {
+  assertTableLocationDoesNotOverlapOtherNamespaces,
+} from '../../locations/namespace-boundary.js';
 import { isTablePurge, purgeMetastoreTable } from '../../maintenance/purge.js';
 import type { TableDropOptions } from '../../maintenance/purge.js';
 import type { LocalTable } from '../../../../table/local-table.js';
@@ -61,6 +64,9 @@ export class PostgreSQLCatalogTables
     options: PostgreSQLCreateTableOptions & Pick<WriteOptions, 'signal'> = {},
   ): Promise<LocalTable> {
     options.signal?.throwIfAborted();
+    if (await this.tableOrViewExists(id)) {
+      throw catalogError('CATALOG_ALREADY_EXISTS', 'Table already exists');
+    }
     const key = this.key(id);
     const { location: custom, signal, ...settings } = options;
     const { namespaceLocation, root } = await this.resolveCreateTableLocation(
@@ -68,7 +74,7 @@ export class PostgreSQLCatalogTables
     );
     await this.assertTableLocationAvailable(id, root, {
       ...(custom === undefined && { namespaceLocation }),
-      checkEmpty: custom !== undefined && !(await this.tableOrViewExists(id)),
+      checkEmpty: custom !== undefined,
       ...(custom !== undefined && { overlapCode: 'INVALID_ARGUMENT' }),
       ...(signal !== undefined && { signal }),
     });
@@ -314,9 +320,19 @@ export class PostgreSQLCatalogTables
     } = {},
   ): Promise<void> {
     assertLocationWithinRoot(this.warehouse, location);
-    if (options.namespaceLocation !== undefined) {
-      assertLocationStrictlyWithinRoot(options.namespaceLocation, location);
-    }
+    const namespaceLocation = options.namespaceLocation ??
+      await this.resolveNamespaceLocation(id);
+    assertLocationStrictlyWithinRoot(namespaceLocation, location);
+    assertTableLocationDoesNotOverlapOtherNamespaces(
+      location,
+      id.namespace,
+      await this.listNamespaceLocations(
+        options.signal ? { signal: options.signal } : {},
+      ),
+      this.warehouse,
+      this.storage !== undefined,
+      'INVALID_ARGUMENT',
+    );
     const entries = await this.listTableLocations({
       signal: options.signal,
       overlappingLocation: location,

@@ -23,6 +23,19 @@ interface TableLocationCleanupEntry {
   metadataLocation: string;
 }
 
+/** SQLITE_BUSY (5) or SQLITE_LOCKED (6), including extended codes. */
+function isSQLiteLockError(error: unknown): boolean {
+  const code = typeof error === 'object' && error !== null &&
+      'errcode' in error
+    ? error.errcode
+    : undefined;
+  if (typeof code !== 'number') {
+    return false;
+  }
+  const baseCode = code & 0xff;
+  return baseCode === 5 || baseCode === 6;
+}
+
 interface ResolvedTableLocation {
   result: CatalogTableLocation;
   toIndex?: TableLocationIndexEntry;
@@ -58,9 +71,38 @@ export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {
       }
     }
     if (!this.holdsStorageTransaction) {
-      this.updateTableLocationIndex(toIndex, toClean);
+      this.tryUpdateTableLocationIndex(toIndex, toClean);
     }
     return resolved;
+  }
+
+  /**
+   * Repairing the index while listing is only an optimization: the results
+   * above are already correct, and writes maintain the index themselves. When
+   * another connection holds the write lock, skip the repair at once instead
+   * of failing or blocking a read; a later read or write repairs the index.
+   */
+  private tryUpdateTableLocationIndex(
+    toIndex: readonly TableLocationIndexEntry[],
+    toClean: readonly TableLocationCleanupEntry[],
+  ): void {
+    if (!toIndex.length && !toClean.length) {
+      return;
+    }
+    const setting = this.db.prepare('PRAGMA busy_timeout').get();
+    const timeout = typeof setting?.timeout === 'number'
+      ? setting.timeout
+      : 0;
+    this.db.exec('PRAGMA busy_timeout = 0');
+    try {
+      this.updateTableLocationIndex(toIndex, toClean);
+    } catch (error) {
+      if (!isSQLiteLockError(error)) {
+        throw error;
+      }
+    } finally {
+      this.db.exec('PRAGMA busy_timeout = ' + timeout);
+    }
   }
 
   private tableLocationRows(
@@ -209,9 +251,6 @@ export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {
     toIndex: readonly TableLocationIndexEntry[],
     toClean: readonly TableLocationCleanupEntry[],
   ): void {
-    if (!toIndex.length && !toClean.length) {
-      return;
-    }
     this.withTransaction(() => {
       for (const table of toClean) {
         this.db

@@ -27,6 +27,8 @@ import type { CatalogTaskWorkerOptions } from '../tasks/worker.js';
 import {
   catalogMaintenanceReconcileTaskType,
   catalogMaintenanceTaskType,
+  defaultMaintenanceFullReconcileIntervalMs,
+  defaultMaintenanceScheduleCheckIntervalMs,
 } from './constants.js';
 import {
   maintenanceDedupeKey,
@@ -67,8 +69,10 @@ export { catalogMaintenanceTaskType } from './constants.js';
 export {
   catalogMaintenanceReconcileTaskType,
 } from './constants.js';
-export const defaultMaintenanceScheduleCheckIntervalMs = 5 * 60 * 1000;
-export const defaultMaintenanceFullReconcileIntervalMs = 24 * 60 * 60 * 1000;
+export {
+  defaultMaintenanceFullReconcileIntervalMs,
+  defaultMaintenanceScheduleCheckIntervalMs,
+} from './constants.js';
 
 export interface CatalogMaintenanceWorkerCatalog extends
   CatalogTaskQueue, CatalogMaintenancePolicyStore,

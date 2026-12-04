@@ -65,6 +65,42 @@ function referencesExpiredSnapshotStatistics(
     metadata['partition-statistics']?.some(referencesExpired) === true;
 }
 
+interface PreparedSnapshotExpiration extends SnapshotExpirationPlan {
+  schemaIds: number[];
+  specIds: number[];
+  cleanupLevel: SnapshotCleanupLevel;
+  expiredFiles: string[];
+  cleanupIO: WritableFileIO | undefined;
+}
+
+function snapshotExpirationUpdates(
+  plan: PreparedSnapshotExpiration,
+): TableUpdate[] {
+  const updates = plan.refNames.map<TableUpdate>((name) => ({
+    action: 'remove-snapshot-ref',
+    'ref-name': name,
+  }));
+  if (plan.snapshotIds.length) {
+    updates.push({
+      action: 'remove-snapshots',
+      'snapshot-ids': plan.snapshotIds,
+    });
+  }
+  if (plan.schemaIds.length) {
+    updates.push({
+      action: 'remove-schemas',
+      'schema-ids': plan.schemaIds,
+    });
+  }
+  if (plan.specIds.length) {
+    updates.push({
+      action: 'remove-partition-specs',
+      'spec-ids': plan.specIds,
+    });
+  }
+  return updates;
+}
+
 export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
   async cherryPick(
     id: TableIdentifier,
@@ -127,19 +163,15 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
     );
   }
 
-  /** Expires snapshots and removes files used only by expired snapshots. */
+  /**
+   * Expires snapshots, prunes requested metadata, and removes expired files.
+   */
   async expireSnapshots(
     id: TableIdentifier,
     options: RestSnapshotExpirationOptions = {},
   ): Promise<RestTableResponse> {
     const settings = { ...options, now: options.now ?? Date.now() };
     const control = new WriteControl(settings);
-    if (settings.cleanExpiredMetadata && !this.metadataLocationGuard) {
-      throw catalogError(
-        'UNSUPPORTED_FEATURE',
-        'REST historical metadata cleanup requires a metadata location guard',
-      );
-    }
     const base = await this.loadTableMetadata(id, {
       snapshots: 'all',
       signal: control.signal,
@@ -182,7 +214,7 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
     clean: typeof cleanExpiredMetadata,
     expirationPlan: typeof planSnapshotExpiration,
     removeExpired: typeof removeExpiredSnapshots,
-  ) {
+  ): Promise<PreparedSnapshotExpiration> {
     const { metadata } = current;
     if (metadata['table-uuid'] !== uuid) {
       throw catalogError(
@@ -192,11 +224,16 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
     }
     const plan = expirationPlan(metadata, settings);
     const cleanupLevel = restSnapshotCleanupLevel(settings.cleanupLevel);
+    if (
+      settings.cleanExpiredMetadata ||
+      (cleanupLevel !== 'none' && plan.snapshotIds.length > 0)
+    ) {
+      assertNoReadRestrictions(current);
+      assertClientPlanning(current);
+    }
     let expiredFiles: string[] = [];
     let cleanupIO: WritableFileIO | undefined;
     if (cleanupLevel !== 'none' && plan.snapshotIds.length) {
-      assertNoReadRestrictions(current);
-      assertClientPlanning(current);
       if (!current.metadataLocation) {
         throw catalogError(
           'INVALID_RESPONSE',
@@ -227,8 +264,6 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
     let schemaIds: number[] = [];
     let specIds: number[] = [];
     if (settings.cleanExpiredMetadata) {
-      assertNoReadRestrictions(current);
-      assertClientPlanning(current);
       if (!current.metadataLocation) {
         throw catalogError(
           'INVALID_RESPONSE',
@@ -242,7 +277,7 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
           (snapshot) => !expired.has(snapshot['snapshot-id']),
         ),
       };
-      const io = await this.tables.fileIO(this.table(id), current);
+      const io = cleanupIO ?? await this.tables.fileIO(this.table(id), current);
       if (await clean(io, retained, settings.encryption)) {
         const retainedSchemas = new Set(
           retained.schemas?.map((schema) => schema['schema-id']),
@@ -268,13 +303,7 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
     uuid: string,
     control: WriteControl,
     current: RestTableResponse,
-    plan: SnapshotExpirationPlan & {
-      schemaIds: number[];
-      specIds: number[];
-      cleanupLevel: SnapshotCleanupLevel;
-      expiredFiles: string[];
-      cleanupIO?: WritableFileIO | undefined;
-    },
+    plan: PreparedSnapshotExpiration,
   ): Promise<RestTableResponse> {
     const {
       snapshotIds, refNames, schemaIds, specIds, expiredFiles, cleanupIO,
@@ -287,25 +316,7 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
     ) {
       return current;
     }
-    const updates = refNames.map<TableUpdate>((name) => ({
-      action: 'remove-snapshot-ref',
-      'ref-name': name,
-    }));
-    if (snapshotIds.length) {
-      updates.push({
-        action: 'remove-snapshots',
-        'snapshot-ids': snapshotIds,
-      });
-    }
-    if (schemaIds.length) {
-      updates.push({ action: 'remove-schemas', 'schema-ids': schemaIds });
-    }
-    if (specIds.length) {
-      updates.push({
-        action: 'remove-partition-specs',
-        'spec-ids': specIds,
-      });
-    }
+    const updates = snapshotExpirationUpdates(plan);
     const expired = new Set(snapshotIds);
     const removedSchemas = new Set(schemaIds);
     const removedSpecs = new Set(specIds);

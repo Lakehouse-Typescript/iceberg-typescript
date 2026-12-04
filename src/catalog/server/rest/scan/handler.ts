@@ -21,7 +21,11 @@ import {
   record,
   string as readString,
 } from '../transport/protocol.js';
-import { loadVendedCredentials } from '../table/response.js';
+import {
+  assertNoRestrictedReadStorageAccess,
+  loadTableReadRestrictions,
+  loadVendedCredentials,
+} from '../table/response.js';
 import { authorizeStorageAccess } from '../storage/access.js';
 import type { StoredScanPlan } from './plan.js';
 
@@ -131,9 +135,13 @@ async function withCredentials(
   planId?: string,
   authorizedAccess?: IcebergRestStorageAccess,
 ): Promise<Response> {
+  const readRestrictions = await loadTableReadRestrictions(
+    context, request, identifier, metadata,
+  );
+  assertNoRestrictedReadStorageAccess(readRestrictions);
   const credentials = await loadVendedCredentials(
     context, request, actionState, identifier, metadata, planId,
-    authorizedAccess,
+    authorizedAccess, readRestrictions,
   );
   return jsonResponse({
     ...result,

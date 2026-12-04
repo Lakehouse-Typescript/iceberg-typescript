@@ -11,6 +11,9 @@ import {
   metastoreLocation,
   metastoreObjectLocation,
 } from '../../locations/location.js';
+import {
+  assertTableLocationDoesNotOverlapOtherNamespaces,
+} from '../../locations/namespace-boundary.js';
 import { SQLiteCatalogDeletedTabulars } from '../tables/deleted-tabulars.js';
 
 export class SQLiteCatalogTableLocationValidation
@@ -30,11 +33,22 @@ export class SQLiteCatalogTableLocationValidation
     assertLocationWithinRoot(
       this.warehouse, location, 'INVALID_ARGUMENT', pathCache,
     );
-    if (options.namespaceLocation !== undefined) {
-      assertLocationStrictlyWithinRoot(
-        options.namespaceLocation, location, 'INVALID_ARGUMENT', pathCache,
-      );
-    }
+    const namespaceLocation = options.namespaceLocation ??
+      await this.resolveNamespaceLocation(id);
+    assertLocationStrictlyWithinRoot(
+      namespaceLocation, location, 'INVALID_ARGUMENT', pathCache,
+    );
+    assertTableLocationDoesNotOverlapOtherNamespaces(
+      location,
+      id.namespace,
+      await this.listNamespaceLocations(
+        options.signal ? { signal: options.signal } : {},
+      ),
+      this.warehouse,
+      this.storage !== undefined,
+      'INVALID_ARGUMENT',
+      pathCache,
+    );
     await this.listTableLocationsWithPathCache(
       {
         signal: options.signal,

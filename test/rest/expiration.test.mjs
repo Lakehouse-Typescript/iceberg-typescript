@@ -12,6 +12,7 @@ import {
 } from '../../dist/index.js';
 import { applyTableCommit } from '../../dist/entrypoints/rest.js';
 import { LocalTable } from '../../dist/entrypoints/table.js';
+import { localFileIO } from '../../dist/io/local/file-io.js';
 
 const identifier = { namespace: ['test'], name: 'events' };
 const location = 'file:///warehouse/events';
@@ -201,6 +202,167 @@ test('REST expiration removes files unique to expired snapshots by default',
     });
     await access(fileURLToPath(retainedFile.file.path));
   });
+
+test('REST expiration tolerates files removed by another writer', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-rest-expiration-race-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let table = await LocalTable.create(root, schema, { formatVersion: 2 });
+  table = await table.append([{ id: 1n }], { format: 'avro' });
+  const [expiredFile] = await table.planFiles();
+  table = await table.replacePartitions([{ id: 2n }], { format: 'avro' });
+  const [retainedFile] = await table.planFiles();
+
+  let metadata = table.metadata;
+  let revision = 1;
+  const response = () => new Response(stringifyIcebergJson({
+    metadata,
+    'metadata-location': pathToFileURL(
+      join(root, 'metadata', `rest-${revision}.json`),
+    ).href,
+  }));
+  const catalog = await RestCatalog.connect('https://catalog.invalid', {
+    allowLocalFileIO: true,
+    async fetch(url, request) {
+      if (url.pathname === '/v1/config') {
+        return Response.json({});
+      }
+      if (request.method === 'GET') {
+        return response();
+      }
+      const commit = parseIcebergJson(request.body);
+      await rm(fileURLToPath(expiredFile.file.path), { force: true });
+      metadata = applyTableCommit(
+        metadata,
+        commit.requirements,
+        commit.updates,
+      );
+      revision++;
+      return response();
+    },
+  });
+
+  const result = await catalog.expireSnapshots(identifier, {
+    olderThan: Date.now() + 1_000,
+    signal: new AbortController().signal,
+  });
+  assert.equal(result.metadata.snapshots.length, 1);
+  await assert.rejects(access(fileURLToPath(expiredFile.file.path)), {
+    code: 'ENOENT',
+  });
+  await access(fileURLToPath(retainedFile.file.path));
+});
+
+test('REST expiration reports files that could not be deleted', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-rest-expiration-error-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let table = await LocalTable.create(root, schema, { formatVersion: 2 });
+  table = await table.append([{ id: 1n }], { format: 'avro' });
+  const [expiredFile] = await table.planFiles();
+  table = await table.replacePartitions([{ id: 2n }], { format: 'avro' });
+
+  let metadata = table.metadata;
+  let revision = 1;
+  const response = () => new Response(stringifyIcebergJson({
+    metadata,
+    'metadata-location': pathToFileURL(
+      join(root, 'metadata', `rest-${revision}.json`),
+    ).href,
+  }));
+  const failingIO = {
+    ...localFileIO,
+    async delete() {
+      throw new Error('Storage unavailable');
+    },
+  };
+  const catalog = await RestCatalog.connect('https://catalog.invalid', {
+    fileIO: () => failingIO,
+    async fetch(url, request) {
+      if (url.pathname === '/v1/config') {
+        return Response.json({});
+      }
+      if (request.method === 'GET') {
+        return response();
+      }
+      const commit = parseIcebergJson(request.body);
+      metadata = applyTableCommit(
+        metadata,
+        commit.requirements,
+        commit.updates,
+      );
+      revision++;
+      return response();
+    },
+  });
+
+  await assert.rejects(
+    catalog.expireSnapshots(identifier, { olderThan: Date.now() + 1_000 }),
+    (error) => {
+      assert.equal(error.icebergCode, 'SNAPSHOT_CLEANUP_INCOMPLETE');
+      assert.ok(error.pendingFiles.length > 0);
+      return true;
+    },
+  );
+  await access(fileURLToPath(expiredFile.file.path));
+});
+
+test('REST expiration stops cleanup when the commit has no usable pointer',
+  async (t) => {
+    for (const committedLocation of ['', undefined]) {
+      const root = await mkdtemp(
+        join(tmpdir(), 'iceberg-rest-expiration-pointer-'),
+      );
+      t.after(() => rm(root, { recursive: true, force: true }));
+      let table = await LocalTable.create(root, schema, { formatVersion: 2 });
+      table = await table.append([{ id: 1n }], { format: 'avro' });
+      const [expiredFile] = await table.planFiles();
+      table = await table.replacePartitions([{ id: 2n }], { format: 'avro' });
+
+      let metadata = table.metadata;
+      let revision = 1;
+      const response = (metadataLocation) => new Response(
+        stringifyIcebergJson({
+          metadata,
+          ...(metadataLocation !== undefined && {
+            'metadata-location': metadataLocation,
+          }),
+        }),
+      );
+      const catalog = await RestCatalog.connect('https://catalog.invalid', {
+        allowLocalFileIO: true,
+        async fetch(url, request) {
+          if (url.pathname === '/v1/config') {
+            return Response.json({});
+          }
+          if (request.method === 'GET') {
+            return response(pathToFileURL(
+              join(root, 'metadata', `rest-${revision}.json`),
+            ).href);
+          }
+          const commit = parseIcebergJson(request.body);
+          metadata = applyTableCommit(
+            metadata,
+            commit.requirements,
+            commit.updates,
+          );
+          revision++;
+          return response(committedLocation);
+        },
+      });
+
+      await assert.rejects(
+        catalog.expireSnapshots(identifier, {
+          olderThan: Date.now() + 1_000,
+        }),
+        (error) => {
+          assert.equal(error.icebergCode, 'SNAPSHOT_CLEANUP_INCOMPLETE');
+          assert.ok(error.errors.length > 0);
+          return true;
+        },
+      );
+      await access(fileURLToPath(expiredFile.file.path));
+    }
+  },
+);
 
 test('REST snapshot reference methods publish changes and preserve no-ops',
   async () => {

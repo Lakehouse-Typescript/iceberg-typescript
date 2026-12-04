@@ -320,7 +320,6 @@ async function addSnapshotFiles(
         `Unknown manifest partition spec ${manifest.partitionSpecId}`,
       );
     }
-    readManifests.add(key);
     const rows = inlineBytes
       ? modules[5].readManifest(inlineBytes, manifest, spec)
       : (
@@ -330,6 +329,7 @@ async function addSnapshotFiles(
           )
         )?.entries;
     if (rows) {
+      readManifests.add(key);
       retainManifestFileLocations(
         files,
         rows,
@@ -387,6 +387,7 @@ export async function retainedSnapshotFiles(
   encryption?: EncryptionOptions,
   readManifests?: Set<string>,
   workBudget?: { maximum: number; count: number },
+  options: { allowMissing?: boolean } = {},
 ): Promise<Set<string>> {
   const { isStatisticsPath, tableStatisticsEntries } =
     await import('../../metadata/metrics/statistics.js');
@@ -396,7 +397,7 @@ export async function retainedSnapshotFiles(
     metadata.snapshots ?? [],
     includeContent,
     encryption,
-    false,
+    options.allowMissing === true,
     readManifests,
     workBudget,
   );

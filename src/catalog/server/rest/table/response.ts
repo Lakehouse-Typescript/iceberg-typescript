@@ -9,6 +9,9 @@ import {
 } from '../../../../io/locations/credentials.js';
 import type { TableIdentifier } from '../../../types.js';
 import type { StorageCredential } from '../../../rest/types.js';
+import {
+  emptyReadRestrictions,
+} from '../../../rest/catalog/restriction-shape.js';
 import type {
   IcebergRestTableEnrichment,
   IcebergRestStorageAccess,
@@ -106,10 +109,13 @@ export async function tableJsonResponse(
     metadata,
     ...(metadataLocation !== undefined && { metadataLocation }),
   }) ?? {};
-  const storageCredentials = await loadVendedCredentials(
-    context, request, actionState, identifier, metadata, undefined,
-    authorizedAccess,
-  );
+  const restrictedRead = !emptyReadRestrictions(enrichment.readRestrictions);
+  const storageCredentials = restrictedRead
+    ? []
+    : await loadVendedCredentials(
+      context, request, actionState, identifier, metadata, undefined,
+      authorizedAccess, enrichment.readRestrictions,
+    );
   const etag = metadataLocation === undefined
     ? undefined
     : tableEtag(metadataLocation, new URL(request.url), enrichment);
@@ -290,14 +296,16 @@ export async function loadVendedCredentials(
   actionState: RestActionState,
   identifier: TableIdentifier,
   metadata: DeepReadonly<TableMetadata>,
-  planId?: string,
-  authorizedAccess?: IcebergRestStorageAccess,
+  planId: string | undefined,
+  authorizedAccess: IcebergRestStorageAccess | undefined,
+  readRestrictions: unknown,
 ): Promise<readonly StorageCredential[]> {
   const refreshRequest = credentialRefreshRequest(request);
   const delegation = storageDelegation(request);
   if (!refreshRequest && (!delegation.vended || delegation.none)) {
     return [];
   }
+  assertNoRestrictedReadStorageAccess(readRestrictions);
 
   const remoteSigningFallback =
     !refreshRequest && delegation.remoteSigning &&
@@ -323,6 +331,31 @@ export async function loadVendedCredentials(
     'UNSUPPORTED_FEATURE',
     'Storage credential vending did not return table credentials',
   );
+}
+
+export async function loadTableReadRestrictions(
+  context: RestServerContext,
+  request: Request,
+  identifier: TableIdentifier,
+  metadata: DeepReadonly<TableMetadata>,
+): Promise<unknown> {
+  const enrichment = await context.options.loadTableEnrichment?.({
+    request,
+    identifier,
+    metadata,
+  });
+  return enrichment?.readRestrictions;
+}
+
+export function assertNoRestrictedReadStorageAccess(
+  readRestrictions: unknown,
+): void {
+  if (!emptyReadRestrictions(readRestrictions)) {
+    throw catalogError(
+      'ACCESS_DENIED',
+      'Direct storage access is disabled for tables with read restrictions',
+    );
+  }
 }
 
 export async function authorizeVendedCredentialAccess(

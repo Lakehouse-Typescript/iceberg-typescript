@@ -94,22 +94,40 @@ async function fingerprintRequest(
   );
   const ignoredHeaders = new Set([
     'authorization',
+    'baggage',
     'cookie',
     'cookie2',
     'date',
+    'forwarded',
     'idempotency-key',
     'proxy-authorization',
     'traceparent',
     'tracestate',
+    'uber-trace-id',
+    'via',
+    'x-amzn-trace-id',
+    'x-amz-cf-id',
+    'x-cloud-trace-context',
+    'x-correlation-id',
+    'x-real-ip',
     'x-request-id',
     'x-amz-content-sha256',
     'x-amz-date',
     'x-amz-security-token',
     'x-amzn-date',
   ]);
+  const ignoredHeaderPrefixes = [
+    'cf-',
+    'x-b3-',
+    'x-envoy-',
+    'x-forwarded-',
+  ];
   const headers: Array<[string, string]> = [];
   request.headers.forEach((value, name) => {
-    if (!ignoredHeaders.has(name)) {
+    if (
+      !ignoredHeaders.has(name) &&
+      !ignoredHeaderPrefixes.some((prefix) => name.startsWith(prefix))
+    ) {
       headers.push([name, value]);
     }
   });

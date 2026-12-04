@@ -175,7 +175,9 @@ test(
         'commit.manifest-merge.enabled': 'false',
       },
     });
-    table = await table.append([row(1), row(2, 'b')], { format: 'avro' });
+    table = await table.append([row(1), row(2, 'b'), row(8, 'b')], {
+      format: 'avro',
+    });
     table = await table.append([row(3, 'b')]);
     table = await table.append([row(4)]);
     const discarded = (
@@ -217,7 +219,7 @@ test(
         key.startsWith('total-'),
       ),
     );
-    assert.equal(totals['total-records'], '6');
+    assert.equal(totals['total-records'], '7');
     assert.deepEqual(snapshot.summary, {
       ...totals,
       operation: 'replace',

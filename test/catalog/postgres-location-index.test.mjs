@@ -26,11 +26,15 @@ function database({
   dirty = [],
   existing = [],
   current = [],
+  deleted = [],
 } = {}) {
   const calls = [];
   const pool = {
     async query(sql, values = []) {
       calls.push({ sql, values });
+      if (sql.includes('deleted_pointer AS (DELETE FROM iceberg_tables')) {
+        return { rows: deleted };
+      }
       if (sql.includes('candidate_keys AS (')) {
         return {
           rows: dirty.length ? [{ unverified: true }] : existing,
@@ -64,8 +68,8 @@ function database({
 }
 
 class TestLocationIndex extends PostgreSQLCatalogLocationIndex {
-  constructor(pool, io, root = warehouse) {
-    super(pool, 'main', root, false, false, io);
+  constructor(pool, io, root = warehouse, typedRecords = false) {
+    super(pool, 'main', root, false, typedRecords, io);
   }
 
   write(metadataLocation, tableLocation, options = {}) {
@@ -78,12 +82,14 @@ class TestLocationIndex extends PostgreSQLCatalogLocationIndex {
       options.requireReservation,
       options.isNewTable,
       options.allowedDirtyKeys,
-      options.tableUuid ?? 'current-table',
+      Object.hasOwn(options, 'tableUuid')
+        ? options.tableUuid
+        : 'current-table',
     );
   }
 
-  remove(objectKey = key) {
-    return this.deleteTableLocation(this.pool, objectKey);
+  remove(objectKey = key, pointer) {
+    return this.deleteTableLocation(this.pool, objectKey, pointer);
   }
 
   shared(tableUuid, row) {
@@ -99,7 +105,9 @@ function index(options = {}) {
     },
   };
   return {
-    value: new TestLocationIndex(pool, io, options.warehouse),
+    value: new TestLocationIndex(
+      pool, io, options.warehouse, options.typedRecords,
+    ),
     calls,
   };
 }
@@ -128,7 +136,36 @@ test('writes the location index and hashed prefix rows for a new location',
     assert.ok(calls.some(({ sql }) => sql.includes('pg_advisory_xact_lock')));
   });
 
-test('keeps unchanged prefixes and clears an accepted reservation', async () => {
+test('locks separately located metadata and resolves UUIDs from metadata',
+  async () => {
+    const tableLocation = 's3://warehouse/events/current/';
+    const metadataLocation = 's3://warehouse/events/current-metadata/v1.json';
+    const state = tableMetadata(tableLocation);
+    const io = {
+      async read(location) {
+        assert.equal(location, metadataLocation);
+        return new TextEncoder().encode(stringifyIcebergJson(state));
+      },
+    };
+    const { value, calls } = index({ io });
+
+    await value.write(
+      metadataLocation, tableLocation, { tableUuid: undefined },
+    );
+
+    const lock = calls.find(({ sql }) => sql.includes('pg_advisory_xact_lock'));
+    assert.ok(lock.values.some((prefix) => prefix.endsWith('/current')));
+    assert.ok(lock.values.some((prefix) =>
+      prefix.endsWith('/current-metadata/v1.json')
+    ));
+    assert.equal(calls.some(({ sql }) =>
+      sql.includes('INSERT INTO iceberg_catalog_table_locations')
+    ), true);
+  });
+
+test(
+  'keeps unchanged prefixes and clears an accepted reservation',
+  async () => {
   const metadataLocation = 's3://warehouse/events/current/metadata/v1.json';
   const tableLocation = 's3://warehouse/events/current/';
   const { value, calls } = index({
@@ -154,7 +191,9 @@ test('keeps unchanged prefixes and clears an accepted reservation', async () => 
   ));
 });
 
-test('rejects invalid roots, dirty indexes, and missing reservations', async () => {
+test(
+  'rejects invalid roots, dirty indexes, and missing reservations',
+  async () => {
   const invalidRoot = index();
   await assert.rejects(
     invalidRoot.value.write(
@@ -181,6 +220,20 @@ test('rejects invalid roots, dirty indexes, and missing reservations', async () 
       { requireReservation: true },
     ),
     { icebergCode: 'COMMIT_CONFLICT' },
+  );
+
+  const staged = index({
+    matchingReservations: [{
+      table_location: 's3://warehouse/events/current/',
+    }],
+  });
+  await assert.rejects(
+    staged.value.write(
+      's3://warehouse/events/current/metadata/v1.json',
+      's3://warehouse/events/current/',
+      { isNewTable: true },
+    ),
+    { icebergCode: 'CATALOG_ALREADY_EXISTS' },
   );
 });
 
@@ -244,6 +297,37 @@ test('scans all locations for unsupported schemes and allowed dirty keys',
     );
     assert.match(dirtyQuery.sql, /dirty\.catalog_name = \$4/);
     assert.equal(dirtyQuery.values[3], 'main');
+
+    const typed = index({
+      typedRecords: true,
+      io: {
+        async read() {
+          return new TextEncoder().encode(stringifyIcebergJson(
+            tableMetadata('s3://warehouse/events/current/'),
+          ));
+        },
+      },
+    });
+    await typed.value.write(
+      's3://warehouse/events/current/metadata.json',
+      's3://warehouse/events/current/',
+      { tableUuid: undefined },
+    );
+    const typedDirtyQuery = typed.calls.find(({ sql }) =>
+      sql.includes('iceberg_catalog_table_location_dirty AS dirty')
+    );
+    assert.match(typedDirtyQuery.sql, /iceberg_type = 'TABLE'/);
+
+    const typedDirty = index({
+      typedRecords: true,
+      dirty: [{ '?column?': 1 }],
+      io: typed.value.io,
+    });
+    await assert.rejects(typedDirty.value.write(
+      's3://warehouse/events/current/metadata.json',
+      's3://warehouse/events/current/',
+      { tableUuid: undefined },
+    ), { icebergCode: 'INVALID_OPERATION' });
   });
 
 test('recognizes shared UUID aliases and handles unreadable alias metadata',
@@ -277,6 +361,23 @@ test('recognizes shared UUID aliases and handles unreadable alias metadata',
       await unreadable.value.shared(sharedMetadata['table-uuid'], row),
       false,
     );
+
+    const alias = index({
+      io,
+      tableUuid: sharedMetadata['table-uuid'],
+      existing: [{
+        catalog_name: 'other',
+        table_namespace: 'events',
+        table_name: 'current',
+        metadata_location: metadataLocation,
+        table_location: sharedMetadata.location,
+      }],
+    });
+    await alias.value.write(
+      metadataLocation,
+      sharedMetadata.location,
+      { tableUuid: sharedMetadata['table-uuid'] },
+    );
   });
 
 test('deletes the table location and all supporting index rows', async () => {
@@ -288,4 +389,16 @@ test('deletes the table location and all supporting index rows', async () => {
   assert.match(calls[0].sql, /deleted_location_prefixes AS/);
   assert.match(calls[0].sql, /deleted_dirty_locations AS/);
   assert.deepEqual(calls[0].values, key);
+
+  const expected = 's3://warehouse/events/current/metadata/v1.json';
+  const removed = index({ deleted: [{ pointer_deleted: true, deleted: 3 }] });
+  assert.equal(await removed.value.remove(key, {
+    expectedMetadataLocation: expected,
+  }), true);
+  assert.ok(removed.calls[0].sql.includes('metadata_location = $4'));
+  assert.deepEqual(removed.calls[0].values, [...key, expected]);
+
+  const stale = index({ deleted: [{ pointer_deleted: false, deleted: 0 }] });
+  assert.equal(await stale.value.remove(key, {}), false);
+  assert.equal(stale.calls[0].values.length, key.length);
 });

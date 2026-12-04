@@ -50,6 +50,30 @@ export function applySnapshotRefs(
   }
 }
 
+/**
+ * A writer that prepared its snapshot before another commit (for example a
+ * staged WAP snapshot that left main alone) carries a stale sequence number.
+ * Sequence numbers must grow, so that writer has to refresh and retry, as
+ * with any other concurrent commit.
+ */
+function assertSequenceAdvances(
+  metadata: TableMetadata,
+  snapshot: Snapshot,
+): void {
+  const sequenceNumber = snapshot['sequence-number'];
+  const lastSequenceNumber = metadata['last-sequence-number'];
+  if (
+    metadata['format-version'] >= 2 && sequenceNumber !== undefined &&
+    sequenceNumber > 0n && lastSequenceNumber !== undefined &&
+    sequenceNumber <= asLong(lastSequenceNumber, 'last sequence number')
+  ) {
+    conflict(
+      `Snapshot sequence-number ${sequenceNumber} is not after table ` +
+        `last-sequence-number ${lastSequenceNumber}`,
+    );
+  }
+}
+
 export function applySnapshots(
   metadata: TableMetadata,
   update: TableUpdate,
@@ -88,6 +112,7 @@ export function applySnapshots(
       )) {
         conflict(`Snapshot ID already exists: ${snapshotId}`);
       }
+      assertSequenceAdvances(metadata, snapshot);
       let nextRowId: bigint | undefined;
       if (metadata['format-version'] >= 3) {
         const firstRowId = snapshot['first-row-id'];

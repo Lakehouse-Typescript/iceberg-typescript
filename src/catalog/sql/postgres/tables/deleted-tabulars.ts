@@ -348,7 +348,7 @@ export class PostgreSQLCatalogDeletedTabulars
   private async readViewMetadataForRestore(location: string): Promise<void> {
     const { readMetastoreViewMetadata } =
       await import('../../catalog/metadata.js');
-    await readMetastoreViewMetadata(this.io, location);
+    await readMetastoreViewMetadata(this.io, location, this.warehouse);
   }
 
   async purgeExpiredDeletedTabulars(

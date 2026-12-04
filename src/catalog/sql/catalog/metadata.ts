@@ -28,6 +28,7 @@ import {
   metastoreLocation,
   metastoreMetadataRoot,
   assertLocationWithinRoot,
+  isLocationWithinRoot,
 } from '../locations/location.js';
 import { validateTablePaths } from '../locations/table-paths.js';
 import { parseViewMetadata } from '../../view.js';
@@ -70,8 +71,16 @@ export async function readMetastorePointer<T>(
 export async function readMetastoreViewMetadata(
   io: FileIO,
   location: string,
+  warehouse?: string,
 ): Promise<ViewMetadata> {
-  return parseViewMetadata(await readMetadataArtifact(io, location));
+  if (warehouse !== undefined) {
+    assertViewPathWithinWarehouse(warehouse, location);
+  }
+  const metadata = parseViewMetadata(await readMetadataArtifact(io, location));
+  if (warehouse !== undefined) {
+    assertViewPathWithinWarehouse(warehouse, metadata.location);
+  }
+  return metadata;
 }
 
 export async function readMetastoreFunctionMetadata(
@@ -120,6 +129,10 @@ export async function stageMetastoreMetadata(
       allowEncryptedSnapshots: true,
       includeSnapshotFiles: false,
     });
+  } else if ('view-uuid' in state) {
+    const viewWarehouse = warehouse ?? state.location;
+    assertViewPathWithinWarehouse(viewWarehouse, state.location);
+    assertViewPathWithinWarehouse(viewWarehouse, metadataRoot);
   }
   const location = metastoreLocation(
     metadataRoot,
@@ -129,6 +142,8 @@ export async function stageMetastoreMetadata(
     assertLocationWithinRoot(
       warehouse ?? state.location, location, 'INVALID_METADATA',
     );
+  } else if ('view-uuid' in state) {
+    assertViewPathWithinWarehouse(warehouse ?? state.location, location);
   }
   const encoded = encodeMetadataFile(contents, codec);
   if (version === 0) {
@@ -137,6 +152,18 @@ export async function stageMetastoreMetadata(
     await writeMetadataArtifact(io, location, encoded);
   }
   return location;
+}
+
+function assertViewPathWithinWarehouse(
+  warehouse: string,
+  location: string,
+): void {
+  if (!isLocationWithinRoot(warehouse, location)) {
+    throw catalogError(
+      'INVALID_METADATA',
+      'View metadata references a location outside the warehouse',
+    );
+  }
 }
 
 export function isTableMetadata(

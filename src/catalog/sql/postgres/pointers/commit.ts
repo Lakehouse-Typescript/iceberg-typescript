@@ -39,7 +39,11 @@ import {
   tableKey,
   transaction,
 } from '../database.js';
-import type { CatalogObjectKind, TableKey } from '../database.js';
+import type {
+  CatalogObjectKind,
+  PostgreSQLClient,
+  TableKey,
+} from '../database.js';
 import type { LocalTableCommitStore } from '../../../../table/local-table.js';
 import { commitStatusPolicy } from '../../../../commit/status.js';
 import { PostgreSQLCatalogPointerInserts } from './inserts.js';
@@ -195,6 +199,61 @@ export class PostgreSQLCatalogCommitPointers
       // Publication has already committed.
     }
   }
+  private async renameTablePointer(
+    client: PostgreSQLClient,
+    source: TableKey,
+    destination: TableKey,
+  ): Promise<boolean> {
+    await this.deleteTableLocation(client, destination);
+    const { rows } = await client.query(
+      'WITH moved AS (' +
+        'UPDATE iceberg_tables SET table_namespace = $4, ' +
+        'table_name = $5 WHERE ' +
+        tableKey +
+        this.objectFilter('table') +
+        ' RETURNING 1), ' +
+        'locations_moved AS (' +
+        'UPDATE iceberg_catalog_table_locations SET ' +
+        'table_namespace = $4, table_name = $5 WHERE ' +
+        tableKey +
+        ' AND EXISTS (SELECT 1 FROM moved) RETURNING 1), ' +
+        'location_prefixes_moved AS (' +
+        'UPDATE iceberg_catalog_table_location_prefixes SET ' +
+        'table_namespace = $4, table_name = $5 WHERE ' +
+        tableKey +
+        ' AND EXISTS (SELECT 1 FROM moved) RETURNING 1), ' +
+        'metadata_prefixes_moved AS (' +
+        'UPDATE iceberg_catalog_table_metadata_prefixes SET ' +
+        'table_namespace = $4, table_name = $5 WHERE ' +
+        tableKey +
+        ' AND EXISTS (SELECT 1 FROM moved) RETURNING 1) ' +
+        'SELECT EXISTS (SELECT 1 FROM moved) AS moved, ' +
+        '(SELECT count(*) FROM locations_moved) AS locations, ' +
+        '(SELECT count(*) FROM location_prefixes_moved) ' +
+        'AS location_prefixes, ' +
+        '(SELECT count(*) FROM metadata_prefixes_moved) ' +
+        'AS metadata_prefixes',
+      [...source, destination[1], destination[2]],
+    );
+    return rows[0]?.moved === true;
+  }
+
+  private async renameOtherPointer(
+    client: PostgreSQLClient,
+    source: TableKey,
+    destination: TableKey,
+    kind: CatalogObjectKind,
+  ): Promise<boolean> {
+    const { rowCount } = await client.query(
+      'UPDATE iceberg_tables SET table_namespace = $4, ' +
+        'table_name = $5 WHERE ' +
+        tableKey +
+        this.objectFilter(kind),
+      [...source, destination[1], destination[2]],
+    );
+    return Boolean(rowCount);
+  }
+
   protected async renameObject(
     from: TableIdentifier,
     to: TableIdentifier,
@@ -224,50 +283,11 @@ export class PostgreSQLCatalogCommitPointers
           );
         }
         try {
-          let moved: boolean;
-          if (kind === 'table') {
-            await this.deleteTableLocation(client, destination);
-            const { rows } = await client.query(
-              'WITH moved AS (' +
-                'UPDATE iceberg_tables SET table_namespace = $4, ' +
-                'table_name = $5 WHERE ' +
-                tableKey +
-                this.objectFilter(kind) +
-                ' RETURNING 1), ' +
-                'locations_moved AS (' +
-                'UPDATE iceberg_catalog_table_locations SET ' +
-                'table_namespace = $4, table_name = $5 WHERE ' +
-                tableKey +
-                ' AND EXISTS (SELECT 1 FROM moved) RETURNING 1), ' +
-                'location_prefixes_moved AS (' +
-                'UPDATE iceberg_catalog_table_location_prefixes SET ' +
-                'table_namespace = $4, table_name = $5 WHERE ' +
-                tableKey +
-                ' AND EXISTS (SELECT 1 FROM moved) RETURNING 1), ' +
-                'metadata_prefixes_moved AS (' +
-                'UPDATE iceberg_catalog_table_metadata_prefixes SET ' +
-                'table_namespace = $4, table_name = $5 WHERE ' +
-                tableKey +
-                ' AND EXISTS (SELECT 1 FROM moved) RETURNING 1) ' +
-                'SELECT EXISTS (SELECT 1 FROM moved) AS moved, ' +
-                '(SELECT count(*) FROM locations_moved) AS locations, ' +
-                '(SELECT count(*) FROM location_prefixes_moved) ' +
-                'AS location_prefixes, ' +
-                '(SELECT count(*) FROM metadata_prefixes_moved) ' +
-                'AS metadata_prefixes',
-              [...source, destination[1], destination[2]],
+          const moved = kind === 'table'
+            ? await this.renameTablePointer(client, source, destination)
+            : await this.renameOtherPointer(
+              client, source, destination, kind,
             );
-            moved = rows[0]?.moved === true;
-          } else {
-            const { rowCount } = await client.query(
-              'UPDATE iceberg_tables SET table_namespace = $4, ' +
-                'table_name = $5 WHERE ' +
-                tableKey +
-                this.objectFilter(kind),
-              [...source, destination[1], destination[2]],
-            );
-            moved = !!rowCount;
-          }
           if (!moved) {
             throw catalogError(
               'CATALOG_NOT_FOUND',

@@ -61,7 +61,8 @@ export class PostgreSQLCatalogObjects extends PostgreSQLCatalogTables {
     const view = await this.readMetadata(
       key,
       'view',
-      readMetastoreViewMetadata,
+      (io, location) =>
+        readMetastoreViewMetadata(io, location, this.warehouse),
     );
     if (
       expectedUuid !== undefined &&
@@ -108,7 +109,9 @@ export class PostgreSQLCatalogObjects extends PostgreSQLCatalogTables {
       this.storage !== undefined,
     );
     await this.requireViewSupport();
-    const metadata = await readMetastoreViewMetadata(this.io, metadataLocation);
+    const metadata = await readMetastoreViewMetadata(
+      this.io, metadataLocation, this.warehouse,
+    );
     metastoreDirectory(metadata.location, this.storage !== undefined);
     await this.insert(
       key,
@@ -161,7 +164,8 @@ export class PostgreSQLCatalogObjects extends PostgreSQLCatalogTables {
     const base = await this.readMetadata(
       key,
       'view',
-      readMetastoreViewMetadata,
+      (io, location) =>
+        readMetastoreViewMetadata(io, location, this.warehouse),
     );
     return updateMetastoreObject(
       base,

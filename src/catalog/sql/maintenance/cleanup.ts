@@ -21,6 +21,10 @@ import type {
   MetadataCleanupResult,
 } from './retention.js';
 
+type RemoteMetadataCleanupIO = WritableFileIO & Required<
+  Pick<WritableFileIO, 'listFiles' | 'deleteFileIfUnchanged'>
+>;
+
 async function referencedMetadata(
   pointers: CleanupPointer[],
   io: WritableFileIO,
@@ -44,12 +48,12 @@ async function referencedMetadata(
 }
 
 async function findCleanupFile(
-  io: WritableFileIO,
+  io: RemoteMetadataCleanupIO,
   job: CleanupJob,
   signal?: AbortSignal,
 ): Promise<(ListedFile & { version: string }) | undefined> {
   const directory = job.path.slice(0, job.path.lastIndexOf('/'));
-  for await (const file of io.listFiles?.(directory, signal) ?? []) {
+  for await (const file of io.listFiles(directory, signal)) {
     if (
       remoteObjectKey(file.path) !== job.key || !file.version ||
       file.version === '*' || !Number.isFinite(file.lastModifiedMs)
@@ -116,7 +120,7 @@ export async function drainMetadataCleanup(
         file = candidate;
       }
       signal?.throwIfAborted();
-      const deleted = await io.deleteFileIfUnchanged?.(file, signal);
+      const deleted = await io.deleteFileIfUnchanged(file, signal);
       await queue.complete(job.key);
       if (deleted) {
         forgetRemoteTableMetadata(io, file.path);

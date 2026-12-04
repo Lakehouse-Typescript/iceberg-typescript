@@ -96,7 +96,9 @@ test(
     const id = { namespace: ['example'], name: 'rows' };
     const initial = await catalog.createTable(id, schema, { formatVersion: 3 });
     const before = await initial.append([{ id: 1 }]);
-    const target = pathToFileURL(join(root, 'warehouse', 'new location'));
+    const target = pathToFileURL(
+      join(root, 'warehouse', ...id.namespace, 'new location'),
+    );
     const relocated = await before.updateLocation(target);
     const literal = 'file:' + decodeURIComponent(target.pathname);
     assert.ok(relocated.metadataLocation.startsWith(literal + '/metadata/'));

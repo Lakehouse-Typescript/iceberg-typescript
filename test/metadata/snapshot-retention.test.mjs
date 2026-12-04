@@ -127,7 +127,7 @@ test(
 );
 
 test(
-  'REST expiry guards schema and spec removal and replans when a concurrent tag protects them',
+  'REST expiry removes unused schema and spec metadata and replans after a concurrent tag',
   async (t) => {
     let table = await create(t);
     table = await table.updateProperties({
@@ -164,10 +164,6 @@ test(
     const posts = [];
     const catalog = await RestCatalog.connect('http://catalog.invalid', {
       allowLocalFileIO: true,
-      metadataLocationGuard: (location) => ({
-        type: 'assert-metadata-location',
-        location,
-      }),
       async fetch(url, request) {
         if (url.pathname === '/v1/config') {
           return new Response('{}');
@@ -176,10 +172,15 @@ test(
           assert.equal(url.searchParams.get('snapshots'), 'all');
         } else {
           const { updates, requirements } = parseIcebergJson(request.body);
-          assert.deepEqual(requirements.at(-1), {
-            type: 'assert-metadata-location',
-            location: table.metadataLocation,
-          });
+          assert.ok(requirements.some(({ type, ref }) =>
+            type === 'assert-ref-snapshot-id' && ref === 'main'));
+          const hasMetadataLocationAssertion = requirements.some(
+            ({ type }) => type === 'assert-metadata-location',
+          );
+          assert.equal(
+            hasMetadataLocationAssertion,
+            false,
+          );
           posts.push(updates);
           if (posts.length === 1) {
             table = await table.setRef('audit', old, 'tag');
@@ -203,16 +204,6 @@ test(
         );
       },
     });
-    const unguarded = await RestCatalog.connect('http://catalog.invalid', {
-      async fetch(url) {
-        assert.equal(url.pathname, '/v1/config');
-        return new Response('{}');
-      },
-    });
-    await assert.rejects(
-      unguarded.expireSnapshots(id, options),
-      /requires a metadata location guard/,
-    );
     const protectedHistory = await catalog.expireSnapshots(id, options);
     assert.deepEqual(posts[0].slice(-2), expectedRemovals);
     assert.deepEqual(

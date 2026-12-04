@@ -132,6 +132,7 @@ function database() {
   return {
     calls,
     catalog,
+    client,
     functions,
     objects,
     pool,
@@ -144,6 +145,7 @@ function database() {
 test('PostgreSQL namespaces create, list, update, and drop nested namespaces',
   async () => {
     const { catalog, properties } = database();
+    assert.equal(await catalog.namespaceExists([]), true);
     await catalog.createNamespace(['team'], {
       location: 's3://lake/custom/team',
       owner: 'analytics',
@@ -215,6 +217,145 @@ test('PostgreSQL namespaces create, list, update, and drop nested namespaces',
   },
 );
 
+test('lists bounded namespace locations and loads namespaces from tables',
+  async () => {
+    const emptyCatalog = database().catalog;
+    assert.deepEqual(await emptyCatalog.listNamespaceLocations(), []);
+
+    const { catalog, objects } = database();
+    objects.add('');
+    objects.add('external');
+    assert.deepEqual(await catalog.loadNamespace(['external']), {
+      location: metastoreLocation('file:///warehouse', 'external'),
+    });
+
+    await catalog.createNamespace(['first'], { location: 'file:///first' });
+    await catalog.createNamespace(['second'], { location: 'file:///second' });
+    const signal = new AbortController().signal;
+    assert.equal((await catalog.listNamespaceLocations({
+      limit: 1,
+      signal,
+    })).length, 1);
+    assert.equal((await catalog.listNamespaceLocationProperties({
+      limit: 1,
+      signal,
+    })).length, 1);
+    await assert.rejects(catalog.listNamespaces(['missing']), {
+      icebergCode: 'CATALOG_NOT_FOUND',
+    });
+  },
+);
+
+test('refuses to drop namespaces that still contain functions', async () => {
+  const { catalog, functions, setFunctionRelation } = database();
+  setFunctionRelation(true);
+  functions.add('functions');
+  assert.equal(await catalog.namespaceExists(['functions']), true);
+  await assert.rejects(catalog.dropNamespace(['functions']), {
+    icebergCode: 'NAMESPACE_NOT_EMPTY',
+  });
+});
+
+test('checks namespace cancellation before and during creation', async () => {
+  const first = database();
+  const alreadyAborted = new AbortController();
+  alreadyAborted.abort();
+  await assert.rejects(
+    first.catalog.createNamespace(['cancelled'], {}, {
+      signal: alreadyAborted.signal,
+    }),
+    { name: 'AbortError' },
+  );
+
+  const second = database();
+  const controller = new AbortController();
+  const query = second.client.query;
+  second.client.query = async (sql, values) => {
+    const result = await query(sql, values);
+    if (sql.startsWith('SELECT table_namespace AS name FROM iceberg_tables')) {
+      controller.abort();
+    }
+    return result;
+  };
+  await assert.rejects(
+    second.catalog.createNamespace(['cancelled'], {}, {
+      signal: controller.signal,
+    }),
+    { name: 'AbortError' },
+  );
+});
+
+test('uses permissive namespace properties for missing and table namespaces',
+  async () => {
+    const { objects, pool } = database();
+    class ExposedNamespaces extends PostgreSQLCatalogNamespaces {
+      propertiesFor(namespace) {
+        return this.namespacePropertiesForTable(namespace);
+      }
+    }
+    const catalog = new ExposedNamespaces(
+      pool,
+      'test',
+      'file:///warehouse',
+      false,
+      false,
+    );
+    assert.deepEqual(await catalog.propertiesFor(['missing']), {});
+
+    objects.add('external');
+    assert.deepEqual(await catalog.propertiesFor(['external']), {
+      location: metastoreLocation('file:///warehouse', 'external'),
+    });
+  },
+);
+
+test(
+  'uses shared namespace locks and maps uncertain local commits',
+  async () => {
+  const { calls, client, pool } = database();
+  class ExposedNamespaces extends PostgreSQLCatalogNamespaces {
+    withLock(mode, metadataLocation) {
+      return this.changeNamespace(
+        ['team'],
+        async () => true,
+        metadataLocation,
+        mode,
+      );
+    }
+  }
+  const catalog = new ExposedNamespaces(
+    pool,
+    'test',
+    'file:///warehouse',
+    false,
+    false,
+  );
+
+  assert.equal(await catalog.withLock('shared'), true);
+  assert.ok(calls.some(({ sql }) =>
+    sql.includes('pg_advisory_xact_lock_shared')));
+
+  const failure = new Error('commit reply lost');
+  const query = client.query;
+  client.query = async (sql, values) => {
+    if (sql === 'COMMIT') {
+      throw failure;
+    }
+    return query(sql, values);
+  };
+  const location = 'file:///warehouse/metadata.json';
+  await assert.rejects(
+    catalog.withLock('exclusive', location),
+    (error) => {
+      assert.equal(error.icebergCode, 'COMMIT_STATE_UNKNOWN');
+      assert.equal(error.metadataLocation, location);
+      assert.equal(error.cause, failure);
+      return true;
+    },
+  );
+  },
+);
+
 test('PostgreSQL namespace listing honors aborts and view schema support',
   async () => {
     const { catalog, calls, setFunctionRelation, setRecordType } = database();
@@ -232,6 +373,7 @@ test('PostgreSQL namespace listing honors aborts and view schema support',
       icebergCode: 'UNSUPPORTED_FEATURE',
     });
     setRecordType(true);
+    await catalog.requireViewSupport();
     await catalog.requireViewSupport();
     assert.match(catalog.objectFilter('table'), /iceberg_type IS NULL/);
 

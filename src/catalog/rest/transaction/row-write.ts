@@ -23,7 +23,8 @@ export function prepareRowWrite(
     root: string,
   ) => {
     const prepared = await writeDataFiles(io, base, root, rows, options);
-    if (!prepared.files.length) {
+    if (!prepared.files.length &&
+      (operation !== 'append' || options.commitEmpty !== true)) {
       return;
     }
     const created = prepared.files.map((file) => file.path);

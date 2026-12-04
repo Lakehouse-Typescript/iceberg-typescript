@@ -8,6 +8,10 @@ import {
 } from './protocol.js';
 import { runIdempotentMutation } from './idempotency.js';
 
+function isSqlParameterList(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
 export async function routeSql(
   context: RestServerContext,
   request: Request,
@@ -38,12 +42,16 @@ export async function routeSql(
   return runIdempotentMutation(context, actionState, async () => {
     const body = await readJson(request, context.maxRequestBytes);
     const sql = string(body.sql, 'SQL statement');
-    if (body.parameters !== undefined && !Array.isArray(body.parameters)) {
+    const inputParameters = body.parameters;
+    if (
+      inputParameters !== undefined &&
+      !isSqlParameterList(inputParameters)
+    ) {
       throw catalogError('INVALID_ARGUMENT', 'Expected SQL parameters');
     }
-    const parameters = body.parameters === undefined
+    const parameters = inputParameters === undefined
       ? undefined
-      : body.parameters.map((parameter: unknown) => parameter);
+      : inputParameters.map((parameter: unknown) => parameter);
     const result = await executeSql({
       sql,
       ...(parameters !== undefined && { parameters }),

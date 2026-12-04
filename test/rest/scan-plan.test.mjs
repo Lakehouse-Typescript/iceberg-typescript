@@ -151,7 +151,81 @@ test(
     }),
     { icebergCode: 'INVALID_ARGUMENT' },
   );
+  await assert.rejects(
+    planTableScan(context, request({
+      filter: { type: 'eq', term: 'missing', value: 1 },
+    }), identifier, { value: '' }),
+    { icebergCode: 'INVALID_ARGUMENT', message: 'Invalid scan filter' },
+  );
+  await assert.rejects(
+    planTableScan(context, request({ filter: { type: 'unsupported-filter' } }),
+      identifier, { value: '' }),
+    { icebergCode: 'UNSUPPORTED_FEATURE' },
+  );
+  await assert.rejects(
+    planTableScan(context, request({ 'min-rows-requested': -1 }), identifier, {
+      value: '',
+    }),
+    { icebergCode: 'INVALID_ARGUMENT' },
+  );
     assert.deepEqual(calls, []);
+  },
+);
+
+test('plans case-insensitive point scans with filters and selected stats',
+  async () => {
+    const { context, identifier, request, calls } = setup();
+    const metadata = await context.catalog.loadTable(identifier);
+    metadata.metadata['current-snapshot-id'] = 2n;
+    metadata.metadata.snapshots = [{
+      'snapshot-id': 2n,
+      'timestamp-ms': 2n,
+      'schema-id': 0,
+      'root-manifest': 'file:///warehouse/events/metadata/root.avro',
+    }];
+
+    const response = await planTableScan(
+      context,
+      request({
+        'snapshot-id': 2,
+        'case-sensitive': false,
+        'use-snapshot-schema': true,
+        select: ['ID'],
+        filter: { type: 'gt-eq', term: 'ID', value: 1 },
+        'stats-fields': ['ID'],
+        'min-rows-requested': 0,
+      }),
+      identifier,
+      { value: '' },
+    );
+    const result = await response.json();
+    assert.equal(result['file-scan-tasks'].length, 0);
+    assert.equal(result['plan-tasks'].length, 3);
+    assert.equal(calls[0][1].snapshotId, 2n);
+    assert.equal(calls[0][1].caseSensitive, false);
+    assert.equal(calls[0][1].useSnapshotSchema, true);
+    assert.ok(calls[0][1].where);
+    assert.deepEqual(calls[0][1].statsFields, ['ID']);
+
+    await planTableScan(context, request({}), identifier, { value: '' });
+    assert.equal(calls[1][1].useSnapshotSchema, false);
+  },
+);
+
+test('returns all tasks when one batch fits and storage is not configured',
+  async () => {
+    const { context, identifier, request } = setup({ tasks: 1, batchSize: 2 });
+    delete context.options.scanPlanStore;
+    const response = await planTableScan(
+      context,
+      request({}),
+      identifier,
+      { value: '' },
+    );
+    const result = await response.json();
+    assert.equal(result['file-scan-tasks'].length, 1);
+    assert.equal(result['plan-id'], undefined);
+    assert.equal(result['plan-tasks'], undefined);
   },
 );
 
@@ -216,7 +290,7 @@ test('planTableScan returns a first page and stores deferred task batches',
 
 test('incremental plans honor snapshot direction and emit relative paths',
   async () => {
-    const { context, identifier, request, calls } = setup({
+    const { context, identifier, request, calls, planned } = setup({
       incremental: true,
     });
     const response = await planTableScan(
@@ -237,6 +311,37 @@ test('incremental plans honor snapshot direction and emit relative paths',
     });
     assert.equal(result['file-scan-tasks'][0]['data-file']['file-path'],
       'data-0.parquet');
+
+    context.defaults['rest-scan-planning.start-snapshot-inclusive'] = 'true';
+    await planTableScan(
+      context,
+      request({
+        'start-snapshot-id': 1,
+        'end-snapshot-id': 2,
+      }),
+      identifier,
+      { value: '' },
+    );
+    assert.equal(calls[1][1].fromSnapshotInclusive, 1n);
+
+    planned[0].file.columnSizes = new Map([[1, 10n], [2, 20n]]);
+    const filtered = await planTableScan(
+      context,
+      request({
+        'start-snapshot-id': 1,
+        'end-snapshot-id': 2,
+        filter: { type: 'gt-eq', term: 'id', value: 1 },
+        'stats-fields': ['id'],
+      }),
+      identifier,
+      { value: '' },
+    );
+    const filteredResult = await filtered.json();
+    assert.ok(calls[2][1].where);
+    assert.deepEqual(
+      filteredResult['file-scan-tasks'][0]['data-file']['column-sizes'].keys,
+      [1],
+    );
   },
 );
 

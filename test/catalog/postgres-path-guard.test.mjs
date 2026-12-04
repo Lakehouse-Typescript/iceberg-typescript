@@ -91,11 +91,13 @@ class TestPathGuard extends PostgreSQLCatalogPathGuard {
     return this.otherTableLocations(objectKey, tableUuid);
   }
 
-  overlap(objectKey, tableUuid, locations) {
+  overlap(objectKey, tableUuid, locations, tableLocationProbe = true) {
     return this.assertNoOverlappingReservedLocations(
       objectKey,
       tableUuid,
       locations,
+      undefined,
+      tableLocationProbe,
     );
   }
 
@@ -286,7 +288,7 @@ test('filters encrypted snapshots when validation is explicitly allowed',
 
 test('validates metadata that retains a previously owned external statistics file',
   async () => {
-    const previous = metadata();
+  const previous = metadata('s3://warehouse/events/table/');
     previous['partition-statistics'] = [{
       'snapshot-id': 1n,
       'file-size-in-bytes': 24n,
@@ -308,7 +310,7 @@ test('validates metadata that retains a previously owned external statistics fil
   });
 
 test('skips snapshot validation when callers disable snapshot files', async () => {
-  const state = metadata();
+  const state = metadata('s3://warehouse/events/table/');
   state.snapshots = [{
     'snapshot-id': 1n,
     'timestamp-ms': 1n,
@@ -379,6 +381,16 @@ test('checks prefix-indexed overlaps and falls back for unsupported paths',
         `s3://warehouse/db/table/file-${index}`
       ),
     );
+
+    const tooMany = makeGuard();
+    tooMany.guard.otherTableLocations = async () => [];
+    await tooMany.guard.overlap(
+      key,
+      undefined,
+      Array.from({ length: 4_097 }, (_, index) =>
+        `s3://warehouse/db/table/file-${index}`
+      ),
+    );
   });
 
 test('classifies table-root and referenced-path overlaps separately', () => {
@@ -402,4 +414,157 @@ test('classifies table-root and referenced-path overlaps separately', () => {
     ['s3://warehouse/db/table/', 's3://warehouse/db/table/data/file'],
     ['s3://warehouse/db/owner/'],
   ));
+});
+
+test('handles unverified and shared prefix-index rows', async () => {
+  const unverified = makeGuard({ candidates: [{ unverified: true }] });
+  await assert.rejects(
+    unverified.guard.overlap(key, undefined, ['s3://warehouse/db/table/']),
+    { icebergCode: 'INVALID_OPERATION' },
+  );
+
+  const shared = makeGuard({
+    candidates: [
+      {
+        catalog_name: 'main',
+        table_namespace: 'events',
+        table_name: 'shared',
+        table_location: 's3://warehouse/db/shared/',
+        metadata_location: 's3://warehouse/db/shared/metadata.json',
+      },
+      { catalog_name: 'main' },
+    ],
+    reservations: [{
+      catalog_name: 'main',
+      table_namespace: 'events',
+      table_name: 'invalid',
+      table_location: 42,
+    }, {
+      catalog_name: 'main',
+      table_namespace: 'events',
+      table_name: 'reserved',
+      table_location: 's3://warehouse/db/reserved/',
+    }],
+  });
+  shared.guard.isSharedTableLocation = async (_key, _uuid, row) =>
+    row.table_name === 'shared';
+
+  await shared.guard.overlap(key, undefined, ['s3://warehouse/db/table/']);
+
+  const typed = makeGuard({
+    typedRecords: true,
+    candidates: [{
+      catalog_name: 'main',
+      table_namespace: 'events',
+      table_name: 'shared',
+      table_location: 's3://warehouse/db/shared/',
+    }],
+  });
+  await typed.guard.overlap(key, undefined, ['s3://warehouse/db/table/']);
+  assert.match(typed.calls[0].sql, /t\.iceberg_type = 'TABLE'/);
+});
+
+test('skips shared indexed and active rows and queries typed table records',
+  async () => {
+    const shared = makeGuard({
+      indexed: [{
+        catalog_name: 'main',
+        table_namespace: 'events',
+        table_name: 'shared',
+        table_location: 's3://warehouse/db/shared/',
+        metadata_location: 's3://warehouse/db/shared/metadata.json',
+      }],
+      active: [{
+        catalog_name: 'main',
+        table_namespace: 'events',
+        table_name: 'shared',
+        metadata_location: 's3://warehouse/db/shared/metadata.json',
+      }],
+    });
+    shared.guard.isSharedTableLocation = async () => true;
+    assert.deepEqual(await shared.guard.locations(), []);
+
+    const typed = makeGuard({ typedRecords: true });
+    await typed.guard.locations();
+    const activeQuery = typed.calls.find(({ sql }) =>
+      sql.includes('FROM iceberg_tables AS t LEFT JOIN')
+    );
+    assert.match(activeQuery.sql, /t\.iceberg_type = 'TABLE'/);
+
+  const emptyCache = makeGuard({
+    active: [{
+      catalog_name: 'main',
+      table_namespace: 'events',
+      table_name: 'stale',
+      metadata_location: 's3://warehouse/db/stale/metadata.json',
+      indexed_metadata_location: 's3://warehouse/db/stale/metadata.json',
+      indexed_table_location: '',
+    }],
+  });
+  await assert.rejects(emptyCache.guard.locations(), {
+    icebergCode: 'INVALID_OPERATION',
+  });
+  },
+);
+
+test('checks referenced paths without treating the first path as a table root',
+  async () => {
+    const indexed = makeGuard({
+      candidates: [{
+        catalog_name: 'main',
+        table_namespace: 'events',
+        table_name: 'owner',
+        table_location: 's3://warehouse/db/owner/',
+        metadata_location: 's3://warehouse/db/owner/metadata.json',
+      }],
+    });
+
+    await assert.rejects(
+      indexed.guard.overlap(
+        key,
+        undefined,
+        ['s3://warehouse/db/owner/data/file.parquet'],
+        false,
+      ),
+      { icebergCode: 'INVALID_METADATA' },
+    );
+  },
+);
+
+test('skips stale location refreshes and accepts a root namespace', async () => {
+  const activeMetadataLocation = 's3://warehouse/active/metadata.json';
+  const activeMetadata = metadata('s3://warehouse/active/');
+  const io = {
+    async read() {
+      return new TextEncoder().encode(stringifyIcebergJson(activeMetadata));
+    },
+  };
+  const { pool } = database({
+    active: [{
+      catalog_name: 'main',
+      table_namespace: 'events',
+      table_name: 'active',
+      metadata_location: activeMetadataLocation,
+    }],
+    refreshedMetadataLocation: 's3://warehouse/active/metadata-v2.json',
+  });
+  const guard = new TestPathGuard(pool, io);
+  guard.isSharedTableLocation = async () => false;
+  const writes = [];
+  guard.writeTableLocation = async (...args) => writes.push(args);
+
+  await guard.locations();
+  assert.deepEqual(writes, []);
+
+  const root = makeGuard();
+  root.guard.namespacePropertiesForTable = async () => ({});
+  root.guard.listNamespaceLocations = async () => [];
+  root.guard.pointer = async () => undefined;
+  assert.deepEqual(
+    await root.guard.validate(
+      metadata('s3://warehouse/table/'),
+      ['main', '', 'current'],
+    ),
+    new Set(),
+  );
 });

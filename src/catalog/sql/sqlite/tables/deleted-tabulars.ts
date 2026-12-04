@@ -345,7 +345,9 @@ export class SQLiteCatalogDeletedTabulars
       ? await readTableMetadata(this.io, metadataLocation)
       : undefined;
     if (type === 'view') {
-      await readMetastoreViewMetadata(this.io, metadataLocation);
+      await readMetastoreViewMetadata(
+        this.io, metadataLocation, this.warehouse,
+      );
     }
     return this.withTransaction(() => {
       const current = this.db

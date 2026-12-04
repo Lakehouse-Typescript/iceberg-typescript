@@ -248,7 +248,7 @@ test('CLI loads SQLite profiles and manages catalog registrations', async (t) =>
     { namespace: [], name: 'root_table' },
   ]);
   const settings = join(directory, 'create-options.json');
-  const custom = join(directory, 'custom');
+  const custom = join(directory, 'db', 'custom');
   await writeFile(settings, JSON.stringify({ location: custom }));
   const created = await run(
     'create', 'db.second', '--input', definition, '--options', settings,
@@ -498,7 +498,7 @@ test('CLI scans a REST table and inspects catalog namespaces', async (t) => {
   const plan = await run(
     'expire-snapshots', 'db.table', '--clean-expired-metadata',
   );
-  assert.match(plan.applyRequires, /metadata location guard/);
+  assert.equal(Object.hasOwn(plan, 'applyRequires'), false);
   assert.equal(plan.cleanExpiredMetadata, true);
   const options = join(directory, 'cleanup.json');
   await writeFile(options, '{"cleanupLevel":"all"}');

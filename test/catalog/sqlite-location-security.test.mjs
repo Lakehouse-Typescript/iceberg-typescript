@@ -151,7 +151,7 @@ test('registration and purge reject snapshot files owned by another table',
     ];
     const malicious = structuredClone(victimWithData.metadata);
     malicious.snapshots.at(-1)['manifest-list'] = ownerManifest;
-    malicious.location = join(warehouse, 'incoming-table');
+    malicious.location = join(warehouse, 'events', 'incoming-table');
     const incomingMetadata = join(warehouse, 'incoming.metadata.json');
     await writeFile(
       new URL(victimWithData.metadataLocation),

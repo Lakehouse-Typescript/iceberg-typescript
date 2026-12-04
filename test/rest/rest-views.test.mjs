@@ -338,3 +338,194 @@ test(
   ]);
   },
 );
+
+test(
+  'covers optional view definition values and unsupported routes',
+  async () => {
+  const definitions = [];
+  const ctx = context({
+    async loadNamespace() {},
+    async createView(_identifier, definition) {
+      definitions.push(definition);
+      return responseView();
+    },
+  });
+  const collectionUrl =
+    'http://catalog.invalid/v1/namespaces/analytics/views';
+  const definition = {
+    schema,
+    'view-version': {
+      representations: [{ type: 'sql', dialect: 'spark', sql: 'SELECT id' }],
+      'default-namespace': namespace,
+    },
+  };
+
+  for (const defaultCatalog of ['analytics', null]) {
+    const result = await route(
+      ctx,
+      collectionUrl,
+      'POST',
+      ['views'],
+      { name: 'sample', ...definition, 'view-version': {
+        ...definition['view-version'],
+        'default-catalog': defaultCatalog,
+      } },
+    );
+    assert.equal(result.status, 200);
+  }
+  assert.equal(definitions[0].defaultCatalog, 'analytics');
+  assert.deepEqual(definitions[0].summary, {});
+  assert.deepEqual(definitions[0].properties, {});
+  assert.equal(definitions[1].defaultCatalog, null);
+
+  for (const input of [
+    { ...definition, 'view-version': {
+      ...definition['view-version'], representations: 'sql',
+    } },
+    { ...definition, 'view-version': {
+      ...definition['view-version'], 'default-catalog': 1,
+    } },
+  ]) {
+    await assert.rejects(
+      route(ctx, collectionUrl, 'POST', ['views'], {
+        name: 'sample', ...input,
+      }),
+      { icebergCode: 'INVALID_ARGUMENT' },
+    );
+  }
+
+  const detailUrl = collectionUrl + '/sample';
+  for (const [method, segments] of [
+    ['PUT', ['views']],
+    ['GET', ['views', 'sample', 'extra']],
+    ['GET', ['views', '']],
+    ['PATCH', ['views', 'sample']],
+  ]) {
+    await assert.rejects(
+      route(ctx, detailUrl, method, segments),
+      { icebergCode: 'CATALOG_NOT_FOUND' },
+    );
+  }
+
+  let requestedPage;
+  const paged = context({
+    async listViewsPage(value, options) {
+      requestedPage = { value, options };
+      return { values: [id], nextPageToken: null };
+    },
+  });
+  const pagedUrl = new URL(collectionUrl);
+  pagedUrl.searchParams.set('pageToken', 'next');
+  pagedUrl.searchParams.set('pageSize', '5');
+  const page = await route(paged, pagedUrl.href, 'GET', ['views']);
+  assert.deepEqual((await page.json()).identifiers, [
+    { namespace, name: 'sample' },
+  ]);
+  assert.equal(requestedPage.options.pageToken, 'next');
+  assert.equal(requestedPage.options.pageSize, 5);
+  assert.ok(requestedPage.options.signal instanceof AbortSignal);
+  assert.deepEqual(requestedPage.value, namespace);
+
+  await assert.rejects(
+    route(ctx, detailUrl, 'POST', ['views', 'sample'], {
+      requirements: [],
+      updates: [{
+        action: 'set-current-view-version',
+        'view-version-id': 'latest',
+      }],
+    }),
+    { icebergCode: 'INVALID_ARGUMENT' },
+  );
+});
+
+test('covers soft view deletion expiry, races, and grant cleanup', async () => {
+  const url =
+    'http://catalog.invalid/v1/namespaces/analytics/views/sample';
+  const softOptions = { softDelete: { retentionMs: 5000 } };
+  const invalidExpiry = context({
+    async loadView() {
+      return responseView();
+    },
+    async softDeleteTabular() {
+      return true;
+    },
+  }, { softDelete: { retentionMs: Number.MAX_SAFE_INTEGER } });
+  await assert.rejects(
+    route(invalidExpiry, url, 'DELETE', ['views', 'sample']),
+    { icebergCode: 'INVALID_ARGUMENT' },
+  );
+
+  const stale = context({
+    async loadView() {
+      return responseView();
+    },
+    async softDeleteTabular() {
+      return false;
+    },
+  }, softOptions);
+  await assert.rejects(
+    route(stale, url, 'DELETE', ['views', 'sample']),
+    { icebergCode: 'CATALOG_NOT_FOUND' },
+  );
+
+  const removed = [];
+  const authorize = async () => true;
+  authorize.removeResourceGrants = async (resource) => {
+    removed.push(resource);
+  };
+  const hard = context({ async dropView() { return true; } }, { authorize });
+  const soft = context({
+    async loadView() {
+      return responseView();
+    },
+    async softDeleteTabular() {
+      return true;
+    },
+  }, { ...softOptions, authorize });
+
+  assert.equal((await route(hard, url, 'DELETE', ['views', 'sample'])).status,
+    204);
+  assert.equal((await route(soft, url, 'DELETE', ['views', 'sample'])).status,
+    204);
+  assert.deepEqual(removed, [
+    { type: 'view', identifier: id },
+    { type: 'view', identifier: id },
+  ]);
+});
+
+test('authorizes view renames by namespace and updates grants', async () => {
+  const calls = [];
+  const grants = [];
+  const authorize = async (access) => {
+    calls.push(access);
+    return true;
+  };
+  authorize.renameResourceGrants = async (from, to) => {
+    grants.push({ from, to });
+  };
+  const ctx = context({ async renameView() {} }, { authorize });
+  const rename = (source, destination) => renameView(
+    ctx,
+    request('http://catalog.invalid/v1/views/rename', 'POST', {
+      source,
+      destination,
+    }),
+    { value: '' },
+  );
+
+  await rename(
+    { namespace: ['analytics'], name: 'daily' },
+    { namespace: ['warehouse'], name: 'daily' },
+  );
+  await rename(
+    { namespace: ['analytics'], name: 'daily' },
+    { namespace: ['analytics', 'monthly'], name: 'daily' },
+  );
+  await rename(
+    { namespace: ['analytics'], name: 'daily' },
+    { namespace: ['analytics'], name: 'daily' },
+  );
+
+  assert.equal(calls.length, 5);
+  assert.equal(grants.length, 3);
+});

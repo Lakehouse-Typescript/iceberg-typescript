@@ -479,7 +479,7 @@ test(
     const catalog = await SQLiteCatalog.open(database, { warehouse });
     t.after(() => catalog.close());
     const imported = await (
-      await LocalTable.create(join(warehouse, 'import'), schema, {
+      await LocalTable.create(join(warehouse, 'imports', 'events'), schema, {
         formatVersion: 1,
       })
     ).append([{ id: 1n }], { format: 'avro' });
@@ -529,7 +529,7 @@ test(
     assert.equal(catalog.dropTable({ ...id, name: 'report' }), false);
     await assert.rejects(
       catalog.createTable({ ...id, name: 'report' }, schema),
-      CommitConflictError,
+      { icebergCode: 'CATALOG_ALREADY_EXISTS' },
     );
     const modern = { ...id, name: 'new_events' };
     await peer.createTable(modern, schema);

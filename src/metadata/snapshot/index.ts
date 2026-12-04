@@ -427,7 +427,7 @@ export function selectSnapshot(
     for (const entry of metadata['snapshot-log'] ?? []) {
       const timestamp = BigInt(entry['timestamp-ms']);
       if (timestamp <= time &&
-          (selectedTimestamp === undefined || timestamp > selectedTimestamp)) {
+          (selectedTimestamp === undefined || timestamp >= selectedTimestamp)) {
         id = entry['snapshot-id'];
         selectedTimestamp = timestamp;
       }

@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { buildInitialMetadata } from '../../dist/metadata/index.js';
 import { stringifyIcebergJson } from '../../dist/index.js';
 import { commitStatusPolicy } from '../../dist/commit/status.js';
+import { UnverifiedTableLocationsError } from
+  '../../dist/catalog/sql/locations/errors.js';
 import { PostgreSQLCatalogTables } from
   '../../dist/catalog/sql/postgres/tables/index.js';
 
@@ -45,7 +47,7 @@ class TestTables extends PostgreSQLCatalogTables {
       'main',
       options.warehouse ?? warehouse,
       false,
-      true,
+      options.typedRecords ?? true,
       options.io,
     );
     this.namespaceProperties = options.namespaceProperties ?? {};
@@ -182,15 +184,19 @@ test('creates tables and prepares staged metadata at catalog locations',
     assert.equal(value.published.version, 0);
     assert.equal(value.inserts[0][1], 'table');
 
+    const signal = new AbortController().signal;
+    await value.createTable(id, schema, { signal });
+    assert.equal(value.availabilityChecks[1][2].signal, signal);
+
     const custom = await value.createTable(id, schema, {
       location: 's3://warehouse/custom/records/',
     });
     assert.equal(custom.metadata.location, 's3://warehouse/custom/records/');
     assert.equal(
-      value.availabilityChecks[1][2].overlapCode,
+      value.availabilityChecks[2][2].overlapCode,
       'INVALID_ARGUMENT',
     );
-    assert.equal(value.availabilityChecks[1][2].checkEmpty, true);
+    assert.equal(value.availabilityChecks[2][2].checkEmpty, true);
 
     const aborted = new AbortController();
     aborted.abort();
@@ -333,6 +339,7 @@ test('checks overlapping catalog objects, unverified rows, and reservations',
       return undefined;
     });
     const value = new TestTables(pool, {
+      io: ioFor(),
       listedLocations: [
         {
           identifier: id,
@@ -347,6 +354,17 @@ test('checks overlapping catalog objects, unverified rows, and reservations',
     });
     assert.match(value.listOptions.overlappingLocation,
       /s3:\/\/warehouse\/events\/records\/$/);
+
+    const signal = new AbortController().signal;
+    value.listedLocations = [{
+      identifier: { namespace: ['events'], name: 'other' },
+      location: 's3://warehouse/events/other/',
+    }];
+    await value.checkAvailability(id, 's3://warehouse/events/records/', {
+      namespaceLocation: 's3://warehouse/events/',
+      signal,
+    });
+    assert.equal(value.listOptions.signal, signal);
 
     value.listedLocations = [{
       identifier: { namespace: ['events'], name: 'owner' },
@@ -371,6 +389,27 @@ test('checks overlapping catalog objects, unverified rows, and reservations',
     await assert.rejects(
       value.checkAvailability(id, 's3://warehouse/events/records/', {}),
       /location index is dirty/,
+    );
+
+    const sameKey = new TestTables(database(async (sql) => {
+      if (sql.includes('iceberg_catalog_table_location_reservations')) {
+        return {
+          rows: [{
+            catalog_name: 'main',
+            table_namespace: 'events',
+            table_name: 'records',
+            table_location: 's3://warehouse/events/records/child/',
+          }],
+        };
+      }
+      return undefined;
+    }).pool, { io: ioFor() });
+    await assert.rejects(
+      sameKey.checkAvailability(id, 's3://warehouse/events/records/', {
+        namespaceLocation: 's3://warehouse/events/',
+        overlapCode: 'INVALID_ARGUMENT',
+      }),
+      { icebergCode: 'CATALOG_ALREADY_EXISTS' },
     );
   });
 
@@ -399,6 +438,26 @@ test('checks reservation overlaps and custom table roots for emptiness',
       { icebergCode: 'INVALID_ARGUMENT' },
     );
 
+    const malformed = new TestTables(database(async (sql) => {
+      if (sql.includes('iceberg_catalog_table_location_reservations')) {
+        return {
+          rows: [{
+            catalog_name: 'other',
+            table_namespace: 'events',
+            table_name: 'owner',
+            table_location: null,
+          }],
+        };
+      }
+      return undefined;
+    }).pool, { io: ioFor() });
+    await assert.rejects(
+      malformed.checkAvailability(id, 's3://warehouse/events/records/', {
+        namespaceLocation: 's3://warehouse/events/',
+      }),
+      { icebergCode: 'CATALOG_ALREADY_EXISTS' },
+    );
+
     const populated = new TestTables(pool, {
       io: ioFor({}, [{ path: 's3://warehouse/custom/file.parquet' }]),
     });
@@ -406,9 +465,16 @@ test('checks reservation overlaps and custom table roots for emptiness',
     await assert.rejects(
       populated.checkAvailability(id, 's3://warehouse/custom/', {
         checkEmpty: true,
+        namespaceLocation: 's3://warehouse/',
       }),
       { icebergCode: 'INVALID_ARGUMENT' },
     );
+
+    const empty = new TestTables(database().pool, { io: ioFor() });
+    await empty.checkAvailability(id, 's3://warehouse/custom/', {
+      checkEmpty: true,
+      namespaceLocation: 's3://warehouse/',
+    });
   });
 
 test('registers and unregisters a table with optimistic pointer checks',
@@ -440,7 +506,48 @@ test('registers and unregisters a table with optimistic pointer checks',
     assert.ok(calls.some(({ sql }) => sql.includes('metadata_location = $4')));
   });
 
-test('rejects unavailable or changed table pointers during unregister', async () => {
+test('recovers registration validation and forwards signals', async () => {
+  const metadataLocation =
+    's3://warehouse/events/records/metadata/00001-table.metadata.json';
+  const state = metadata();
+  const value = new TestTables(database().pool, {
+    io: ioFor({ [metadataLocation]: state }),
+  });
+  let validations = 0;
+  value.validateTablePathsAgainstCatalog = async (...args) => {
+    value.pathChecks.push(args);
+    if (validations++ === 0) {
+      throw new UnverifiedTableLocationsError();
+    }
+  };
+  const signal = new AbortController().signal;
+  const registered = await value.registerTable(id, metadataLocation, {
+    signal,
+    validate: async (tableMetadata, path) => {
+      assert.equal(tableMetadata.location, state.location);
+      assert.equal(path, metadataLocation);
+    },
+  });
+
+  assert.equal(registered.metadata.location, state.location);
+  assert.equal(value.pathChecks.length, 2);
+  assert.equal(value.availabilityChecks[0][2].signal, signal);
+
+  const invalid = new TestTables(database().pool, {
+    io: ioFor({ [metadataLocation]: state }),
+  });
+  invalid.validateTablePathsAgainstCatalog = async () => {
+    throw new Error('path validation failed');
+  };
+  await assert.rejects(
+    invalid.registerTable(id, metadataLocation),
+    /path validation failed/,
+  );
+});
+
+test(
+  'rejects unavailable or changed table pointers during unregister',
+  async () => {
   const { pool } = database(async (sql) => {
     if (sql.includes('deleted_pointer AS (DELETE FROM iceberg_tables')) {
       return { rows: [{ pointer_deleted: false }], rowCount: 1 };
@@ -463,7 +570,9 @@ test('rejects unavailable or changed table pointers during unregister', async ()
   });
 });
 
-test('renames tables and reports conflicts or missing source rows', async () => {
+test(
+  'renames tables and reports conflicts or missing source rows',
+  async () => {
   const { pool, calls } = database(async (sql) => {
     if (sql.includes('WITH moved AS')) {
       return { rows: [{ moved: true }], rowCount: null };
@@ -505,7 +614,9 @@ test('renames tables and reports conflicts or missing source rows', async () => 
   });
 });
 
-test('drops catalog pointers and optionally purges metadata files', async () => {
+test(
+  'drops catalog pointers and optionally purges metadata files',
+  async () => {
   const metadataLocation =
     's3://warehouse/events/records/metadata/v1.json';
   const state = metadata();
@@ -542,9 +653,40 @@ test('drops catalog pointers and optionally purges metadata files', async () => 
   await assert.rejects(missing.dropTable(id, { purge: 'yes' }), {
     icebergCode: 'INVALID_ARGUMENT',
   });
+
+  const conflict = new TestTables(database(async (sql) => {
+    if (sql.startsWith('DELETE FROM iceberg_tables')) {
+      return { rows: [], rowCount: 0 };
+    }
+    return undefined;
+  }).pool, {
+    io: ioFor({ [metadataLocation]: state }),
+    pointers: { table: metadataLocation },
+  });
+  await assert.rejects(conflict.dropTable(id, { purge: true }), {
+    icebergCode: 'COMMIT_CONFLICT',
+  });
+
+  const gcDisabled = {
+    ...state,
+    properties: { ...state.properties, 'gc.enabled': 'false' },
+  };
+  const skipped = new TestTables(database(async (sql) => {
+    if (sql.startsWith('DELETE FROM iceberg_tables')) {
+      return { rows: [], rowCount: 1 };
+    }
+    return undefined;
+  }).pool, {
+    io: ioFor({ [metadataLocation]: gcDisabled }),
+    pointers: { table: metadataLocation },
+  });
+  assert.equal(await skipped.dropTable(id, { purge: true }), true);
+  assert.equal(skipped.locationDeletes.length, 0);
 });
 
-test('creates, replaces, and create-or-replaces table transactions', async () => {
+test(
+  'creates, replaces, and create-or-replaces table transactions',
+  async () => {
   const metadataByLocation = {};
   const { pool } = database();
   const value = new TestTables(pool, { io: ioFor(metadataByLocation) });
@@ -568,9 +710,19 @@ test('creates, replaces, and create-or-replaces table transactions', async () =>
     id,
     schema,
     async (tx) => tx.table.updateProperties({ replaced: 'yes' }),
+    { location: 's3://warehouse/moved/records/' },
+    { signal: new AbortController().signal },
   );
   assert.equal(replaced.metadata.properties.replaced, 'yes');
-  assert.equal(replaced.metadata.location, created.metadata.location);
+  assert.equal(replaced.metadata.location, 's3://warehouse/moved/records');
+  assert.deepEqual(value.availabilityChecks[1][1],
+    's3://warehouse/moved/records');
+  assert.equal(value.availabilityChecks[1][2].checkEmpty, true);
+  assert.equal(value.availabilityChecks[1][2].overlapCode,
+    'INVALID_ARGUMENT');
+  assert.equal(value.availabilityChecks[1][2].tableUuid,
+    created.metadata['table-uuid']);
+  assert.ok(value.availabilityChecks[1][2].signal instanceof AbortSignal);
 
   const recreated = await value.createOrReplaceTransaction(
     id,
@@ -578,4 +730,16 @@ test('creates, replaces, and create-or-replaces table transactions', async () =>
     async (tx) => tx.table.updateProperties({ recreated: 'yes' }),
   );
   assert.equal(recreated.metadata.properties.recreated, 'yes');
+
+  const noViews = new TestTables(database().pool, {
+    io: ioFor(),
+    typedRecords: false,
+  });
+  const noViewSupport = await noViews.createTransaction(
+    id,
+    schema,
+    () => {},
+  );
+  assert.equal(noViewSupport.metadata.location,
+    's3://warehouse//events/records');
 });

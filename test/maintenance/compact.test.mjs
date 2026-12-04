@@ -252,6 +252,43 @@ test('uses file-scoped delete ratios to rewrite a single file', async (t) => {
   assert.deepEqual(await Array.fromAsync(rewritten.scan()), [row(1), row(3)]);
 });
 
+test(
+  'validates delete thresholds and plans empty path selections',
+  async (t) => {
+  let table = await createTable(t, 2);
+  table = await table.append([row(1)]);
+
+  await assert.rejects(
+    table.planCompaction({ selection: { deleteFileThreshold: -1 } }),
+    { icebergCode: 'INVALID_ARGUMENT' },
+  );
+  await assert.rejects(
+    table.planCompaction({ selection: { deleteRatioThreshold: 0 } }),
+    { icebergCode: 'INVALID_ARGUMENT' },
+  );
+  await assert.rejects(
+    table.planCompaction({ branch: 'unknown' }),
+    { icebergCode: 'INVALID_ARGUMENT' },
+  );
+
+  const forced = await table.planCompaction({
+    targetFileSizeBytes: 1024n,
+    selection: { deleteFileThreshold: 0 },
+  });
+  assert.equal(forced.inputFiles, 1);
+  assert.equal((await table.planCompaction({ paths: [] })).inputFiles, 0);
+
+  const [data] = await table.planFiles();
+  table = await table.deletePositions([
+    { path: data.file.path, position: 0n },
+  ]);
+  const deleteRatio = await table.planCompaction({
+    selection: { deleteFileThreshold: 2, deleteRatioThreshold: 1 },
+  });
+  assert.equal(deleteRatio.inputFiles, 1);
+  },
+);
+
 test('caps eligible v1 compaction groups before ordering the work', async (
   t) => {
   let table = await createTable(t, 1);

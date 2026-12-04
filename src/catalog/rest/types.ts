@@ -57,8 +57,8 @@ export interface RestSnapshotExpirationOptions
   /** File cleanup level; defaults to `all` for REST tables. */
   cleanupLevel?: SnapshotCleanupLevel;
   /**
-   * Prune historical schema and partition spec definitions with an atomic
-   * metadata location guard.
+   * Prune schema and partition spec definitions not referenced by retained
+   * snapshots.
    */
   cleanExpiredMetadata?: boolean;
   encryption?: EncryptionOptions;

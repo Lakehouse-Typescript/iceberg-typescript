@@ -14,6 +14,10 @@ import {
   authorizeStorageAccess,
   authorizeStorageWrite,
 } from '../storage/access.js';
+import {
+  assertNoRestrictedReadStorageAccess,
+  loadTableReadRestrictions,
+} from '../table/response.js';
 
 export async function signTableRequest(
   context: RestServerContext,
@@ -44,6 +48,12 @@ export async function signTableRequest(
   const table = await context.catalog.loadTable(identifier, {
     signal: request.signal,
   });
+  if (signingRequest.method === 'GET' || signingRequest.method === 'HEAD') {
+    const readRestrictions = await loadTableReadRestrictions(
+      context, request, identifier, table.metadata,
+    );
+    assertNoRestrictedReadStorageAccess(readRestrictions);
+  }
   const result = await signStorageRequest({
     request,
     identifier,

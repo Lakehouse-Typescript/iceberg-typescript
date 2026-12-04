@@ -43,7 +43,7 @@ async function workspace(t) {
     await rm(root, { recursive: true, force: true });
   });
   first.createNamespace(namespace);
-  return { first, second, metadata: join(root, 'view-metadata') };
+  return { first, second, metadata: join(warehouse, 'view-metadata') };
 }
 
 test(
@@ -153,7 +153,9 @@ test(
     });
     assert.equal(single.metadata.versions.length, 1);
     assert.equal(viewSql(single.metadata, 'spark').sql, 'SELECT 4 AS counter');
-    await assert.rejects(first.createTable(id, schema), CommitConflictError);
+    await assert.rejects(first.createTable(id, schema), {
+      icebergCode: 'CATALOG_ALREADY_EXISTS',
+    });
     assert.equal(first.dropTable(id), false);
   },
 );

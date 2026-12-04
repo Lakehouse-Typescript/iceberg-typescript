@@ -134,9 +134,6 @@ async function routeNamespaces(
   if (parts.length === 1) {
     return namespaceCollection(context, request, url, method, actionState);
   }
-  if (parts.length < 2) {
-    throw catalogError('CATALOG_NOT_FOUND', 'No REST endpoint');
-  }
   const target = namespace(
     readNamespacePath(parts[1] ?? '', context.separator),
     context.separator,

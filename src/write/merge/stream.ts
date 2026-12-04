@@ -55,12 +55,20 @@ interface MergeChange extends Omit<PositionedRow, 'row'> {
 function matchedEntry(
   entries: SourceRow[] | undefined,
   options: MergeOptions,
+  target?: Row,
 ): SourceRow | undefined {
   if (!entries?.length) {
     return;
   }
+  const onMatch = options.onMatch;
+  const matching = onMatch && target
+    ? entries.filter(({ row }) => onMatch(target, row))
+    : entries;
+  if (!matching.length) {
+    return;
+  }
   if (
-    entries.length > 1 && options.whenMatched !== null &&
+    matching.length > 1 && options.whenMatched !== null &&
     !options.whenMatchedIsUnconditionalDelete
   ) {
     throw new IcebergError(
@@ -68,10 +76,10 @@ function matchedEntry(
       'MERGE cardinality violation: duplicate source keys match one target row',
     );
   }
-  for (const entry of entries) {
+  for (const entry of matching) {
     entry.matched = true;
   }
-  return entries[0];
+  return matching[0];
 }
 
 function mergeActions({
@@ -99,7 +107,9 @@ function mergeActions({
     )) {
       options.signal?.throwIfAborted();
       const entry = matchedEntry(
-        source.get(keyForTarget(row)), options,
+        source.get(keyForTarget(row)),
+        options,
+        copyWriteRow(projectRow(row, schema.fields)),
       );
       let action: MergeResult;
       if (entry) {
@@ -185,7 +195,7 @@ export async function planMergeRows(context: MergeRows) {
   const keyOnly =
     (defaultUpdate && rewrite) ||
     (options.whenMatched === null && !options.whenNotMatchedBySource);
-  const matching = keyOnly
+  const matching = keyOnly && !options.onMatch
     ? await matchingFileTasks(
         io,
         table,
@@ -254,7 +264,8 @@ interface PlannedMergeRows {
 
 function mergeOutput(
   {
-    io, table, read, where, source, keyForTarget, sequence, rewrite,
+    io, table, schema, read, where, source, keyForTarget, sequence, rewrite,
+    options,
   }: MergeRows,
   { insertedRows, changedRows, preparePatch }: ReturnType<typeof mergeActions>,
   { matching, tasks, replacements, positions, defaultUpdate }: PlannedMergeRows,
@@ -280,7 +291,11 @@ function mergeOutput(
         {
           positioned: true,
           map(row, task, position) {
-            const [entry] = source.get(keyForTarget(row)) ?? [];
+            const entry = matchedEntry(
+              source.get(keyForTarget(row)),
+              options,
+              copyWriteRow(projectRow(row, schema.fields)),
+            );
             if (!entry) {
               return;
             }

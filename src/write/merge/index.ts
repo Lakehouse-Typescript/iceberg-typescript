@@ -41,12 +41,19 @@ export interface MergeOptions extends Omit<
   AppendOptions,
   'stageOnly' | 'wapId'
 > {
-  /** Defaults to the table's identifier fields or v4 primary key. */
+  /** Defaults to identifiers or the v4 primary key unless `onMatch` is set. */
   keys?: readonly ColumnReference[];
   /** Whether null keys compare equal. Defaults to true. */
   nullKeysMatch?: boolean | readonly boolean[];
   /** Returns false when a source row's key cannot match any target key. */
   sourceMatchable?: (source: Readonly<Row>) => boolean;
+  /** Optional SQL join condition applied after the key candidate lookup. */
+  onMatch?: (
+    target: Readonly<Row>,
+    source: Readonly<Row>,
+  ) => boolean;
+  /** Safe target-side conjuncts from `onMatch` that can prune files. */
+  targetFilter?: Predicate;
   /** Set when the only matched action is an unconditional delete. */
   whenMatchedIsUnconditionalDelete?: boolean;
   whenMatched?:
@@ -80,7 +87,17 @@ export async function prepareMerge(
   }
   const rewrite = copyOnWrite(table, 'merge');
   const schema = schemaFor(table);
-  const keys = mergeKeys(table, schema, options.keys);
+  const keys = mergeKeys(
+    table,
+    schema,
+    options.keys ?? (options.onMatch ? [] : undefined),
+  );
+  if (!keys.length && !options.onMatch) {
+    throw new IcebergError(
+      'INVALID_ARGUMENT',
+      'Merge requires keys or an ON match condition',
+    );
+  }
   const nullKeysMatch = typeof options.nullKeysMatch === 'boolean' ||
       options.nullKeysMatch === undefined
     ? options.nullKeysMatch ?? true
@@ -116,25 +133,13 @@ export async function prepareMerge(
     ...(options.orc && { orc: { ...options.orc, missingKey: 'error' } }),
     ...(options.signal && { signal: options.signal }),
   };
-  const where = options.whenNotMatchedBySource
-    ? undefined
-    : candidateFilter(keys, source);
+  const where = mergeTargetFilter(keys, source, options);
   const { output, removed, positions, defaultUpdate, keyOnly } =
     await planMergeRows({
       io, table, schema, options, keys, keyForTarget, source, fields,
       rewrite, sequence, read, where,
     });
-  const format =
-    options.format ??
-    (() => {
-      if (options.orcEncryption || orcTablePolicy(table)) {
-        return undefined;
-      }
-      if (table.properties?.[WRITE_FORMAT]?.toLowerCase() === 'orc') {
-        return 'orc';
-      }
-      return 'parquet';
-    })();
+  const format = mergeOutputFormat(table, options);
   const staged = await writeDataFiles(
     io,
     table,
@@ -150,6 +155,36 @@ export async function prepareMerge(
     io, table, tableLocation, options, ref, lineage, rewrite, where,
     removed, positions,
   }, staged);
+}
+
+function mergeTargetFilter(
+  keys: Parameters<typeof candidateFilter>[0],
+  source: Parameters<typeof candidateFilter>[1],
+  options: MergeOptions,
+): Predicate | undefined {
+  const candidate = keys.length ? candidateFilter(keys, source) : undefined;
+  if (options.whenNotMatchedBySource) {
+    return undefined;
+  }
+  if (candidate && options.targetFilter) {
+    return { op: 'and', predicates: [candidate, options.targetFilter] };
+  }
+  return candidate ?? options.targetFilter;
+}
+
+function mergeOutputFormat(
+  table: TableMetadata,
+  options: MergeOptions,
+): MergeOptions['format'] {
+  if (options.format != null) {
+    return options.format;
+  }
+  if (options.orcEncryption || orcTablePolicy(table)) {
+    return undefined;
+  }
+  return table.properties?.[WRITE_FORMAT]?.toLowerCase() === 'orc'
+    ? 'orc'
+    : 'parquet';
 }
 
 interface MergeFinish {

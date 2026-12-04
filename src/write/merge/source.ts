@@ -39,7 +39,7 @@ export function mergeKeys(
           fieldPath(schema.fields, id),
         )
       : references.map((reference) => columnPath(schema.fields, reference));
-  if (!paths.length) {
+  if (!paths.length && references === undefined) {
     throw new IcebergError(
       'INVALID_ARGUMENT',
       'Merge requires keys or table identifier fields',

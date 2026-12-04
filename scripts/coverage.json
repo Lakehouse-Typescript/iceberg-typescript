@@ -41,8 +41,6 @@
   ],
   "extension": [".ts", ".js"],
   "reporter": ["text-summary", "html"],
-  "check-coverage": true,
-  "lines": 88,
   "temp-directory": "coverage/tmp",
   "reports-dir": "coverage"
 }

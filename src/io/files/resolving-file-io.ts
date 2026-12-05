@@ -36,6 +36,35 @@ function resolvingReads(
     async read(location, signal) {
       return adapter(location).read(location, signal);
     },
+    async readBounded(location, maximumBytes, signal) {
+      if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 0) {
+        throw new IcebergError(
+          'INVALID_ARGUMENT',
+          'Maximum read size must be a non-negative safe integer',
+        );
+      }
+      const io = adapter(location);
+      if (io.readBounded) {
+        return io.readBounded.call(io, location, maximumBytes, signal);
+      }
+      if (io.size) {
+        const size = await io.size.call(io, location, signal);
+        if (size > BigInt(maximumBytes)) {
+          throw new IcebergError(
+            'DATA_SIZE_LIMIT',
+            'File exceeds the configured read limit',
+          );
+        }
+      }
+      const bytes = await io.read(location, signal);
+      if (bytes.byteLength > maximumBytes) {
+        throw new IcebergError(
+          'DATA_SIZE_LIMIT',
+          'File exceeds the configured read limit',
+        );
+      }
+      return bytes;
+    },
   };
   if (delegates.every((io) => io.getFileVersion)) {
     read.getFileVersion = async (location, signal) => {

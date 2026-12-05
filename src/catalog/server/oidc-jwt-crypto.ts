@@ -51,6 +51,7 @@ interface ParsedJwt {
 }
 
 export interface VerifiedOidcJwt {
+  protectedHeader: Record<string, unknown>;
   payload: Record<string, unknown>;
 }
 
@@ -481,7 +482,7 @@ export function createOidcJwtVerifier(
       return;
     }
     return valid && claimsMatch(jwt.payload, options)
-      ? { payload: jwt.payload }
+      ? { protectedHeader: jwt.protectedHeader, payload: jwt.payload }
       : undefined;
   };
 }

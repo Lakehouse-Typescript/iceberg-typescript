@@ -130,7 +130,7 @@ export const transactionCommands: Commands = {
       if (!participants.length) {
         invalid('Provide at least one transaction participant');
       }
-      const committed = await selected.transaction(
+      const committed = await invoke(selected, 'transaction', [
         participants.map(({ id }) => id),
         async (
           transaction: MetastoreTransaction | RestMultiTableTransaction,
@@ -145,7 +145,10 @@ export const transactionCommands: Commands = {
           }
         },
         settings,
-      );
+      ]);
+      if (!Array.isArray(committed)) {
+        invalid('Catalog transaction must return committed tables');
+      }
       await output.rows(committed.map(result));
     },
   },

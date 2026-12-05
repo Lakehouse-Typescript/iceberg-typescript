@@ -77,7 +77,7 @@ async function manyFiles(label, schema, templates, count, entriesPerManifest) {
   const table = await LocalTable.create(directory, schema, {
     formatVersion, durability: 'buffered',
   });
-  const metadata = table.metadata;
+  const metadata = { ...table.metadata };
   const spec = metadata['partition-specs'][0];
   const dataDirectory = join(directory, 'data');
   const metadataDirectory = join(directory, 'metadata');

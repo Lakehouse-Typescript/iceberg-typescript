@@ -187,7 +187,6 @@ export function readManifestWithSelectedMetrics(
   readLimits?: ReadLimits,
   fileRange?: IntegerRange,
   onSkipped?: () => void,
-  compactEmptyStats?: true,
 ): IterableIterator<NormalizedManifestEntry, void, unknown> {
   const probe = fileRange && spec.fields.length === 0 &&
     !descriptor.legacyAbsolutePaths &&
@@ -209,7 +208,7 @@ export function readManifestWithSelectedMetrics(
     ),
     descriptor,
     spec,
-    compactEmptyStats ? 'compact-projected' : 'projected',
+    'projected',
     fields,
     rowIds,
   );
@@ -219,7 +218,7 @@ export function* manifestEntries(
   container: AvroContainer,
   descriptor: ManifestDescriptor,
   spec: PartitionSpec,
-  includeMetrics: boolean | 'projected' | 'compact-projected' = true,
+  includeMetrics: boolean | 'projected' = true,
   selectedMetrics?: ReadonlySet<number>,
   rowIds: ManifestRowIds = { next: descriptor.firstRowId },
 ): IterableIterator<NormalizedManifestEntry, void, unknown> {
@@ -230,17 +229,13 @@ export function* manifestEntries(
     entryNode, node, descriptor, spec, version, includeMetrics, selectedMetrics,
     rowIds,
   );
-  let entryFields: AvroFieldIndex | undefined;
-  let entryReader: ReturnType<typeof manifestFieldReader> | undefined;
+  const entryFields = avroRecordFieldIndex(entryNode, entryFieldIds);
+  const entryReader = manifestFieldReader(entryFields);
+  const getEntry = entryReader.get;
   for (const row of container.records) {
-    const entry = (entryFields ??= avroRecordFieldIndex(
-      entryNode, entryFieldIds,
-    ));
-    const reader = (entryReader ??= manifestFieldReader(entry));
-    reader.bind(row);
-    const getEntry = reader.get;
+    entryReader.bind(row);
     const status = manifestEntryStatus(getEntry(manifestField.status));
-    const file = readFile(entry, getEntry, status);
+    const file = readFile(entryFields, getEntry, status);
     const inheritedSequence =
       descriptor.sequenceNumber === 0n || status === EntryStatus.Added
         ? descriptor.sequenceNumber
@@ -342,7 +337,7 @@ function manifestDataFileReader(
   descriptor: ManifestDescriptor,
   spec: PartitionSpec,
   version: number,
-  includeMetrics: boolean | 'projected' | 'compact-projected',
+  includeMetrics: boolean | 'projected',
   selectedMetrics: ReadonlySet<number> | undefined,
   rowIds: ManifestRowIds,
 ): (
@@ -353,6 +348,8 @@ function manifestDataFileReader(
   const readPartition = manifestPartitionReader(node, spec);
   const legacy = descriptor.legacyAbsolutePaths;
   const prefix = legacy === true ? undefined : legacy;
+  const omitSelectedMetrics =
+    includeMetrics === 'projected' && selectedMetrics?.size === 0;
   let shape: ReturnType<typeof dataFileFields> | undefined;
   return (entry, getEntry, status) => {
     const { fileNode, fields, reader, remap } =
@@ -433,10 +430,13 @@ function manifestDataFileReader(
       v4VectorDataLocations.set(fileContent, reference);
     }
     validateManifestContentFile(fileContent, version);
+    if (omitSelectedMetrics) {
+      return fileContent;
+    }
     if (includeMetrics) {
       readFileMetrics(
         fileContent, get, fields, node, fileNode, selectedMetrics,
-        includeMetrics !== true, includeMetrics === 'compact-projected',
+        includeMetrics !== true,
       );
     } else {
       Object.assign(fileContent, absentFileMetrics);

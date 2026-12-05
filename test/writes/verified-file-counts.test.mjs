@@ -16,7 +16,9 @@ const spec = { 'spec-id': 0, fields: [] };
 const rows = [row(10, 'west'), row(11, 'west')];
 const writers = {
   AVRO: () =>
-    encodeRows(schema, [row(10, 'w'.repeat(128 * 1024)), rows[1]], 'null'),
+    encodeRows(schema, [row(10, 'w'.repeat(128 * 1024)), rows[1]], {
+      codec: 'null',
+    }),
   PARQUET: () => encodeParquet(schema, rows),
   ORC: () => encodeOrc(schema, rows).bytes,
 };

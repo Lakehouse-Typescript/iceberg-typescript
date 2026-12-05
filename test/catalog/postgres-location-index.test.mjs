@@ -116,7 +116,7 @@ test('writes the location index and hashed prefix rows for a new location',
   async () => {
     const { value, calls } = index();
     const metadataLocation =
-      's3://warehouse/events/current/metadata/v1.json';
+      's3://warehouse/events/current-metadata/v1.json';
     const tableLocation = 's3://warehouse/events/current/';
 
     await value.write(metadataLocation, tableLocation);

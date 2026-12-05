@@ -157,7 +157,8 @@ for await (const row of catalog.scan(id, { limit: 5 })) {
 ```
 
 To try a write, use a temporary Iceberg v2 table with a `long` column named
-`id`. With write access, run `await catalog.append(id, [{ id: 1n }])`.
+`id`. With write access, load the table and run
+`await table.append([{ id: 1n }])`.
 Open a new connection and run the scan again to read the row.
 
 Release checks run these guides against local protocol fixtures. Enable the

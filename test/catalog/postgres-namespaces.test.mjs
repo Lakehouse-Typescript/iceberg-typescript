@@ -26,6 +26,19 @@ function database() {
       target.set(key, value);
     }
   };
+  const namespaceItems = () => new Set([
+    ...properties.keys(),
+    ...objects,
+    ...(functionRelation ? functions : []),
+  ]);
+  const namespaceExists = (namespace) =>
+    [...namespaceItems()].some((item) =>
+      item === namespace || item.startsWith(namespace + '.'),
+    );
+  const namespaceHasChildren = (namespace) =>
+    [...namespaceItems()].some((item) => item.startsWith(namespace + '.'));
+  const namespaceHasObjects = (namespace) =>
+    objects.has(namespace) || (functionRelation && functions.has(namespace));
   async function query(sql, values = []) {
     calls.push({ sql, values });
     if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) {
@@ -42,6 +55,34 @@ function database() {
     }
     if (sql.startsWith('LOCK TABLE iceberg_tables')) {
       return rows();
+    }
+    if (sql.startsWith('WITH namespace_presence AS (')) {
+      const namespace = values[1];
+      const found = namespaceExists(namespace);
+      if (sql.includes('), inserted AS (')) {
+        if (!found) {
+          putProperties(namespace, JSON.parse(values[3]));
+        }
+        return rows([{ namespace_exists: found, inserted: !found }]);
+      }
+      if (sql.includes('), updated AS (')) {
+        if (found) {
+          putProperties(namespace, JSON.parse(values[3]));
+        }
+        return rows([{ namespace_exists: found, updated: found }]);
+      }
+      if (sql.includes('), checks AS (')) {
+        const hasChildren = namespaceHasChildren(namespace);
+        const hasObjects = namespaceHasObjects(namespace);
+        const dropped = found && !hasChildren && !hasObjects &&
+          properties.delete(namespace);
+        return rows([{
+          namespace_exists: found,
+          has_children: hasChildren,
+          has_objects: hasObjects,
+          dropped,
+        }]);
+      }
     }
     if (sql.startsWith('ALTER TABLE iceberg_tables ADD COLUMN')) {
       recordType = true;
@@ -272,7 +313,7 @@ test('checks namespace cancellation before and during creation', async () => {
   const query = second.client.query;
   second.client.query = async (sql, values) => {
     const result = await query(sql, values);
-    if (sql.startsWith('SELECT table_namespace AS name FROM iceberg_tables')) {
+    if (sql.startsWith('WITH namespace_presence AS (')) {
       controller.abort();
     }
     return result;
@@ -318,8 +359,10 @@ test(
       return this.changeNamespace(
         ['team'],
         async () => true,
-        metadataLocation,
-        mode,
+        {
+          ...(metadataLocation && { metadataLocation }),
+          lockMode: mode,
+        },
       );
     }
   }
@@ -382,7 +425,6 @@ test('PostgreSQL namespace listing honors aborts and view schema support',
     assert.equal(await catalog.upgradeSchema(), true);
     assert.equal(await catalog.upgradeSchema(), false);
     setFunctionRelation(true);
-    catalog.functionRelationCache = undefined;
     assert.equal(await catalog.hasFunctionRelation(catalog.pool), true);
     const queriesBeforeCachedLookup = calls.length;
     assert.equal(await catalog.hasFunctionRelation(catalog.pool), true);

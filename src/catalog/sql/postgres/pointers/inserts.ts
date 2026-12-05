@@ -34,10 +34,13 @@ export class PostgreSQLCatalogPointerInserts
     registering = false,
     state?: TableMetadata,
     overwrite = false,
+    signal?: AbortSignal,
   ): Promise<void> {
+    signal?.throwIfAborted();
     let createdFunctionRelation = false;
     await this.confirmPublication(key, kind, location, policy, async () => {
       await this.changeNamespace([key[1]], async (client) => {
+        signal?.throwIfAborted();
         createdFunctionRelation = await this.prepareInsert(
           client, key, kind, location, registering, state,
         );
@@ -99,7 +102,11 @@ export class PostgreSQLCatalogPointerInserts
             state['table-uuid'],
           );
         }
-      }, location, kind === 'table' ? 'shared' : 'exclusive');
+      }, {
+        metadataLocation: location,
+        lockMode: kind === 'table' ? 'shared' : 'exclusive',
+        ...(signal && { signal }),
+      });
     });
     if (createdFunctionRelation) {
       this.markFunctionRelationAvailable();

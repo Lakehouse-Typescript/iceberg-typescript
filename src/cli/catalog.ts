@@ -203,20 +203,25 @@ export const catalogCommands: Commands = {
     1,
     nameArgs,
   ),
-  'create-namespace': call(
-    'createNamespace',
-    'NAMESPACE [--input PROPERTIES]',
-    'Create a catalog namespace',
-    1,
-    async (context, [name]) => [
-      nameParts(string(name, 'catalog name')),
-      context.args.text('input') === undefined
+  'create-namespace': {
+    usage: 'NAMESPACE [--input PROPERTIES]',
+    description: 'Create a catalog namespace',
+    options: ['input'],
+    async run(context) {
+      const [name] = context.args.positions(1);
+      const namespace = nameParts(string(name, 'catalog name'));
+      const catalog = context.connection.requireCatalog();
+      const values = context.args.text('input') === undefined
         ? {}
-        : properties(await jsonInput(context)),
-      ...restSignalOptions(context),
-    ],
-    ['input'],
-  ),
+        : properties(await jsonInput(context));
+      const options = restSignalOptions(context);
+      await invoke(catalog, 'createNamespace', [namespace, values, ...options]);
+      const loaded = await invoke(catalog, 'loadNamespace', [
+        namespace, ...options,
+      ]);
+      await context.output.result(result(loaded));
+    },
+  },
   'update-namespace': call(
     'updateNamespaceProperties',
     'NAMESPACE --input EDITS',
@@ -276,8 +281,7 @@ export const catalogCommands: Commands = {
       const purge = context.args.flag('purge');
       return [
         identifier(string(name, 'catalog name')),
-        isRestCatalog(context.connection.catalog) ? purge : { purge },
-        ...restSignalOptions(context),
+        { purge, signal: context.signal },
       ];
     },
     ['yes', 'purge'],
@@ -359,9 +363,11 @@ export const catalogCommands: Commands = {
       const [name] = args.positions(1);
       const catalog = connection.requireCatalog();
       const id = identifier(name);
-      const info = isRestCatalog(catalog)
-        ? await catalog.loadFunction(id, { signal })
-        : await catalog.loadFunction(id);
+      const info = await invoke(
+        catalog,
+        'loadFunction',
+        [id, ...(isRestCatalog(catalog) ? [{ signal }] : [])],
+      );
       await output.result(info);
     },
   },
@@ -377,7 +383,9 @@ export const catalogCommands: Commands = {
         parseFunctionDefinitionInput,
       );
       await context.output.result(
-        await catalog.createFunction(identifier(name), overloads),
+        await invoke(catalog, 'createFunction', [
+          identifier(name), overloads,
+        ]),
       );
     },
   },
@@ -390,7 +398,9 @@ export const catalogCommands: Commands = {
       const catalog = functionCatalog(context);
       const input = parseFunctionImplementationInput(await jsonInput(context));
       await context.output.result(
-        await catalog.replaceFunction(identifier(name), signature, input),
+        await invoke(catalog, 'replaceFunction', [
+          identifier(name), signature, input,
+        ]),
       );
     },
   },
@@ -401,9 +411,9 @@ export const catalogCommands: Commands = {
       const [name, signature, version] = context.args.positions(3);
       const versionId = positiveInt32(version, 'Function version');
       await context.output.result(
-        await functionCatalog(context).rollbackFunction(
+        await invoke(functionCatalog(context), 'rollbackFunction', [
           identifier(name), signature, versionId,
-        ),
+        ]),
       );
     },
   },

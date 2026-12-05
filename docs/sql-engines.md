@@ -166,6 +166,7 @@ Save as `shared-table.mjs` and run `node shared-table.mjs seed` once to create
 the SQL engine steps to read the newest snapshot from a fresh connection.
 
 ```js
+import { defineSchema, required } from 'iceberg-typescript';
 import { RestCatalog } from 'iceberg-typescript/rest';
 
 const env = process.env;
@@ -187,15 +188,11 @@ const id = {
   name: 'engine_events',
 };
 if (action === 'seed') {
-  await catalog.createTable(id, {
-    schema: {
-      type: 'struct',
-      'schema-id': 0,
-      fields: [{ id: 1, name: 'id', type: 'long', required: true }],
-    },
+  const schema = defineSchema([required('id', 'long')]);
+  const table = await catalog.createTable(id, schema, {
     formatVersion: 2,
   });
-  await catalog.append(id, [{ id: 9_007_199_254_740_993n }]);
+  await table.append([{ id: 9_007_199_254_740_993n }]);
 } else if (action === 'rewrite-manifests') {
   await catalog.rewriteManifests(id);
 }

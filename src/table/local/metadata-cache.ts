@@ -146,6 +146,15 @@ export function cacheWrittenTableMetadata(
   }
 }
 
+export function getCachedTableMetadata(
+  io: FileIO,
+  location: string,
+): TableMetadata | undefined {
+  const cache = remoteMetadataCaches.get(io);
+  const cached = cache && getRemoteMetadata(cache, location);
+  return cached && { ...cached };
+}
+
 export function forgetRemoteTableMetadata(
   io: FileIO,
   location: string,

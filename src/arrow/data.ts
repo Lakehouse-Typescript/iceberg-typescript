@@ -15,7 +15,11 @@ import {
 } from '../rows/packed-utf8.js';
 import { clearBit, validBitmap } from '../rows/validity-bitmap.js';
 import type { Utf8Span } from '../rows/packed-utf8.js';
-import type { NativeColumnPart } from '../rows/batches.js';
+import type {
+  NativeColumnPart,
+  NullableInt32Slice,
+  SelectedInt32Slice,
+} from '../rows/batches.js';
 import type { NativeColumnBatch } from '../scan/output/index.js';
 import { arrowBinaryData } from './binary-data.js';
 import { arrowIntData, arrowIntParts } from './integers.js';
@@ -26,6 +30,19 @@ import {
 } from './nested-data.js';
 import { arrowScalarData } from './scalars.js';
 import type { ArrowValueType } from './schema.js';
+
+type NativeInt32Values =
+  | Int32Array
+  | NullableInt32Slice
+  | SelectedInt32Slice;
+
+function isNativeInt32Values(
+  values: NativeColumnBatch['columns'][string],
+): values is NativeInt32Values {
+  return values instanceof Int32Array ||
+    'intValues' in values ||
+    'selectedInt32' in values;
+}
 
 function arrowUtf8Parts(
   type: Utf8 | Dictionary,
@@ -249,11 +266,7 @@ export function arrowData(
       undefined, values, new Uint8Array(0),
     ]);
   }
-  if (
-    values instanceof Int32Array ||
-    'intValues' in values ||
-    'selectedInt32' in values
-  ) {
+  if (isNativeInt32Values(values)) {
     return arrowIntData(field, values);
   }
   if ('spans' in values) {
@@ -298,4 +311,57 @@ export function arrowData(
     'UNSUPPORTED_FEATURE',
     `Unsupported Arrow data type ${type}`,
   );
+}
+
+export function arrowDataWriter(
+  field: Field<ArrowValueType>,
+): (
+  values: NativeColumnBatch['columns'][string], signal?: AbortSignal,
+) => Data<ArrowValueType> {
+  const { type } = field;
+  if (type instanceof Int32) {
+    return (values, signal) => {
+      signal?.throwIfAborted();
+      if (isNativeInt32Values(values)) {
+        return arrowIntData(field, values);
+      }
+      return arrowData(field, values, signal);
+    };
+  }
+  if (type instanceof Dictionary && type.dictionary instanceof Utf8) {
+    const dictionaryType = type;
+    return (values, signal) => {
+      signal?.throwIfAborted();
+      if ('spans' in values) {
+        return arrowUtf8Dictionary(
+          dictionaryType, values.spans, values.length,
+        );
+      }
+      return arrowData(field, values, signal);
+    };
+  }
+  if (type instanceof Utf8) {
+    return (values, signal) => {
+      signal?.throwIfAborted();
+      if ('spans' in values) {
+        return makeData({
+          type,
+          ...copyUtf8Spans(values.spans, values.length),
+        });
+      }
+      return arrowData(field, values, signal);
+    };
+  }
+  if (type instanceof Int64) {
+    return (values, signal) => {
+      signal?.throwIfAborted();
+      if (values instanceof BigInt64Array) {
+        return new Data(type, 0, values.length, 0, [
+          undefined, values, new Uint8Array(0),
+        ]);
+      }
+      return arrowData(field, values, signal);
+    };
+  }
+  return (values, signal) => arrowData(field, values, signal);
 }

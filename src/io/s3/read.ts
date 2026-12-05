@@ -23,6 +23,63 @@ async function objectBytes(
   return output.Body.transformToByteArray();
 }
 
+async function boundedObjectBytes(
+  output: GetObjectCommandOutput,
+  maximumBytes: number,
+): Promise<Uint8Array> {
+  if (!output.Body) {
+    throw new IcebergError(
+      'INVALID_RESPONSE',
+      'S3 response left out the object body',
+    );
+  }
+  if (output.ContentLength !== undefined &&
+    output.ContentLength > maximumBytes) {
+    await output.Body.transformToWebStream().cancel().catch(() => {});
+    throw new IcebergError(
+      'DATA_SIZE_LIMIT',
+      'S3 object exceeds the configured read limit',
+    );
+  }
+  const reader = output.Body.transformToWebStream().getReader();
+  const chunks: Uint8Array[] = [];
+  let byteLength = 0;
+  try {
+    while (true) {
+      const result = await reader.read();
+      if (result.done) {
+        break;
+      }
+      const value: unknown = result.value;
+      if (!(value instanceof Uint8Array)) {
+        await reader.cancel().catch(() => {});
+        throw new IcebergError(
+          'INVALID_RESPONSE',
+          'S3 response returned a non-byte object body chunk',
+        );
+      }
+      if (value.byteLength > maximumBytes - byteLength) {
+        await reader.cancel().catch(() => {});
+        throw new IcebergError(
+          'DATA_SIZE_LIMIT',
+          'S3 object exceeds the configured read limit',
+        );
+      }
+      byteLength += value.byteLength;
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(byteLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
 export function s3ReadOperations(
   { GetObjectCommand, HeadObjectCommand }: ReturnType<typeof loadS3Sdk>,
   client: S3Client,
@@ -36,6 +93,21 @@ export function s3ReadOperations(
           new GetObjectCommand(s3Location(location)),
           readOptions(signal),
         ),
+      );
+    },
+    async readBounded(location, maximumBytes, signal) {
+      if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 0) {
+        throw new IcebergError(
+          'INVALID_ARGUMENT',
+          'Maximum read size must be a non-negative safe integer',
+        );
+      }
+      return boundedObjectBytes(
+        await client.send(
+          new GetObjectCommand(s3Location(location)),
+          readOptions(signal),
+        ),
+        maximumBytes,
       );
     },
     readRange: checkedRangeReader(

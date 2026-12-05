@@ -1,6 +1,5 @@
-import { requiredValue } from '../../../../required-value.js';
 import {
-  catalogLocalCommitUnknownError, catalogError,
+  catalogError,
 } from '../../../errors.js';
 import { awaitWithSignal } from '../../../../runtime/abort.js';
 import { string } from '../../../../metadata/index.js';
@@ -8,6 +7,7 @@ import { functionRelation } from '../../catalog/function.js';
 import type {
   CatalogListOptions,
   CatalogNamespaceLocation,
+  CatalogOperationOptions,
   Namespace,
   NamespacePropertyResult,
   NamespacePropertyUpdate,
@@ -22,6 +22,18 @@ import { localFileIO } from '../../../../io/local/file-io.js';
 import type { WritableFileIO } from '../../../../io/files/file-io.js';
 import { metastoreLocation } from '../../locations/location.js';
 import { postgresqlNamespacesPage } from './page.js';
+import { listPostgreSQLNamespaceLocations } from './locations.js';
+import {
+  changePostgreSQLNamespace,
+} from './locks.js';
+import type { PostgreSQLNamespaceChangeOptions } from './locks.js';
+import { PostgreSQLFunctionRelation } from './function-relation.js';
+import { postgresCatalogObjectFilter } from './object-filter.js';
+import {
+  namespaceChildSources,
+  namespaceObjectSources,
+  namespacePresenceSql,
+} from './presence.js';
 import {
   namespacePropertyKey,
   namespacePropertyInsert,
@@ -42,9 +54,7 @@ import type {
 import type { CatalogPageRequest } from '../../pagination/page-token.js';
 
 export class PostgreSQLCatalogNamespaces {
-  private functionRelationCache:
-    { available: boolean; expiresAt: number } | undefined;
-  private functionRelationLookup: Promise<boolean> | undefined;
+  private readonly functionRelations: PostgreSQLFunctionRelation;
 
   protected constructor(
     protected readonly pool: PostgreSQLPool,
@@ -53,25 +63,16 @@ export class PostgreSQLCatalogNamespaces {
     protected readonly strictNamespaces: boolean,
     protected typedRecords: boolean,
     protected readonly storage?: WritableFileIO,
-  ) {}
+  ) {
+    this.functionRelations = new PostgreSQLFunctionRelation(pool);
+  }
 
   protected get io(): WritableFileIO {
     return this.storage ?? localFileIO;
   }
 
   protected objectFilter(kind: CatalogObjectKind): string {
-    if (kind === 'function') {
-      return '';
-    }
-    if (kind === 'view') {
-      return " AND iceberg_type = 'VIEW'";
-    }
-    if (this.typedRecords) {
-      return " AND (iceberg_type = 'TABLE' OR iceberg_type IS NULL)";
-    }
-    // Java can add the type column while a v0 catalog is still running.
-    return " AND coalesce(to_jsonb(iceberg_tables)->>'iceberg_type', " +
-      "'TABLE') = 'TABLE'";
+    return postgresCatalogObjectFilter(kind, this.typedRecords);
   }
 
   async upgradeSchema(): Promise<boolean> {
@@ -110,74 +111,23 @@ export class PostgreSQLCatalogNamespaces {
   protected changeNamespace<T>(
     namespaceNames: readonly string[],
     work: (client: PostgreSQLClient) => Promise<T>,
-    metadataLocation?: string,
-    lockMode: 'shared' | 'exclusive' = 'exclusive',
+    options: PostgreSQLNamespaceChangeOptions = {},
   ): Promise<T> {
-    const roots = [...new Set(namespaceNames.map(
-    (name) => requiredValue(name.split('.')[0], "changeNamespace ) element"),
-    ))].sort();
-    const lockFunction = lockMode === 'shared'
-      ? 'pg_advisory_xact_lock_shared'
-      : 'pg_advisory_xact_lock';
-    return transaction(
+    return changePostgreSQLNamespace(
       this.pool,
-      async (client) => {
-        for (const root of roots) {
-          await client.query(
-            `SELECT ${lockFunction}(` +
-              "hashtext('Iceberg JDBC namespace changes'), " +
-              "hashtext(current_schema() || '.' || $1 || '.' || $2))",
-            [this.name, root],
-          );
-        }
-        return work(client);
-      },
-      metadataLocation === undefined
-        ? undefined
-        : (cause) => catalogLocalCommitUnknownError(metadataLocation, cause),
+      this.name,
+      namespaceNames,
+      work,
+      options,
     );
   }
 
   protected async hasFunctionRelation(db: PostgreSQLQueries): Promise<boolean> {
-    if (db !== this.pool) {
-      return await this.queryFunctionRelation(db);
-    }
-    const now = Date.now();
-    const cached = this.functionRelationCache;
-    if (cached && cached.expiresAt > now) {
-      return cached.available;
-    }
-    const lookup = this.functionRelationLookup ??
-      this.queryFunctionRelation(db);
-    this.functionRelationLookup = lookup;
-    try {
-      const available = await lookup;
-      this.functionRelationCache = {
-        available,
-        expiresAt: Date.now() + 100,
-      };
-      return available;
-    } finally {
-      if (this.functionRelationLookup === lookup) {
-        this.functionRelationLookup = undefined;
-      }
-    }
+    return this.functionRelations.has(db);
   }
 
   protected markFunctionRelationAvailable(): void {
-    this.functionRelationCache = {
-      available: true,
-      expiresAt: Date.now() + 100,
-    };
-    this.functionRelationLookup = undefined;
-  }
-
-  private async queryFunctionRelation(
-    db: PostgreSQLQueries,
-  ): Promise<boolean> {
-    return (await db.query('SELECT to_regclass($1) IS NOT NULL AS ready', [
-      functionRelation,
-    ])).rows[0]?.ready === true;
+    this.functionRelations.markAvailable();
   }
 
   private async namespaces(
@@ -242,51 +192,21 @@ export class PostgreSQLCatalogNamespaces {
   }
 
   async listNamespaceLocations(
-    { signal, limit }: { signal?: AbortSignal; limit?: number } = {},
+    { signal, limit, overlapLocation }: {
+      signal?: AbortSignal;
+      limit?: number;
+      overlapLocation?: string;
+    } = {},
   ): Promise<CatalogNamespaceLocation[]> {
-    signal?.throwIfAborted();
-    const names = await awaitWithSignal(
-      this.namespaces(this.pool, '', false, limit),
-      signal,
-    );
-    if (!names.length) {
-      return [];
-    }
-    const { rows } = await awaitWithSignal(this.pool.query(
-      'SELECT namespace, property_value FROM ' +
-        'iceberg_namespace_properties WHERE catalog_name = $1 ' +
-        "AND property_key = 'location'",
-      [this.name],
-    ), signal);
-    const locations = new Map(rows.map((row) => [
-      string(row.namespace, 'namespace'),
-      string(row.property_value, 'namespace location'),
-    ]));
-    const namespaces = new Map<string, Namespace>();
-    namespaceNames: for (const name of names) {
-      signal?.throwIfAborted();
-      if (!name) {
-        continue;
-      }
-      const parts = name.split('.');
-      for (let length = 1; length <= parts.length; length += 1) {
-        const namespace = parts.slice(0, length);
-        const key = namespaceName(namespace);
-        if (!namespaces.has(key)) {
-          namespaces.set(key, namespace);
-          if (limit !== undefined && namespaces.size >= limit) {
-            break namespaceNames;
-          }
-        }
-      }
-    }
-    return Array.from(namespaces, ([key, namespace]) => ({
-      namespace,
-      location: locations.get(key) ?? metastoreLocation(
-        this.warehouse,
-        ...namespace,
-      ),
-    }));
+    return listPostgreSQLNamespaceLocations({
+      pool: this.pool,
+      name: this.name,
+      warehouse: this.warehouse,
+      storageConfigured: this.storage !== undefined,
+      hasFunctionRelation: () => this.hasFunctionRelation(this.pool),
+      listNamespaces: (itemLimit) =>
+        this.namespaces(this.pool, '', false, itemLimit),
+    }, { signal, limit, overlapLocation });
   }
 
   async listNamespaceLocationProperties(
@@ -307,10 +227,10 @@ export class PostgreSQLCatalogNamespaces {
     }));
   }
 
-  listNamespaces(
+  async listNamespaces(
     parent: Namespace = [],
     options: CatalogListOptions = {},
-  ) {
+  ): Promise<Namespace[]> {
     const name = namespaceName(parent);
     return listCatalogItems(
       options,
@@ -363,32 +283,53 @@ export class PostgreSQLCatalogNamespaces {
       ...propertyUpdates(properties),
     ]);
     await this.changeNamespace([name], async (client) => {
-      if (await this.hasNamespace(client, name)) {
+      const functions = await this.hasFunctionRelation(client);
+      const { rows } = await client.query(
+        'WITH namespace_presence AS (' +
+          namespacePresenceSql(name, functions) +
+          '), inserted AS (' +
+          'INSERT INTO iceberg_namespace_properties ' +
+            '(catalog_name, namespace, property_key, property_value) ' +
+            'SELECT $1, $2, key, value FROM jsonb_each_text($4::jsonb) ' +
+            'CROSS JOIN namespace_presence ' +
+            'WHERE NOT namespace_presence.found ' +
+            'RETURNING 1) ' +
+          'SELECT namespace_presence.found AS namespace_exists, ' +
+          'EXISTS (SELECT 1 FROM inserted) AS inserted ' +
+          'FROM namespace_presence',
+        [
+          this.name,
+          name,
+          namespaceDescendantPattern(name + '.'),
+          JSON.stringify(entries),
+        ],
+      );
+      if (rows[0]?.namespace_exists === true) {
         throw catalogError(
           'CATALOG_ALREADY_EXISTS',
           'PostgreSQL namespace already exists ' + name,
         );
       }
       signal?.throwIfAborted();
-      await client.query(namespacePropertyInsert, [
-        this.name,
-        name,
-        JSON.stringify(entries),
-      ]);
-    });
+}, { ...(signal && { signal }), hierarchical: true });
   }
 
-  async loadNamespace(namespace: Namespace): Promise<Record<string, string>> {
+  async loadNamespace(
+    namespace: Namespace,
+    { signal }: CatalogOperationOptions = {},
+  ): Promise<Record<string, string>> {
+    signal?.throwIfAborted();
     const name = namespaceName(namespace);
-    const { rows } = await this.pool.query(
+    const { rows } = await awaitWithSignal(this.pool.query(
       'SELECT property_key, property_value FROM ' +
         'iceberg_namespace_properties WHERE ' +
         namespacePropertyKey,
       [this.name, name],
-    );
+    ), signal);
     if (!rows.length) {
-      await this.requireNamespace(this.pool, name);
+      await awaitWithSignal(this.requireNamespace(this.pool, name), signal);
     }
+    signal?.throwIfAborted();
     return {
       location: metastoreLocation(this.warehouse, ...namespace),
       ...Object.fromEntries(
@@ -417,7 +358,9 @@ export class PostgreSQLCatalogNamespaces {
   async updateNamespaceProperties(
     namespace: Namespace,
     change: NamespacePropertyUpdate,
+    { signal }: CatalogOperationOptions = {},
   ): Promise<NamespacePropertyResult> {
+    signal?.throwIfAborted();
     const name = namespaceName(namespace);
     const updates = propertyUpdates(change.updates ?? {});
     const removedKeys = new Set(change.removals);
@@ -434,10 +377,49 @@ export class PostgreSQLCatalogNamespaces {
       );
     }
     return this.changeNamespace([name], async (client) => {
-      await this.requireNamespace(client, name);
+      signal?.throwIfAborted();
       const removals = [...removedKeys];
       const removed = new Set<unknown>();
+      if (removals.length === 0) {
+        const functions = await this.hasFunctionRelation(client);
+        const { rows } = await client.query(
+          'WITH namespace_presence AS (' +
+            namespacePresenceSql(name, functions) +
+            '), updated AS (' +
+            'INSERT INTO iceberg_namespace_properties ' +
+              '(catalog_name, namespace, property_key, property_value) ' +
+              'SELECT $1, $2, key, value FROM jsonb_each_text($4::jsonb) ' +
+              'CROSS JOIN namespace_presence ' +
+              'WHERE namespace_presence.found ' +
+              'ON CONFLICT (catalog_name, namespace, property_key) DO ' +
+              'UPDATE SET property_value = excluded.property_value ' +
+              'RETURNING property_key) ' +
+            'SELECT namespace_presence.found AS namespace_exists, ' +
+            'EXISTS (SELECT 1 FROM updated) AS updated ' +
+            'FROM namespace_presence',
+          [
+            this.name,
+            name,
+            namespaceDescendantPattern(name + '.'),
+            JSON.stringify(Object.fromEntries(updates)),
+          ],
+        );
+        if (rows[0]?.namespace_exists !== true) {
+          throw catalogError(
+            'CATALOG_NOT_FOUND',
+            'No such PostgreSQL namespace ' + name,
+          );
+        }
+        return {
+          updated: updates.map(([key]) => key),
+          removed: [],
+          missing: [],
+        };
+      }
+      await this.requireNamespace(client, name);
+      signal?.throwIfAborted();
       if (removals.length) {
+        signal?.throwIfAborted();
         const { rows } = await client.query(
           'DELETE FROM iceberg_namespace_properties WHERE ' +
             namespacePropertyKey +
@@ -449,6 +431,7 @@ export class PostgreSQLCatalogNamespaces {
         }
       }
       if (updates.length) {
+        signal?.throwIfAborted();
         await client.query(
           namespacePropertyInsert +
             (' ON CONFLICT (catalog_name, namespace, property_key) DO ' +
@@ -461,10 +444,18 @@ export class PostgreSQLCatalogNamespaces {
         removed: removals.filter((key) => removed.has(key)),
         missing: removals.filter((key) => !removed.has(key)),
       };
+    }, {
+      ...(signal && { signal }),
+      lockMode: 'shared',
+      hierarchical: true,
     });
   }
 
-  async dropNamespace(namespace: Namespace): Promise<boolean> {
+  async dropNamespace(
+    namespace: Namespace,
+    { signal }: CatalogOperationOptions = {},
+  ): Promise<boolean> {
+    signal?.throwIfAborted();
     const name = namespaceName(namespace);
     if (!name) {
       throw catalogError(
@@ -473,38 +464,39 @@ export class PostgreSQLCatalogNamespaces {
       );
     }
     return this.changeNamespace([name], async (client) => {
-      const names = await this.namespaces(client, name);
+      signal?.throwIfAborted();
+      const functions = await this.hasFunctionRelation(client);
       const { rows } = await client.query(
-        'SELECT 1 FROM iceberg_tables WHERE catalog_name = $1 AND ' +
-          'table_namespace = $2 UNION ALL ' +
-          'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
-          'catalog_name = $1 AND table_namespace = $2 LIMIT 1',
-        [this.name, name],
+        'WITH namespace_presence AS (' +
+          namespacePresenceSql(name, functions) +
+          '), checks AS (' +
+          'SELECT namespace_presence.found AS namespace_exists, ' +
+            'EXISTS (SELECT 1 FROM (' +
+              namespaceChildSources(functions) +
+            ') AS children) AS has_children, ' +
+            'EXISTS (SELECT 1 FROM (' +
+              namespaceObjectSources(functions) +
+            ') AS objects) AS has_objects ' +
+          'FROM namespace_presence), deleted AS (' +
+          'DELETE FROM iceberg_namespace_properties AS properties ' +
+          'USING checks WHERE properties.catalog_name = $1 ' +
+            'AND properties.namespace = $2 AND checks.namespace_exists ' +
+            'AND NOT checks.has_children AND NOT checks.has_objects ' +
+          'RETURNING 1) ' +
+          'SELECT checks.namespace_exists, checks.has_children, ' +
+            'checks.has_objects, EXISTS (SELECT 1 FROM deleted) AS dropped ' +
+          'FROM checks',
+        [this.name, name, namespaceDescendantPattern(name + '.')],
       );
-      const functions =
-        (await this.hasFunctionRelation(client)) &&
-        (
-          await client.query(
-            `SELECT 1 FROM ${functionRelation
-              } WHERE catalog_name = $1 AND table_namespace = $2 LIMIT 1`,
-            [this.name, name],
-          )
-        ).rows.length > 0;
-      if (names.some((child) => child !== name) || rows.length || functions) {
+      const outcome = rows[0];
+      if (outcome?.has_children || outcome?.has_objects) {
         throw catalogError(
           'NAMESPACE_NOT_EMPTY',
           'PostgreSQL namespace is not empty ' + name,
         );
       }
-      const { rowCount } = await client.query(
-        'DELETE FROM iceberg_namespace_properties WHERE ' +
-          namespacePropertyKey,
-        [this.name, name],
-      );
-      return !!rowCount;
-    });
+      return outcome?.dropped === true;
+    }, { ...(signal && { signal }), hierarchical: true });
   }
-
-
 }
 

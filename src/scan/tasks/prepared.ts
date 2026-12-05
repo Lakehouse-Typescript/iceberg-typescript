@@ -3,7 +3,9 @@ import type { RowBatch } from '../../rows/batches.js';
 import type { PreparedTask, ScanTaskPlan } from './types.js';
 import { ReadAheadDemand } from '../../io/read/ahead-budget.js';
 import type { FileIO } from '../../io/files/file-io.js';
-import { smallParquetRangeBytes } from '../../io/read/projection.js';
+import {
+  localParquetReadAheadBytes, smallParquetRangeBytes,
+} from '../../io/read/projection.js';
 import { isBuiltInLocalRangeRead } from '../../io/local/file-io.js';
 import { FileContent } from '../../manifests/wire.js';
 import { prefersRangeReadAhead } from '../planning/options.js';
@@ -177,6 +179,7 @@ async function* prefetchTasks<T, Task extends ScanSourceTask>(
 
 function smallParquetTask(io: FileIO, task: ScanSourceTask): boolean {
   const { file } = task;
+  const local = isBuiltInLocalRangeRead(io);
   return !task.range && !task.residual &&
     task.deletes.every(({ file }) =>
       file.format === 'PUFFIN' || (
@@ -186,8 +189,9 @@ function smallParquetTask(io: FileIO, task: ScanSourceTask): boolean {
     ) &&
     !file.columnFiles?.length &&
     file.keyMetadata == null && file.fileSize >= 12n &&
-    file.fileSize <= smallParquetRangeBytes &&
-    (prefersRangeReadAhead(io, file.path) || isBuiltInLocalRangeRead(io));
+    file.fileSize <= (local ? localParquetReadAheadBytes :
+      smallParquetRangeBytes) &&
+    (prefersRangeReadAhead(io, file.path) || local);
 }
 
 function knownTaskSize(task: ScanSourceTask): boolean {

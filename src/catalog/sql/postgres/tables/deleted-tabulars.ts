@@ -20,8 +20,14 @@ import {
 import type {
   DeletedTabularPageOptions,
 } from '../../catalog/deleted-tabulars.js';
+import { tableLocationPrefixHashes } from '../../locations/location.js';
 import { purgeMetastoreTable } from '../../maintenance/purge.js';
 import { defaultTaskAttempts } from '../../tasks/index.js';
+import {
+  cancelScheduledPurge,
+  listDeletedTabularsOverlappingLocations,
+  validateDeletedTabularPageOptions,
+} from './deleted-tabulars-helpers.js';
 import type { purgeMetadataReferences } from '../../maintenance/purge.js';
 import {
   tableKey,
@@ -56,6 +62,12 @@ export async function hasSharedPurgeMetadata(
   references: ReturnType<typeof purgeMetadataReferences>,
   excludeDeletedId?: string,
 ): Promise<boolean> {
+  const exactLocations = [
+    ...new Set([
+      ...references.locations,
+      ...(references.remoteAliases ?? []),
+    ]),
+  ];
   const exact = await client.query(
     'SELECT 1 FROM iceberg_tables WHERE metadata_location = ANY($1) ' +
       'OR previous_metadata_location = ANY($1) UNION ALL ' +
@@ -63,10 +75,13 @@ export async function hasSharedPurgeMetadata(
       'deleted_id IS DISTINCT FROM $2 AND ' +
       '(metadata_location = ANY($1) OR ' +
       'previous_metadata_location = ANY($1)) LIMIT 1',
-    [references.locations, excludeDeletedId ?? null],
+    [exactLocations, excludeDeletedId ?? null],
   );
   if (exact.rows.length) {
     return true;
+  }
+  if (!references.checkLocal && references.remoteAliasesComplete === true) {
+    return false;
   }
   if (!references.checkLocal && !references.remotePaths.length) {
     return false;
@@ -156,6 +171,17 @@ export class PostgreSQLCatalogDeletedTabulars
           'CATALOG_ALREADY_EXISTS',
         );
       }
+      if (
+        location !== undefined &&
+        !tableLocationPrefixHashes(location)
+      ) {
+        await client.query(
+          'INSERT INTO iceberg_catalog_table_location_dirty (' +
+            'catalog_name, table_namespace, table_name) ' +
+            'VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+          key,
+        );
+      }
       await client.query(
         'INSERT INTO iceberg_catalog_tasks (' +
           'task_id, catalog_name, task_type, task_status, payload_json, ' +
@@ -198,6 +224,17 @@ export class PostgreSQLCatalogDeletedTabulars
       [options.catalogName, after, options.pageSize + 1],
     );
     return deletedTabularPage(rows, options);
+  }
+
+  listDeletedTabularsOverlappingLocations(options: {
+    locations: readonly string[];
+    signal?: AbortSignal;
+  }): Promise<readonly DeletedCatalogTabular[] | undefined> {
+    return listDeletedTabularsOverlappingLocations(
+      this.pool,
+      this.name,
+      options,
+    );
   }
 
   async restoreDeletedTabular(
@@ -469,34 +506,3 @@ export class PostgreSQLCatalogDeletedTabulars
     });
   }
 }
-
-async function cancelScheduledPurge(
-  client: PostgreSQLQueries,
-  catalogName: string,
-  deletedId: string,
-  now: number,
-): Promise<void> {
-  await client.query(
-    'UPDATE iceberg_catalog_tasks SET task_status = \'cancelled\', ' +
-      'updated_at_ms = $1, worker_id = NULL, lease_expires_at_ms = NULL, ' +
-      'heartbeat_at_ms = NULL WHERE catalog_name = $2 AND dedupe_key = $3 ' +
-      'AND task_status = \'queued\'',
-    [now, catalogName, 'deleted-tabular-purge:' + deletedId],
-  );
-}
-
-function validateDeletedTabularPageOptions(
-  options: DeletedTabularPageOptions,
-): void {
-  if (
-    typeof options.catalogName !== 'string' ||
-    !options.catalogName.trim() || typeof options.pageToken !== 'string' ||
-    !Number.isSafeInteger(options.pageSize) || options.pageSize < 1 ||
-    options.pageSize > 1000
-  ) {
-    throw catalogError(
-      'INVALID_ARGUMENT', 'Invalid deleted tabular page request',
-    );
-  }
-}
-

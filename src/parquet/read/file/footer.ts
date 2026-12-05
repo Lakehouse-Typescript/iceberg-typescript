@@ -260,6 +260,7 @@ export interface ParquetFooter {
   suffixOffset: number;
   suffix: Buffer;
   start: number;
+  includePruning: boolean;
   metadata: FileMetaData;
   statistics: ParquetPruningStatistics;
 }
@@ -369,6 +370,7 @@ export async function readParquetFooter(
       suffixOffset: offset,
       suffix,
       start,
+      includePruning,
       ...parseParquetScanFooter(
         suffix.subarray(start - offset, -8), includePruning, footerLimit,
       ),
@@ -427,5 +429,5 @@ export async function readParquetFooter(
   if (start < suffixOffset && suffix.buffer.byteLength > suffix.byteLength) {
     suffix = ownParquetRange(suffix);
   }
-  return { suffixOffset, suffix, start, metadata, statistics };
+  return { suffixOffset, suffix, start, includePruning, metadata, statistics };
 }

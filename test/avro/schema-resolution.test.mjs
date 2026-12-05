@@ -120,7 +120,7 @@ test('Avro limits collections in standalone and table writes', async (t) => {
   const input = [row, row];
   const property = 'write.avro.max-collection-items';
   const write = (maxCollectionItems) =>
-    encodeRows(definition, input, undefined, undefined, { maxCollectionItems });
+    encodeRows(definition, input, { maxCollectionItems });
   assert.throws(() => write(2), { icebergCode: 'DATA_SIZE_LIMIT' });
   assert.throws(() => write(0), { icebergCode: 'INVALID_ARGUMENT' });
   const file = decodeAvro(write(3), { readLimits: { avroCollectionItems: 3 } });

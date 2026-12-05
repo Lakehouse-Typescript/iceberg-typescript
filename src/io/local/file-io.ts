@@ -64,6 +64,24 @@ async function readLocalRange(
   return bytes;
 }
 
+async function readWholeLocalRange(
+  input: FileHandle,
+  location: string,
+  size: number,
+  signal?: AbortSignal,
+): Promise<Buffer> {
+  signal?.throwIfAborted();
+  const bytes = await input.readFile(signal ? { signal } : undefined);
+  signal?.throwIfAborted();
+  if (bytes.byteLength !== size) {
+    throw new IcebergError(
+      'CORRUPT_DATA',
+      `Unexpected length for data file ${location}`,
+    );
+  }
+  return bytes;
+}
+
 type LocalFileIO = CoreWritableFileIO &
   Required<Pick<WritableFileIO, 'deleteFiles' | 'deletePrefix'>> & {
     getFileVersion(
@@ -335,6 +353,11 @@ for (const io of [localFileIO, bufferedLocalFileIO]) {
         );
         return {
           ...range,
+          read(offset, length, active) {
+            return offset === 0 && length === range.size
+              ? readWholeLocalRange(input, location, range.size, active)
+              : range.read(offset, length, active);
+          },
           // Identifies this version of the file, for caches of decoded file
           // contents.
           // Deno's Node-compatible stat timestamps can omit subsecond changes.

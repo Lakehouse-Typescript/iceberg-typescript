@@ -40,8 +40,16 @@ function copySnappyMatch(
   const from = written - distance;
   if (length >= 20 && distance >= length) {
     output.copyWithin(written, from, from + length);
-  } else if (length >= 20 && distance === 1) {
+  } else if (distance === 1) {
     output.fill(words.getUint8(from), written, written + length);
+  } else if (length >= 20 && distance < length) {
+    output.set(output.subarray(from, written), written);
+    let copied = distance;
+    while (copied < length) {
+      const count = Math.min(copied, length - copied);
+      output.copyWithin(written + copied, written, written + count);
+      copied += count;
+    }
   } else {
     // An overlapping backreference may read bytes written by this command.
     let i = 0;

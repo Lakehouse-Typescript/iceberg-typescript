@@ -113,7 +113,7 @@ test('pages deleted tables and views, then restores them and cancels purge tasks
     assert.equal(await catalog.restoreDeletedTabular(tableDeletion.id), true);
     assert.equal(await catalog.restoreDeletedTabular(viewDeletion.id), true);
     assert.equal(catalog.tableOrViewExists(tableId), true);
-    assert.equal(catalog.viewExists(viewId), true);
+    assert.equal(await catalog.viewExists(viewId), true);
     assert.equal(
       catalog.getLatestTaskByDedupeKey(
         'deleted-tabular-purge:' + tableDeletion.id,

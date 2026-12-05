@@ -2,7 +2,8 @@
 
 Start with the [quickstart] to create and read a table. This guide shows how
 to use the main APIs. The searchable [API reference] lists every function,
-its inputs, outputs, and types.
+its inputs, outputs, and types. For a 0.3.0 upgrade, see the
+[migration guide](upgrade-0.3.0.md).
 
 Use the same `iceberg-typescript` package in Node.js, browsers, and Workers.
 Your build tool selects the browser version for you.
@@ -57,20 +58,28 @@ On this page
   against the declared format version. This option is also available on
   `IcebergTable.fromMetadataJson()`.
 - **`catalog.loadTable(id)`**. Load a table through a SQL or REST catalog,
-  then call `table.scan(options)`. SQL handles also support writes. REST
+  then call the shared `table.scan(options)` or a table write method. REST
   handles use the catalog's permissions, storage credentials, and planning.
   You can also read directly with `RestCatalog.scan(id, options)`.
 
-A table handle stays on the metadata version it opened. Local and SQL writes
-return an updated handle. Call `refresh()` on a catalog or local handle to
-open the latest version. In v1–v3, `updateLocation()` sends future writes to
-the new location. Existing file paths stay the same. Reopen a local table
-with its original directory, or a catalog table with its identifier.
+`Catalog` describes table operations. Catalogs that support namespace and view
+operations also implement `SupportsNamespaces` and `ViewCatalog`, so adapters
+can expose those capabilities independently.
+Namespace, table, and view metadata reads and mutations accept an optional
+`{ signal }` to cancel work in flight.
+
+A table handle stays on the metadata version it opened. Local, SQL, and REST
+writes return an updated handle. Call `refresh()` to open the latest version.
+In v1–v3, `updateLocation()` sends future writes to the new location. Existing
+file paths stay the same. Reopen a local table with its original directory,
+or a catalog table with its identifier.
 [Draft v4 location handling](feature-status.md#table-location)
 
 `table.metadata` and `table.schema` are cached, deeply read-only values. Clone
 either value before editing it, for example with
 `const metadata = structuredClone(table.metadata)`.
+Use `currentSnapshot()`, `spec()`, `properties()`, `location()`, `uuid()`, and
+`refs()` for typed access to frequently used table metadata.
 
 Use `RestCatalog.loadTableMetadata(id)` for the REST response and its ETag.
 Pass that ETag to `loadTableMetadataIfChanged()` to check a cached response.
@@ -123,6 +132,10 @@ async iterators named `iterateNamespaces()`, `iterateTables()`,
 `iterateViews()`, and `iterateFunctions()`. All methods accept
 `{ limit, pageSize, signal }`.
 
+The `TableCatalog`, `SupportsNamespaces`, and `ViewCatalog` interfaces expose
+the matching iterator methods as optional capabilities, so generic catalog
+code can stream listings when an implementation provides them.
+
 `limit` is a nonnegative safe integer. It sets the maximum number of returned
 items. `pageSize` is an integer from 1 to 10,000. It sets the number of items
 fetched in each request or database page. A limit of zero returns an empty
@@ -143,9 +156,10 @@ for await (const table of catalog.iterateTables(namespace, { limit: 100 })) {
 }
 ```
 
-REST `createTable(id, schema, options)` returns a readable table handle.
-Use `createTable(id, { schema, ...options })` for the REST response or
-`catalog.append(id, rows)` to write to the table.
+`createTable(id, schema, options)` returns a table handle for reads and writes.
+Use `table.append(rows)` and the table handle's other write methods to commit
+changes. Use `createTableResponse(id, options)` when you need the raw REST
+response.
 
 ## Read rows
 
@@ -159,6 +173,20 @@ Use `details.region` or `['details', 'region']` to select `region` inside
 that top-level field. Use an array to spell out each step of a path when a
 field name contains a dot. Selecting values inside a list or map returns them
 in the same list or map structure.
+
+Build Iceberg predicates with the Java-style `Expressions` helpers and pass
+them to `where()` or `filter()`. The scan builder also accepts a row callback
+in `filter()`.
+
+```ts
+import { Expressions } from 'iceberg-typescript';
+
+const where = Expressions.and(
+  Expressions.equal('region', 'west'),
+  Expressions.notIn('status', ['closed', 'archived']),
+);
+const rows = await Array.fromAsync(table.scan().filter(where).rows());
+```
 
 Use `is-null` and `is-nan` to test for null and NaN. When comparing with an
 ordinary literal, `neq` and `NOT IN` match both values. Ordered comparisons
@@ -391,10 +419,11 @@ Pass planned file tasks as the third argument to `scanArrow` or
 
 `planFiles()` returns tasks for data files and the deletes that apply to each
 file. A task can include a `residual` filter that your reader must still apply
-to rows. Use `statsFields` to choose which stored column metrics to include.
+to rows. Use `statsFields` to choose which stored column metrics to include;
+an empty array omits them. Planning skips metric arrays that are not needed for
+pruning or delete matching.
 If your reader handles filtering separately, set `ignoreResiduals` to omit
-these filters. Avro plans can create empty projected metric Maps on first
-access.
+these filters.
 
 `planTasks()` groups files and Parquet ranges by estimated read cost. Use
 `iterateTaskGroups()` to process each group as soon as it is ready. The loop
@@ -580,14 +609,24 @@ the change is visible before retrying.
 `retries` sets the number of extra commit attempts. If an operation accepts
 this option, `retries: 0` disables commit retries. An explicit count takes
 precedence over `commit.retry.num-retries`. Append, predicate deletes, direct
-file overwrites, merges, and deletes default to ten retries. The wait between
-tries is randomized and capped at one second.
+file overwrites, merges, and deletes default to four retries. Commit retry
+waits use jittered exponential backoff with a 100 ms minimum, capped at
+60 seconds. With four default retries, the largest possible waits are 200 ms,
+400 ms, 800 ms, and 1.6 seconds; increasing the retry count can reach the
+60-second ceiling. `commit.retry.total-timeout-ms` defaults to 30 minutes. Set
+`commit.retry.num-retries`, `commit.retry.min-wait-ms`,
+`commit.retry.max-wait-ms`, and `commit.retry.total-timeout-ms` to tune the
+retry policy.
 
 These operations retry a conflict only when the changed files do not overlap
 the prepared operation. Predicate deletes can rebase a prepared change when it
 is still valid. With `conflict: 'delete-latest'`, they can evaluate the
-predicate against a newer snapshot. `updateWhere()` tries once by default. It
-can prepare the update again when retries are enabled.
+predicate against a newer snapshot. `LocalTable.updateWhere()` makes one
+attempt by default; set `retries` to enable commit retries. A table returned by
+a SQL catalog uses the same local behavior. `RestTable.updateWhere()` re-plans
+the update against the latest snapshot after a conflict and defaults to four
+retries. The per-call `retries` option takes precedence over the
+`commit.retry.num-retries` table property.
 
 REST transport retries have a separate limit.
 `rest.client.max-retries` defaults to five retries for eligible temporary
@@ -708,8 +747,8 @@ both blob readers validate the payload when accessed.
    `LocalTable.create()`.
 
 `catalog.dropTable(id)` removes the catalog entry and keeps the files.
-Pass `true` to request a purge. SQL catalogs also accept `{ purge: true }`
-when you need to pass encryption options.
+Pass `{ purge: true }` to request a purge. SQL catalogs also accept encryption
+options with the purge request.
 
 Snapshot expiration and orphan removal protect files referenced by retained
 snapshots.

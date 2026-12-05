@@ -126,17 +126,14 @@ function findInt32PageMatches(
   let selected = 0;
   for (let row = start; row < stop; row++) {
     const index = row - rowStart;
-    if (
-      !int32ValueValid(validity, index) ||
-      requiredValue(
-        values[index],
-        "findInt32PageMatches values element",
-      ) < lower ||
-      requiredValue(
-        values[index],
-        "findInt32PageMatches values element",
-      ) >= upper
-    ) {
+    if (!int32ValueValid(validity, index)) {
+      continue;
+    }
+    const value = requiredValue(
+      values[index],
+      "findInt32PageMatches values element",
+    );
+    if (value < lower || value >= upper) {
       continue;
     }
     positions?.push(row);

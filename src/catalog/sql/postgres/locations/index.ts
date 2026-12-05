@@ -25,11 +25,34 @@ export class PostgreSQLCatalogLocationIndex
     isNewTable = false,
     allowedDirtyKeys: readonly TableKey[] = [],
     tableUuid?: string,
+    allowStableTableLocation = false,
   ): Promise<void> {
     assertLocationWithinRoot(this.warehouse, tableLocation);
     assertLocationWithinRoot(
       this.warehouse, metadataLocation, 'INVALID_METADATA',
     );
+    let current: Record<string, unknown> | undefined;
+    if (allowStableTableLocation && !isNewTable) {
+      const { rows } = await client.query(
+        'SELECT metadata_location, table_location FROM ' +
+          'iceberg_catalog_table_locations WHERE ' + tableKey,
+        key,
+      );
+      current = rows[0];
+    }
+    if (
+      allowStableTableLocation && !allowDirty && !requireReservation &&
+      !isNewTable && allowedDirtyKeys.length === 0 &&
+      current?.table_location === tableLocation &&
+      isLocationWithinRoot(tableLocation, metadataLocation)
+    ) {
+      await this.assertNoDirtyTableLocations(client, key, allowedDirtyKeys);
+      await this.writeTableLocationIndex(
+        client, key, metadataLocation, tableLocation, false, current,
+      );
+      return;
+    }
+    current = undefined;
     await this.lockTableLocationPaths(
       client,
       isLocationWithinRoot(tableLocation, metadataLocation)
@@ -45,33 +68,7 @@ export class PostgreSQLCatalogLocationIndex
       client, key, tableLocation, requireReservation, isNewTable,
     );
     if (!allowDirty && !checkDirtyWithPrefixLookup) {
-      const allowedDirty = allowedDirtyKeys.map((_, index) => {
-        const parameter = key.length + index * key.length + 1;
-        return '(dirty.catalog_name = $' + parameter +
-          ' AND dirty.table_namespace = $' + (parameter + 1) +
-          ' AND dirty.table_name = $' + (parameter + 2) + ')';
-      });
-      const dirty = await client.query(
-        'SELECT 1 FROM iceberg_catalog_table_location_dirty AS dirty ' +
-          'JOIN iceberg_tables AS t ON t.catalog_name = dirty.catalog_name ' +
-          'AND t.table_namespace = dirty.table_namespace AND ' +
-          't.table_name = dirty.table_name WHERE NOT (' +
-          'dirty.catalog_name = $1 AND dirty.table_namespace = $2 AND ' +
-          'dirty.table_name = $3)' +
-          (allowedDirty.length
-            ? ' AND NOT (' + allowedDirty.join(' OR ') + ')'
-            : '') +
-          (this.typedRecords
-            ? " AND (t.iceberg_type = 'TABLE' OR t.iceberg_type IS NULL)"
-            : '') + ' LIMIT 1',
-        [...key, ...allowedDirtyKeys.flatMap((allowedKey) => [...allowedKey])],
-      );
-      if (dirty.rows.length) {
-        throw catalogError(
-          'INVALID_OPERATION',
-          'Could not verify existing table locations',
-        );
-      }
+      await this.assertNoDirtyTableLocations(client, key, allowedDirtyKeys);
     }
     await this.assertNoTableLocationOverlap(
       client,
@@ -82,7 +79,6 @@ export class PostgreSQLCatalogLocationIndex
       allowPrefixLookup,
       checkDirtyWithPrefixLookup,
     );
-    let current: Record<string, unknown> | undefined;
     if (!isNewTable) {
       const { rows } = await client.query(
         'SELECT metadata_location, table_location FROM ' +
@@ -153,6 +149,7 @@ export class PostgreSQLCatalogLocationIndex
       );
     }
     const metadataPrefixes = metadataLocationChanged
+      && !isLocationWithinRoot(tableLocation, metadataLocation)
       ? tableLocationPrefixHashes(metadataLocation)
       : undefined;
     if (metadataPrefixes) {
@@ -179,6 +176,40 @@ export class PostgreSQLCatalogLocationIndex
         'DELETE FROM iceberg_catalog_table_location_reservations WHERE ' +
           tableKey + ' AND table_location = $4',
         [...key, tableLocation],
+      );
+    }
+  }
+
+  private async assertNoDirtyTableLocations(
+    client: PostgreSQLQueries,
+    key: TableKey,
+    allowedDirtyKeys: readonly TableKey[],
+  ): Promise<void> {
+    const allowedDirty = allowedDirtyKeys.map((_, index) => {
+      const parameter = key.length + index * key.length + 1;
+      return '(dirty.catalog_name = $' + parameter +
+        ' AND dirty.table_namespace = $' + (parameter + 1) +
+        ' AND dirty.table_name = $' + (parameter + 2) + ')';
+    });
+    const dirty = await client.query(
+      'SELECT 1 FROM iceberg_catalog_table_location_dirty AS dirty ' +
+        'JOIN iceberg_tables AS t ON t.catalog_name = dirty.catalog_name ' +
+        'AND t.table_namespace = dirty.table_namespace AND ' +
+        't.table_name = dirty.table_name WHERE NOT (' +
+        'dirty.catalog_name = $1 AND dirty.table_namespace = $2 AND ' +
+        'dirty.table_name = $3)' +
+        (allowedDirty.length
+          ? ' AND NOT (' + allowedDirty.join(' OR ') + ')'
+          : '') +
+        (this.typedRecords
+          ? " AND (t.iceberg_type = 'TABLE' OR t.iceberg_type IS NULL)"
+          : '') + ' LIMIT 1',
+      [...key, ...allowedDirtyKeys.flatMap((allowedKey) => [...allowedKey])],
+    );
+    if (dirty.rows.length) {
+      throw catalogError(
+        'INVALID_OPERATION',
+        'Could not verify existing table locations',
       );
     }
   }

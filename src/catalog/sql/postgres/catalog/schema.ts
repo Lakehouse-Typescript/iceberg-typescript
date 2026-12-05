@@ -6,7 +6,6 @@ import {
   catalogPropertyKeyVarcharLength,
   catalogPropertyValueVarcharLength,
 } from '../../constants.js';
-import { tableLocationPrefixHashes } from '../../locations/location.js';
 import type { WritableFileIO } from '../../../../io/files/file-io.js';
 import {
   initializePostgreSQLMaintenanceChangeTracking,
@@ -26,6 +25,12 @@ import {
   initializeFunctionNamespaceIndex,
   initializeTaskQueue,
 } from './management-schema.js';
+import { createNamespaceHierarchyIndexes } from './namespace-indexes.js';
+import {
+  backfillDeletedLocationPrefixes,
+  backfillLocationPrefixes,
+  backfillMetadataLocationPrefixes,
+} from './location-prefix-backfill.js';
 
 export interface PostgreSQLCatalogSchemaOptions {
   initialize?: boolean;
@@ -142,6 +147,7 @@ async function initializeBaseTables(
           'ON iceberg_tables (catalog_name, ' +
           "(split_part(table_namespace, '.', 1)))",
       );
+      await createNamespaceHierarchyIndexes(client);
       await client.query(
         'CREATE INDEX IF NOT EXISTS iceberg_namespace_properties_root_child ' +
           'ON iceberg_namespace_properties (catalog_name, ' +
@@ -166,6 +172,15 @@ async function initializeBaseTables(
           'ON iceberg_namespace_properties (catalog_name, ' +
           'namespace varchar_pattern_ops)',
       );
+      await client.query(
+        'CREATE INDEX IF NOT EXISTS iceberg_tables_metadata_location_hash ' +
+          'ON iceberg_tables USING HASH (metadata_location)',
+      );
+      await client.query(
+        'CREATE INDEX IF NOT EXISTS ' +
+          'iceberg_tables_previous_metadata_location_hash ' +
+          'ON iceberg_tables USING HASH (previous_metadata_location)',
+      );
     });
   }
 }
@@ -187,25 +202,28 @@ async function initializeLocationIndex(
       [name],
     );
     const version = Number(rows[0]?.version ?? 0);
-    if (version >= 6) {
+    if (version >= 7) {
       return;
     }
-    if (version < 3) {
-      await markMissingLocationsDirty(client, name);
-      await installLocationTracking(client);
+    if (version < 6) {
+      if (version < 3) {
+        await markMissingLocationsDirty(client, name);
+        await installLocationTracking(client);
+      }
+      await client.query(
+        'DELETE FROM iceberg_catalog_table_location_prefixes ' +
+          'WHERE catalog_name = $1',
+        [name],
+      );
+      await client.query(
+        'DELETE FROM iceberg_catalog_table_metadata_prefixes ' +
+          'WHERE catalog_name = $1',
+        [name],
+      );
+      await backfillLocationPrefixes(client, name);
+      await backfillMetadataLocationPrefixes(client, name);
     }
-    await client.query(
-      'DELETE FROM iceberg_catalog_table_location_prefixes ' +
-        'WHERE catalog_name = $1',
-      [name],
-    );
-    await client.query(
-      'DELETE FROM iceberg_catalog_table_metadata_prefixes ' +
-        'WHERE catalog_name = $1',
-      [name],
-    );
-    await backfillLocationPrefixes(client, name);
-    await backfillMetadataLocationPrefixes(client, name);
+    await backfillDeletedLocationPrefixes(client, name);
     await setLocationIndexVersion(client, name);
   });
 }
@@ -305,88 +323,6 @@ async function createLocationIndexTables(
         'NOT NULL, ') +
       'PRIMARY KEY (catalog_name, table_namespace, table_name))',
   );
-}
-
-async function backfillLocationPrefixes(
-  client: PostgreSQLQueries,
-  name: string,
-): Promise<void> {
-  const { rows } = await client.query(
-    'SELECT table_namespace, table_name, table_location FROM ' +
-      'iceberg_catalog_table_locations WHERE catalog_name = $1 ' +
-      'AND table_location IS NOT NULL',
-    [name],
-  );
-  for (const row of rows) {
-    if (typeof row.table_location !== 'string') {
-      continue;
-    }
-    const prefixes = tableLocationPrefixHashes(row.table_location);
-    for (const prefix of prefixes ?? []) {
-      await client.query(
-        'INSERT INTO iceberg_catalog_table_location_prefixes (' +
-          'catalog_name, table_namespace, table_name, prefix_hash, ' +
-          'is_table_root) VALUES ($1, $2, $3, $4, $5) ON CONFLICT ' +
-          'DO NOTHING',
-        [name, row.table_namespace, row.table_name, prefix.hash, prefix.isRoot],
-      );
-    }
-  }
-}
-
-async function backfillMetadataLocationPrefixes(
-  client: PostgreSQLQueries,
-  name: string,
-): Promise<void> {
-  const { rows } = await client.query(
-    'SELECT table_namespace, table_name, metadata_location FROM ' +
-      'iceberg_catalog_table_locations WHERE catalog_name = $1',
-    [name],
-  );
-  const entries: {
-    namespace: string;
-    table: string;
-    hash: string;
-    isRoot: boolean;
-  }[] = [];
-  for (const row of rows) {
-    if (
-      typeof row.table_namespace !== 'string' ||
-      typeof row.table_name !== 'string' ||
-      typeof row.metadata_location !== 'string'
-    ) {
-      continue;
-    }
-    const prefixes = tableLocationPrefixHashes(row.metadata_location);
-    for (const prefix of prefixes ?? []) {
-      entries.push({
-        namespace: row.table_namespace,
-        table: row.table_name,
-        hash: prefix.hash,
-        isRoot: prefix.isRoot,
-      });
-    }
-  }
-  const batchSize = 6000;
-  for (let offset = 0; offset < entries.length; offset += batchSize) {
-    const batch = entries.slice(offset, offset + batchSize);
-    await client.query(
-      'INSERT INTO iceberg_catalog_table_metadata_prefixes (' +
-        'catalog_name, table_namespace, table_name, prefix_hash, ' +
-        'is_metadata_root) SELECT $1, entry.table_namespace, ' +
-        'entry.table_name, entry.prefix_hash, entry.is_metadata_root ' +
-        'FROM unnest($2::text[], $3::text[], $4::text[], $5::boolean[]) ' +
-        'AS entry(table_namespace, table_name, prefix_hash, ' +
-        'is_metadata_root) ON CONFLICT DO NOTHING',
-      [
-        name,
-        batch.map((entry) => entry.namespace),
-        batch.map((entry) => entry.table),
-        batch.map((entry) => entry.hash),
-        batch.map((entry) => entry.isRoot),
-      ],
-    );
-  }
 }
 
 async function markMissingLocationsDirty(
@@ -493,7 +429,7 @@ async function setLocationIndexVersion(
   await client.query(
     'INSERT INTO ' +
       'iceberg_catalog_table_location_prefix_versions ' +
-      '(catalog_name, version) VALUES ($1, 6) ON CONFLICT ' +
+      '(catalog_name, version) VALUES ($1, 7) ON CONFLICT ' +
       '(catalog_name) DO UPDATE SET version = EXCLUDED.version',
     [name],
   );

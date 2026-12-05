@@ -10,9 +10,7 @@ import {
 import type { ScanSourceTask, FileScanRange } from '../planning/index.js';
 import type { Field, PartitionSpec, Snapshot } from '../../metadata/index.js';
 import type { ReadProjection } from '../../io/read/projection.js';
-import {
-  createReadAheadBufferBudget, readAheadBufferBudget, readAheadDemand,
-} from '../../io/read/ahead-budget.js';
+import { readAheadDemand } from '../../io/read/ahead-budget.js';
 import type { ReadAheadDemand } from '../../io/read/ahead-budget.js';
 import type { OrcReadOptions } from '../../orc/read/encryption.js';
 import {
@@ -22,54 +20,47 @@ import {
 } from '../../metadata/index.js';
 import type { splitParquetReaders } from '../../parquet/read/file/splits.js';
 import {
-  isDirectColumnPredicate,
   manifestPredicatesMatch,
   matchesIdentityPartition,
   identityPartitionValues,
 } from '../planning/file-match.js';
 import { includePath } from '../../metadata/schema/fields.js';
-import {
-  defaultNameMappingProperty,
-  parseNameMapping,
-} from '../../metadata/name-mapping.js';
-import { readLimit } from '../../io/read/limits.js';
-import { defaultPuffinBytes } from '../../puffin/format.js';
 import { changedSourceTypes } from '../planning/scan-schema.js';
 import type { BoundPredicate } from '../../predicate/index.js';
+import type { positionDeleteMask } from '../deletes.js';
 import type { PartitionFilter } from '../../predicate/expression/types.js';
 import { FileContent } from '../../manifests/wire.js';
 import { IcebergError } from '../../errors.js';
 import { bindTaskResidual } from './residual.js';
 import type { ScanContext, PreparedTask, TaskDeleteFiles }
   from './types.js';
-import type { ScanOutput } from '../output/index.js';
-import type { EqualityFieldResolver } from '../equality-fields.js';
-import type { equalityFieldIds, TaskDeleteLoader }
-  from './delete-loader.js';
 import { checkedScanRange, openTaskBatches } from './batches.js';
-import { bytesPerMebibyte } from '../../units/bytes.js';
+import {
+  canSkipTaskPredicate,
+  countTaskRows,
+  createDeleteReaderFactory,
+  createReadOptions,
+  maskedOrcOptions,
+  noDeletes,
+  noEqualityIds,
+  prepareSimpleNativeColumns,
+  positionMasks,
+  supportsSimpleNativeColumns,
+} from './read-planner-helpers.js';
+import type {
+  PreparedReadTask,
+  TaskDeleteReaders,
+} from './read-planner-helpers.js';
 
 interface MetadataMatch {
   rows: 'all' | 'none' | 'unknown';
   identity?: Map<number, unknown>;
 }
 
-interface TaskDeleteReaders<Task extends ScanSourceTask> {
-  loader: TaskDeleteLoader<Task>;
-  equalityFields(): Promise<EqualityFieldResolver<Task>>;
-  equalityIds: typeof equalityFieldIds;
+interface PositionMaskResult {
+  hasPositionDeletes: boolean;
+  deleteMask: ReturnType<typeof positionDeleteMask> | undefined;
 }
-
-const defaultEqualityDeleteKeyBytes = 64 * bytesPerMebibyte;
-const noEqualityIds: ReadonlySet<number> = new Set();
-const noDeletes: TaskDeleteFiles = {
-  positionDeletes: [],
-  streamedPositionDeletes: [],
-  equalityDeletes: [],
-};
-let deleteMasks: typeof import('../delete-files/masks.js') | undefined;
-let countStreamedDeletes: typeof import('../delete-files/position-stream.js')
-  .countWithPositionDeleteStreams | undefined;
 
 export class TaskReadPlanner<T, Task extends ScanSourceTask> {
   /**
@@ -82,7 +73,7 @@ export class TaskReadPlanner<T, Task extends ScanSourceTask> {
    * inputs, or all fields for a filter callback.
    */
   private readonly readFields: Field[];
-  private readonly readOptions: ReadProjection = {};
+  private readonly readOptions: ReadProjection;
   private workersRequested = false;
   private readonly specs: Map<number, PartitionSpec>;
   /** ORC options for reads that mask columns the caller cannot decrypt. */
@@ -92,6 +83,7 @@ export class TaskReadPlanner<T, Task extends ScanSourceTask> {
    * matches.
    */
   private readonly canSkipPredicate: boolean;
+  private readonly simpleNativeColumns: boolean;
   private readonly deleteReaders: () => Promise<TaskDeleteReaders<Task>>;
   private splitPositionIndexes:
     Map<Set<bigint>, BigInt64Array | null> | undefined;
@@ -106,89 +98,31 @@ export class TaskReadPlanner<T, Task extends ScanSourceTask> {
     private readonly splitReaders: ReturnType<typeof splitParquetReaders>,
     equalitySnapshots?: readonly Snapshot[],
   ) {
-    const {
-      metadata,
-      options,
-      output,
-      schema,
-      restrictions,
-      metadataColumns,
-    } = scan;
-    this.canSkipPredicate =
-      manifestTasks &&
-      !output.countFile &&
-      !restrictions &&
-      !options.filter &&
-      !metadataColumns?.hasPredicate &&
-      !!options.where &&
-      isDirectColumnPredicate(options.where);
+    this.canSkipPredicate = canSkipTaskPredicate(scan, manifestTasks);
+    this.simpleNativeColumns = supportsSimpleNativeColumns(scan);
     const readFields = requiredReadFields(scan);
     this.readFields = readFields;
-    if (options.readLimits) {
-      this.readOptions.readLimits = options.readLimits;
-      const budget = createReadAheadBufferBudget(
-        options.readLimits.readAheadBufferBytes,
-      );
-      if (budget) {
-        this.readOptions[readAheadBufferBudget] = budget;
-      }
-    }
-    if (output.nativeColumns) {
-      this.readOptions.requestParquetWorker = () => {
-        this.workersRequested = true;
-      };
-    }
+    this.readOptions = createReadOptions(scan, () => {
+      this.workersRequested = true;
+    });
     // Rejects read schemas with conflicting field IDs before any data is read.
     indexSchema({
       type: 'struct',
-      'schema-id': schema['schema-id'],
+      'schema-id': scan.schema['schema-id'],
       fields: readFields,
     });
-    this.outputLineage = options.lineage
-      ? lineageFields(schema.fields)
+    this.outputLineage = scan.options.lineage
+      ? lineageFields(scan.schema.fields)
       : undefined;
-    if (metadata['format-version'] >= 4) {
-      this.readOptions.tableLocation = metadata.location;
-      if (output.retainFileUris) {
-        this.readOptions.retainFileUris = true;
-      }
-    }
-    const nameMapping = metadata.properties?.[defaultNameMappingProperty];
-    if (nameMapping !== undefined) {
-      this.readOptions.nameMapping = parseNameMapping(nameMapping);
-    }
-    if (options.orc) {
-      this.readOptions.orc = { ...options.orc, missingKey: 'error' };
-    }
-    this.specs = partitionSpecsById(metadata);
-    this.maskedOrc =
-      options.orc?.missingKey === 'masked' && !options.filter && !restrictions
-        ? options.orc
-        : undefined;
-    const puffinBytes = readLimit(
-      options.readLimits?.puffinBlobBytes, defaultPuffinBytes,
-      'puffinBlobBytes',
+    this.specs = partitionSpecsById(scan.metadata);
+    this.maskedOrc = maskedOrcOptions(scan);
+    this.deleteReaders = createDeleteReaderFactory(
+      scan,
+      tasks,
+      this.readOptions,
+      equalitySnapshots,
+      (task) => this.identityValues(task),
     );
-    const equalityKeyBytes = readLimit(
-      options.readLimits?.equalityDeleteKeyBytes,
-      defaultEqualityDeleteKeyBytes, 'equalityDeleteKeyBytes',
-    );
-    let readers: Promise<TaskDeleteReaders<Task>> | undefined;
-    let equalityFields: Promise<EqualityFieldResolver<Task>> | undefined;
-    this.deleteReaders = () => (readers ??= import('./delete-loader.js')
-      .then((deletes) => ({
-        loader: new deletes.TaskDeleteLoader(
-          scan, tasks, this.readOptions, puffinBytes, equalityKeyBytes,
-        ),
-        equalityFields: () => (equalityFields ??= import(
-          '../equality-fields.js'
-        )
-          .then(({ EqualityFieldResolver }) => new EqualityFieldResolver(
-            scan, this.readOptions, (task: Task) => this.identityValues(task),
-            equalitySnapshots,
-          ))),
-        equalityIds: deletes.equalityFieldIds,
-      })));
   }
 
   enableWorkers(): Promise<void> | undefined {
@@ -278,12 +212,36 @@ export class TaskReadPlanner<T, Task extends ScanSourceTask> {
   async prepare(
     task: Task, demand?: ReadAheadDemand,
   ): Promise<PreparedTask<T, Task>> {
-    const { options, output, schema, metadataColumns } = this.scan;
     const { file } = task;
     const range = checkedScanRange(task);
     if (file.recordCount === 0n) {
       return { task, countedRows: 0n };
     }
+    if (this.canPrepareSimpleNative(task, range)) {
+      return this.prepareSimpleNativeColumns(task, demand);
+    }
+    return this.prepareTask(task, range, demand);
+  }
+
+  private canPrepareSimpleNative(
+    task: Task,
+    range: FileScanRange | undefined,
+  ): boolean {
+    const { file } = task;
+    return this.simpleNativeColumns &&
+      file.format === 'PARQUET' &&
+      !range && !task.residual && !task.deletes.length &&
+      file.keyMetadata == null && !file.columnFiles?.length &&
+      !file.deletionVector;
+  }
+
+  private async prepareTask(
+    task: Task,
+    range: FileScanRange | undefined,
+    demand: ReadAheadDemand | undefined,
+  ): Promise<PreparedTask<T, Task>> {
+    const { schema } = this.scan;
+    const { file } = task;
     const binding = this.taskResidual(task);
     const residual = binding instanceof Promise ? await binding : binding;
     const taskPredicate = this.predicateForTask(task, residual);
@@ -296,17 +254,10 @@ export class TaskReadPlanner<T, Task extends ScanSourceTask> {
     for (const id of residual?.fieldIds ?? []) {
       fields = includePath(fields, scanFieldPath(schema.fields, id));
     }
-    const readers = task.deletes.length
-      ? await this.deleteReaders()
-      : undefined;
-    const equalityIds = readers?.equalityIds(task) ?? noEqualityIds;
-    if (readers && equalityIds.size) {
-      const equality = await readers.equalityFields();
-      const withEquality = equality.includeFields(task, fields, equalityIds);
-      fields = withEquality instanceof Promise
-        ? await withEquality
-        : withEquality;
-    }
+    const { readers, equalityIds } = await this.prepareDeleteFields(task);
+    fields = await this.includeEqualityFields(
+      task, fields, readers, equalityIds,
+    );
     const lineage = taskLineageFields(
       this.scan, file, fields, this.outputLineage,
     );
@@ -317,13 +268,63 @@ export class TaskReadPlanner<T, Task extends ScanSourceTask> {
           task, fields, range, demand, match.rows === 'unknown',
         )
       : noDeletes;
-    const { equalityDeletes } = deletes;
     if (match.rows === 'all' && !equalityIds.size) {
       const counted = countTaskRows(file, deletes);
       const countedRows = counted instanceof Promise ? await counted : counted;
       return { task, countedRows };
     }
+    return this.openPreparedTask({
+      task,
+      range,
+      fields,
+      readLineage,
+      alreadyProjected,
+      deletes,
+      predicate,
+      residual,
+      identity: match.identity ?? identity ?? this.identityValues(task),
+    }, demand, equalityIds);
+  }
 
+  private async prepareDeleteFields(
+    task: Task,
+  ): Promise<{
+    readers: TaskDeleteReaders<Task> | undefined;
+    equalityIds: ReadonlySet<number>;
+  }> {
+    const readers = task.deletes.length
+      ? await this.deleteReaders()
+      : undefined;
+    return {
+      readers,
+      equalityIds: readers?.equalityIds(task) ?? noEqualityIds,
+    };
+  }
+
+  private async includeEqualityFields(
+    task: Task,
+    fields: Field[],
+    readers: TaskDeleteReaders<Task> | undefined,
+    equalityIds: ReadonlySet<number>,
+  ): Promise<Field[]> {
+    if (!readers || !equalityIds.size) {
+      return fields;
+    }
+    const equality = await readers.equalityFields();
+    const withEquality = equality.includeFields(task, fields, equalityIds);
+    return withEquality instanceof Promise ? await withEquality : withEquality;
+  }
+
+  private async openPreparedTask(
+    plan: PreparedReadTask<Task>,
+    demand: ReadAheadDemand | undefined,
+    equalityIds: ReadonlySet<number>,
+  ): Promise<PreparedTask<T, Task>> {
+    const { task, range, fields, readLineage, alreadyProjected, deletes,
+      predicate, residual, identity } = plan;
+    const { output, options, metadataColumns } = this.scan;
+    const { file } = task;
+    const { equalityDeletes } = deletes;
     const position = { row: 0n };
     const dataRead = taskReadProjection(
       this.scan,
@@ -334,7 +335,7 @@ export class TaskReadPlanner<T, Task extends ScanSourceTask> {
       {
         position,
         range,
-        identity: match.identity ?? identity ?? this.identityValues(task),
+        identity,
         predicate: metadataColumns?.hasPredicate ? undefined : predicate,
         residual,
         equalityIds,
@@ -389,30 +390,38 @@ export class TaskReadPlanner<T, Task extends ScanSourceTask> {
     };
   }
 
-  private positionMasks(
-    { positionDeletes: indexed, streamedPositionDeletes: streamed }:
-    TaskDeleteFiles,
-    range: FileScanRange | undefined,
-    columnOutput: ScanOutput<T, Task>['columns'],
-  ) {
-    const { output } = this.scan;
-    const hasPositionDeletes = indexed.length > 0 || streamed.length > 0;
-    if (!indexed.length ||
-        !(columnOutput || output.rowBatches?.enabled || output.countFile)) {
-      return { hasPositionDeletes, deleteMask: undefined };
-    }
-    const indexes = range
-      ? (this.splitPositionIndexes ??= new Map<Set<bigint>,
-          BigInt64Array | null>())
-      : undefined;
-    const bind = (masks: typeof import('../delete-files/masks.js')) => ({
-      hasPositionDeletes,
-      deleteMask: masks.positionDeleteMask(indexed, indexes),
+  private prepareSimpleNativeColumns(
+    task: Task,
+    demand: ReadAheadDemand | undefined,
+  ): PreparedTask<T, Task> {
+    return prepareSimpleNativeColumns({
+      scan: this.scan,
+      task,
+      fields: this.readFields,
+      readOptions: this.readOptions,
+      maskedOrc: this.maskedOrc,
+      demand,
+      splitReaders: this.splitReaders,
+      identityValues: (input) => this.identityValues(input),
     });
-    return deleteMasks ? bind(deleteMasks)
-      : import('../delete-files/masks.js').then((masks) =>
-          bind(deleteMasks = masks),
-        );
+  }
+
+  private positionMasks(
+    deletes: TaskDeleteFiles,
+    range: FileScanRange | undefined,
+    columnOutput: ScanContext<T, Task>['output']['columns'],
+  ): PositionMaskResult | Promise<PositionMaskResult> {
+    return positionMasks(
+      deletes,
+      columnOutput,
+      this.scan.output,
+      range,
+      range
+        ? () => this.splitPositionIndexes ??= new Map<
+          Set<bigint>, BigInt64Array | null
+        >()
+        : undefined,
+    );
   }
 
   private taskResidual(
@@ -501,28 +510,4 @@ export class TaskReadPlanner<T, Task extends ScanSourceTask> {
     }
     return identityPartitionValues(spec, task.file.partition);
   }
-}
-
-function countTaskRows(
-  file: ScanSourceTask['file'],
-  { positionDeletes, streamedPositionDeletes }: TaskDeleteFiles,
-): bigint | Promise<bigint> {
-  if (streamedPositionDeletes.length) {
-    if (countStreamedDeletes) {
-      return countStreamedDeletes(
-        file, positionDeletes, streamedPositionDeletes,
-      );
-    }
-    return import('../delete-files/position-stream.js').then((streams) =>
-      (countStreamedDeletes = streams.countWithPositionDeleteStreams)(
-        file, positionDeletes, streamedPositionDeletes,
-      ),
-    );
-  }
-  if (deleteMasks) {
-    return deleteMasks.countRemainingRows(file, positionDeletes);
-  }
-  return import('../delete-files/masks.js').then((masks) =>
-    (deleteMasks = masks).countRemainingRows(file, positionDeletes),
-  );
 }

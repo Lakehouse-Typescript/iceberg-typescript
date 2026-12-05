@@ -7,6 +7,28 @@ export {
   transformType,
 } from '../values/index.js';
 export { serializeIcebergPredicate } from '../expression-json/encode.js';
+export {
+  Expressions,
+  alwaysFalse,
+  alwaysTrue,
+  and,
+  equal,
+  greaterThan,
+  greaterThanOrEqual,
+  inSet,
+  isNaN,
+  isNull,
+  lessThan,
+  lessThanOrEqual,
+  not,
+  notEqual,
+  notIn,
+  notNaN,
+  notNull,
+  notStartsWith,
+  or,
+  startsWith,
+} from '../predicate/index.js';
 export type { FunctionReference } from '../expressions/function.js';
 export type { TransformResolver } from '../partition/runtime-transform.js';
 export type {

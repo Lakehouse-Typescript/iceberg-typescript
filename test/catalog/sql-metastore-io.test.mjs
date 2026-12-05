@@ -94,15 +94,10 @@ for (const adapter of ['SQLite', 'PostgreSQL']) {
         { icebergCode: 'INVALID_ARGUMENT' },
       );
       assert.ok(objects.has(data.file.path));
-      await assert.rejects(
-        async () => catalog.dropTable(id, {}),
-        { icebergCode: 'INVALID_ARGUMENT' },
-      );
-      assert.ok(objects.has(data.file.path));
       assert.equal(await catalog.dropTable(id, { purge: false }), true);
       assert.ok(objects.has(data.file.path));
       await catalog.registerTable(id, committed.metadataLocation);
-      assert.equal(await catalog.dropTable(id, true), true);
+      assert.equal(await catalog.dropTable(id, { purge: true }), true);
       assert.equal(objects.size, 0);
     },
   );

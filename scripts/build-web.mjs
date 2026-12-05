@@ -15,12 +15,13 @@ export async function buildWeb({
   outfile,
   gzipOnly = false,
   arrowPeer = false,
+  platform = 'browser',
 }) {
   const src = join(root, 'src');
   const web = (path) => join(src, 'web', path + '.ts');
   const licenseFile = basename(outfile) + '.LICENSE.txt';
   const require = createRequire(join(root, 'package.json'));
-  const platform = new Map([
+  const platformImports = new Map([
     ['buffer', require.resolve('buffer/')],
     ['node:buffer', web('runtime/node-api')],
     ['node:crypto', web('crypto/crypto')],
@@ -80,7 +81,8 @@ export async function buildWeb({
     outfile,
     bundle: true,
     format: 'esm',
-    platform: 'browser',
+    platform,
+    ...(platform === 'neutral' && { conditions: ['worker', 'workerd'] }),
     target: 'es2024',
     minify: true,
     ...(gzipOnly && {
@@ -110,7 +112,7 @@ export async function buildWeb({
               if (key === join(src, 'web/aes.js')) {
                 return { path: 'aes', namespace: 'web-crypto' };
               }
-              const path = platform.get(key);
+              const path = platformImports.get(key);
               if (path) {
                 return { path };
               }
@@ -260,7 +262,14 @@ if (
   const root = fileURLToPath(new URL('../', import.meta.url));
   const { exports } = JSON.parse(await readFile(join(root, 'package.json')));
   const sources = webExportSources(exports);
-  const main = exports['./web'].default;
+  const main = exports['./web'].browser;
+  const workerMain = exports['./web'].workerd;
+  const browserSources = [...sources].filter(([target]) =>
+    target.startsWith('./dist/web/'),
+  );
+  const workerSources = [...sources].filter(([target]) =>
+    target.startsWith('./dist/worker/'),
+  );
   const outfile = process.argv[2] ?? join(root, main);
   const bundleExports = await buildWeb({
     root,
@@ -268,15 +277,49 @@ if (
     outfile,
   });
   if (!process.argv[2]) {
-    sources.delete(main);
-    const arrowTargets = new Set(Object.values(exports['./arrow']));
-    await Promise.all([...sources].map(([target, source]) => {
-      const output = join(root, target);
-      return arrowTargets.has(target)
-        ? buildWeb({
-            root, entryPoint: source, outfile: output, arrowPeer: true,
-          })
-        : writeWebEntrypoint(root, outfile, source, output, bundleExports);
-    }));
+    const browserArrowTargets = new Set(
+      Object.values(exports['./arrow']).filter((target) =>
+        target.startsWith('./dist/web/'),
+      ),
+    );
+    await Promise.all(browserSources
+      .filter(([target]) => target !== main)
+      .map(([target, source]) => {
+        const output = join(root, target);
+        return browserArrowTargets.has(target)
+          ? buildWeb({
+              root, entryPoint: source, outfile: output, arrowPeer: true,
+            })
+          : writeWebEntrypoint(root, outfile, source, output, bundleExports);
+      }));
+
+    const workerBundle = join(root, workerMain);
+    const workerExports = await buildWeb({
+      root,
+      entryPoint: sources.get(workerMain),
+      outfile: workerBundle,
+      platform: 'neutral',
+    });
+    const workerArrowTargets = new Set(
+      Object.values(exports['./arrow']).filter((target) =>
+        target.startsWith('./dist/worker/'),
+      ),
+    );
+    await Promise.all(workerSources
+      .filter(([target]) => target !== workerMain)
+      .map(([target, source]) => {
+        const output = join(root, target);
+        return workerArrowTargets.has(target)
+          ? buildWeb({
+              root,
+              entryPoint: source,
+              outfile: output,
+              arrowPeer: true,
+              platform: 'neutral',
+            })
+          : writeWebEntrypoint(
+              root, workerBundle, source, output, workerExports,
+            );
+      }));
   }
 }

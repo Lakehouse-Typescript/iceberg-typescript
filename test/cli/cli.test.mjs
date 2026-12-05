@@ -287,6 +287,12 @@ test('CLI passes FileIO to a catalog module', async (t) => {
         catalog: {
           loadTable() {},
           listNamespaces: async function* () { yield ['db']; },
+          listTables: async () => [],
+          tableExists: async () => false,
+          createTable: async () => {},
+          registerTable: async () => {},
+          renameTable: async () => {},
+          dropTable: async () => false,
           transaction() {},
         },
         close() {},

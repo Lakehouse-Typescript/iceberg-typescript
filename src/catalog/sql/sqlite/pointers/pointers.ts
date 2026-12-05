@@ -28,6 +28,7 @@ import type { StorageLocationPathCache } from '../../locations/location.js';
 
 
 import type {
+  CatalogOperationOptions,
   TableIdentifier,
 } from '../../../types.js';
 
@@ -125,11 +126,19 @@ export class SQLiteCatalogPointers extends SQLiteCatalogObjectListings {
     return row.metadata_location;
   }
 
-  tableExists(id: TableIdentifier): boolean {
+  async tableExists(
+    id: TableIdentifier,
+    { signal }: CatalogOperationOptions = {},
+  ): Promise<boolean> {
+    signal?.throwIfAborted();
     return this.readPointer(this.objectKey(id), 'table') !== undefined;
   }
 
-  viewExists(id: TableIdentifier): boolean {
+  async viewExists(
+    id: TableIdentifier,
+    { signal }: CatalogOperationOptions = {},
+  ): Promise<boolean> {
+    signal?.throwIfAborted();
     return this.readPointer(this.objectKey(id), 'view') !== undefined;
   }
 

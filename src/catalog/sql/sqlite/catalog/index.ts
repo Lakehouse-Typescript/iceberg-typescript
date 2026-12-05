@@ -22,7 +22,10 @@ import type {
   LocalFunctionResponse,
 } from '../../catalog/function.js';
 import { createMetastoreFunctionMetadata } from '../../catalog/function.js';
-import type { TableIdentifier } from '../../../types.js';
+import type {
+  CatalogOperationOptions,
+  TableIdentifier,
+} from '../../../types.js';
 import {
   createMetastoreViewMetadata,
   retainMetastoreViewVersions,
@@ -51,6 +54,13 @@ import {
 import { currentCatalogChangeEventContext } from
   '../../events/context.js';
 import { createCleanupTable } from '../../maintenance/retention.js';
+import { awaitWithSignal } from '../../../../runtime/abort.js';
+import type {
+  Catalog,
+  SupportsNamespaces,
+  ViewCatalog,
+} from '../../../api.js';
+import type { LocalTable } from '../../../../table/local-table.js';
 
 export { SQLiteTransactionUnknownError } from '../database.js';
 export type {
@@ -61,7 +71,9 @@ export type {
   SQLiteTransaction,
 } from '../database.js';
 
-export class SQLiteCatalog extends SQLiteCatalogTaskQueue {
+export class SQLiteCatalog extends SQLiteCatalogTaskQueue
+  implements Catalog<LocalTable>, SupportsNamespaces, ViewCatalog
+{
   static async open(
     database: string | URL,
     options: SQLiteCatalogOptions,
@@ -152,24 +164,36 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue {
     });
   }
 
-  renameView(from: TableIdentifier, to: TableIdentifier): void {
+  async renameView(
+    from: TableIdentifier,
+    to: TableIdentifier,
+    { signal }: CatalogOperationOptions = {},
+  ): Promise<void> {
+    signal?.throwIfAborted();
     this.renameObject(from, to, 'view');
   }
 
-  dropView(id: TableIdentifier): boolean {
+  async dropView(
+    id: TableIdentifier,
+    { signal }: CatalogOperationOptions = {},
+  ): Promise<boolean> {
+    signal?.throwIfAborted();
     return this.dropObject(id, 'view');
   }
 
   async loadView(
     id: TableIdentifier,
-    { expectedUuid }: { expectedUuid?: string } = {},
+    { expectedUuid, signal }: { expectedUuid?: string } &
+      CatalogOperationOptions = {},
   ): Promise<SQLiteViewResponse> {
-    const view = await this.readMetadata(
+    signal?.throwIfAborted();
+    const view = await awaitWithSignal(this.readMetadata(
       this.objectKey(id),
       'view',
       (io, location) =>
         readMetastoreViewMetadata(io, location, this.warehouse),
-    );
+    ), signal);
+    signal?.throwIfAborted();
     if (
       expectedUuid !== undefined &&
       expectedUuid.toLowerCase() !== view.metadata['view-uuid'].toLowerCase()
@@ -184,16 +208,21 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue {
 
   async createView(
     id: TableIdentifier,
-    options: ViewDefinition,
+    definition: ViewDefinition,
+    { signal }: CatalogOperationOptions = {},
   ): Promise<SQLiteViewResponse> {
+    signal?.throwIfAborted();
     this.objectFilter('view');
     const key = this.objectKey(id);
     const dir = metastoreLocation(this.warehouse, ...id.namespace, id.name);
-    const metadata = createMetastoreViewMetadata(id.namespace, options, dir);
+    const metadata = createMetastoreViewMetadata(id.namespace, definition, dir);
     const metadataLocation = await this.writeObjectMetadata(
       0,
       metadata,
-      (location) => this.insertObject(key, 'view', location),
+      (location) => {
+        signal?.throwIfAborted();
+        return this.insertObject(key, 'view', location);
+      },
     );
     return { metadata, metadataLocation };
   }
@@ -201,16 +230,19 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue {
   async registerView(
     id: TableIdentifier,
     metadataLocation: string | URL,
+    { signal }: CatalogOperationOptions = {},
   ): Promise<SQLiteViewResponse> {
+    signal?.throwIfAborted();
     this.objectFilter('view');
     const key = this.objectKey(id);
     const location =
       metadataLocation instanceof URL
         ? metadataLocation.href
         : metadataLocation;
-    const metadata = await readMetastoreViewMetadata(
+    const metadata = await awaitWithSignal(readMetastoreViewMetadata(
       this.io, location, this.warehouse,
-    );
+    ), signal);
+    signal?.throwIfAborted();
     metastoreDirectory(metadata.location, this.storage !== undefined);
     this.insertObject(key, 'view', location, true);
     return { metadata, metadataLocation: location };

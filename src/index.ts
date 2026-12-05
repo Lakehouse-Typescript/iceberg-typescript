@@ -23,10 +23,16 @@ export type {
 export {
   bucket,
   day,
+  hour,
+  identity,
+  month,
   partitionBy,
   truncate,
+  voidTransform,
+  year,
 } from './metadata/partitioning/partition-by.js';
 export type {
+  BuiltInPartitionTransform,
   PartitionDefinition,
 } from './metadata/partitioning/partition-by.js';
 export { createMetadata } from './metadata/schema/schema-json.js';
@@ -37,14 +43,30 @@ export type {
   IcebergType,
   Schema,
   TableMetadata,
+  TableStatisticsFile,
+  ValidatedTableMetadata,
 } from './metadata/index.js';
 export type {
   CatalogListOptions,
+  CatalogOperationOptions,
   ListTablesOptions,
   Namespace,
   TableIdentifier,
 }
   from './catalog/types.js';
+export type {
+  Catalog,
+  CatalogCreateTableOptions,
+  CatalogScan,
+  CatalogScanOptions,
+  CatalogView,
+  CatalogTable,
+  DropTableOptions,
+  SupportsNamespaces,
+  TableCatalog,
+  TableWrites,
+  ViewCatalog,
+} from './catalog/api.js';
 export type { FileIO, ScanOptions, WritableFileIO } from './scan/index.js';
 export type { FileVersion } from './io/files/file-version.js';
 export { IcebergTable } from './table/iceberg-table.js';
@@ -55,10 +77,34 @@ export {
   RestCatalogError,
   RestCommitUnknownError,
 } from './catalog/rest/catalog.js';
+export type { RestCatalogConnectOptions }
+  from './catalog/rest/catalog.js';
 export type {
   RestAccessDelegation, RestCatalogOptions, RestCreateTableOptions,
 } from './catalog/rest/types.js';
 export type { Predicate } from './predicate/index.js';
+export {
+  Expressions,
+  alwaysFalse,
+  alwaysTrue,
+  and,
+  equal,
+  greaterThan,
+  greaterThanOrEqual,
+  inSet,
+  isNaN,
+  isNull,
+  lessThan,
+  lessThanOrEqual,
+  not,
+  notEqual,
+  notIn,
+  notNaN,
+  notNull,
+  notStartsWith,
+  or,
+  startsWith,
+} from './predicate/index.js';
 export type {
   ReadonlyRow,
   Row,

@@ -646,7 +646,9 @@ test(
   assert.equal(await value.dropTable(id, { purge: true }), true);
   assert.deepEqual(io.deleted, [metadataLocation]);
   assert.equal(value.locationDeletes.length, 1);
-  assert.ok(calls.some(({ sql }) => sql.startsWith('DECLARE')));
+  assert.ok(calls.some(({ sql }) =>
+    sql.startsWith('DELETE FROM iceberg_tables')
+  ));
 
   const missing = new TestTables(pool);
   assert.equal(await missing.dropTable(id, { purge: true }), false);

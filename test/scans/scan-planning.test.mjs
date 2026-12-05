@@ -385,7 +385,7 @@ test('projected v2 file pruning preserves validation and scan metrics', async (
     statsFields: [],
     metricsReporter: (report) => { reports.push(report); },
   });
-  assert.equal(task.file.lowerBounds.size, 0);
+  assert.equal(task.file.lowerBounds, undefined);
   assert.equal(reports[0].skippedDataFiles, 1);
   assert.equal(reports[0].resultDataFiles, 1);
   assert.deepEqual(await Array.fromAsync(written.scan({ where })), [{ id: 7 }]);
@@ -432,7 +432,7 @@ test('v3 pruning counts inherited rows and skips explicitly assigned IDs',
       [{ id: 7, _row_id: 1n, _last_updated_sequence_number: 1n }]);
   });
 
-test('empty projected metrics remain independent and enumerable', async (t) => {
+test('an empty metrics projection omits per-column maps', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'iceberg-empty-stats-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const initial = await LocalTable.create(directory, schema, {
@@ -444,16 +444,14 @@ test('empty projected metrics remain independent and enumerable', async (t) => {
   const [{ file: first }, { file: second }] = await table.planFiles({
     statsFields: [],
   });
-  assert.ok(Object.keys(first).includes('valueCounts'));
-  Object.freeze(second);
-  first.valueCounts.set(1, 7n);
-  assert.deepEqual([...second.valueCounts], []);
-  assert.equal(second.valueCounts, second.valueCounts);
-  assert.notEqual(first.valueCounts, second.valueCounts);
-  const copied = structuredClone(first);
-  assert.deepEqual(copied.valueCounts, first.valueCounts);
-  assert.notEqual(copied.valueCounts, first.valueCounts);
-  assert.throws(() => { second.valueCounts = null; }, TypeError);
+  for (const file of [first, second]) {
+    for (const field of [
+      'columnSizes', 'valueCounts', 'nullCounts', 'nanCounts',
+      'lowerBounds', 'upperBounds',
+    ]) {
+      assert.equal(Object.hasOwn(file, field), false);
+    }
+  }
 });
 
 test('rechecks projected manifest bytes and copies cached files', async (t) => {
@@ -468,7 +466,7 @@ test('rechecks projected manifest bytes and copies cached files', async (t) => {
   const table = await replaceManifest(written, (_, [entry]) => {
     entry.data_file.value_counts = null;
   });
-  const options = { statsFields: [] };
+  const options = { statsFields: ['id'] };
   const first = await table.planFiles(options);
   assert.equal(first[0].file.valueCounts, null);
   const [, { file }] = await table.planFiles(options);
@@ -912,7 +910,7 @@ test(
     assert.deepEqual([...full.file.valueCounts.keys()].toSorted(), [1, 2, 3]);
     assert.ok(
       (await reopened.planFiles({ statsFields: [] })).every(
-        (task) => task.file.valueCounts.size === 0,
+        (task) => task.file.valueCounts === undefined,
       ),
     );
     const ignored = await table.planFiles({
@@ -924,7 +922,7 @@ test(
     assert.ok(
       ignored.every(
         (task) =>
-          task.residual === undefined && task.file.valueCounts.size === 0,
+          task.residual === undefined && task.file.valueCounts === undefined,
       ),
     );
     const rows = await Array.fromAsync(

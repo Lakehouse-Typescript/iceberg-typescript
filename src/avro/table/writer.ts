@@ -32,6 +32,11 @@ export interface AvroWriteOptions {
   maxCollectionItems?: number;
 }
 
+export interface AvroEncodeRowsOptions extends AvroWriteOptions {
+  codec?: AvroCodec;
+  level?: number;
+}
+
 export function avroType(
   type: IcebergType,
   id: number,
@@ -222,10 +227,9 @@ export function avroWriteCollectionLimit(
 export function encodeRows(
   schema: Schema,
   rows: Iterable<unknown, unknown, unknown>,
-  codec: AvroCodec = 'deflate',
-  level?: number,
-  options: AvroWriteOptions = {},
+  options: AvroEncodeRowsOptions = {},
 ): Buffer {
+  const { codec = 'deflate', level } = options;
   const collectionItems = readLimit(
     options.maxCollectionItems, maxAvroCollectionItems, 'maxCollectionItems',
   );

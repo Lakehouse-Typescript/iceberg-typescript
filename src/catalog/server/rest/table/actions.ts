@@ -165,7 +165,9 @@ export async function dropTable(
       });
       return noContent();
     }
-    if (!(await context.catalog.dropTable(id, purgeValue === 'true'))) {
+    if (!(await context.catalog.dropTable(id, {
+      purge: purgeValue === 'true',
+    }))) {
       throw catalogError('CATALOG_NOT_FOUND', 'No such catalog table');
     }
     await context.options.authorize?.removeResourceGrants?.({

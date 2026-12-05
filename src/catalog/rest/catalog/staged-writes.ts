@@ -28,6 +28,7 @@ import { CatalogSnapshots } from './snapshots.js';
 import { snapshotWriteAttempt, writableRestStorage } from './publication.js';
 
 export abstract class CatalogStagedWrites extends CatalogSnapshots {
+  /** @internal */
   async append(
     id: TableIdentifier,
     rows: Rows,
@@ -36,6 +37,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
     return this.writeRows(id, rows, options, 'append');
   }
 
+  /** @internal */
   async appendFiles(
     id: TableIdentifier,
     data: DataFiles,
@@ -55,6 +57,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
    * Registers unassigned data manifests, copying files with a missing schema ID
    * header.
    */
+  /** @internal */
   async appendManifests(
     id: TableIdentifier,
     data: ManifestPaths,
@@ -140,6 +143,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
     );
   }
 
+  /** @internal */
   async replacePartitions(
     id: TableIdentifier,
     rows: Rows,

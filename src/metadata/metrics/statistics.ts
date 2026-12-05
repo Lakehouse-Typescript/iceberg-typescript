@@ -42,6 +42,12 @@ export function statisticsBlobMetadata(value: unknown): StatisticsBlobMetadata {
   };
 }
 
+export function tableStatisticsEntries<File>(
+  table: { statistics?: readonly File[] } | undefined,
+): File[];
+export function tableStatisticsEntries(
+  table: { statistics?: unknown } | undefined,
+): unknown[];
 export function tableStatisticsEntries(
   table: { statistics?: unknown } | undefined,
 ): unknown[] {

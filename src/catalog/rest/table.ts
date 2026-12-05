@@ -4,15 +4,54 @@ import { tableScanOutput } from '../../scan/output/table.js';
 import type { ColumnOutput, LazyColumnOutput }
   from '../../scan/output/table.js';
 import { deferredRead } from '../../io/files/file-io.js';
-import { schemaFor } from '../../metadata/index.js';
+import { parseMetadataObject, schemaFor } from '../../metadata/index.js';
 import { frozenSnapshot } from '../../metadata/snapshot/frozen.js';
-import type { DeepReadonly, Schema, TableMetadata }
+import type {
+  DeepReadonly,
+  Schema,
+  TableMetadata,
+  ValidatedTableMetadata,
+}
   from '../../metadata/index.js';
 import type { RestScanOptions } from './scan/index.js';
 import { scanNeedsCancellation } from '../../scan/planning/options.js';
 import { TableScan } from '../../scan/builder.js';
 import type { ColumnBatch, ScanOutput } from '../../scan/output/index.js';
 import type { Row, RowBatchStream, RowStream } from '../../rows/index.js';
+import {
+  currentPartitionSpec,
+  currentSnapshot,
+  tableLocation,
+  tableProperties,
+  tableRefs,
+  tableUuid,
+} from '../../table/metadata-accessors.js';
+import type { TableWrites } from '../api.js';
+import type { AppendFilesOptions, DataFiles, ManifestPaths }
+  from '../../write/append/index.js';
+import type {
+  DeleteOptions,
+  PositionDelete,
+  PositionDeleteOptions,
+  PredicateDeleteOptions,
+} from '../../write/delete/index.js';
+import type { EqualityDeleteOptions }
+  from '../../write/delete/equality.js';
+import type {
+  FileDelta,
+  RewriteFilesOptions,
+  RowDeltaOptions,
+} from '../../write/file-delta/index.js';
+import type { MergeOptions } from '../../write/merge/index.js';
+import type { OverwriteFilesOptions } from '../../write/overwrite-files.js';
+import type { Predicate } from '../../predicate/index.js';
+import type { ColumnReference } from '../../metadata/schema/fields.js';
+import type { RowUpdate, UpdateOptions } from '../../write/update.js';
+import type {
+  AppendOptions,
+  ReplacePartitionsOptions,
+  Rows,
+} from '../../write/index.js';
 
 type SnapshotReader = <T>(
   options: RestScanOptions<object>,
@@ -127,27 +166,30 @@ export class RestTableReader {
 }
 
 export class RestTable extends RestTableReader {
-  readonly #metadataSnapshot: DeepReadonly<TableMetadata>;
+  readonly #metadataSnapshot: DeepReadonly<ValidatedTableMetadata>;
   readonly #schemaSnapshot: DeepReadonly<Schema>;
   readonly #reload: (signal?: AbortSignal) => Promise<RestTable>;
+  readonly #writes: TableWrites<RestTable>;
 
   constructor(
     read: SnapshotReader,
     state: TableMetadata,
     readonly metadataLocation: string,
     reload: (signal?: AbortSignal) => Promise<RestTable>,
+    writes: TableWrites<RestTable>,
   ) {
     super(read);
-    this.#metadataSnapshot = frozenSnapshot(state);
+    this.#metadataSnapshot = frozenSnapshot(parseMetadataObject(state));
     const schema = schemaFor(this.#metadataSnapshot);
     this.#schemaSnapshot = Object.isFrozen(schema)
       ? schema
       : frozenSnapshot(schema);
     this.#reload = reload;
+    this.#writes = writes;
   }
 
   /** Cached metadata snapshot. Clone it before making edits. */
-  get metadata(): DeepReadonly<TableMetadata> {
+  get metadata(): DeepReadonly<ValidatedTableMetadata> {
     return this.#metadataSnapshot;
   }
 
@@ -156,7 +198,127 @@ export class RestTable extends RestTableReader {
     return this.#schemaSnapshot;
   }
 
-  refresh(signal?: AbortSignal): Promise<RestTable> {
-    return this.#reload(signal);
+  currentSnapshot(): ReturnType<typeof currentSnapshot> {
+    return currentSnapshot(this.#metadataSnapshot);
+  }
+
+  spec(): ReturnType<typeof currentPartitionSpec> {
+    return currentPartitionSpec(this.#metadataSnapshot);
+  }
+
+  properties(): Readonly<Record<string, string>> {
+    return tableProperties(this.#metadataSnapshot);
+  }
+
+  location(): string {
+    return tableLocation(this.#metadataSnapshot);
+  }
+
+  uuid(): string | undefined {
+    return tableUuid(this.#metadataSnapshot);
+  }
+
+  refs(): ReturnType<typeof tableRefs> {
+    return tableRefs(this.#metadataSnapshot);
+  }
+
+  refresh(
+    options: { signal?: AbortSignal | undefined } = {},
+  ): Promise<RestTable> {
+    return this.#reload(options.signal);
+  }
+
+  append(rows: Rows, options: AppendOptions = {}): Promise<RestTable> {
+    return this.#writes.append(rows, options);
+  }
+
+  appendFiles(
+    data: DataFiles,
+    options: AppendFilesOptions = {},
+  ): Promise<RestTable> {
+    return this.#writes.appendFiles(data, options);
+  }
+
+  appendManifests(
+    data: ManifestPaths,
+    options: AppendFilesOptions = {},
+  ): Promise<RestTable> {
+    return this.#writes.appendManifests(data, options);
+  }
+
+  replacePartitions(
+    rows: Rows,
+    options: ReplacePartitionsOptions = {},
+  ): Promise<RestTable> {
+    return this.#writes.replacePartitions(rows, options);
+  }
+
+  overwriteFiles(
+    where: Predicate,
+    files: DataFiles,
+    options: OverwriteFilesOptions = {},
+  ): Promise<RestTable> {
+    return this.#writes.overwriteFiles(where, files, options);
+  }
+
+  deleteWhere(
+    where: Predicate,
+    options: PredicateDeleteOptions = {},
+  ): Promise<RestTable> {
+    return this.#writes.deleteWhere(where, options);
+  }
+
+  updateWhere(
+    where: Predicate,
+    update: RowUpdate,
+    options: UpdateOptions = {},
+  ): Promise<RestTable> {
+    return this.#writes.updateWhere(where, update, options);
+  }
+
+  deletePositions(
+    input: Iterable<PositionDelete, unknown, unknown>,
+    options: PositionDeleteOptions = {},
+  ): Promise<RestTable> {
+    return this.#writes.deletePositions(input, options);
+  }
+
+  deleteEqual(
+    columns: readonly ColumnReference[],
+    rows: Rows,
+    options: EqualityDeleteOptions = {},
+  ): Promise<RestTable> {
+    return this.#writes.deleteEqual(columns, rows, options);
+  }
+
+  rowDelta(
+    files: FileDelta,
+    options: RowDeltaOptions = {},
+  ): Promise<RestTable> {
+    return this.#writes.rowDelta(files, options);
+  }
+
+  rewriteFiles(
+    files: FileDelta,
+    options: RewriteFilesOptions = {},
+  ): Promise<RestTable> {
+    return this.#writes.rewriteFiles(files, options);
+  }
+
+  mergeInto(rows: Rows, options: MergeOptions = {}): Promise<RestTable> {
+    return this.#writes.mergeInto(rows, options);
+  }
+
+  removeFiles(
+    paths: Iterable<string, unknown, unknown>,
+    options: DeleteOptions = {},
+  ): Promise<RestTable> {
+    return this.#writes.removeFiles(paths, options);
+  }
+
+  removeDanglingDeletes(
+    options: DeleteOptions = {},
+  ): Promise<RestTable> {
+    return this.#writes.removeDanglingDeletes(options);
   }
 }

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0
+
+- Add writable REST table handles, shared catalog interfaces, typed predicate
+  builders, and table metadata accessors.
+- Extend browser and Worker package exports and verify packed packages with
+  Node.js, Bun, and Deno consumers.
+- Improve local and remote catalog path safety, namespace listings, and
+  metadata cleanup.
+- Speed up Parquet and Arrow column scans, metadata planning, and bulk file
+  cleanup.
+- Validate REST access-token types and add cancellation options across catalog
+  operations.
+- Add a 0.2-to-0.3 migration guide and refresh the release documentation.
+
 ## 0.2.0
 
 - Expand REST, SQLite, and PostgreSQL catalogs with safer namespace paths,

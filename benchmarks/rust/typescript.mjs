@@ -160,8 +160,8 @@ for (let round = 0; round < (job.repetitions ?? 1); round++) {
       const ids = batch.getChildAt(0).data[0]?.values;
       assert(ids instanceof Int32Array && ids.length === batch.numRows);
       if (!job.countRowsOnly || job.verify) {
-        for (const value of ids) {
-          sum += value;
+        for (let index = 0; index < ids.length; index++) {
+          sum += ids[index];
         }
       }
       if (fingerprint) {

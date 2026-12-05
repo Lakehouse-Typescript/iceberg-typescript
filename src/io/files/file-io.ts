@@ -51,6 +51,12 @@ export interface ListedFile {
 
 export interface FileIO {
   read(location: string, signal?: AbortSignal): Promise<Uint8Array>;
+  /** Read an object while rejecting bodies larger than maximumBytes. */
+  readBounded?(
+    location: string,
+    maximumBytes: number,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array>;
   /** Return a stable version for one object without listing its directory. */
   getFileVersion?(
     location: string,
@@ -105,9 +111,12 @@ export type CoreWritableFileIO = Required<
   Omit<
     WritableFileIO,
     'deleteFiles' | 'deletePrefix' | 'deleteFileIfUnchanged' |
-      'getFileVersion'
+      'getFileVersion' | 'readBounded'
   >
-> & Pick<WritableFileIO, 'deleteFileIfUnchanged' | 'getFileVersion'>;
+> & Pick<
+  WritableFileIO,
+  'deleteFileIfUnchanged' | 'getFileVersion' | 'readBounded'
+>;
 
 export interface StagedFileWriter {
   /** Appends the next chunk. Calls to append and finish are sequential. */

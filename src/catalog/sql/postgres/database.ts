@@ -34,6 +34,11 @@ export interface PostgreSQLQueries {
     text: string,
     values?: unknown[],
   ): Promise<{ rows: Record<string, unknown>[]; rowCount: number | null }>;
+  queryNamed?(
+    name: string,
+    text: string,
+    values?: unknown[],
+  ): Promise<{ rows: Record<string, unknown>[]; rowCount: number | null }>;
 }
 
 export interface PostgreSQLClient extends PostgreSQLQueries {
@@ -118,10 +123,13 @@ export async function transaction<T>(
   pool: PostgreSQLPool,
   work: (client: PostgreSQLClient) => Promise<T>,
   commitError?: (cause: unknown) => Error,
+  signal?: AbortSignal,
 ): Promise<T> {
+  signal?.throwIfAborted();
   const client = await pool.connect();
   let destroy = false;
   try {
+    signal?.throwIfAborted();
     await client.query('BEGIN');
     const context = currentCatalogChangeEventContext();
     if (context) {
@@ -139,6 +147,7 @@ export async function transaction<T>(
       );
     }
     const result = await work(client);
+    signal?.throwIfAborted();
     try {
       await client.query('COMMIT');
     } catch (error) {

@@ -166,9 +166,9 @@ for await (const row of catalog.scan(id, { limit: 5 })) {
 }
 ```
 
-To write to a test table, give it a `long` column named `id`. Call
-`await catalog.append(id, [{ id: 1n }])` as a user or role with write access.
-Run the script again to read the row. See the [Table API guide].
+To write to a test table, give it a `long` column named `id`. Load its table
+handle and call `await table.append([{ id: 1n }])` as a user or role with write
+access. Run the script again to read the row. See the [Table API guide].
 
 ## Build a REST catalog server
 

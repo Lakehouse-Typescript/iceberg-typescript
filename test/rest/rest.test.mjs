@@ -288,7 +288,7 @@ test('REST classifies the same HTTP conflict by operation', async () => {
     isCode('COMMIT_CONFLICT'),
   );
   await assert.rejects(
-    catalog.createTable(identifier, { schema }),
+    catalog.createTable(identifier, schema),
     isCode('CATALOG_ALREADY_EXISTS'),
   );
   await assert.rejects(
@@ -1812,7 +1812,7 @@ test(
     assert.equal(table.metadata['format-version'], 3);
     assert.deepEqual(table.schema, schema);
     await assert.rejects(
-      catalog.createTable(identifier, { ...options, formatVersion: 4 }),
+      catalog.createTable(identifier, schema, { formatVersion: 5 }),
       { icebergCode: 'INVALID_ARGUMENT' },
     );
     await assert.rejects(
@@ -1951,13 +1951,18 @@ test(
     });
     assert.deepEqual(
       (
-        await catalog.registerTable(identifier, envelope['metadata-location'], {
-          overwrite: true,
-        })
+        await catalog.registerTableResponse(
+          identifier,
+          envelope['metadata-location'],
+          { overwrite: true },
+        )
       ).config,
       config,
     );
-    await catalog.registerTable(identifier, envelope['metadata-location']);
+    await catalog.registerTableResponse(
+      identifier,
+      envelope['metadata-location'],
+    );
     const expected = {
       name: identifier.name,
       'metadata-location': envelope['metadata-location'],

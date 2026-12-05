@@ -7,6 +7,8 @@ import type { GlueRequestSigner } from './providers/glue.js';
 import { restEndpoint, restStringMap } from './transport/transport.js';
 import type { RestCatalogOptions } from './types.js';
 import { CatalogStatistics } from './catalog/statistics.js';
+import type { Catalog, SupportsNamespaces, ViewCatalog } from '../api.js';
+import type { RestTable } from './table.js';
 
 export type { CatalogListOptions, Namespace, TableIdentifier }
   from '../types.js';
@@ -42,6 +44,10 @@ export const catalogRequestSigner = Symbol('Iceberg REST request signer');
 
 export type SignedRestCatalogOptions = RestCatalogOptions & {
   [catalogRequestSigner]?: GlueRequestSigner;
+};
+
+export type RestCatalogConnectOptions = SignedRestCatalogOptions & {
+  signal?: AbortSignal | undefined;
 };
 
 function bootstrapOAuth(
@@ -81,7 +87,9 @@ function catalogAuthSettings(
   return { oauth: oauth2Properties(effective), token: effective.token };
 }
 
-export class RestCatalog extends CatalogStatistics {
+export class RestCatalog extends CatalogStatistics
+  implements Catalog<RestTable>, SupportsNamespaces, ViewCatalog
+{
   private constructor(
     base: URL,
     options: RestCatalogOptions,
@@ -94,13 +102,12 @@ export class RestCatalog extends CatalogStatistics {
 
   static async connect(
     input: string | URL,
-    options: RestCatalogOptions = {},
-    signal?: AbortSignal,
+    options: RestCatalogConnectOptions = {},
   ): Promise<RestCatalog> {
     const base = restEndpoint(input);
     const {
-      [catalogRequestSigner]: sign, oauth2: explicit, ...rest
-    }: SignedRestCatalogOptions = options;
+      [catalogRequestSigner]: sign, oauth2: explicit, signal, ...rest
+    }: RestCatalogConnectOptions = options;
     const properties = { ...options.properties };
     const oauth = bootstrapOAuth(explicit, options.token, properties);
     const token = options.token ?? (oauth ? undefined : properties.token);

@@ -6,6 +6,7 @@ import { functionRelation } from '../../catalog/function.js';
 import type {
   CatalogListOptions,
   CatalogNamespaceLocation,
+  CatalogOperationOptions,
   Namespace,
   NamespacePropertyResult,
   NamespacePropertyUpdate,
@@ -312,10 +313,10 @@ export class SQLiteCatalogNamespaces {
     }));
   }
 
-  listNamespaces(
+  async listNamespaces(
     parent: Namespace = [],
     options: CatalogListOptions = {},
-  ) {
+  ): Promise<Namespace[]> {
     const name = namespaceName(parent);
     return listCatalogItems(options, () => {
       const names = this.namespaces(name);
@@ -353,11 +354,11 @@ export class SQLiteCatalogNamespaces {
     );
   }
 
-  createNamespace(
+  async createNamespace(
     namespace: Namespace,
     properties: Readonly<Record<string, string>> = {},
     { signal }: { signal?: AbortSignal } = {},
-  ): void {
+  ): Promise<void> {
     signal?.throwIfAborted();
     const key = namespaceName(namespace);
     const entries = namespaceProperties(properties);
@@ -379,7 +380,15 @@ export class SQLiteCatalogNamespaces {
     });
   }
 
-  loadNamespace(namespace: Namespace): Record<string, string> {
+  async loadNamespace(
+    namespace: Namespace,
+    { signal }: CatalogOperationOptions = {},
+  ): Promise<Record<string, string>> {
+    signal?.throwIfAborted();
+    return this.loadNamespaceSync(namespace);
+  }
+
+  private loadNamespaceSync(namespace: Namespace): Record<string, string> {
     const key = namespaceName(namespace);
     if (!this.namespaceExists(namespace)) {
       throw catalogError(
@@ -410,13 +419,15 @@ export class SQLiteCatalogNamespaces {
     if (!this.strictNamespaces && !this.namespaceExists(namespace)) {
       return {};
     }
-    return this.loadNamespace(namespace);
+    return this.loadNamespaceSync(namespace);
   }
 
-  updateNamespaceProperties(
+  async updateNamespaceProperties(
     namespace: Namespace,
     change: NamespacePropertyUpdate,
-  ): NamespacePropertyResult {
+    { signal }: CatalogOperationOptions = {},
+  ): Promise<NamespacePropertyResult> {
+    signal?.throwIfAborted();
     const key = namespaceName(namespace);
     const updates = namespaceProperties(change.updates ?? {});
     const removals = [...new Set(change.removals ?? [])];
@@ -469,7 +480,11 @@ export class SQLiteCatalogNamespaces {
     });
   }
 
-  dropNamespace(namespace: Namespace): boolean {
+  async dropNamespace(
+    namespace: Namespace,
+    { signal }: CatalogOperationOptions = {},
+  ): Promise<boolean> {
+    signal?.throwIfAborted();
     const key = namespaceName(namespace);
     if (!key) {
       throw catalogError(

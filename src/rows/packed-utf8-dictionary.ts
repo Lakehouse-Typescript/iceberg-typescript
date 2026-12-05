@@ -1,6 +1,6 @@
 import { withIcebergErrorCode, IcebergError } from '../errors.js';
 import { copyNullBits, countByteBits, validBitmap } from './validity-bitmap.js';
-import { requiredIndexedValue } from '../required-value.js';
+import { requiredIndexedValue, requiredValue } from '../required-value.js';
 import type { PackedUtf8 } from './packed-utf8.js';
 
 function utf8ValueAt<T>(
@@ -184,10 +184,16 @@ export function packUtf8Dictionary(
   const defer = format === 'Parquet' && length >= 4096;
   const valueOffsets = defer ? undefined : new Int32Array(length + 1);
   const offsets = dictionary.valueOffsets;
+  const entrySizes = new Uint32Array(dictionary.length);
+  for (let entry = 0; entry < dictionary.length; entry++) {
+    entrySizes[entry] =
+      utf8ValueAt(offsets, entry + 1, 'dictionary end offset') -
+      utf8ValueAt(offsets, entry, 'dictionary start offset');
+  }
   let size = 0;
   let index = 0;
-  for (let row = 0; row < length; row++) {
-    if (!nullBitmap || definitions?.[row]) {
+  if (!nullBitmap) {
+    for (let row = 0; row < length; row++) {
       const entry = indexes[index++];
       if (entry === undefined || entry >= dictionary.length) {
         throw new IcebergError(
@@ -195,20 +201,40 @@ export function packUtf8Dictionary(
           `Invalid ${format} dictionary index`,
         );
       }
-      size += utf8ValueAt(offsets, entry + 1, 'dictionary end offset') -
-        utf8ValueAt(offsets, entry, 'dictionary start offset');
+      size += requiredValue(
+        entrySizes[entry], 'UTF-8 dictionary entry size',
+      );
       if (size > dataBudget) {
         return;
       }
-      if (nullBitmap) {
-        const byte = row >>> 3;
-        nullBitmap[byte] =
-          utf8ValueAt(nullBitmap, byte, 'validity bitmap byte') |
-          (1 << (row & 7));
+      if (valueOffsets) {
+        valueOffsets[row + 1] = size;
       }
     }
-    if (valueOffsets) {
-      valueOffsets[row + 1] = size;
+  } else {
+    for (let row = 0; row < length; row++) {
+      if (definitions?.[row]) {
+        const entry = indexes[index++];
+        if (entry === undefined || entry >= dictionary.length) {
+          throw new IcebergError(
+            'CORRUPT_DATA',
+            `Invalid ${format} dictionary index`,
+          );
+        }
+        size += requiredValue(
+          entrySizes[entry], 'UTF-8 dictionary entry size',
+        );
+        if (size > dataBudget) {
+          return;
+        }
+        const byte = row >>> 3;
+        nullBitmap[byte] = requiredValue(
+          nullBitmap[byte], 'UTF-8 dictionary validity byte',
+        ) | (1 << (row & 7));
+      }
+      if (valueOffsets) {
+        valueOffsets[row + 1] = size;
+      }
     }
   }
   const shape = {

@@ -34,8 +34,10 @@ import type {
 } from '../../../../table/local-table.js';
 
 import type {
+  CatalogOperationOptions,
   TableIdentifier,
 } from '../../../types.js';
+import { awaitWithSignal } from '../../../../runtime/abort.js';
 
 import {
   tableKey,
@@ -172,13 +174,27 @@ export class PostgreSQLCatalogPointers extends PostgreSQLCatalogLocationIndex {
     }
   }
 
-  async tableExists(id: TableIdentifier): Promise<boolean> {
-    return (await this.pointer(this.key(id), 'table')) !== undefined;
+  async tableExists(
+    id: TableIdentifier,
+    { signal }: CatalogOperationOptions = {},
+  ): Promise<boolean> {
+    signal?.throwIfAborted();
+    return (await awaitWithSignal(
+      this.pointer(this.key(id), 'table'),
+      signal,
+    )) !== undefined;
   }
 
-  async viewExists(id: TableIdentifier): Promise<boolean> {
+  async viewExists(
+    id: TableIdentifier,
+    { signal }: CatalogOperationOptions = {},
+  ): Promise<boolean> {
+    signal?.throwIfAborted();
     await this.requireViewSupport();
-    return (await this.pointer(this.key(id), 'view')) !== undefined;
+    return (await awaitWithSignal(
+      this.pointer(this.key(id), 'view'),
+      signal,
+    )) !== undefined;
   }
 
   protected async readMetadata<T>(
@@ -207,6 +223,7 @@ export class PostgreSQLCatalogPointers extends PostgreSQLCatalogLocationIndex {
     location: string,
     client: PostgreSQLQueries = this.pool,
     tableLocation?: string,
+    allowStableTableLocation = false,
   ): Promise<void> {
     let changed: number | null;
     try {
@@ -241,7 +258,18 @@ export class PostgreSQLCatalogPointers extends PostgreSQLCatalogLocationIndex {
       );
     }
     if (kind === 'table' && tableLocation !== undefined) {
-      await this.writeTableLocation(client, key, location, tableLocation);
+      await this.writeTableLocation(
+        client,
+        key,
+        location,
+        tableLocation,
+        false,
+        false,
+        false,
+        [],
+        undefined,
+        allowStableTableLocation,
+      );
     }
   }
 

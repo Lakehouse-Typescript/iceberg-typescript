@@ -8,7 +8,8 @@ const files = ts.sys.readDirectory(
   root,
   ['.ts', '.tsx', '.mts', '.cts'],
   [
-    '**/node_modules/**', '**/.git/**', 'dist/**', 'interop/target/**',
+    '**/node_modules/**', '**/.git/**', '**/.benchmark-dist-*/**',
+    'dist/**', 'interop/target/**',
     'release/**', 'benchmarks/rust/target/**',
   ],
 ).filter((path) => {

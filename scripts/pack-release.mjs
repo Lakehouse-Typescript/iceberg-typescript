@@ -25,7 +25,8 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const metadataName = 'iceberg-meta';
 const metadataEntry = 'src/entrypoints/metadata.ts';
 
-export const fullPackageSizeLimit = 1_900_000;
+// Browser and Worker targets ship separate platform-specific bundles.
+export const fullPackageSizeLimit = 3_000_000;
 export const metadataPackageSizeLimit = 75_000;
 
 function npmPack(source, destination) {

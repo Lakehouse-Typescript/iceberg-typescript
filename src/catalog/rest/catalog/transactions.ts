@@ -171,31 +171,31 @@ export abstract class CatalogTransactions extends CatalogViews {
       ));
   }
 
-  createTable(
-    id: TableIdentifier,
-    schema: Schema,
-    options?: RestCreateTableOptions,
-  ): Promise<RestTable>;
-  createTable(
-    id: TableIdentifier,
-    options: RestCreateTable,
-    settings?: Pick<WriteOptions, 'signal'>,
-  ): Promise<RestTableResponse>;
   async createTable(
     id: TableIdentifier,
-    schemaOrOptions: Schema | RestCreateTable,
+    schema: Schema,
     settings: RestCreateTableOptions = {},
-  ): Promise<RestTable | RestTableResponse> {
-    const { signal, ...options } = settings;
+  ): Promise<RestTable> {
     const identifier = { namespace: [...id.namespace], name: id.name };
-    if ('schema' in schemaOrOptions) {
-      return this.requestCreateTable(identifier, schemaOrOptions, signal);
-    }
-    const table = await this.requestCreateTable(
-      identifier, { ...options, schema: schemaOrOptions, stageCreate: false },
-      signal,
+    const response = await this.requestCreateTable(
+      identifier,
+      { ...settings, schema, stageCreate: false },
+      settings.signal,
     );
-    return this.tableHandle(identifier, table);
+    return this.tableHandle(identifier, response);
+  }
+
+  async createTableResponse(
+    id: TableIdentifier,
+    options: RestCreateTable,
+    settings: Pick<WriteOptions, 'signal'> = {},
+  ): Promise<RestTableResponse> {
+    const identifier = { namespace: [...id.namespace], name: id.name };
+    return this.requestCreateTable(
+      identifier,
+      options,
+      settings.signal,
+    );
   }
 
   private async requestCreateTable(

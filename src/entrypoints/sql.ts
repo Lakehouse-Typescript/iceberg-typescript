@@ -34,6 +34,7 @@ export type { SQLiteCatalogRegistryOptions }
   from '../catalog/sql/sqlite/catalog/registry.js';
 export type {
   CatalogListOptions,
+  CatalogOperationOptions,
   CatalogTabularType,
   CatalogTableLocation,
   DeletedCatalogTabular,
@@ -48,6 +49,19 @@ export type {
   TableMetadataCommitOptions,
   TableMetadataCommitResult,
 } from '../catalog/types.js';
+export type {
+  Catalog,
+  CatalogCreateTableOptions,
+  CatalogScan,
+  CatalogScanOptions,
+  CatalogView,
+  CatalogTable,
+  DropTableOptions,
+  SupportsNamespaces,
+  TableCatalog,
+  TableWrites,
+  ViewCatalog,
+} from '../catalog/api.js';
 export type {
   CatalogTask,
   CatalogTaskPage,

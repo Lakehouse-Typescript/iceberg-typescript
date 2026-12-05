@@ -37,48 +37,17 @@ export async function postgresqlNamespacesPage(
       functions,
     );
   }
-  const prefix = parentName + '.';
-  const pattern = namespaceDescendantPattern(prefix);
-  const sources = [
-    'SELECT table_namespace AS name FROM iceberg_tables ' +
-      "WHERE catalog_name = $1 AND table_namespace LIKE $3 ESCAPE '!'",
-    'SELECT table_namespace AS name FROM iceberg_catalog_deleted_tabulars ' +
-      "WHERE catalog_name = $1 AND table_namespace LIKE $3 ESCAPE '!'",
-    'SELECT namespace AS name FROM iceberg_namespace_properties ' +
-      "WHERE catalog_name = $1 AND namespace LIKE $3 ESCAPE '!'",
-    ...(functions
-      ? [`SELECT table_namespace AS name FROM ${functionRelation} ` +
-        "WHERE catalog_name = $1 AND table_namespace LIKE $3 ESCAPE '!'"]
-      : []),
-  ].join(' UNION ALL ');
-  const afterClause = after === undefined ? '' : 'WHERE name > $4';
-  const limitParameter = after === undefined ? '$4' : '$5';
-  const start = parentName ? 'char_length($2) + 2' : '1';
-  const { rows } = await awaitWithSignal(pool.query(
-    'WITH parent_exists AS (' +
-      "SELECT EXISTS (SELECT 1 FROM iceberg_namespace_properties " +
-      "WHERE catalog_name = $1 AND namespace = $2 AND " +
-      "property_key = 'exists') " +
-      'AS found), ' +
-      `candidates(name) AS (${sources}), ` +
-      `tails(value) AS (SELECT substring(name from ${start}) ` +
-        'FROM candidates), ' +
-      'children(name) AS (SELECT DISTINCT CASE ' +
-      "WHEN strpos(value, '.') > 0 THEN substring(value from 1 for " +
-      "strpos(value, '.') - 1) ELSE value END FROM tails), " +
-      `page(name) AS (SELECT name FROM children ${afterClause} ` +
-      `ORDER BY name LIMIT ${limitParameter}) ` +
-      'SELECT page.name, parent_exists.found AS parent_exists ' +
-      'FROM parent_exists LEFT JOIN page ON TRUE ' +
-      'ORDER BY page.name NULLS LAST',
-    [
-      catalogName,
-      parentName,
-      pattern,
-      ...(after === undefined ? [] : [after]),
-      options.pageSize + 1,
-    ],
-  ), options.signal);
+  const { query, values, queryName } = buildNestedNamespacePageQuery(
+    catalogName,
+    parentName,
+    options,
+    after,
+    functions,
+  );
+  const result = pool.queryNamed
+    ? pool.queryNamed(queryName, query, values)
+    : pool.query(query, values);
+  const { rows } = await awaitWithSignal(result, options.signal);
   if (rows[0]?.parent_exists !== true) {
     await requireNamespace(parentName);
   }
@@ -91,6 +60,137 @@ export async function postgresqlNamespacesPage(
     scope,
     (value) => value[value.length - 1] ?? '',
   );
+}
+
+function buildNestedNamespacePageQuery(
+  catalogName: string,
+  parentName: string,
+  options: CatalogPageRequest,
+  after: string | undefined,
+  functions: boolean,
+): { query: string; values: unknown[]; queryName: string } {
+  const prefix = parentName + '.';
+  const pattern = namespaceDescendantPattern(prefix);
+  const parentParts = parentName.split('.');
+  const childIndex = parentParts.length + 1;
+  let query: string;
+  let values: unknown[];
+  let queryShape: string;
+  if (childIndex <= 5) {
+    const afterParameter = 3 + parentParts.length;
+    const limitParameter = afterParameter + (after === undefined ? 0 : 1);
+    const sources = [
+      namespaceChildSource(
+        'iceberg_tables', 'table_namespace', parentParts, childIndex,
+        after, afterParameter, limitParameter,
+      ),
+      namespaceChildSource(
+        'iceberg_catalog_deleted_tabulars', 'table_namespace', parentParts,
+        childIndex, after, afterParameter, limitParameter,
+      ),
+      namespaceChildSource(
+        'iceberg_namespace_properties', 'namespace', parentParts, childIndex,
+        after, afterParameter, limitParameter,
+      ),
+      ...(functions
+        ? [namespaceChildSource(
+          functionRelation, 'table_namespace', parentParts, childIndex,
+          after, afterParameter, limitParameter,
+        )]
+        : []),
+    ].join(' UNION ALL ');
+    const afterClause = after === undefined
+      ? ''
+      : 'WHERE name > $' + afterParameter;
+    query =
+      'WITH parent_exists AS (' +
+        "SELECT EXISTS (SELECT 1 FROM iceberg_namespace_properties " +
+        "WHERE catalog_name = $1 AND namespace = $2 AND " +
+        "property_key = 'exists') AS found), " +
+        'candidates(name) AS (' + sources + '), ' +
+        'children(name) AS (SELECT DISTINCT name FROM candidates), ' +
+        'page(name) AS (SELECT name FROM children ' + afterClause +
+          ' ORDER BY name LIMIT $' + limitParameter + ') ' +
+        'SELECT page.name, parent_exists.found AS parent_exists ' +
+        'FROM parent_exists LEFT JOIN page ON TRUE ' +
+        'ORDER BY page.name NULLS LAST';
+    values = [
+      catalogName,
+      parentName,
+      ...parentParts,
+      ...(after === undefined ? [] : [after]),
+      options.pageSize + 1,
+    ];
+    queryShape = 'hierarchy' + childIndex;
+  } else {
+    const sources = [
+      'SELECT table_namespace AS name FROM iceberg_tables ' +
+        "WHERE catalog_name = $1 AND table_namespace LIKE $3 ESCAPE '!'",
+      'SELECT table_namespace AS name FROM iceberg_catalog_deleted_tabulars ' +
+        "WHERE catalog_name = $1 AND table_namespace LIKE $3 ESCAPE '!'",
+      'SELECT DISTINCT namespace AS name FROM iceberg_namespace_properties ' +
+        "WHERE catalog_name = $1 AND namespace LIKE $3 ESCAPE '!'",
+      ...(functions
+        ? ['SELECT table_namespace AS name FROM ' + functionRelation + ' ' +
+          "WHERE catalog_name = $1 AND table_namespace LIKE $3 ESCAPE '!'"]
+        : []),
+    ].join(' UNION ALL ');
+    const afterParameter = 5;
+    const limitParameter = afterParameter + (after === undefined ? 0 : 1);
+    const afterClause = after === undefined
+      ? ''
+      : 'WHERE name > $' + afterParameter;
+    query =
+      'WITH parent_exists AS (' +
+        "SELECT EXISTS (SELECT 1 FROM iceberg_namespace_properties " +
+        "WHERE catalog_name = $1 AND namespace = $2 AND " +
+        "property_key = 'exists') AS found), " +
+        'candidates(name) AS (' + sources + '), ' +
+        "children(name) AS (SELECT DISTINCT split_part(name, '.', $4) " +
+          'FROM candidates), ' +
+        'page(name) AS (SELECT name FROM children ' + afterClause +
+          ' ORDER BY name LIMIT $' + limitParameter + ') ' +
+        'SELECT page.name, parent_exists.found AS parent_exists ' +
+        'FROM parent_exists LEFT JOIN page ON TRUE ' +
+        'ORDER BY page.name NULLS LAST';
+    values = [
+      catalogName,
+      parentName,
+      pattern,
+      childIndex,
+      ...(after === undefined ? [] : [after]),
+      options.pageSize + 1,
+    ];
+    queryShape = 'fallback' + childIndex;
+  }
+  const queryName = `iceberg_namespaces_page_nested_${
+    after === undefined ? 'first' : 'after'
+  }_${functions ? 'functions' : 'base'}`;
+  return { query, values, queryName: queryName + '_' + queryShape };
+}
+
+function namespaceChildSource(
+  relation: string,
+  namespaceColumn: string,
+  parentParts: readonly string[],
+  childIndex: number,
+  after: string | undefined,
+  afterParameter: number,
+  limitParameter: number,
+): string {
+  const child = 'split_part(' + namespaceColumn + ", '.', " +
+    childIndex + ')';
+  const parentPartsWhere = parentParts.map((_, index) =>
+    'split_part(' + namespaceColumn + ", '.', " + (index + 1) +
+      ') = $' + (index + 3)
+  ).join(' AND ');
+  const afterWhere = after === undefined
+    ? ''
+    : ' AND ' + child + ' > $' + afterParameter;
+  return 'SELECT name FROM (SELECT DISTINCT ' + child + ' AS name FROM ' +
+    relation + ' WHERE catalog_name = $1 AND ' + parentPartsWhere +
+    ' AND ' + child + " <> ''" + afterWhere +
+    ' ORDER BY name LIMIT $' + limitParameter + ') AS child_source';
 }
 
 async function postgresqlRootNamespacesPage(
@@ -116,16 +216,22 @@ async function postgresqlRootNamespacesPage(
         afterParameter, limitParameter)]
       : []),
   ];
-  const { rows } = await awaitWithSignal(pool.query(
+  const query =
     'WITH candidates(name) AS (' + sources.join(' UNION ALL ') + '), ' +
-      'children(name) AS (SELECT DISTINCT name FROM candidates) ' +
-      `SELECT name FROM children ORDER BY name LIMIT ${limitParameter}`,
-    [
-      catalogName,
-      ...(after === undefined ? [] : [after]),
-      options.pageSize + 1,
-    ],
-  ), options.signal);
+    'children(name) AS (SELECT DISTINCT name FROM candidates) ' +
+    `SELECT name FROM children ORDER BY name LIMIT ${limitParameter}`;
+  const values = [
+    catalogName,
+    ...(after === undefined ? [] : [after]),
+    options.pageSize + 1,
+  ];
+  const queryName = `iceberg_namespaces_page_root_${
+    after === undefined ? 'first' : 'after'
+  }_${functions ? 'functions' : 'base'}`;
+  const result = pool.queryNamed
+    ? pool.queryNamed(queryName, query, values)
+    : pool.query(query, values);
+  const { rows } = await awaitWithSignal(result, options.signal);
   const names = rows.map((row) => string(row.name, 'namespace name'));
   return catalogPage(
     names.map((name) => [...parent, name]),

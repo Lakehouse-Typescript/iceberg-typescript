@@ -1,9 +1,9 @@
-import { requiredValue } from '../required-value.js';
+import { requiredIndexedValue, requiredValue } from '../required-value.js';
 import { Data } from 'apache-arrow/data';
 import { RecordBatch } from 'apache-arrow/recordbatch';
 import { Int32 } from 'apache-arrow/type';
 import type { NativeColumnBatch } from '../scan/output/index.js';
-import { arrowData } from './data.js';
+import { arrowDataWriter } from './data.js';
 import type { ArrowBatch, ArrowValueType, scanArrowLayout } from './schema.js';
 
 function intData(
@@ -21,6 +21,8 @@ export function arrowBatchWriter(
   { fields, outputSchema, struct }: ReturnType<typeof scanArrowLayout>,
   signal?: AbortSignal,
 ) {
+  const fieldNames = fields.map(({ name }) => name);
+  const fieldWriters = fields.map(arrowDataWriter);
   const field = fields.length === 1 ? fields[0] : undefined;
   const singleInt =
     field && !field.nullable && field.type instanceof Int32 ? field : undefined;
@@ -29,13 +31,20 @@ export function arrowBatchWriter(
     fields.every((field) => !field.nullable && field.type instanceof Int32);
 
   function general(batch: NativeColumnBatch): ArrowBatch {
-    const children = fields.map((field) => {
+    const children = new Array<Data<ArrowValueType>>(fields.length);
+    for (let index = 0; index < fields.length; index++) {
+      const name = requiredIndexedValue(
+        fieldNames, index, 'Arrow field name',
+      );
       const values = batch.rowCount ? requiredValue(
-        batch.columns[field.name],
-        'Arrow batch values for ' + field.name,
+        batch.columns[name],
+        'Arrow batch values for ' + name,
       ) : [];
-      return arrowData(field, values, signal);
-    });
+      const writer = requiredIndexedValue(
+        fieldWriters, index, 'Arrow field writer',
+      );
+      children[index] = writer(values, signal);
+    }
     return recordBatch(batch.rowCount, children);
   }
 
@@ -86,6 +95,15 @@ export function arrowBatchWriter(
     batchSize: number,
   ): ArrowBatch {
     signal?.throwIfAborted();
+    if (singleInt) {
+      const input = requiredValue(
+        arrays[0], 'Arrow integer input for ' + singleInt.name,
+      );
+      const values = owned?.[0] ?? new Int32Array(
+        input.subarray(offset, offset + batchSize),
+      );
+      return recordBatch(batchSize, [intData(singleInt.type, values)]);
+    }
     const children = fields.map((field, index) => {
       const input = requiredValue(
         arrays[index],

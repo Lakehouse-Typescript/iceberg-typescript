@@ -158,10 +158,10 @@ Node.js, Bun, and Deno find the feature suites under the test directory.
   write `SHA256SUMS`, then verify the archives in fresh Node.js projects.
   Use `npm run ci -- package bun release` or replace `bun` with `deno` to
   check the same archives across runtimes.
-- **`npm test`**. Lint, build, check public types, run Node.js tests, and verify
-  88% line coverage across executable source code.
-- **`npm run test:coverage`**. Run the consolidated Node.js suite, enforce the
-  source coverage target, and generate an HTML report in `coverage/`.
+- **`npm test`**. Lint, build, check public types, run Node.js tests, and
+  generate an HTML coverage report for executable source code.
+- **`npm run test:coverage`**. Run the consolidated Node.js suite and generate
+  text and HTML coverage reports in `coverage/`.
 - **`npm run lint`**. Check source and the 80-character line limit.
 - **`npm run test:package`**. Install both packages in fresh projects. Check
   package sizes, types, the README quickstart, and table round trips. Add S3
@@ -204,10 +204,10 @@ functions within 120 lines, and files within 500 lines. Function and file
 sizes count the lines of code. Run `npm run lint:types` for the
 project-specific TypeScript rules.
 
-Pull request CI runs the Node.js unit suite in two shards. Node.js 22 coverage
-runs in four shards, then CI merges the results and checks the 88% target. CI
-also checks Java, reference fixtures, and external REST catalogs. It installs
-the package in Node.js, Bun, Deno, Chromium, and workerd.
+Pull request CI runs the Node.js unit suite in two shards. Node.js coverage
+runs in four shards and the job merges the results. CI also checks Java,
+reference fixtures, and external REST catalogs. It installs the package in
+Node.js, Bun, Deno, Chromium, and workerd.
 
 The `Required checks` job combines the four parallel Java shards with the
 other jobs. Use `ICEBERG_JAVA_TEST_SHARD=1/4 npm run ci -- java` to run one
@@ -229,8 +229,9 @@ The suites spawn local database or HTTP fixtures and write temporary tables.
 
 ### Web checks
 
-Run `npm run build:web` to write `dist/web/bundle.js`. The package build
-includes the module and its TypeScript declarations.
+Run `npm run build:web` to write browser bundles under `dist/web/` and Worker
+bundles under `dist/worker/`. Package conditions select the matching bundle;
+the package build includes the module and its TypeScript declarations.
 
 Run `npx playwright-core install chromium` and `npm run test:web` to verify the
 web entry in Chromium and local workerd. Set `ICEBERG_CHROMIUM` to test with an

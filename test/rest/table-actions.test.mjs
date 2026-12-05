@@ -140,8 +140,8 @@ test('filters table snapshots to refs and rejects unknown snapshot modes',
 test('drops or purges tables only after the matching authorization', async () => {
   const calls = [];
   const ctx = context({
-    async dropTable(id, purge) {
-      calls.push(['drop', id, purge]);
+    async dropTable(id, options) {
+      calls.push(['drop', id, options]);
       return true;
     },
   });
@@ -159,7 +159,7 @@ test('drops or purges tables only after the matching authorization', async () =>
   assert.equal(normal.status, 204);
   assert.deepEqual(calls, [
     ['authorize', 'table.drop'],
-    ['drop', identifier, false],
+    ['drop', identifier, { purge: false }],
   ]);
 
   calls.length = 0;
@@ -176,7 +176,7 @@ test('drops or purges tables only after the matching authorization', async () =>
   assert.deepEqual(calls, [
     ['authorize', 'table.drop'],
     ['authorize', 'table.purge'],
-    ['drop', identifier, true],
+    ['drop', identifier, { purge: true }],
   ]);
 });
 

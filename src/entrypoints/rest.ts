@@ -5,6 +5,8 @@ export {
   RestCatalogError,
   RestCommitUnknownError,
 } from '../catalog/rest/catalog.js';
+export type { RestCatalogConnectOptions }
+  from '../catalog/rest/catalog.js';
 export { applyTableCommit, validateTableCommitRequirements }
   from '../catalog/rest/apply-commit.js';
 export { applyTableCreateCommit }
@@ -14,11 +16,25 @@ export { TableScan } from '../scan/builder.js';
 export type { RestOAuth2Options } from '../catalog/rest/oauth2-session.js';
 export type {
   CatalogListOptions,
+  CatalogOperationOptions,
   ListTablesOptions,
   Namespace,
   TableIdentifier,
 }
   from '../catalog/types.js';
+export type {
+  Catalog,
+  CatalogCreateTableOptions,
+  CatalogScan,
+  CatalogScanOptions,
+  CatalogView,
+  CatalogTable,
+  DropTableOptions,
+  SupportsNamespaces,
+  TableCatalog,
+  TableWrites,
+  ViewCatalog,
+} from '../catalog/api.js';
 export type {
   RestMultiTableTransaction,
   RestTransaction,

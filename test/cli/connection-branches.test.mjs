@@ -148,6 +148,12 @@ test('loads catalog modules, passes adapters, and releases module resources',
               };
             },
             listNamespaces: async function* () {},
+            listTables: async () => [],
+            tableExists: async () => false,
+            createTable: async () => {},
+            registerTable: async () => {},
+            renameTable: async () => {},
+            dropTable: async () => false,
             transaction() {},
           },
           close() {

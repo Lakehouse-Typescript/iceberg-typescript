@@ -11,6 +11,7 @@ import {
 } from '../../catalog/metadata.js';
 import { canCleanRemoteMetadata } from '../../maintenance/retention.js';
 import type {
+  CatalogOperationOptions,
   TableIdentifier,
   TableMetadataCommitResult,
 } from '../../../types.js';
@@ -337,26 +338,20 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
     return result;
   }
 
-  renameTable(from: TableIdentifier, to: TableIdentifier): void {
+  async renameTable(
+    from: TableIdentifier,
+    to: TableIdentifier,
+    { signal }: CatalogOperationOptions = {},
+  ): Promise<void> {
+    signal?.throwIfAborted();
     this.renameObject(from, to, 'table');
   }
 
-  dropTable(
+  async dropTable(
     id: TableIdentifier,
-    options?: false | { purge: false },
-  ): boolean;
-  dropTable(
-    id: TableIdentifier,
-    options: true | TablePurgeOptions,
-  ): Promise<boolean>;
-  dropTable(
-    id: TableIdentifier,
-    options: TableDropOptions,
-  ): boolean | Promise<boolean>;
-  dropTable(
-    id: TableIdentifier,
-    options: TableDropOptions = false,
-  ): boolean | Promise<boolean> {
+    options: TableDropOptions = {},
+  ): Promise<boolean> {
+    options.signal?.throwIfAborted();
     return isTablePurge(options)
       ? this.purgeTable(id, options)
       : this.dropObject(id, 'table');
@@ -370,6 +365,15 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
     const location = this.readPointer(key, 'table');
     if (!location) {
       return false;
+    }
+    if (
+      typeof options === 'object' &&
+      options.expectedMetadataLocation !== undefined &&
+      options.expectedMetadataLocation !== location
+    ) {
+      throw catalogCommitConflictError(
+        'Table metadata changed before purge',
+      );
     }
     return purgeMetastoreTable(this.io, location, options, (references) =>
       this.withTransaction(() => {

@@ -72,8 +72,10 @@ for (const formatVersion of [1, 2]) {
         },
       });
       const id = { namespace: ['ns'], name: 'decimals' };
-      await assert.rejects(catalog.createTable(id, { schema, formatVersion }),
-        rejection);
+      await assert.rejects(
+        catalog.createTable(id, schema, { formatVersion }),
+        rejection,
+      );
     },
   );
 }

@@ -12,20 +12,18 @@ import {
 import type {
   CatalogMaintenanceChangePage,
   CatalogMaintenanceChangePageOptions,
-  CatalogMaintenanceChangeStore,
 } from '../../maintenance/changes.js';
 import type {
   CatalogChangeEventPage,
   CatalogChangeEventPageOptions,
-  CatalogChangeEventStore,
 } from '../../events/events.js';
 import { transaction } from '../database.js';
 import { PostgreSQLCatalogObjects } from '../catalog/objects.js';
 
 export class PostgreSQLCatalogMaintenanceChanges extends
   PostgreSQLCatalogObjects
-  implements CatalogMaintenanceChangeStore, CatalogChangeEventStore
 {
+  /** @internal */
   async listMaintenanceChangesPage(
     options: CatalogMaintenanceChangePageOptions,
   ): Promise<CatalogMaintenanceChangePage> {
@@ -39,6 +37,7 @@ export class PostgreSQLCatalogMaintenanceChanges extends
     return maintenanceChangePage(rows, options.pageSize);
   }
 
+  /** @internal */
   async markMaintenanceChangesProcessed(
     changeIds: readonly number[],
   ): Promise<void> {
@@ -55,6 +54,7 @@ export class PostgreSQLCatalogMaintenanceChanges extends
     });
   }
 
+  /** @internal */
   async listCatalogChangeEventsPage(
     options: CatalogChangeEventPageOptions,
   ): Promise<CatalogChangeEventPage> {

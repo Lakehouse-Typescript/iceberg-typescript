@@ -221,8 +221,9 @@ const handler = createIcebergRestHandler(catalog, {
 
 Use `createIcebergRestOidcPrincipalResolver` to verify access tokens from an
 OpenID provider, then pass the resulting identity resolver to RBAC or Cedar.
-The resolver checks the issuer, audience, signature, and expiration, and reads
-the subject and role IDs from verified claims using Node.js crypto.
+The resolver checks the issuer, audience, signature, expiration, and
+access-token type, and reads the subject and role IDs from verified claims
+using Node.js crypto.
 
 ```ts
 import {
@@ -253,9 +254,11 @@ const handler = createIcebergRestHandler(catalog, {
 
 The resolver defaults to the `sub` and `groups` claims. Set `subjectClaim` and
 `rolesClaim` for your provider's claim names. It accepts signed JWT bearer
-tokens, uses the provider's rotating JWKS, and includes the issuer with the
-subject in each principal ID. Configure client credentials at the external
-identity provider and provide them to clients through their secret manager.
+tokens with `at+jwt` or `application/at+jwt` types by default, uses the
+provider's rotating JWKS, and includes the issuer with the subject in each
+principal ID. Set `acceptedTokenTypes` when your provider uses another access
+token profile. Configure client credentials at the external identity provider
+and provide them to clients through their secret manager.
 The server publishes `oauth2-server-uri` and `scope` through `/config` for
 clients that use the catalog defaults.
 

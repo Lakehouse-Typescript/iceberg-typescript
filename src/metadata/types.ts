@@ -181,7 +181,7 @@ interface TableHistory {
 interface TableStatistics {
   'partition-statistics'?: PartitionStatisticsFile[];
   /** Optional Puffin registrations, including entries from other writers. */
-  statistics?: unknown;
+  statistics?: TableStatisticsFile[];
 }
 
 interface TableExtensions {
@@ -196,7 +196,6 @@ export interface TableMetadata extends
   TableIdentity, TableSchemas, TableLayout, TableHistory, TableStatistics,
   TableExtensions {
   [externalTableLocation]?: string;
-  [key: string]: unknown;
 }
 
 interface SequencedTableMetadata extends TableMetadata {

@@ -22,6 +22,7 @@ import type {
 } from '../../transactions/transaction.js';
 
 import type {
+  CatalogOperationOptions,
   TableIdentifier,
   TableMetadataCommitResult,
 } from '../../../types.js';
@@ -43,11 +44,10 @@ import type { TableDropOptions } from '../../maintenance/purge.js';
 import type { LocalTable } from '../../../../table/local-table.js';
 import type { WriteOptions } from '../../../../write/control.js';
 import {
-  tableKey,
-  registeredLocation,
-  transaction,
+  tableKey, registeredLocation, transaction,
+  type PostgreSQLCreateTableOptions,
 } from '../database.js';
-import type { PostgreSQLCreateTableOptions } from '../database.js';
+import { awaitWithSignal } from '../../../../runtime/abort.js';
 
 import {
   PostgreSQLCatalogDeletedTabulars,
@@ -327,7 +327,10 @@ export class PostgreSQLCatalogTables
       location,
       id.namespace,
       await this.listNamespaceLocations(
-        options.signal ? { signal: options.signal } : {},
+        {
+          ...(options.signal ? { signal: options.signal } : {}),
+          overlapLocation: location,
+        },
       ),
       this.warehouse,
       this.storage !== undefined,
@@ -451,19 +454,27 @@ export class PostgreSQLCatalogTables
     return result;
   }
 
-  renameTable(from: TableIdentifier, to: TableIdentifier): Promise<void> {
-    return this.renameObject(from, to, 'table');
+  renameTable(
+    from: TableIdentifier,
+    to: TableIdentifier,
+    { signal }: CatalogOperationOptions = {},
+  ): Promise<void> {
+    return this.renameObject(from, to, 'table', signal);
   }
 
   async dropTable(
     id: TableIdentifier,
-    options: TableDropOptions = false,
+    options: TableDropOptions = {},
   ): Promise<boolean> {
+    options.signal?.throwIfAborted();
     if (!isTablePurge(options)) {
-      return this.dropObject(id, 'table');
+      return this.dropObject(id, 'table', options.signal);
     }
     const key = this.key(id);
-    const location = await this.pointer(key, 'table');
+    const location = options.expectedMetadataLocation ?? await awaitWithSignal(
+      this.pointer(key, 'table'),
+      options.signal,
+    );
     if (!location) {
       return false;
     }
@@ -484,14 +495,12 @@ export class PostgreSQLCatalogTables
         return references
           ? hasSharedPurgeMetadata(client, references())
           : false;
-      }),
+      }, undefined, options.signal),
       {
         warehouse: this.warehouse,
         finish: async (filesRemoved) => {
           if (filesRemoved) {
-            await transaction(this.pool, (client) =>
-              this.deleteTableLocation(client, key)
-            );
+            await this.deleteTableLocation(this.pool, key);
           }
         },
         assertNoReservedLocationOverlap: (locations) =>

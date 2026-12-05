@@ -240,6 +240,23 @@ function readInt32DeltaMiniBlock(
   return previous;
 }
 
+function writeUnitDeltaBlock(
+  values: Int32Array,
+  start: number,
+  end: number,
+  keep: number,
+  previous: number,
+): number {
+  const visible = Math.min(keep, end);
+  const first = previous + 1;
+  for (let index = start; index < visible; index++) {
+    values[index] = (first + index - start) | 0;
+  }
+  return visible > start
+    ? (first + visible - start - 1) | 0
+    : previous;
+}
+
 export function readParquetDeltaInt32(
   cursor: ParquetReadCursor,
   count: number,
@@ -261,8 +278,14 @@ export function readParquetDeltaInt32(
       const widths = cursor.offset;
       if (cursor.uint32() === 0) {
         const end = Math.min(count, index + 4 * size);
-        const visible = Math.min(keep, end);
-        for (; index < visible; index++) {
+        if (minimum === 1) {
+          previous = writeUnitDeltaBlock(
+            values, index, end, keep, previous,
+          );
+          index = end;
+          continue;
+        }
+        for (; index < Math.min(keep, end); index++) {
           values[index] = previous = (previous + minimum) | 0;
         }
         index = end;

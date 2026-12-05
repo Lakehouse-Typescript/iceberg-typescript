@@ -163,7 +163,10 @@ export class LocalTable extends LocalTableStorage {
     );
   }
 
-  async refresh(): Promise<LocalTable> {
+  async refresh(
+    options: { signal?: AbortSignal | undefined } = {},
+  ): Promise<LocalTable> {
+    options.signal?.throwIfAborted();
     const self = this.localTableHandle();
     if (self.stagedTransaction) {
       self.stagedTransaction.files.assertOpen();
@@ -174,6 +177,7 @@ export class LocalTable extends LocalTableStorage {
       : await LocalTable.open(self.directory, {
           durability: self.syncFiles ? 'sync' : 'buffered',
         });
+    options.signal?.throwIfAborted();
     assertTableUuid(table[metadataState], self[metadataState]['table-uuid']);
     return table;
   }

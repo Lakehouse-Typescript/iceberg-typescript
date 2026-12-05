@@ -11,7 +11,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, normalize, resolve, sep } from 'node:path';
+import { dirname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
@@ -169,12 +169,13 @@ try {
   }
   const installedFiles = await readdir(installed, { recursive: true });
   const webFiles = installedFiles.filter((path) =>
-    path.startsWith(`dist${sep}web${sep}`) && path.endsWith('.js'),
-  );
+    /^(?:dist\/web\/|dist\/worker\/)/.test(path.replaceAll('\\', '/')) &&
+    path.endsWith('.js'),
+  ).map(normalize);
   assert.deepEqual(
     webFiles.sort(),
     [...webExportSources(exports).keys()].map(normalize).sort(),
-    'The installed web JavaScript must match the package exports',
+    'Installed browser and Worker JavaScript must match package exports',
   );
   assert.ok(
     installedFiles.every(
@@ -221,7 +222,7 @@ try {
     for (const target of [
       exports['.'][condition],
       exports['./rest'][condition],
-      exports['./web'].default,
+      exports['./web'][condition],
     ]) {
       assert.ok(source + target.slice(2) in metafile.inputs);
     }

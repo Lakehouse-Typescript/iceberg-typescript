@@ -75,6 +75,23 @@ function legacyPredicate(
       : op === 'and';
   }
   if (op === 'not') {
+    if (
+      'column' in predicate.predicate &&
+      predicate.predicate.op === 'in'
+    ) {
+      if (!predicate.predicate.values.length) {
+        return true;
+      }
+      const encoded = legacyColumnPredicate(
+        schema,
+        predicate.predicate,
+        redact,
+        caseSensitive,
+      );
+      return encoded && typeof encoded === 'object'
+        ? { ...encoded, type: 'not-in' }
+        : encoded;
+    }
     const child = legacyPredicate(
       schema,
       predicate.predicate,

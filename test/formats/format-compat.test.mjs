@@ -55,7 +55,7 @@ test('applies the same V1 layout rules to metadata and table creation',
       );
       await assert.rejects(LocalTable.create(path, definition, options), error);
       await assert.rejects(
-        catalog.createTable(identifier, { ...options, schema: definition }),
+        catalog.createTable(identifier, definition, options),
         error,
       );
     }

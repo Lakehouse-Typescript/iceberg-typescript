@@ -4,9 +4,9 @@ import {
 } from '../../io/files/file-io.js';
 
 type RemoteOperations = Omit<
-  Required<Omit<CoreWritableFileIO, 'getFileVersion'>>,
+  Required<Omit<CoreWritableFileIO, 'getFileVersion' | 'readBounded'>>,
   'createWriter'
-> & Pick<CoreWritableFileIO, 'getFileVersion'>;
+> & Pick<CoreWritableFileIO, 'getFileVersion' | 'readBounded'>;
 
 interface StorageBinding<Target> {
   io: RemoteOperations;

@@ -229,7 +229,9 @@ export class ParquetScanCache {
     );
   }
 
-  rememberFooter(key: string, footer: ParquetFooter): void {
+  rememberFooter(
+    key: string, footer: ParquetFooter, replace = false,
+  ): void {
     const overhead = bytesPerKibibyte + key.length * 2;
     if (footer.metadata.metadata_length >= largeParquetFooter) {
       // Large serialized footers can contain fields that the scan has already
@@ -240,7 +242,7 @@ export class ParquetScanCache {
           kind: 'footer',
           footer,
           bytes: parquetCacheBudget - size.remaining,
-        });
+        }, replace);
       }
       return;
     }
@@ -248,7 +250,7 @@ export class ParquetScanCache {
       overhead +
       footer.suffix.buffer.byteLength +
       footer.metadata.metadata_length * 24;
-    this.remember(key, { kind: 'footer', footer, bytes });
+    this.remember(key, { kind: 'footer', footer, bytes }, replace);
   }
 
   rememberIndex(key: string, index: WireStruct, length: number): void {

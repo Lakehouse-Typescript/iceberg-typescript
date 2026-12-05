@@ -11,6 +11,29 @@ import type {
   ExpressionBinding, Predicate, ValueExpression, WriteDefaultFunctionResolver,
 } from './expression/types.js';
 
+export {
+  Expressions,
+  alwaysFalse,
+  alwaysTrue,
+  and,
+  equal,
+  greaterThan,
+  greaterThanOrEqual,
+  inSet,
+  isNaN,
+  isNull,
+  lessThan,
+  lessThanOrEqual,
+  not,
+  notEqual,
+  notIn,
+  notNaN,
+  notNull,
+  notStartsWith,
+  or,
+  startsWith,
+} from './builders.js';
+
 const predicateOperators = new Set([
   'runtime', 'and', 'or', 'not',
   'eq', 'neq', 'lt', 'lte', 'gt', 'gte', 'in',

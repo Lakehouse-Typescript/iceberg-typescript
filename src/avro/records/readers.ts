@@ -63,7 +63,9 @@ export function bindRowReader<Cursor extends WireCursor>(
         'readers',
         bindings.join('') + 'return source => {' + reads.join('') + row + '};',
       );
-      builder = (readers) => {
+      builder = <ReaderCursor extends WireCursor>(
+        readers: readonly ((source: ReaderCursor) => unknown)[],
+      ) => {
         const generatedReader: unknown = generate(readers);
         if (typeof generatedReader !== 'function') {
           throw new TypeError('Avro row-reader generator returned no function');

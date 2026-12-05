@@ -31,12 +31,13 @@ function close(server) {
 }
 
 function signedJwt(claims, protectedHeader, key) {
-  const encodedHeader = Buffer.from(JSON.stringify(protectedHeader))
+  const header = { typ: 'at+jwt', ...protectedHeader };
+  const encodedHeader = Buffer.from(JSON.stringify(header))
     .toString('base64url');
   const encodedPayload = Buffer.from(JSON.stringify(claims))
     .toString('base64url');
   const signingInput = encodedHeader + '.' + encodedPayload;
-  const algorithm = protectedHeader.alg;
+  const algorithm = header.alg;
   let hash = 'sha512';
   if (algorithm.endsWith('256')) {
     hash = 'sha256';

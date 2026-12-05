@@ -84,10 +84,6 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
     );
   }
 
-  get supportsUnmatchedNullMergeKeys(): true {
-    return true;
-  }
-
   async mergeInto(rows: Rows, options: MergeOptions = {}): Promise<LocalTable> {
     const self = this.localTableHandle();
     const settings = { ...options };

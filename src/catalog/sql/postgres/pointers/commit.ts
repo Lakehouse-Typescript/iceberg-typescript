@@ -85,6 +85,7 @@ export class PostgreSQLCatalogCommitPointers
             location,
             client,
             state.location,
+            previous?.location === state.location,
           );
         },
         (cause) => catalogLocalCommitUnknownError(location, cause),
@@ -102,6 +103,7 @@ export class PostgreSQLCatalogCommitPointers
           location,
           client,
           state.location,
+          previous?.location === state.location,
         );
         if (previous) {
           await this.enqueueMetadataCleanup(client, [
@@ -258,7 +260,9 @@ export class PostgreSQLCatalogCommitPointers
     from: TableIdentifier,
     to: TableIdentifier,
     kind: CatalogObjectKind,
+    signal?: AbortSignal,
   ): Promise<void> {
+    signal?.throwIfAborted();
     const source = this.key(from);
     const destination = this.key(to);
     await this.changeNamespace(
@@ -313,14 +317,18 @@ export class PostgreSQLCatalogCommitPointers
           throw error;
         }
       },
-      undefined,
-      kind === 'table' ? 'shared' : 'exclusive',
+      {
+        lockMode: kind === 'table' ? 'shared' : 'exclusive',
+        ...(signal && { signal }),
+      },
     );
   }
   protected async dropObject(
     id: TableIdentifier,
     kind: CatalogObjectKind,
+    signal?: AbortSignal,
   ): Promise<boolean> {
+    signal?.throwIfAborted();
     const key = this.key(id);
     return transaction(this.pool, async (client) => {
       const { rowCount } = await client.query(
@@ -333,7 +341,7 @@ export class PostgreSQLCatalogCommitPointers
         await this.deleteTableLocation(client, key);
       }
       return !!rowCount;
-    });
+    }, undefined, signal);
   }
   protected writeObjectMetadata(
     version: number,

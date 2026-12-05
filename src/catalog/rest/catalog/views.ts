@@ -103,8 +103,11 @@ export abstract class CatalogViews extends CatalogPublication {
     );
   }
 
-  async viewExists(id: TableIdentifier): Promise<boolean> {
-    return this.objectExists('/views/{view}', this.view(id));
+  async viewExists(
+    id: TableIdentifier,
+    options: RestLoadOptions = {},
+  ): Promise<boolean> {
+    return this.objectExists('/views/{view}', this.view(id), options);
   }
 
   async createView(
@@ -125,11 +128,14 @@ export abstract class CatalogViews extends CatalogPublication {
 
   async registerView(
     id: TableIdentifier,
-    metadataLocation: string,
+    metadataLocation: string | URL,
     { signal }: RestLoadOptions = {},
   ): Promise<RestViewResponse> {
     restPathSegment(id.name);
-    if (!string(metadataLocation, 'view metadata location').trim()) {
+    const location = metadataLocation instanceof URL
+      ? metadataLocation.href
+      : metadataLocation;
+    if (!string(location, 'view metadata location').trim()) {
       throw catalogError(
         'INVALID_ARGUMENT',
         'Missing view metadata location',
@@ -137,7 +143,7 @@ export abstract class CatalogViews extends CatalogPublication {
     }
     return this.writeView(
       this.namespace(id.namespace) + '/register-view',
-      { name: id.name, 'metadata-location': metadataLocation },
+      { name: id.name, 'metadata-location': location },
       { errorOperation: 'create', signal },
     );
   }
@@ -280,11 +286,12 @@ export abstract class CatalogViews extends CatalogPublication {
   async dropView(
     id: TableIdentifier,
     { signal }: RestLoadOptions = {},
-  ): Promise<void> {
+  ): Promise<boolean> {
     await this.transport.request('DELETE', this.view(id), {}, undefined, {
       errorOperation: 'catalog',
       signal,
       commit: true,
     });
+    return true;
   }
 }

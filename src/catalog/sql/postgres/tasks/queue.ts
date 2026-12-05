@@ -17,7 +17,6 @@ import type {
   CatalogTask,
   CatalogTaskPage,
   CatalogTaskPageOptions,
-  CatalogTaskQueue,
   CatalogTaskQueueStats,
   EnqueueCatalogTask,
 } from '../../tasks/index.js';
@@ -40,7 +39,6 @@ import type {
   CatalogMaintenancePolicyPage,
   CatalogMaintenancePolicyPageOptions,
   CatalogMaintenancePolicyScope,
-  CatalogMaintenancePolicyStore,
   CatalogMaintenancePolicyType,
 } from '../../maintenance/policies.js';
 import { transaction } from '../database.js';
@@ -50,10 +48,8 @@ import { PostgreSQLCatalogMaintenanceChanges }
 
 export class PostgreSQLCatalogTaskQueue extends
   PostgreSQLCatalogMaintenanceChanges
-  implements
-    CatalogTaskQueue,
-    CatalogMaintenancePolicyStore
 {
+  /** @internal */
   async enqueueTask(
     input: EnqueueCatalogTask,
   ): Promise<{ task: CatalogTask; created: boolean }> {
@@ -79,6 +75,7 @@ export class PostgreSQLCatalogTaskQueue extends
     });
   }
 
+  /** @internal */
   async listTasksPage(
     options: CatalogTaskPageOptions,
   ): Promise<CatalogTaskPage> {
@@ -100,6 +97,7 @@ export class PostgreSQLCatalogTaskQueue extends
     return catalogTaskPage(rows, options, scope);
   }
 
+  /** @internal */
   async getTask(taskId: string): Promise<CatalogTask | undefined> {
     validateTaskId(taskId);
     const { rows } = await this.pool.query(
@@ -110,6 +108,7 @@ export class PostgreSQLCatalogTaskQueue extends
     return rows[0] ? catalogTaskRow(rows[0]) : undefined;
   }
 
+  /** @internal */
   async getTaskQueueStats(
     sampledAt = Date.now(),
   ): Promise<CatalogTaskQueueStats> {
@@ -129,6 +128,7 @@ export class PostgreSQLCatalogTaskQueue extends
     return catalogTaskQueueStats(rows, this.name, sampledAt);
   }
 
+  /** @internal */
   async getLatestTaskByDedupeKey(
     dedupeKey: string,
   ): Promise<CatalogTask | undefined> {
@@ -143,6 +143,7 @@ export class PostgreSQLCatalogTaskQueue extends
     return rows[0] ? catalogTaskRow(rows[0]) : undefined;
   }
 
+  /** @internal */
   async putMaintenancePolicy(
     rawType: CatalogMaintenancePolicyType,
     rawScope: CatalogMaintenancePolicyScope,
@@ -180,6 +181,7 @@ export class PostgreSQLCatalogTaskQueue extends
     return policyRow(rows[0]);
   }
 
+  /** @internal */
   async getMaintenancePolicy(
     rawType: CatalogMaintenancePolicyType,
     rawScope: CatalogMaintenancePolicyScope,
@@ -194,6 +196,7 @@ export class PostgreSQLCatalogTaskQueue extends
     return rows[0] ? policyRow(rows[0]) : undefined;
   }
 
+  /** @internal */
   async deleteMaintenancePolicy(
     rawType: CatalogMaintenancePolicyType,
     rawScope: CatalogMaintenancePolicyScope,
@@ -208,6 +211,7 @@ export class PostgreSQLCatalogTaskQueue extends
     return result.rowCount === 1;
   }
 
+  /** @internal */
   async listMaintenancePoliciesPage(
     options: CatalogMaintenancePolicyPageOptions,
   ): Promise<CatalogMaintenancePolicyPage> {
@@ -237,6 +241,7 @@ export class PostgreSQLCatalogTaskQueue extends
     return resolveApplicablePolicies(rows.map(policyRow), scope);
   }
 
+  /** @internal */
   async claimTask(
     workerId: string,
     leaseMs = defaultTaskLeaseMs,
@@ -282,6 +287,7 @@ export class PostgreSQLCatalogTaskQueue extends
     });
   }
 
+  /** @internal */
   async heartbeatTask(
     taskId: string,
     workerId: string,
@@ -299,6 +305,7 @@ export class PostgreSQLCatalogTaskQueue extends
     return result.rowCount === 1;
   }
 
+  /** @internal */
   async completeTask(
     taskId: string,
     workerId: string,
@@ -319,6 +326,7 @@ export class PostgreSQLCatalogTaskQueue extends
     return updated.rowCount === 1;
   }
 
+  /** @internal */
   async completeTaskAndEnqueueTask(
     taskId: string,
     workerId: string,
@@ -351,6 +359,7 @@ export class PostgreSQLCatalogTaskQueue extends
     });
   }
 
+  /** @internal */
   async failTask(
     taskId: string,
     workerId: string,
@@ -388,6 +397,7 @@ export class PostgreSQLCatalogTaskQueue extends
     });
   }
 
+  /** @internal */
   async cancelTask(taskId: string, now = Date.now()): Promise<boolean> {
     validateTaskId(taskId);
     if (!Number.isSafeInteger(now) || now < 0) {

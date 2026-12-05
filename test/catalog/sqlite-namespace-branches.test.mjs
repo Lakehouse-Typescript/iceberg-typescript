@@ -42,7 +42,7 @@ test('covers empty namespace listings, limits, and abort checkpoints', async (t)
   assert.deepEqual(catalog.listNamespaceLocations({ limit: 0 }), []);
   assert.deepEqual(catalog.listNamespaceLocationProperties(), []);
 
-  catalog.createNamespace(['alpha'], { location: '/warehouse/alpha' });
+  await catalog.createNamespace(['alpha'], { location: '/warehouse/alpha' });
   const db = new DatabaseSync(database);
   try {
     db.prepare(
@@ -77,52 +77,56 @@ test('covers empty namespace listings, limits, and abort checkpoints', async (t)
 
 test('covers namespace mutation and drop edge cases', async (t) => {
   const { catalog } = await openCatalog(t);
-  assert.throws(
-    () => catalog.createNamespace(['aborted'], {}, {
+  await assert.rejects(
+    catalog.createNamespace(['aborted'], {}, {
       signal: AbortSignal.abort(),
     }),
     { name: 'AbortError' },
   );
-  catalog.createNamespace(['events'], { owner: 'first' });
-  assert.throws(
-    () => catalog.createNamespace(['events']),
+  await catalog.createNamespace(['events'], { owner: 'first' });
+  await assert.rejects(
+    catalog.createNamespace(['events']),
     /already exists/,
   );
-  assert.throws(
-    () => catalog.updateNamespaceProperties(
+  await assert.rejects(
+    catalog.updateNamespaceProperties(
       ['missing'],
       { updates: { x: '1' } },
     ),
     /No such SQLite catalog namespace/,
   );
-  assert.throws(
-    () => catalog.updateNamespaceProperties(
+  await assert.rejects(
+    catalog.updateNamespaceProperties(
       ['events'],
       { removals: ['exists'] },
     ),
     /Cannot remove.*existence property/,
   );
-  assert.throws(
-    () => catalog.updateNamespaceProperties(['events'], {
+  await assert.rejects(
+    catalog.updateNamespaceProperties(['events'], {
       updates: { owner: 'second' },
       removals: ['owner'],
     }),
     /updated and removed together/,
   );
   assert.deepEqual(
-    catalog.updateNamespaceProperties(
+    await catalog.updateNamespaceProperties(
       ['events'],
       { updates: { owner: 'second' } },
     ),
     { updated: ['owner'], removed: [], missing: [] },
   );
   assert.deepEqual(
-    catalog.updateNamespaceProperties(['events'], { removals: ['unknown'] }),
+    await catalog.updateNamespaceProperties(
+      ['events'], { removals: ['unknown'] },
+    ),
     { updated: [], removed: [], missing: ['unknown'] },
   );
-  assert.throws(() => catalog.dropNamespace([]), /Cannot drop.*root namespace/);
-  assert.equal(catalog.dropNamespace(['missing']), false);
-  assert.equal(catalog.dropNamespace(['events']), true);
+  await assert.rejects(
+    catalog.dropNamespace([]), /Cannot drop.*root namespace/,
+  );
+  assert.equal(await catalog.dropNamespace(['missing']), false);
+  assert.equal(await catalog.dropNamespace(['events']), true);
   catalog.close();
   catalog.close();
 });

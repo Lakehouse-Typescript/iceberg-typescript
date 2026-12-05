@@ -4,9 +4,10 @@ import { env } from 'node:process';
 import { pathToFileURL } from 'node:url';
 import type { TableIdentifier } from '../catalog/types.js';
 import type {
-  PostgreSQLCatalog,
-} from '../catalog/sql/postgres/catalog/index.js';
-import type { SQLiteCatalog } from '../catalog/sql/sqlite/catalog/index.js';
+  Catalog as CatalogApi,
+  SupportsNamespaces,
+  ViewCatalog,
+} from '../catalog/api.js';
 import {
   isArray,
   isRecord,
@@ -26,8 +27,11 @@ import { LocalTable } from '../table/local-table.js';
 import { invalid } from './arguments.js';
 import type { Arguments } from './arguments.js';
 
-type Catalog = RestCatalog | SQLiteCatalog | PostgreSQLCatalog;
 type LoadedTable = IcebergTable | RestTable;
+type Catalog =
+  & CatalogApi<LocalTable | RestTable>
+  & SupportsNamespaces
+  & ViewCatalog;
 
 export function isRestCatalog(
   catalog: Catalog | undefined,
@@ -116,6 +120,12 @@ function isCatalogAdapter(value: unknown): value is Catalog {
     isRecord(value) &&
     typeof value.loadTable === 'function' &&
     typeof value.listNamespaces === 'function' &&
+    typeof value.listTables === 'function' &&
+    typeof value.tableExists === 'function' &&
+    typeof value.createTable === 'function' &&
+    typeof value.registerTable === 'function' &&
+    typeof value.renameTable === 'function' &&
+    typeof value.dropTable === 'function' &&
     typeof value.transaction === 'function'
   );
 }
@@ -218,7 +228,10 @@ export class Connection {
           resolveTableLocation: () => location(tableLocation),
         }),
       };
-      const catalog = await RestCatalog.connect(rest, options, signal);
+      const catalog = await RestCatalog.connect(rest, {
+        ...options,
+        ...(signal && { signal }),
+      });
       return new Connection(catalog, fileIO, tableLocation, signal, () =>
         catalog.flushMetrics(),
       );

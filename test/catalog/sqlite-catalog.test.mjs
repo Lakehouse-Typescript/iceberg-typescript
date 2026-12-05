@@ -48,7 +48,7 @@ test('recovers listed v1 partition specs before writes', async (t) => {
   const catalog = await SQLiteCatalog.open(database, { warehouse });
   t.after(() => catalog.close());
   const identifier = { namespace: ['events'], name: 'legacy' };
-  catalog.createNamespace(identifier.namespace);
+  await catalog.createNamespace(identifier.namespace);
   let table = await catalog.createTable(identifier, schema, {
     formatVersion: 1,
   });
@@ -80,7 +80,7 @@ test('assigns a v1 spec ID before writing to a layout with no retained files',
     const catalog = await SQLiteCatalog.open(database, { warehouse });
     t.after(() => catalog.close());
     const identifier = { namespace: ['events'], name: 'legacy' };
-    catalog.createNamespace(identifier.namespace);
+    await catalog.createNamespace(identifier.namespace);
     let table = await catalog.createTable(identifier, schema, {
       formatVersion: 1,
     });
@@ -117,7 +117,7 @@ test(
       name: 'test-catalog',
     });
     t.after(() => catalog.close());
-    catalog.createNamespace(['events']);
+    await catalog.createNamespace(['events']);
     const db = new DatabaseSync(database);
     try {
       db.prepare(
@@ -133,8 +133,8 @@ test(
       db.close();
     }
 
-    assert.throws(
-      () => catalog.loadNamespace(['events']),
+    await assert.rejects(
+      catalog.loadNamespace(['events']),
       /Expected string for property value/,
     );
   },
@@ -161,17 +161,17 @@ test(
       first.createTable(id, schema),
       /No such SQLite catalog namespace/,
     );
-    first.createNamespace(namespace, { owner: 'engine' });
+    await first.createNamespace(namespace, { owner: 'engine' });
     assert.deepEqual(await second.listNamespaces(), [['team_%']]);
     assert.deepEqual(await second.listNamespaces(['team_%']), [namespace]);
-    assert.equal(second.loadNamespace(namespace).owner, 'engine');
+    assert.equal((await second.loadNamespace(namespace)).owner, 'engine');
     assert.equal(second.namespaceExists(['team_x']), false);
-    assert.throws(
-      () => second.dropNamespace(['team_%']),
+    await assert.rejects(
+      second.dropNamespace(['team_%']),
       /namespace is not empty/,
     );
     assert.deepEqual(
-      second.updateNamespaceProperties(namespace, {
+      await second.updateNamespaceProperties(namespace, {
         updates: { region: 'east' },
         removals: ['owner', 'missing'],
       }),
@@ -239,18 +239,18 @@ test(
       db.close();
     }
 
-    assert.throws(
-      () => first.dropNamespace(namespace),
+    await assert.rejects(
+      first.dropNamespace(namespace),
       /namespace is not empty/,
     );
     const renamed = { namespace, name: 'archive' };
     first.renameTable(id, renamed);
-    assert.equal(second.tableExists(id), false);
+    assert.equal(await second.tableExists(id), false);
     assert.deepEqual(await rows(await second.loadTable(renamed)), [1n, 2n, 3n]);
-    assert.equal(first.dropTable(renamed), true);
-    assert.equal(first.dropTable(renamed), false);
+    assert.equal(await first.dropTable(renamed), true);
+    assert.equal(await first.dropTable(renamed), false);
     assert.ok((await stat(fileURLToPath(changed.metadataLocation))).isFile());
-    assert.equal(first.dropNamespace(namespace), true);
+    assert.equal(await first.dropNamespace(namespace), true);
   },
 );
 
@@ -261,9 +261,11 @@ test('SQLite namespace listings include prefixes, saved locations, and pages',
     t.after(() => catalog.close());
     const alphaLocation = join(warehouse, 'custom-alpha');
     const betaLocation = join(warehouse, 'custom-beta');
-    catalog.createNamespace(['alpha'], { location: alphaLocation });
-    catalog.createNamespace(['alpha', 'child'], { owner: 'engine' });
-    catalog.createNamespace(['beta', 'child'], { location: betaLocation });
+    await catalog.createNamespace(['alpha'], { location: alphaLocation });
+    await catalog.createNamespace(['alpha', 'child'], { owner: 'engine' });
+    await catalog.createNamespace(
+      ['beta', 'child'], { location: betaLocation },
+    );
 
     assert.deepEqual(catalog.listNamespaceLocations(), [
       { namespace: ['alpha'], location: alphaLocation },
@@ -312,7 +314,7 @@ test(
     const catalog = await SQLiteCatalog.open(database, { warehouse });
     t.after(() => catalog.close());
     const id = { namespace: ['events'], name: 'v4' };
-    catalog.createNamespace(id.namespace);
+    await catalog.createNamespace(id.namespace);
     let table = await catalog.createTable(id, schema, { formatVersion: 3 });
     table = await table.append([{ id: 1n }]);
     const snapshot = table.metadata['current-snapshot-id'];
@@ -342,7 +344,7 @@ test(
     });
     t.after(() => catalog.close());
     const id = { namespace: ['events'], name: 'rows' };
-    catalog.createNamespace(id.namespace);
+    await catalog.createNamespace(id.namespace);
     const written = await (
       await catalog.createTable(id, schema)
     ).append([{ id: 1n }]);
@@ -418,7 +420,7 @@ test(
     });
     t.after(() => catalog.close());
     const id = { namespace: ['events'], name: 'rows' };
-    catalog.createNamespace(id.namespace);
+    await catalog.createNamespace(id.namespace);
     const table = await catalog.createTable(id, schema);
     const originalFiles = await readdir(warehouse, { recursive: true });
     const write = bufferedLocalFileIO.write;
@@ -525,8 +527,8 @@ test(
     });
     assert.deepEqual(await catalog.listViews(id.namespace), [report]);
     assert.deepEqual(await catalog.listTables(id.namespace), [id]);
-    assert.equal(catalog.tableExists({ ...id, name: 'report' }), false);
-    assert.equal(catalog.dropTable({ ...id, name: 'report' }), false);
+    assert.equal(await catalog.tableExists({ ...id, name: 'report' }), false);
+    assert.equal(await catalog.dropTable({ ...id, name: 'report' }), false);
     await assert.rejects(
       catalog.createTable({ ...id, name: 'report' }, schema),
       { icebergCode: 'CATALOG_ALREADY_EXISTS' },
@@ -541,12 +543,12 @@ test(
     );
     const appended = await changed.append([{ id: 3n }], { format: 'avro' });
     assert.deepEqual(await rows(appended), [1n, 2n, 3n]);
-    assert.throws(
-      () => catalog.createNamespace(['one.two']),
+    await assert.rejects(
+      catalog.createNamespace(['one.two']),
       /cannot contain dots/,
     );
-    assert.throws(
-      () => catalog.createNamespace(['..']),
+    await assert.rejects(
+      catalog.createNamespace(['..']),
       /Invalid SQLite catalog identifier/,
     );
   },

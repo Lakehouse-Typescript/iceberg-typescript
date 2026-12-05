@@ -3,7 +3,15 @@ import { isArray, isRecord } from '../schema/values.js';
 export function frozenSnapshot<T extends object>(
   value: T,
 ): T {
-  const snapshot = structuredClone(value);
+  return freezeSnapshot(structuredClone(value));
+}
+
+/** Freezes metadata whose ownership has already moved to the table. */
+export function freezeOwnedSnapshot<T extends object>(value: T): T {
+  return freezeSnapshot(value);
+}
+
+function freezeSnapshot<T extends object>(snapshot: T): T {
   const visited = new WeakSet<object>();
   const pending: object[] = [snapshot];
   while (pending.length) {

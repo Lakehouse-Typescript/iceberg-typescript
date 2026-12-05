@@ -24,10 +24,9 @@ import { binary } from '../../values/index.js';
 import { nonnegative } from '../field-validation.js';
 import type { ContentFileDescriptor } from '../model.js';
 import {
-  MetricPatterns, MetricTemplate, metricProperty, rememberMetrics,
+  MetricPatterns, MetricTemplate, metricReaders, rememberMetrics,
 } from './metric-templates.js';
 import type { MetricValue, PendingMetrics } from './metric-templates.js';
-
 const initialFieldMarkCapacity = 1_024;
 
 const metricFieldIds = new Set(manifestMetricFields.map((metric) => metric[2]));
@@ -41,8 +40,6 @@ const projectedManifestDecoders = new WeakMap<
 >();
 
 const emptyProjectedMetric = Symbol('empty projected metric');
-// Private cache entries only need to record that a metric was present.
-const compactEmptyMetric = new Map<number, never>();
 export const invalidIntBound = Symbol('non-int manifest bound');
 const noMetricFields: ReadonlySet<number> = new Set();
 
@@ -62,16 +59,6 @@ const metricItemFieldLayouts = new WeakMap<
   Map<number, MetricItemFields>
 >();
 
-const metricReaders = manifestMetricFields.map((metric, index) => ({
-  property: metric[0],
-  id: metric[2],
-  keyId: metric[3],
-  valueId: metric[4],
-  kind: metric[5],
-  index,
-  deferred: metricProperty(metric[0], index),
-}));
-
 export const absentFileMetrics = Object.freeze({
   columnSizes: null,
   valueCounts: null,
@@ -80,32 +67,6 @@ export const absentFileMetrics = Object.freeze({
   lowerBounds: null,
   upperBounds: null,
 });
-
-export function compactMetricMask(file: ContentFileDescriptor): number {
-  let mask = 0;
-  for (const { property, index } of metricReaders) {
-    if (file[property] != null) {
-      mask |= 1 << index;
-    }
-  }
-  return mask;
-}
-
-export function assignEmptyMetricMaps(
-  file: ContentFileDescriptor, mask: number,
-): void {
-  for (let index = 0; index < metricReaders.length; index++) {
-    const reader = metricReaders[index];
-    if (reader) {
-      const { property } = reader;
-      if ((mask & (1 << index)) !== 0) {
-        Object.defineProperty(file, property, reader.deferred);
-      } else {
-        file[property] = null;
-      }
-    }
-  }
-}
 
 function readIntBoundValue(
   cursor: AvroArrayCursor,
@@ -121,7 +82,8 @@ function metricArrayReader(
 ) {
   const [, , , , , kind] = metric;
   const omitValues = selected?.size === 0;
-  const patterns = intBoundId === undefined && selected && selected.size > 0
+  const patterns = intBoundId === undefined &&
+    (selected === undefined || selected.size > 0)
     ? new MetricPatterns() : undefined;
   let fieldMarks: Uint32Array | undefined;
   // Values such as record counts often repeat across a manifest's columns.
@@ -453,8 +415,10 @@ export function readFileMetrics(
   fileNode: AvroNode,
   selectedMetrics: ReadonlySet<number> | undefined,
   projected: boolean,
-  compactEmptyStats = false,
 ): void {
+  if (projected && selectedMetrics?.size === 0) {
+    return;
+  }
   let pending: PendingMetrics | undefined;
   const metricValues: Partial<Record<MetricField[0], unknown>> = file;
   for (
@@ -467,11 +431,7 @@ export function readFileMetrics(
       continue;
     }
     if (value === emptyProjectedMetric) {
-      if (compactEmptyStats) {
-        metricValues[property] = compactEmptyMetric;
-      } else {
-        Object.defineProperty(file, property, deferred);
-      }
+      Object.defineProperty(file, property, deferred);
       continue;
     }
     if (value instanceof MetricTemplate) {

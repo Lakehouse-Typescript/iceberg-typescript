@@ -48,7 +48,7 @@ try {
       'schema-id': 0,
       fields: [{ id: 1, name: 'id', type: 'long', required: true }],
     };
-    catalog.createNamespace(id.namespace);
+    await catalog.createNamespace(id.namespace);
     const table = await catalog.createTable(id, schema, { formatVersion: 3 });
     await table.append([{ id: 9_007_199_254_740_993n }], { format: 'parquet' });
   } else if (command === 'append') {

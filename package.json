@@ -1,6 +1,6 @@
 {
   "name": "iceberg-typescript",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Apache Iceberg tables for JavaScript and TypeScript.",
   "repository": {
     "type": "git",
@@ -48,15 +48,15 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "workerd": "./dist/web/root.js",
-      "worker": "./dist/web/root.js",
+      "workerd": "./dist/worker/root.js",
+      "worker": "./dist/worker/root.js",
       "browser": "./dist/web/root.js",
       "default": "./dist/index.js"
     },
     "./arrow": {
       "types": "./dist/entrypoints/arrow.d.ts",
-      "workerd": "./dist/web/arrow.js",
-      "worker": "./dist/web/arrow.js",
+      "workerd": "./dist/worker/arrow.js",
+      "worker": "./dist/worker/arrow.js",
       "browser": "./dist/web/arrow.js",
       "default": "./dist/entrypoints/arrow.js"
     },
@@ -104,8 +104,8 @@
     },
     "./rest": {
       "types": "./dist/entrypoints/rest.d.ts",
-      "workerd": "./dist/web/rest.js",
-      "worker": "./dist/web/rest.js",
+      "workerd": "./dist/worker/rest.js",
+      "worker": "./dist/worker/rest.js",
       "browser": "./dist/web/rest.js",
       "default": "./dist/entrypoints/rest.js"
     },
@@ -130,6 +130,9 @@
     },
     "./web": {
       "types": "./dist/web/index.d.ts",
+      "workerd": "./dist/worker/bundle.js",
+      "worker": "./dist/worker/bundle.js",
+      "browser": "./dist/web/bundle.js",
       "default": "./dist/web/bundle.js"
     },
     "./basin": {

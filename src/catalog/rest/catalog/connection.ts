@@ -342,7 +342,7 @@ export abstract class CatalogConnection {
     namespace: Namespace,
     properties: Record<string, string> = {},
     { signal }: RestLoadOptions = {},
-  ): Promise<Record<string, string>> {
+  ): Promise<void> {
     this.encodedNamespace(namespace);
     signal?.throwIfAborted();
     const { body } = await this.#transport.request(
@@ -352,7 +352,7 @@ export abstract class CatalogConnection {
       { namespace, properties },
       { errorOperation: 'create', signal, commit: true },
     );
-    return restStringMap(
+    restStringMap(
       object(body, 'create namespace response').properties,
       'namespace properties',
     );
@@ -440,7 +440,7 @@ export abstract class CatalogConnection {
   async dropNamespace(
     namespace: Namespace,
     { signal }: RestLoadOptions = {},
-  ): Promise<void> {
+  ): Promise<boolean> {
     await this.#transport.request(
       'DELETE',
       this.namespace(namespace),
@@ -450,6 +450,7 @@ export abstract class CatalogConnection {
         errorOperation: 'drop-namespace', signal, commit: true,
       },
     );
+    return true;
   }
 
   async listFunctions(

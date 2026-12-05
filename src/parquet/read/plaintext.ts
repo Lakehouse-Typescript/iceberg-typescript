@@ -28,6 +28,7 @@ import {
   parseParquetScanFooter,
   readParquetFooter,
 } from './file/footer.js';
+import type { ParquetFooter } from './file/footer.js';
 import type { ParquetFooterLayout } from './file/layout.js';
 import type { CachedParquetRead } from './scan/projection-cache.js';
 import type { ParquetMembership } from './pruning/types.js';
@@ -300,12 +301,43 @@ export async function readFlatCapture(
   return read(bytes, metadata, schema, projection, footerOffset);
 }
 
+async function resolveParquetFooter(
+  ranges: BufferRangeFile,
+  cachedFile: CachedParquetRead | undefined,
+  cachedFooter: ParquetFooter | undefined,
+  captured: Buffer | undefined,
+  footerWindow: number | undefined,
+  footerLimit: number,
+  includePruning: boolean,
+): Promise<ParquetFooter> {
+  if (
+    cachedFooter && (!includePruning || cachedFooter.includePruning)
+  ) {
+    checkReadLimit(
+      ranges.size - cachedFooter.start - 8, footerLimit, 'Parquet footer',
+    );
+    return cachedFooter;
+  }
+  const entry = await readParquetFooter(
+    ranges, captured, footerWindow, true, includePruning, footerLimit,
+  );
+  if (cachedFile) {
+    cachedFile.cache.rememberFooter(
+      cachedFile.key,
+      entry,
+      cachedFooter !== undefined,
+    );
+  }
+  return entry;
+}
+
 export async function openParquetFileReader(
   ranges: BufferRangeFile,
   local?: LocalParquetFile,
   footerWindow?: number,
   bufferSmallGroups = false,
   maxFooterBytes?: number,
+  includePruning = true,
 ): Promise<ParquetFileReader> {
   const footerLimit = parquetFooterLimit(maxFooterBytes);
   const cachedFile = local && localParquetScanCache && {
@@ -313,25 +345,22 @@ export async function openParquetFileReader(
     key: JSON.stringify([local.path, local.fingerprint]),
   };
   const cached = cachedFile?.cache.get(cachedFile.key);
+  const cachedFooter = cached?.kind === 'footer' ? cached.footer : undefined;
   const readSmallFile = !cached && local?.readSmallFile &&
     ranges.size >= 12 && ranges.size <= localFlatCaptureBytes;
   const preloading = readSmallFile ? undefined : loadBatchReader(true);
   const captured = readSmallFile
     ? await ranges.read(0, ranges.size)
     : undefined;
-  const entry = cached?.kind === 'footer'
-    ? cached.footer
-    : await readParquetFooter(
-        ranges, captured, footerWindow, true, true, footerLimit,
-      );
-  if (cached?.kind === 'footer') {
-    checkReadLimit(
-      ranges.size - entry.start - 8, footerLimit, 'Parquet footer',
-    );
-  }
-  if (cachedFile && !cached) {
-    cachedFile.cache.rememberFooter(cachedFile.key, entry);
-  }
+  const entry = await resolveParquetFooter(
+    ranges,
+    cachedFile,
+    cachedFooter,
+    captured,
+    footerWindow,
+    footerLimit,
+    includePruning,
+  );
   const file = {
     ranges,
     entry,
@@ -443,7 +472,10 @@ export async function* decodeParquetFileBatches(
     if (budget ? release : !limits?.readAheadBufferBytes) {
       try {
         const captured = await file.read(0, ranges.size);
-        const entry = await readParquetFooter(file, captured);
+        const entry = await readParquetFooter(
+          file, captured, undefined, true,
+          options.parquetPruning !== undefined,
+        );
         await demand?.wait();
         const batch = await readFlatCapture(
           captured, entry.metadata, schema, options, entry.start,
@@ -480,6 +512,7 @@ export async function* decodeParquetFileBatches(
   const read = await openParquetFileReader(
     file, undefined, window, bufferSmallGroups,
     options.readLimits?.parquetFooterBytes,
+    options.parquetPruning !== undefined,
   );
   yield* read(schema, options, options.parquetReadSignal);
 }

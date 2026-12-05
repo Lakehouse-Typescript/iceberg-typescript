@@ -69,7 +69,7 @@ export async function preparePartitionStatistics(
       table.properties,
     ).bytes;
   } else if (format === 'avro') {
-    bytes = encodeRows(schema, rows, undefined, undefined, {
+    bytes = encodeRows(schema, rows, {
       maxCollectionItems: avroWriteCollectionLimit(table.properties),
     });
   } else {

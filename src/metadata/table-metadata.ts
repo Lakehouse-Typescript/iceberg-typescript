@@ -44,7 +44,12 @@ import {
   checkStatisticsFiles, isStatisticsPath, tableStatisticsEntries,
 } from './metrics/statistics.js';
 import type {
-  Field, FormatVersion, Schema, TableMetadata, ValidatedTableMetadata,
+  DeepReadonly,
+  Field,
+  FormatVersion,
+  Schema,
+  TableMetadata,
+  ValidatedTableMetadata,
 } from './types.js';
 
 function decodeMetadataJson(source: string | Uint8Array): unknown {
@@ -102,7 +107,9 @@ export function parseMetadata(
 }
 
 export function serializeTableMetadata(
-  metadata: Omit<TableMetadata, 'location'> & { location?: string },
+  metadata: DeepReadonly<Omit<TableMetadata, 'location'>> & {
+    readonly location?: string;
+  },
   indent?: number,
   options?: ParseMetadataOptions,
 ): { contents: string; state: TableMetadata } {
@@ -187,7 +194,7 @@ function validateTableMetadata(
   table: Record<string, unknown>,
   options: ParseMetadataOptions,
   schemaIndexes: Map<Schema, ReadonlyMap<number, Field>> | undefined,
-): asserts table is ValidatedTableMetadata {
+): asserts table is ValidatedTableMetadata & Record<string, unknown> {
   const version = table['format-version'];
   if (!isFormatVersion(version)) {
     throw new IcebergError(

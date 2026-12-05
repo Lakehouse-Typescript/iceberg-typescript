@@ -12,12 +12,15 @@ import {
 const maxTokenBytes = 16 * 1024;
 const maxRoles = 256;
 const maxRoleIdLength = 1024;
+const defaultAccessTokenTypes = ['at+jwt', 'application/at+jwt'];
+
 export interface IcebergRestOidcPrincipalResolverOptions {
   issuer: string;
   audience: string | readonly string[];
   jwksUrl: string | URL;
   subjectClaim?: string;
   rolesClaim?: string;
+  acceptedTokenTypes?: readonly string[];
   algorithms?: readonly string[];
   clockToleranceSeconds?: number;
   jwksCacheMaxAgeMs?: number;
@@ -86,6 +89,19 @@ function configuredAlgorithms(value: unknown): string[] {
   return [...algorithms];
 }
 
+function configuredTokenTypes(value: unknown): ReadonlySet<string> {
+  const types = value === undefined
+    ? defaultAccessTokenTypes
+    : stringArray(value);
+  if (!types?.length || types.some((type) => !type.trim())) {
+    throw catalogError(
+      'INVALID_ARGUMENT',
+      'OIDC accepted token types must contain non-empty values',
+    );
+  }
+  return new Set(types.map((type) => type.toLowerCase()));
+}
+
 function stringArray(value: unknown): string[] | undefined {
   if (!isArray(value)) {
     return;
@@ -126,6 +142,7 @@ function configuredResolver(
   subjectClaim: string;
   rolesClaim: string;
   algorithms: string[];
+  acceptedTokenTypes: ReadonlySet<string>;
   clockToleranceSeconds: number;
   jwksCacheMaxAgeMs: number;
   jwksTimeoutMs: number;
@@ -147,6 +164,7 @@ function configuredResolver(
   const subjectClaim = configuredClaimPath(options.subjectClaim, 'sub');
   const rolesClaim = configuredClaimPath(options.rolesClaim, 'groups');
   const algorithms = configuredAlgorithms(options.algorithms);
+  const acceptedTokenTypes = configuredTokenTypes(options.acceptedTokenTypes);
   const clockToleranceSeconds = boundedInteger(
     options.clockToleranceSeconds,
     5,
@@ -175,6 +193,7 @@ function configuredResolver(
     subjectClaim,
     rolesClaim,
     algorithms,
+    acceptedTokenTypes,
     clockToleranceSeconds,
     jwksCacheMaxAgeMs,
     jwksTimeoutMs,
@@ -276,6 +295,16 @@ export async function createIcebergRestOidcPrincipalResolver(
       if (!result) {
         throw catalogError(
           'AUTHENTICATION_FAILED', 'OIDC bearer token verification failed',
+        );
+      }
+      const tokenType = result.protectedHeader.typ;
+      if (
+        typeof tokenType !== 'string' ||
+        !options.acceptedTokenTypes.has(tokenType.toLowerCase())
+      ) {
+        throw catalogError(
+          'AUTHENTICATION_FAILED',
+          'OIDC token has an unsupported access-token type',
         );
       }
       claims = result.payload;

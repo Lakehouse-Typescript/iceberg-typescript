@@ -27,7 +27,10 @@ import {
   replaceMetastoreViewMetadata,
   rollbackMetastoreViewMetadata,
 } from '../../catalog/view.js';
-import type { TableIdentifier } from '../../../types.js';
+import type {
+  CatalogOperationOptions,
+  TableIdentifier,
+} from '../../../types.js';
 import {
   metastoreDirectory,
   metastoreLocation,
@@ -42,28 +45,40 @@ import type {
   TableKey,
 } from '../database.js';
 import { PostgreSQLCatalogTables } from '../tables/index.js';
+import { awaitWithSignal } from '../../../../runtime/abort.js';
 
 export class PostgreSQLCatalogObjects extends PostgreSQLCatalogTables {
-  async renameView(from: TableIdentifier, to: TableIdentifier): Promise<void> {
+  async renameView(
+    from: TableIdentifier,
+    to: TableIdentifier,
+    { signal }: CatalogOperationOptions = {},
+  ): Promise<void> {
+    signal?.throwIfAborted();
     await this.requireViewSupport();
-    return this.renameObject(from, to, 'view');
+    return this.renameObject(from, to, 'view', signal);
   }
-  async dropView(id: TableIdentifier): Promise<boolean> {
+  async dropView(
+    id: TableIdentifier,
+    { signal }: CatalogOperationOptions = {},
+  ): Promise<boolean> {
+    signal?.throwIfAborted();
     await this.requireViewSupport();
-    return this.dropObject(id, 'view');
+    return this.dropObject(id, 'view', signal);
   }
   async loadView(
     id: TableIdentifier,
-    { expectedUuid }: { expectedUuid?: string } = {},
+    { expectedUuid, signal }: { expectedUuid?: string } &
+      CatalogOperationOptions = {},
   ): Promise<PostgreSQLViewResponse> {
+    signal?.throwIfAborted();
     const key = this.key(id);
     await this.requireViewSupport();
-    const view = await this.readMetadata(
+    const view = await awaitWithSignal(this.readMetadata(
       key,
       'view',
       (io, location) =>
         readMetastoreViewMetadata(io, location, this.warehouse),
-    );
+    ), signal);
     if (
       expectedUuid !== undefined &&
       expectedUuid.toLowerCase() !== view.metadata['view-uuid'].toLowerCase()
@@ -77,8 +92,10 @@ export class PostgreSQLCatalogObjects extends PostgreSQLCatalogTables {
   }
   async createView(
     id: TableIdentifier,
-    options: ViewDefinition,
+    definition: ViewDefinition,
+    { signal }: CatalogOperationOptions = {},
   ): Promise<PostgreSQLViewResponse> {
+    signal?.throwIfAborted();
     const key = this.key(id);
     const location = metastoreLocation(
       this.warehouse,
@@ -87,7 +104,7 @@ export class PostgreSQLCatalogObjects extends PostgreSQLCatalogTables {
     );
     const metadata = createMetastoreViewMetadata(
       id.namespace,
-      options,
+      definition,
       location,
     );
     await this.requireViewSupport();
@@ -95,23 +112,27 @@ export class PostgreSQLCatalogObjects extends PostgreSQLCatalogTables {
     const metadataLocation = await this.writeObjectMetadata(
       0,
       metadata,
-      (path) => this.insert(key, 'view', path, policy),
+      (path) =>
+        this.insert(key, 'view', path, policy, false, undefined, false, signal),
     );
     return { metadata, metadataLocation };
   }
   async registerView(
     id: TableIdentifier,
     location: string | URL,
+    { signal }: CatalogOperationOptions = {},
   ): Promise<PostgreSQLViewResponse> {
+    signal?.throwIfAborted();
     const key = this.key(id);
     const metadataLocation = registeredLocation(
       location,
       this.storage !== undefined,
     );
     await this.requireViewSupport();
-    const metadata = await readMetastoreViewMetadata(
+    const metadata = await awaitWithSignal(readMetastoreViewMetadata(
       this.io, metadataLocation, this.warehouse,
-    );
+    ), signal);
+    signal?.throwIfAborted();
     metastoreDirectory(metadata.location, this.storage !== undefined);
     await this.insert(
       key,
@@ -119,6 +140,9 @@ export class PostgreSQLCatalogObjects extends PostgreSQLCatalogTables {
       metadataLocation,
       commitStatusPolicy(metadata),
       true,
+      undefined,
+      false,
+      signal,
     );
     return { metadata, metadataLocation };
   }

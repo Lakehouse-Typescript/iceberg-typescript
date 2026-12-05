@@ -238,6 +238,7 @@ async function* readLocalParquet(
     undefined,
     false,
     projection.readLimits?.parquetFooterBytes,
+    projection.parquetPruning !== undefined,
   );
   const batches = load(schema, projection);
   if (Array.isArray(batches)) {

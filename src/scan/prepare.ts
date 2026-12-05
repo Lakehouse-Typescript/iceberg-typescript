@@ -11,7 +11,9 @@ export async function prepareScan(
     import('./planning/index.js'),
     import('./planning/manifest-pruning.js'),
     import('./tasks/read-planner.js'),
-    import('../parquet/read/plaintext.js'),
+    import('../table/local/metadata-cache.js'),
+    import('../parquet/read/plaintext.js')
+      .then(({ loadBatchReader }) => loadBatchReader()),
     import('../parquet/read/scan/captured-flat.js'),
     import('../predicate/expression/binder.js'),
     ...(options.includeDeleteReaders

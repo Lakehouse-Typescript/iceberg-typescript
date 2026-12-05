@@ -319,6 +319,22 @@ export function encodeCurrentPredicate(
       : op === 'and';
   }
   if (op === 'not') {
+    if (
+      'column' in predicate.predicate &&
+      predicate.predicate.op === 'in'
+    ) {
+      if (!predicate.predicate.values.length) {
+        return true;
+      }
+      const encoded = currentColumnPredicate(
+        schema,
+        predicate.predicate,
+        options,
+      );
+      return typeof encoded === 'object'
+        ? { ...encoded, type: 'not-in' }
+        : encoded;
+    }
     return {
       type: op,
       child: encodeCurrentPredicate(schema, predicate.predicate, options),

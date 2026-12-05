@@ -1,5 +1,6 @@
 import { tableScanOutput } from '../scan/output/table.js';
 import type { ColumnOutput, LazyColumnOutput } from '../scan/output/table.js';
+import { IcebergError } from '../errors.js';
 import { IcebergTableScan } from '../scan/builder.js';
 import type {
   DataFileDescriptor,
@@ -26,13 +27,26 @@ import {
 } from '../io/local/file-io.js';
 import type { ManifestFile } from '../manifests/index.js';
 import { parseMetadata, schemaFor } from '../metadata/index.js';
-import { frozenSnapshot } from '../metadata/snapshot/frozen.js';
+import {
+  freezeOwnedSnapshot,
+  frozenSnapshot,
+} from '../metadata/snapshot/frozen.js';
+import {
+  currentPartitionSpec,
+  currentSnapshot,
+  tableLocation,
+  tableProperties,
+  tableRefs,
+  tableUuid,
+} from './metadata-accessors.js';
+import { isValidatedTableMetadata } from './validated-metadata.js';
 import type {
   LongLike,
   DeepReadonly,
   ParseMetadataOptions,
   Schema,
   TableMetadata,
+  ValidatedTableMetadata,
 } from '../metadata/index.js';
 import type {
   MetadataScanOptions,
@@ -81,17 +95,27 @@ import type {
 export const metadataState = Symbol('metadataState');
 
 export class IcebergTable<Location extends string | undefined = string> {
+  /** @internal */
   readonly exactColumnPredicates = true;
   private scanManifestCache: ScanManifestCache | undefined;
-  private readonly metadataSnapshot: DeepReadonly<TableMetadata>;
+  private readonly metadataSnapshot: DeepReadonly<ValidatedTableMetadata>;
   private readonly schemaSnapshot: DeepReadonly<Schema>;
 
   protected constructor(
     protected readonly io: FileIO,
     private readonly state: TableMetadata,
     readonly metadataLocation: Location,
+    ownedState = false,
   ) {
-    this.metadataSnapshot = frozenSnapshot(state);
+    if (!isValidatedTableMetadata(state)) {
+      throw new IcebergError(
+        'INVALID_METADATA', 'Table metadata must be validated before use',
+      );
+    }
+    const validated = state;
+    this.metadataSnapshot = ownedState
+      ? freezeOwnedSnapshot(validated)
+      : frozenSnapshot(validated);
     const schema = schemaFor(this.metadataSnapshot);
     this.schemaSnapshot = Object.isFrozen(schema)
       ? schema
@@ -109,7 +133,9 @@ export class IcebergTable<Location extends string | undefined = string> {
     io: FileIO = localFileIO,
     options?: ParseMetadataOptions,
   ): IcebergTable<Location> {
-    return new IcebergTable(io, parseMetadata(input, options), location);
+    return new IcebergTable(
+      io, parseMetadata(input, options), location, true,
+    );
   }
 
   static async fromMetadata(
@@ -128,16 +154,35 @@ export class IcebergTable<Location extends string | undefined = string> {
       io,
       await readTableMetadata(io, location, options),
       location,
+      true,
     );
   }
 
   /** Cached metadata snapshot. Clone it before making edits. */
-  get metadata(): DeepReadonly<TableMetadata> {
+  get metadata(): DeepReadonly<ValidatedTableMetadata> {
     return this.metadataSnapshot;
   }
   /** Cached schema snapshot. Clone it before making edits. */
   get schema(): DeepReadonly<Schema> {
     return this.schemaSnapshot;
+  }
+  currentSnapshot(): ReturnType<typeof currentSnapshot> {
+    return currentSnapshot(this.metadataSnapshot);
+  }
+  spec(): ReturnType<typeof currentPartitionSpec> {
+    return currentPartitionSpec(this.metadataSnapshot);
+  }
+  properties(): Readonly<Record<string, string>> {
+    return tableProperties(this.metadataSnapshot);
+  }
+  location(): string {
+    return tableLocation(this.metadataSnapshot);
+  }
+  uuid(): string | undefined {
+    return tableUuid(this.metadataSnapshot);
+  }
+  refs(): ReturnType<typeof tableRefs> {
+    return tableRefs(this.metadataSnapshot);
   }
   /** @internal */
   protected get [metadataState](): TableMetadata {
@@ -283,6 +328,7 @@ export class IcebergTable<Location extends string | undefined = string> {
     );
   }
 
+  /** @internal */
   async runLocalColumnPartitions<Result>(
     options: ColumnScanOptions,
     program: URL,

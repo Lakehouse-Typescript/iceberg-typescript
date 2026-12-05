@@ -1,7 +1,9 @@
 import { ManifestContent } from '../../manifests/wire.js';
 import type { FileTaskProjection } from '../output/plan.js';
 import type { FileIO } from '../../io/files/file-io.js';
+import { readSignalSource } from '../../io/files/file-io.js';
 import { withReadBudget } from '../../io/read/budget.js';
+import { isBuiltInLocalRead } from '../../io/local/file-io.js';
 import type { TableMetadata, Snapshot, Schema } from '../../metadata/index.js';
 import { trackScanPlan } from '../metadata/metrics.js';
 import { scanManifestCacheFor } from '../metadata/manifest-cache.js';
@@ -43,8 +45,15 @@ interface SnapshotPlanExecution {
   pruning?: ReturnType<typeof manifestFilters>;
 }
 
+interface LocalPlanManifestReadAhead {
+  scanProjection: boolean;
+  capture: ManifestCapture | undefined;
+  manifestCount: number;
+}
+
 const remoteManifestReaders = 24;
 const remotePlanningReaders = 40;
+const localPlanningManifestReaders = 32;
 
 export function planSnapshotFiles(
   io: FileIO,
@@ -139,7 +148,10 @@ export async function planSnapshotFiles(
   }
   const collection = collectSnapshotTasks(
     io, snapshot, planning, counts, capture, project,
-    manifestReaders(io, metadata.location), scanContext,
+    manifestReaders(io, metadata.location, undefined, {
+      scanProjection, capture, manifestCount: planning.manifests.length,
+    }),
+    scanContext,
   );
   const { allCached, tasks } =
     collection instanceof Promise ? await collection : collection;
@@ -155,6 +167,7 @@ export async function planSnapshotFiles(
 
 function manifestReaders(
   io: FileIO, location: string, stream?: 'full' | 'limited',
+  localPlan?: LocalPlanManifestReadAhead,
 ): number | undefined {
   if (stream === 'limited') {
     return 1;
@@ -162,6 +175,19 @@ function manifestReaders(
   if (prefersRangeReadAhead(io, location)) {
     return stream ? remoteManifestReaders : remotePlanningReaders;
   }
+  return localPlan && localPlanManifestReadAhead(io, localPlan);
+}
+
+function localPlanManifestReadAhead(
+  io: FileIO,
+  { scanProjection, capture, manifestCount }: LocalPlanManifestReadAhead,
+): number | undefined {
+  if (scanProjection || capture || manifestCount < 64) {
+    return;
+  }
+  const source = readSignalSource(io);
+  return isBuiltInLocalRead(source, source.read)
+    ? localPlanningManifestReaders : undefined;
 }
 
 function canStreamDataTasks(

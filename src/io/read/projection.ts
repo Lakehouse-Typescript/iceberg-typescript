@@ -15,6 +15,7 @@ import type { Row } from '../../rows/index.js';
 import { bytesPerKibibyte } from '../../units/bytes.js';
 
 export const smallParquetRangeBytes = 16 * bytesPerKibibyte;
+export const localParquetReadAheadBytes = 256 * bytesPerKibibyte;
 
 export type StoredFieldType = (
   path: readonly number[],

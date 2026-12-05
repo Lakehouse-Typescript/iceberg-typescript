@@ -28,7 +28,7 @@ test('PostgreSQL namespace pages count Unicode characters in SQL', async () => {
   assert.deepEqual(page.values, [['😀', 'abc']]);
   assert.match(
     query.sql,
-    /substring\(name from char_length\(\$2\) \+ 2\)/,
+    /split_part\(table_namespace, '\.', 1\) = \$3/,
   );
-  assert.deepEqual(query.values, ['test', '😀', '😀.%', 2]);
+  assert.deepEqual(query.values, ['test', '😀', '😀', 2]);
 });

@@ -34,8 +34,12 @@ async function nodeEntryPoints(dist, modules, exports) {
     join(dist, 'manifests/avro/write-entries.js'),
     join(dist, 'metadata/json.js'),
   ]);
-  for (const { default: target } of Object.values(exports)) {
-    if (target?.startsWith('./dist/')) {
+  // Keep every public condition target, including browser and Worker exports.
+  for (const entry of Object.values(exports)) {
+    for (const target of Object.values(entry ?? {})) {
+      if (typeof target !== 'string' || !target.startsWith('./dist/')) {
+        continue;
+      }
       const path = join(dist, target.slice('./dist/'.length));
       if (modules.has(path)) {
         entries.add(path);

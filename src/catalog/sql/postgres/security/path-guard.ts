@@ -17,13 +17,18 @@ import {
   metastoreDirectory,
   metastoreLocation,
   tableLocationOverlapPrefixHashes,
+  type StorageLocationPathCache,
+  type TableLocationOverlapPrefixHashes,
 } from '../../locations/location.js';
-import type { StorageLocationPathCache } from '../../locations/location.js';
 import {
   assertTableLocationDoesNotOverlapOtherNamespaces,
 } from '../../locations/namespace-boundary.js';
 import type { EncryptionOptions } from '../../../../encryption/index.js';
 import { UnverifiedTableLocationsError } from '../../locations/errors.js';
+import {
+  indexedTableLocationCandidates,
+} from './indexed-location-candidates.js';
+import { sameTableOwnedPaths } from './same-table-paths.js';
 
 export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
   protected async validateTablePathsAgainstCatalog(
@@ -39,6 +44,23 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
     } = {},
   ): Promise<ReadonlySet<string>> {
     const pathCache = options.pathCache ?? createStorageLocationPathCache();
+    const pathsUnchanged = options.previousMetadata !== undefined &&
+      sameTableOwnedPaths(options.previousMetadata, metadata);
+    if (
+      pathsUnchanged && options.metadataLocation !== undefined &&
+      options.includeSnapshotFiles !== true
+    ) {
+      return validateTablePaths(this.io, metadata, {
+        warehouse: this.warehouse,
+        ...options,
+        pathCache,
+        includeSnapshotFiles: false,
+      });
+    }
+    const skipPathOverlapCheck = pathsUnchanged &&
+      options.includeSnapshotFiles !== true;
+    const includeSnapshotFiles = options.includeSnapshotFiles !== false &&
+      !pathsUnchanged;
     const namespace = key[1] ? key[1].split('.') : [];
     const namespaceProperties =
       await this.namespacePropertiesForTable(namespace);
@@ -56,7 +78,9 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
     assertTableLocationDoesNotOverlapOtherNamespaces(
       metadata.location,
       namespace,
-      await this.listNamespaceLocations(),
+      await this.listNamespaceLocations({
+        overlapLocation: metadata.location,
+      }),
       this.warehouse,
       this.storage !== undefined,
       'INVALID_METADATA',
@@ -65,7 +89,7 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
     const previousLocation = await this.pointer(key, 'table');
     let allowedSnapshotFiles: ReadonlySet<string> | undefined;
     if (
-      previousLocation && options.includeSnapshotFiles !== false &&
+      previousLocation && includeSnapshotFiles &&
       hasSnapshotPathsOutsideLocation(metadata, pathCache)
     ) {
       const previous = options.previousMetadata ??
@@ -90,20 +114,28 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
         },
       );
     }
+    if (skipPathOverlapCheck) {
+      await this.assertNoUnverifiedTableLocations(key);
+    }
     return validateTablePaths(this.io, metadata, {
       warehouse: this.warehouse,
       ...options,
       pathCache,
+      ...(pathsUnchanged && { includeSnapshotFiles: false }),
       ...(allowedSnapshotFiles !== undefined && { allowedSnapshotFiles }),
-      assertNoReservedLocationOverlap: (
-        locations, cache, tableLocationProbe,
-      ) => this.assertNoOverlappingReservedLocations(
-        key,
-        metadata['table-uuid'],
-        locations,
-        cache,
-        tableLocationProbe,
-      ),
+      ...(!skipPathOverlapCheck && {
+        assertNoReservedLocationOverlap: (
+          locations: readonly string[],
+          cache: StorageLocationPathCache,
+          tableLocationProbe?: boolean,
+        ) => this.assertNoOverlappingReservedLocations(
+          key,
+          metadata['table-uuid'],
+          locations,
+          cache,
+          tableLocationProbe,
+        ),
+      }),
     });
   }
 
@@ -137,7 +169,7 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
         tableLocationOverlapPrefixHashes(location, pathCache)
       )
       : undefined;
-    if (!prefixes || prefixes.some((prefix) => prefix === undefined)) {
+    if (!prefixes) {
       const reserved = await this.otherTableLocations(key, tableUuid);
       this.assertProbesDoNotOverlap(
         probes,
@@ -148,53 +180,48 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
       );
       return;
     }
-    const all = [...new Set(
-      prefixes.flatMap((prefix) => prefix?.all ?? []),
-    )];
-    const roots = [...new Set(
-      prefixes.flatMap((prefix) => prefix?.roots ?? []),
-    )];
-    const { rows } = await this.pool.query(
-      'WITH unverified AS (' +
-        'SELECT 1 FROM iceberg_catalog_table_location_dirty AS dirty ' +
-        'JOIN iceberg_tables AS t ON t.catalog_name = dirty.catalog_name ' +
-        'AND t.table_namespace = dirty.table_namespace AND ' +
-        't.table_name = dirty.table_name WHERE NOT (' +
-        'dirty.catalog_name = $3 AND dirty.table_namespace = $4 AND ' +
-        'dirty.table_name = $5)' +
-        (this.typedRecords
-          ? " AND (t.iceberg_type = 'TABLE' OR t.iceberg_type IS NULL)"
-          : '') + ' LIMIT 1), ' +
-        'candidate_keys AS (' +
-        'SELECT catalog_name, table_namespace, table_name FROM ' +
-          'iceberg_catalog_table_location_prefixes WHERE ' +
-          '(is_table_root = TRUE AND prefix_hash = ANY($1::text[])) ' +
-          'OR prefix_hash = ANY($2::text[]) UNION ' +
-        'SELECT catalog_name, table_namespace, table_name FROM ' +
-          'iceberg_catalog_table_metadata_prefixes WHERE ' +
-          '(is_metadata_root = TRUE AND prefix_hash = ANY($1::text[])) ' +
-          'OR prefix_hash = ANY($2::text[])' +
-        '), indexed_locations AS (' +
-        'SELECT locations.catalog_name, locations.table_namespace, ' +
-        'locations.table_name, locations.metadata_location, ' +
-        'locations.table_location ' +
-        'FROM candidate_keys AS candidates JOIN ' +
-        'iceberg_catalog_table_locations AS locations USING ' +
-        '(catalog_name, table_namespace, table_name) WHERE NOT (' +
-        'locations.catalog_name = $3 AND ' +
-        'locations.table_namespace = $4 AND locations.table_name = $5)' +
-        '), status AS (' +
-        'SELECT EXISTS (SELECT 1 FROM unverified) AS unverified' +
-        ') SELECT status.unverified, indexed_locations.* FROM status ' +
-        'LEFT JOIN indexed_locations ' +
-        'ON NOT status.unverified',
-      [all, roots, ...key],
+    const verifiedPrefixes = prefixes.filter(
+      (prefix): prefix is TableLocationOverlapPrefixHashes =>
+        prefix !== undefined,
+    );
+    if (verifiedPrefixes.length !== prefixes.length) {
+      const reserved = await this.otherTableLocations(key, tableUuid);
+      this.assertProbesDoNotOverlap(
+        probes,
+        reserved,
+        pathCache,
+        tableLocationProbe,
+        tableLocationOverlapCode,
+      );
+      return;
+    }
+    const rows = await indexedTableLocationCandidates(
+      this.pool,
+      key,
+      verifiedPrefixes,
+      Date.now(),
+      this.typedRecords,
     );
     if (rows[0]?.unverified === true) {
       throw new UnverifiedTableLocationsError();
     }
     const reserved = new Map<string, string>();
     for (const row of rows) {
+      if (row.is_reservation === true) {
+        if (
+          typeof row.catalog_name === 'string' &&
+          typeof row.table_namespace === 'string' &&
+          typeof row.table_name === 'string' &&
+          typeof row.table_location === 'string'
+        ) {
+          reserved.set(
+            `${row.catalog_name}\0${row.table_namespace}\0${row.table_name}` +
+              '\0reservation',
+            row.table_location,
+          );
+        }
+        continue;
+      }
       if (await this.isSharedTableLocation(key, tableUuid, row)) {
         continue;
       }
@@ -213,10 +240,6 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
       if (typeof row.metadata_location === 'string') {
         reserved.set(objectKey + '\0metadata', row.metadata_location);
       }
-    }
-    const reservations = await this.reservedTableLocations(key);
-    for (const [reservationKey, location] of reservations) {
-      reserved.set(reservationKey, location);
     }
     this.assertProbesDoNotOverlap(
       probes,

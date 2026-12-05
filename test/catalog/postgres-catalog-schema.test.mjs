@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { initializePostgreSQLCatalogSchema } from
   '../../dist/catalog/sql/postgres/catalog/schema.js';
+import { tableLocationPrefixHashes } from
+  '../../dist/catalog/sql/locations/location.js';
 
 function database({
   ready = false,
@@ -11,6 +13,7 @@ function database({
   locationVersion = 0,
   locationRows = [],
   metadataRows = [],
+  deletedLocationRows = [],
   missingLocations = [],
   deletedRows = [],
   locationTriggers = [],
@@ -44,6 +47,12 @@ function database({
           ? []
           : [{ version: locationVersion }],
       };
+    }
+    if (sql.includes(
+      'SELECT table_namespace, table_name, table_location FROM ' +
+        'iceberg_catalog_deleted_tabulars'
+    )) {
+      return { rows: deletedLocationRows };
     }
     if (sql.includes('SELECT table_namespace, table_name, table_location')) {
       return { rows: locationRows };
@@ -172,7 +181,7 @@ test('leaves a current prefix index unchanged on read-only initialization',
       typedRecords: false,
       functionRelation: false,
       cleanupManaged: true,
-      locationVersion: 6,
+      locationVersion: 7,
       locationTriggers: existingTriggers,
       maintenanceTriggers: [
         'iceberg_catalog_maintenance_table_change',
@@ -201,6 +210,42 @@ test('leaves a current prefix index unchanged on read-only initialization',
     assert.equal(calls.some(({ sql }) =>
       sql.includes('iceberg_tables_catalog_views')
     ), false);
+  });
+
+test('backfills deleted table location prefixes for schema version 7',
+  async () => {
+    const location = 's3://warehouse/events/retired/';
+    const { pool, calls } = database({
+      ready: true,
+      functionRelation: false,
+      cleanupManaged: true,
+      locationVersion: 6,
+      deletedLocationRows: [{
+        table_namespace: 'events',
+        table_name: 'retired',
+        table_location: location,
+      }],
+    });
+
+    await initializePostgreSQLCatalogSchema(pool, 'main', {
+      remoteMetadataCleanup: 'managed',
+    });
+
+    const migration = calls.find(({ sql }) =>
+      sql.includes('INSERT INTO iceberg_catalog_table_location_prefixes') &&
+      sql.includes('FROM unnest($2::text[]')
+    );
+    const prefixes = tableLocationPrefixHashes(location);
+    assert.ok(migration);
+    assert.deepEqual(migration.values.slice(1), [
+      prefixes.map(() => 'events'),
+      prefixes.map(() => 'retired'),
+      prefixes.map(({ hash }) => hash),
+      prefixes.map(({ isRoot }) => isRoot),
+    ]);
+    assert.ok(calls.some(({ sql }) =>
+      sql.includes('VALUES ($1, 7) ON CONFLICT')
+    ));
   });
 
 test('automatically enables cleanup when storage supports safe listings',

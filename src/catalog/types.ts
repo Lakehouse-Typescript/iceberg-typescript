@@ -4,13 +4,16 @@ export interface TableIdentifier {
   name: string;
 }
 
+export interface CatalogOperationOptions {
+  signal?: AbortSignal | undefined;
+}
+
 /** Options for a catalog listing. */
-export interface CatalogListOptions {
+export interface CatalogListOptions extends CatalogOperationOptions {
   /** Maximum number of results to return. Zero returns no results. */
   limit?: number | undefined;
   /** Maximum results per page. SQL iterators default to 100. */
   pageSize?: number | undefined;
-  signal?: AbortSignal | undefined;
 }
 
 export type CatalogTabularType = 'table' | 'view';

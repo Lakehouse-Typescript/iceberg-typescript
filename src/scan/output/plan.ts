@@ -36,6 +36,17 @@ function projectFileStats(
   file: ContentFileDescriptor,
   ids: ReadonlySet<number>,
 ): ContentFileDescriptor {
+  if (ids.size === 0) {
+    const projected = { ...file };
+    delete projected.totalBytes;
+    delete projected.columnSizes;
+    delete projected.valueCounts;
+    delete projected.nullCounts;
+    delete projected.nanCounts;
+    delete projected.lowerBounds;
+    delete projected.upperBounds;
+    return projected;
+  }
   const pick = <T>(metrics: ReadonlyMap<number, T>): Map<number, T> => {
     const selected = new Map<number, T>();
     for (const [id, value] of metrics) {

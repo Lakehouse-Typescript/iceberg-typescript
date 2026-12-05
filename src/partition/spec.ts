@@ -10,6 +10,7 @@ import {
   transformSourceIds,
 } from '../metadata/index.js';
 import type {
+  DeepReadonly,
   FormatVersion,
   PartitionField,
   PartitionSpec,
@@ -153,7 +154,13 @@ export function validateSpec(
   }
 }
 
-export function defaultPartitionSpec(metadata: TableMetadata): PartitionSpec {
+export function defaultPartitionSpec(metadata: TableMetadata): PartitionSpec;
+export function defaultPartitionSpec(
+  metadata: DeepReadonly<TableMetadata>,
+): DeepReadonly<PartitionSpec>;
+export function defaultPartitionSpec(
+  metadata: TableMetadata | DeepReadonly<TableMetadata>,
+): PartitionSpec | DeepReadonly<PartitionSpec> {
   const id = metadata['default-spec-id'] ?? 0;
   const spec = specsFor(metadata).find((item) => item['spec-id'] === id);
   if (!spec) {

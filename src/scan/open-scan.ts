@@ -42,7 +42,7 @@ function localParquetReadAhead(
       !file.columnFiles?.length && !deletes.length && !file.deletionVector &&
       !range && !residual)
   ) {
-    return 8;
+    return 4;
   }
 }
 

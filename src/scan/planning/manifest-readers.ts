@@ -33,9 +33,6 @@ import { selectedStats } from '../output/plan.js';
 import type { PlanOptions } from './plan-types.js';
 import type { ReadLimits } from '../../io/read/limits.js';
 import { inlineManifestFile } from '../../manifests/snapshot-manifests.js';
-import {
-  assignEmptyMetricMaps, compactMetricMask,
-} from '../../manifests/avro/file-metrics.js';
 import { bytesPerKibibyteBigInt } from '../../units/bytes.js';
 
 export interface LoadedPlanningManifest {
@@ -109,11 +106,10 @@ export function projectManifestMetrics(
           manifest: ManifestReadDescriptor,
           spec: PartitionSpec,
           limits = readLimits,
-          compactEmptyStats?: true,
         ) =>
           readManifestWithSelectedMetrics(
             bytes, manifest, spec, neededMetrics, limits,
-            pruning?.fileRange, onSkipped, compactEmptyStats,
+            pruning?.fileRange, onSkipped,
           )
       : undefined;
   const statsReady: { statsReady: true } | undefined =
@@ -140,7 +136,6 @@ type ManifestDecoder = (
   manifest: ManifestReadDescriptor,
   spec: PartitionSpec,
   readLimits?: ReadLimits,
-  compactEmptyStats?: true,
 ) => ReturnType<typeof readManifest>;
 
 interface ManifestDecoding {
@@ -343,24 +338,12 @@ function listedManifestRead(
   };
 }
 
-function copyEmptyStatsEntries(entries: readonly NormalizedManifestEntry[]) {
-  // Most files in one manifest have the same metrics present.
-  const first = entries[0]?.file;
-  const common = first ? compactMetricMask(first) : 0;
-  let exceptions: WeakMap<ContentFile, number> | undefined;
-  for (const { file } of entries) {
-    const mask = compactMetricMask(file);
-    if (mask !== common) {
-      (exceptions ??= new WeakMap()).set(file, mask);
-    }
-  }
+function copyEmptyStatsEntries() {
   return (file: ContentFile): ContentFile => {
     if (file.content !== FileContent.Data) {
       return copyManifestDataFile(file);
     }
-    const copy = copyAvroDataFileWithoutMetrics(file);
-    assignEmptyMetricMaps(copy, exceptions?.get(file) ?? common);
-    return copy;
+    return copyAvroDataFileWithoutMetrics(file);
   };
 }
 
@@ -384,10 +367,10 @@ async function readEmptyStatsManifest(
     return { manifest, spec, entries, ...decode.statsReady };
   }
   const decoded = [
-    ...decode.read(bytes, manifest, spec, decode.readLimits, true),
+    ...decode.read(bytes, manifest, spec, decode.readLimits),
   ];
   const { copyFile } = cache.rememberEmptyStatsManifest(
-    manifest, bytes, decoded, copyEmptyStatsEntries(decoded),
+    manifest, bytes, decoded, copyEmptyStatsEntries(),
   );
   return { manifest, spec, entries: decoded, copyFile, ...decode.statsReady };
 }

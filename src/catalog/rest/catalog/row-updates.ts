@@ -1,4 +1,5 @@
 import type { TableIdentifier } from '../../types.js';
+import type { TableWrites } from '../../api.js';
 import type { DataFiles } from '../../../write/append/index.js';
 import type {
   DeleteOptions,
@@ -12,6 +13,7 @@ import type { MergeOptions } from '../../../write/merge/index.js';
 import type { Predicate } from '../../../predicate/index.js';
 import { clonePredicate } from '../../../predicate/clone.js';
 import type { RestTableResponse } from '../types.js';
+import type { RestTable } from '../table.js';
 import type { RowUpdate, UpdateOptions } from '../../../write/update.js';
 import type { Rows } from '../../../write/index.js';
 import type {
@@ -21,8 +23,17 @@ import type {
 } from '../../../write/file-delta/index.js';
 import type { OverwriteFilesOptions } from '../../../write/overwrite-files.js';
 import { CatalogStagedWrites } from './staged-writes.js';
+import { bindRestTableWrites } from './table-writes.js';
 
 export abstract class CatalogRowUpdates extends CatalogStagedWrites {
+  protected bindTableWrites(
+    id: TableIdentifier,
+    tableHandle: (response: RestTableResponse) => RestTable,
+  ): TableWrites<RestTable> {
+    return bindRestTableWrites(this, id, tableHandle);
+  }
+
+  /** @internal */
   async overwriteFiles(
     id: TableIdentifier,
     where: Predicate,
@@ -41,6 +52,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     );
   }
 
+  /** @internal */
   async deleteWhere(
     id: TableIdentifier,
     where: Predicate,
@@ -59,6 +71,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     );
   }
 
+  /** @internal */
   async removeFiles(
     id: TableIdentifier,
     paths: Iterable<string, unknown, unknown>,
@@ -79,6 +92,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     );
   }
 
+  /** @internal */
   async removeDanglingDeletes(
     id: TableIdentifier,
     options: DeleteOptions = {},
@@ -93,6 +107,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     );
   }
 
+  /** @internal */
   async deletePositions(
     id: TableIdentifier,
     input: Iterable<PositionDelete, unknown, unknown>,
@@ -109,6 +124,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     );
   }
 
+  /** @internal */
   async deleteEqual(
     id: TableIdentifier,
     columns: readonly ColumnReference[],
@@ -126,6 +142,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     );
   }
 
+  /** @internal */
   rowDelta(
     id: TableIdentifier,
     files: FileDelta,
@@ -148,6 +165,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     );
   }
 
+  /** @internal */
   rewriteFiles(
     id: TableIdentifier,
     files: FileDelta,
@@ -170,6 +188,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     );
   }
 
+  /** @internal */
   async updateWhere(
     id: TableIdentifier,
     where: Predicate,
@@ -190,10 +209,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     );
   }
 
-  get supportsUnmatchedNullMergeKeys(): true {
-    return true;
-  }
-
+  /** @internal */
   async mergeInto(
     id: TableIdentifier,
     rows: Rows,

@@ -58,7 +58,10 @@ export class SQLiteCatalogObjectListings extends SQLiteCatalogNamespaces {
       }));
   }
 
-  listTables(namespace: Namespace, options: ListTablesOptions = {}) {
+  async listTables(
+    namespace: Namespace,
+    options: ListTablesOptions = {},
+  ): Promise<TableIdentifier[]> {
     return listCatalogItems(options,
       () => this.listObjects(namespace, 'table'),
       (request) => this.listTablesPage(namespace, request));

@@ -123,9 +123,9 @@ export const writeCommands: Commands = {
         const { formatVersion: _, ...options } = settings;
         created = await connection.catalog.createTable(
           identifier(string(target, 'command argument')),
+          schema,
           {
             ...options,
-            schema,
             ...(location !== undefined && { location }),
             properties: {
               ...(settings.properties !== undefined &&
@@ -134,8 +134,8 @@ export const writeCommands: Commands = {
                 'format-version': String(requestedVersion),
               }),
             },
+            signal,
           },
-          { signal },
         );
       } else if (connection.catalog) {
         created = await invoke(connection.catalog, 'createTable', [

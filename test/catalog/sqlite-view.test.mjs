@@ -42,7 +42,7 @@ async function workspace(t) {
     second.close();
     await rm(root, { recursive: true, force: true });
   });
-  first.createNamespace(namespace);
+  await first.createNamespace(namespace);
   return { first, second, metadata: join(warehouse, 'view-metadata') };
 }
 
@@ -61,7 +61,7 @@ test(
     assert.equal(created.metadata.schemas[0]['schema-id'], 0);
     assert.deepEqual(await first.listViews(namespace), [id]);
     assert.deepEqual(await first.listTables(namespace), []);
-    assert.equal(second.viewExists(id), true);
+    assert.equal(await second.viewExists(id), true);
     const loaded = await second.loadView(id, {
       expectedUuid: created.metadata['view-uuid'].toUpperCase(),
     });
@@ -156,7 +156,7 @@ test(
     await assert.rejects(first.createTable(id, schema), {
       icebergCode: 'CATALOG_ALREADY_EXISTS',
     });
-    assert.equal(first.dropTable(id), false);
+    assert.equal(await first.dropTable(id), false);
   },
 );
 
@@ -201,23 +201,26 @@ test(
 
     const tableId = { namespace, name: 'table' };
     await first.createTable(tableId, schema);
-    assert.throws(() => first.renameView(id, tableId), CommitConflictError);
-    assert.equal(first.dropView(tableId), false);
-    assert.equal(first.tableExists(tableId), true);
-    assert.throws(
-      () => first.dropNamespace(namespace),
+    await assert.rejects(
+      first.renameView(id, tableId),
+      CommitConflictError,
+    );
+    assert.equal(await first.dropView(tableId), false);
+    assert.equal(await first.tableExists(tableId), true);
+    await assert.rejects(
+      first.dropNamespace(namespace),
       /namespace is not empty/,
     );
 
     const alias = { namespace, name: 'archive' };
-    second.renameView(id, alias);
-    assert.equal(first.viewExists(id), false);
+    await second.renameView(id, alias);
+    assert.equal(await first.viewExists(id), false);
     assert.equal(
       (await first.loadView(alias)).metadataLocation,
       saved.metadataLocation,
     );
-    assert.equal(second.dropView(alias), true);
-    assert.equal(second.dropView(alias), false);
+    assert.equal(await second.dropView(alias), true);
+    assert.equal(await second.dropView(alias), false);
     assert.ok((await stat(fileURLToPath(saved.metadataLocation))).isFile());
     assert.deepEqual(
       await first.registerView(id, new URL(saved.metadataLocation)),

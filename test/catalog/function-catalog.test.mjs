@@ -49,8 +49,8 @@ test(
     assert.deepEqual(await second.listNamespaces(), [id.namespace]);
     assert.deepEqual(await second.listFunctions(id.namespace), [id]);
     assert.deepEqual(await second.listTables(id.namespace), []);
-    assert.throws(
-      () => first.dropNamespace(id.namespace),
+    await assert.rejects(
+      first.dropNamespace(id.namespace),
       /namespace is not empty/,
     );
     await assert.rejects(

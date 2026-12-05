@@ -20,9 +20,20 @@ export type {
   SchemaWithRow,
   TypeDefinition,
 } from '../metadata/schema/define-schema.js';
-export { bucket, day, partitionBy, truncate }
+export {
+  bucket,
+  day,
+  hour,
+  identity,
+  month,
+  partitionBy,
+  truncate,
+  voidTransform,
+  year,
+}
   from '../metadata/partitioning/partition-by.js';
 export type {
+  BuiltInPartitionTransform,
   PartitionDefinition,
 } from '../metadata/partitioning/partition-by.js';
 export { createMetadata } from '../metadata/schema/schema-json.js';

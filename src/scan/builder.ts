@@ -130,10 +130,19 @@ export class TableScan<
     });
   }
 
-  /** Add a row callback to the scan. Repeated calls combine with `and`. */
+  /** Add an Iceberg expression or row callback to the scan. */
+  filter(
+    predicate: Predicate,
+  ): TableScan<TRow, Options, TOutput, Executor>;
   filter(
     predicate: (row: TRow) => boolean,
+  ): TableScan<TRow, Options, TOutput, Executor>;
+  filter(
+    predicate: Predicate | ((row: TRow) => boolean),
   ): TableScan<TRow, Options, TOutput, Executor> {
+    if (typeof predicate !== 'function') {
+      return this.where(predicate);
+    }
     const current = this.settings.filter;
     return this.withScanOptions({
       filter: current

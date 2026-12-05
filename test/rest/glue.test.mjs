@@ -153,9 +153,8 @@ test(
       ['first'],
       ['second'],
     ]);
-    assert.deepEqual(await catalog.createNamespace(['café'], { owner: 'TS' }), {
-      owner: 'TS',
-    });
+    assert.equal(await catalog.createNamespace(['café'], { owner: 'TS' }),
+      undefined);
     assert.deepEqual(paths, [
       '/iceberg/v1/config',
       ...Array(3).fill('/iceberg/v1/catalogs/fixture/namespaces'),

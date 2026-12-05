@@ -8,6 +8,7 @@ import type { ColumnOutput, LazyColumnOutput }
   from '../../../scan/output/table.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { TableIdentifier } from '../../types.js';
+import type { DropTableOptions, TableWrites } from '../../api.js';
 import type { ChangelogEntry } from '../../../scan/changes/changelog.js';
 import type {
   MetadataScanOptions,
@@ -68,6 +69,11 @@ import { CatalogConnection } from './connection.js';
 export abstract class CatalogTables extends CatalogConnection {
   #scans?: Promise<RestTableScan>;
 
+  protected abstract bindTableWrites(
+    id: TableIdentifier,
+    tableHandle: (response: RestTableResponse) => RestTable,
+  ): TableWrites<RestTable>;
+
   private scans(): Promise<RestTableScan> {
     return (this.#scans ??= import('../scan/table-scan.js').then(
       ({ RestTableScan }) =>
@@ -83,12 +89,20 @@ export abstract class CatalogTables extends CatalogConnection {
     ));
   }
 
-  async registerTable(
-    id: TableIdentifier,
-    metadataLocation: string,
+  registerTable(
+    id: TableIdentifier, metadataLocation: string | URL,
+    options: RestRegisterTableOptions = {},
+  ): Promise<RestTable> {
+    return this.registerTableResponse(id, metadataLocation, options)
+      .then((response) => this.tableHandle(id, response));
+  }
+
+  async registerTableResponse(
+    id: TableIdentifier, metadataLocation: string | URL,
     options: RestRegisterTableOptions = {},
   ): Promise<RestTableResponse> {
     restPathSegment(id.name);
+    const location = String(metadataLocation);
     return this.tables.parse(
       id,
       await this.transport.request(
@@ -97,7 +111,7 @@ export abstract class CatalogTables extends CatalogConnection {
         {},
         {
           name: id.name,
-          'metadata-location': metadataLocation,
+          'metadata-location': location,
           overwrite: options.overwrite,
         },
         {
@@ -111,8 +125,7 @@ export abstract class CatalogTables extends CatalogConnection {
   }
 
   async loadTable(
-    identifier: TableIdentifier,
-    options: RestTableLoadOptions = {},
+    identifier: TableIdentifier, options: RestTableLoadOptions = {},
   ): Promise<RestTable> {
     const id = structuredClone(identifier);
     const referencedBy = options.referencedBy
@@ -140,6 +153,12 @@ export abstract class CatalogTables extends CatalogConnection {
         'Missing committed metadata location',
       );
     }
+    const writes = this.bindTableWrites(id, (response) =>
+      this.tableHandle(id, response, {
+        ...(referencedBy && { referencedBy }),
+        ...(snapshots !== undefined && { snapshots }),
+      })
+    );
     return new RestTable(
       async (settings, output) => {
         if (
@@ -169,6 +188,7 @@ export abstract class CatalogTables extends CatalogConnection {
           ...(snapshots && { snapshots }),
           signal,
         }),
+      writes,
     );
   }
 
@@ -220,6 +240,7 @@ export abstract class CatalogTables extends CatalogConnection {
     );
   }
 
+  /** @internal */
   async signStorageRequest(
     id: TableIdentifier,
     request: RestStorageSignRequest,
@@ -471,21 +492,18 @@ export abstract class CatalogTables extends CatalogConnection {
 
   async dropTable(
     id: TableIdentifier,
-    purge = false,
-    { signal }: RestLoadOptions = {},
-  ): Promise<void> {
-    if (typeof purge !== 'boolean') {
-      throw catalogError(
-        'INVALID_ARGUMENT', 'Expected a boolean purge flag',
-      );
-    }
+    options: DropTableOptions = {},
+  ): Promise<boolean> {
     await this.transport.request(
       'DELETE',
       this.table(id),
-      { purgeRequested: String(purge) },
+      { purgeRequested: String(options.purge ?? false) },
       undefined,
-      { errorOperation: 'catalog', signal, commit: true },
+      {
+        errorOperation: 'catalog', signal: options.signal, commit: true,
+      },
     );
+    return true;
   }
 
   async unregisterTable(

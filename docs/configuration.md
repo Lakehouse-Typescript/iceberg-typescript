@@ -101,9 +101,9 @@ location both clients can access. Existing JDBC v0 and v1 schemas keep their
 layout. Pass `fileIO` with a writable adapter to use an object storage
 warehouse. Use JDBC schema v1 for views.
 
-Use `dropTable(id)` to remove a table's catalog entry. Pass `true` as the
-second argument to remove its reachable files as well. For a table you're
-keeping, you can reclaim space by cleaning up snapshots.
+Use `dropTable(id)` to remove a table's catalog entry. Pass `{ purge: true }`
+to remove its reachable files as well. For a table you're keeping, you can
+reclaim space by cleaning up snapshots.
 [Snapshot cleanup guide]
 
 To clean up old metadata after a commit, set
@@ -315,9 +315,9 @@ To write from the browser, set `writable: true` on the HTTP adapter. Enable
 `PUT` with `If-None-Match: *` to create files while preserving existing
 objects. Enable `DELETE` so the adapter can clean up after an unsuccessful
 commit. Include both methods and their request headers in the CORS policy
-and issue scoped credentials. Now you can call
-`await catalog.append(id, [{ event_id: 1n }], { format: 'parquet' })` and
-reopen the table to see your new snapshot.
+and issue scoped credentials. Load the table handle, then call
+`await table.append([{ event_id: 1n }], { format: 'parquet' })` and refresh the
+handle to see its new snapshot.
 
 The HTTP adapter can retry reads and conditional writes up to three times
 after a transient error. It resolves a URL for each attempt. Set `retries: 0`
@@ -416,7 +416,8 @@ export async function appendEvent(env, eventId) {
     fileIO: () => io,
   });
   const id = { namespace: ["analytics"], name: "events" };
-  await catalog.append(id, [{ event_id: eventId }], { format: "parquet" });
+  const table = await catalog.loadTable(id);
+  await table.append([{ event_id: eventId }], { format: "parquet" });
 }
 ```
 

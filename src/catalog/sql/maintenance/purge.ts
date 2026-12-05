@@ -1,29 +1,32 @@
 import { GC_ENABLED } from '../../../table/properties.js';
-import {
-  catalogError, tablePurgeError,
-} from '../../errors.js';
+import { catalogError, tablePurgeError } from '../../errors.js';
 import type { EncryptionOptions } from '../../../encryption/index.js';
 import { withReadSignal } from '../../../io/files/file-io.js';
 import {
   fileIdentityKey, remoteObjectIdentity, remoteObjectKey,
 } from '../../../io/files/identity.js';
+import {
+  normalizeRemoteStorageLocation,
+} from '../../../io/locations/storage-location-remote.js';
 import type { WritableFileIO } from '../../../io/files/file-io.js';
 import { isLocalFileIO } from '../../../io/local/file-io.js';
 import { isMissingFile, localFileIdentities } from '../../../io/local/path.js';
 import { isRecord } from '../../../metadata/schema/values.js';
 import type { TableMetadata } from '../../../metadata/index.js';
-import { parseMetadata } from '../../../metadata/index.js';
 import {
-  forgetRemoteTableMetadata,
+  forgetRemoteTableMetadata, getCachedTableMetadata, readTableMetadata,
 } from '../../../table/local/metadata-cache.js';
 import { metadataPointerPaths } from './retention.js';
 import type { MetadataPointerRow } from './retention.js';
 import { validateTablePaths } from '../locations/table-paths.js';
+import type { DropTableOptions } from '../../api.js';
 
 export { TablePurgeError } from '../../errors.js';
 
 export interface TablePurgeOptions {
   purge: true;
+  /** @internal Pointer precondition supplied by a scoped catalog purge. */
+  expectedMetadataLocation?: string;
   encryption?: EncryptionOptions;
   /** Storage access scoped by the caller to this table's location. */
   fileIO?: WritableFileIO;
@@ -32,21 +35,20 @@ export interface TablePurgeOptions {
   signal?: AbortSignal;
 }
 
-export type TableDropOptions = boolean | TablePurgeOptions | { purge: false };
+export type TableDropOptions = DropTableOptions | TablePurgeOptions;
 
 export function isTablePurge(
   options: TableDropOptions,
-): options is true | TablePurgeOptions {
-  if (typeof options === 'boolean') {
-    return options;
+): options is TablePurgeOptions {
+  if (
+    !isRecord(options) ||
+    (options.purge !== undefined && typeof options.purge !== 'boolean')
+  ) {
+    throw catalogError(
+      'INVALID_ARGUMENT', 'Table drop purge option must be a boolean',
+    );
   }
-  if (isRecord(options) && Object.hasOwn(options, 'purge')) {
-    const purge = options.purge;
-    if (typeof purge === 'boolean') {
-      return purge;
-    }
-  }
-  throw catalogError('INVALID_ARGUMENT', 'Expected a boolean purge option');
+  return options.purge === true;
 }
 
 async function planMetastorePurge(
@@ -77,6 +79,8 @@ export function purgeMetadataReferences(
   const localKeys = new Set<string>();
   const remoteKeys = new Set<string>();
   const remotePaths = new Set<string>();
+  const remoteAliases = new Set<string>();
+  let remoteAliasesComplete = true;
   for (const path of locations) {
     const remote = remoteObjectIdentity(path);
     if (remote) {
@@ -87,16 +91,33 @@ export function purgeMetadataReferences(
         localKeys.add(key);
       }
     }
+    const normalized = normalizeRemoteStorageLocation(path);
+    if (normalized && normalized.path !== '/') {
+      for (const origin of normalized.indexOrigins) {
+        remoteAliases.add(origin + normalized.path);
+      }
+    } else if (
+      normalized ||
+      (/^[a-z][a-z\d+.-]*:\/\//iu.test(path) &&
+        !/^file:/iu.test(path))
+    ) {
+      remoteAliasesComplete = false;
+    }
   }
 
   return {
     locations: [...locations],
+    remoteAliases: [...remoteAliases],
+    remoteAliasesComplete,
     remotePaths: [...remotePaths],
     checkLocal: localKeys.size > 0,
     shares(pointers: Iterable<MetadataPointerRow, unknown, unknown>): boolean {
       for (const path of metadataPointerPaths(pointers)) {
         const remote = remoteObjectKey(path);
-        if (locations.has(path) || (remote && remoteKeys.has(remote))) {
+        if (
+          locations.has(path) || remoteAliases.has(path) ||
+          (remote && remoteKeys.has(remote))
+        ) {
           return true;
         }
         if (localKeys.size) {
@@ -114,24 +135,57 @@ export function purgeMetadataReferences(
 
 async function purgeMetastoreFiles(
   io: WritableFileIO,
+  cacheIO: WritableFileIO,
   files: string[],
   metadataLocation: string,
   signal?: AbortSignal,
 ): Promise<void> {
+  const forget = (path: string) => {
+    forgetRemoteTableMetadata(io, path);
+    if (cacheIO !== io) {
+      forgetRemoteTableMetadata(cacheIO, path);
+    }
+  };
+  if (files.length > 1 && io.deleteFiles) {
+    try {
+      await io.deleteFiles(files, signal);
+      for (const path of files) {
+        forget(path);
+      }
+      return;
+    } catch {
+      signal?.throwIfAborted();
+    }
+  }
   const errors: unknown[] = [];
   const pending: string[] = [];
-  for (const path of files) {
+  const batchSize = io.deleteFiles ? 32 : 16;
+  for (let offset = 0; offset < files.length; offset += batchSize) {
     signal?.throwIfAborted();
-    try {
-      await io.delete(path);
-      forgetRemoteTableMetadata(io, path);
-    } catch (error) {
-      if (isMissingFile(error)) {
-        forgetRemoteTableMetadata(io, path);
-        continue;
+    const batch = files.slice(offset, offset + batchSize);
+    const results = await Promise.allSettled(batch.map(async (path) => {
+      signal?.throwIfAborted();
+      try {
+        await io.delete(path);
+        forget(path);
+      } catch (error) {
+        if (isMissingFile(error)) {
+          forget(path);
+          return;
+        }
+        throw error;
       }
-      errors.push(error);
-      pending.push(path);
+    }));
+    signal?.throwIfAborted();
+    for (let index = 0; index < results.length; index += 1) {
+      const result = results[index];
+      if (result?.status === 'rejected') {
+        errors.push(result.reason);
+        const path = batch[index];
+        if (path !== undefined) {
+          pending.push(path);
+        }
+      }
     }
   }
   if (errors.length) {
@@ -161,7 +215,8 @@ export async function purgeMetastoreTable(
     ? options.fileIO ?? io
     : io;
   const readIO = withReadSignal(purgeIO, signal);
-  const metadata = parseMetadata(await readIO.read(location));
+  const metadata = getCachedTableMetadata(io, location) ??
+    await readTableMetadata(readIO, location);
   signal?.throwIfAborted();
   const retained = await validateTablePaths(readIO, metadata, {
     ...(catalogOptions.warehouse !== undefined && {
@@ -191,7 +246,7 @@ export async function purgeMetastoreTable(
     : undefined;
   const shared = await drop(references);
   if (!shared) {
-    await purgeMetastoreFiles(purgeIO, files, location, signal);
+    await purgeMetastoreFiles(purgeIO, io, files, location, signal);
   }
   await catalogOptions.finish?.(files.length > 0 && !shared);
   return true;

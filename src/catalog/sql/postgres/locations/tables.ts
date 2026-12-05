@@ -74,13 +74,18 @@ export class PostgreSQLCatalogTableLocations
     if (prefixes && rootHashes?.length) {
       query =
         'WITH candidate_keys AS (' +
-        'SELECT catalog_name, table_namespace, table_name FROM ' +
-        'iceberg_catalog_table_location_prefixes WHERE catalog_name = $1 ' +
-        'AND ((is_table_root = TRUE AND prefix_hash = ANY($2::text[])) ' +
-        'OR prefix_hash = ANY($3::text[])) UNION SELECT catalog_name, ' +
-        'table_namespace, ' +
-        'table_name FROM iceberg_catalog_table_location_dirty ' +
-        'WHERE catalog_name = $1) ' +
+        'SELECT indexed.catalog_name, indexed.table_namespace, ' +
+        'indexed.table_name FROM unnest($2::text[]) AS lookup(prefix_hash) ' +
+        'JOIN iceberg_catalog_table_location_prefixes AS indexed ON ' +
+        'indexed.catalog_name = $1 AND indexed.is_table_root = TRUE AND ' +
+        'indexed.prefix_hash = lookup.prefix_hash UNION SELECT ' +
+        'indexed.catalog_name, indexed.table_namespace, indexed.table_name ' +
+        'FROM unnest($3::text[]) AS lookup(prefix_hash) ' +
+        'JOIN iceberg_catalog_table_location_prefixes AS indexed ON ' +
+        'indexed.catalog_name = $1 AND ' +
+        'indexed.prefix_hash = lookup.prefix_hash UNION SELECT ' +
+        'catalog_name, table_namespace, table_name FROM ' +
+        'iceberg_catalog_table_location_dirty WHERE catalog_name = $1) ' +
         'SELECT t.table_namespace, t.table_name, t.metadata_location, ' +
         'locations.metadata_location AS indexed_metadata_location, ' +
         'locations.table_location AS indexed_table_location ' +
@@ -191,6 +196,23 @@ export class PostgreSQLCatalogTableLocations
     options: ListTableLocationsOptions,
   ): Promise<void> {
     if (!toIndex.length && !toClean.length) {
+      return;
+    }
+    if (!toIndex.length) {
+      for (const table of toClean) {
+        options.signal?.throwIfAborted();
+        const key = this.key(table.identifier);
+        await this.pool.query(
+          'DELETE FROM iceberg_catalog_table_location_dirty WHERE ' +
+            'catalog_name = $1 AND table_namespace = $2 ' +
+            'AND table_name = $3 ' +
+            'AND EXISTS (SELECT 1 FROM iceberg_tables WHERE ' +
+            'catalog_name = $1 AND table_namespace = $2 ' +
+            'AND table_name = $3 ' +
+            'AND metadata_location = $4)',
+          [...key, table.metadataLocation],
+        );
+      }
       return;
     }
     await transaction(this.pool, async (client) => {

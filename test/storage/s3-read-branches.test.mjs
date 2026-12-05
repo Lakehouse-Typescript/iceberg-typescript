@@ -35,6 +35,24 @@ function body(bytes, cancel = async () => {}) {
   };
 }
 
+function streamBody(chunks, { close = true, onCancel = () => {} } = {}) {
+  return {
+    transformToWebStream() {
+      return new ReadableStream({
+        start(controller) {
+          for (const chunk of chunks) {
+            controller.enqueue(chunk);
+          }
+          if (close) {
+            controller.close();
+          }
+        },
+        cancel: onCancel,
+      });
+    },
+  };
+}
+
 test('reads objects and validates ranged responses and content lengths',
   async () => {
     let output = { Body: body([1, 2, 3]) };
@@ -194,3 +212,55 @@ test('validates S3 object sizes and file version metadata', async () => {
     lastModifiedMs: 1234,
   });
 });
+
+test('reads bounded S3 bodies as a byte stream and cancels oversized objects',
+  async () => {
+    let output = {
+      ContentLength: 3,
+      Body: streamBody([Uint8Array.of(1, 2), Uint8Array.of(3)]),
+    };
+    const io = operations(async () => output);
+    assert.deepEqual(
+      await io.readBounded(location, 3),
+      Uint8Array.of(1, 2, 3),
+    );
+
+    let cancelled = false;
+    output = {
+      ContentLength: 4,
+      Body: streamBody([], {
+        close: false,
+        onCancel() { cancelled = true; },
+      }),
+    };
+    await assert.rejects(io.readBounded(location, 3), {
+      icebergCode: 'DATA_SIZE_LIMIT',
+    });
+    assert.equal(cancelled, true);
+
+    cancelled = false;
+    output = {
+      Body: streamBody([
+        Uint8Array.of(1, 2),
+        Uint8Array.of(3, 4),
+      ], {
+        close: false,
+        onCancel() { cancelled = true; },
+      }),
+    };
+    await assert.rejects(io.readBounded(location, 3), {
+      icebergCode: 'DATA_SIZE_LIMIT',
+    });
+    assert.equal(cancelled, true);
+
+    output = { Body: streamBody(['not bytes'], { close: false }) };
+    await assert.rejects(io.readBounded(location, 3), {
+      icebergCode: 'INVALID_RESPONSE',
+    });
+    for (const maximumBytes of [-1, Number.NaN, 1.5]) {
+      await assert.rejects(io.readBounded(location, maximumBytes), {
+        icebergCode: 'INVALID_ARGUMENT',
+      });
+    }
+  },
+);

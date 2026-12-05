@@ -143,7 +143,17 @@ export class PostgreSQLCatalogObjectListings
     if (options.limit !== undefined) {
       parameters.push(options.limit);
     }
-    const result = this.pool.query(query, parameters);
+    const queryName = [
+      'iceberg_objects',
+      kind,
+      name ? 'namespace' : 'root',
+      options.after === undefined ? 'first' : 'after',
+      options.limit === undefined ? 'unbounded' : 'limited',
+      this.typedRecords ? 'typed' : 'legacy',
+    ].join('_');
+    const result = this.pool.queryNamed
+      ? this.pool.queryNamed(queryName, query, parameters)
+      : this.pool.query(query, parameters);
     const { rows } = options.signal
       ? await awaitWithSignal(result, options.signal)
       : await result;
@@ -172,7 +182,10 @@ export class PostgreSQLCatalogObjectListings
     return this.listObjectsPage(namespace, 'function', options);
   }
 
-  listTables(namespace: Namespace, options: ListTablesOptions = {}) {
+  async listTables(
+    namespace: Namespace,
+    options: ListTablesOptions = {},
+  ): Promise<TableIdentifier[]> {
     return listCatalogItems(
       options,
       () => this.listObjects(namespace, 'table'),

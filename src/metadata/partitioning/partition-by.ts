@@ -7,17 +7,23 @@ import type { ColumnReference } from '../schema/fields.js';
 import type { FormatVersion, PartitionSpec, Schema, TableMetadata }
   from '../types.js';
 
-type BuiltInTransform = 'identity' | 'year' | 'month' | 'day' | 'hour'
+export type BuiltInPartitionTransform =
+  | 'identity'
+  | 'year'
+  | 'month'
+  | 'day'
+  | 'hour'
+  | 'void'
   | `bucket[${number}]` | `truncate[${number}]`;
 
 export interface PartitionDefinition {
   column: ColumnReference;
-  transform: BuiltInTransform;
+  transform: BuiltInPartitionTransform;
   name?: string;
 }
 
 function partition(
-  column: ColumnReference, transform: BuiltInTransform, name?: string,
+  column: ColumnReference, transform: BuiltInPartitionTransform, name?: string,
 ): PartitionDefinition {
   return { column, transform, ...(name !== undefined && { name }) };
 }
@@ -26,6 +32,36 @@ export function day(
   column: ColumnReference, name?: string,
 ): PartitionDefinition {
   return partition(column, 'day', name);
+}
+
+export function identity(
+  column: ColumnReference, name?: string,
+): PartitionDefinition {
+  return partition(column, 'identity', name);
+}
+
+export function year(
+  column: ColumnReference, name?: string,
+): PartitionDefinition {
+  return partition(column, 'year', name);
+}
+
+export function month(
+  column: ColumnReference, name?: string,
+): PartitionDefinition {
+  return partition(column, 'month', name);
+}
+
+export function hour(
+  column: ColumnReference, name?: string,
+): PartitionDefinition {
+  return partition(column, 'hour', name);
+}
+
+export function voidTransform(
+  column: ColumnReference, name?: string,
+): PartitionDefinition {
+  return partition(column, 'void', name);
 }
 
 export function bucket(

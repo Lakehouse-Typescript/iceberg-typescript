@@ -2,6 +2,12 @@ import { catalogError } from '../../../errors.js';
 import { metastoreDirectory } from '../../locations/location.js';
 import type { PostgreSQLCatalogOptions, PostgreSQLPool } from '../database.js';
 import { PostgreSQLCatalogTaskQueue } from '../tasks/queue.js';
+import type {
+  Catalog,
+  SupportsNamespaces,
+  ViewCatalog,
+} from '../../../api.js';
+import type { LocalTable } from '../../../../table/local-table.js';
 
 export { PostgreSQLTransactionUnknownError } from '../database.js';
 export type {
@@ -14,7 +20,9 @@ export type {
   PostgreSQLTransaction,
 } from '../database.js';
 
-export class PostgreSQLCatalog extends PostgreSQLCatalogTaskQueue {
+export class PostgreSQLCatalog extends PostgreSQLCatalogTaskQueue
+  implements Catalog<LocalTable>, SupportsNamespaces, ViewCatalog
+{
   static async open(
     pool: PostgreSQLPool,
     options: PostgreSQLCatalogOptions,

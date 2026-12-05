@@ -17,7 +17,6 @@ import type {
   CatalogTask,
   CatalogTaskPage,
   CatalogTaskPageOptions,
-  CatalogTaskQueue,
   CatalogTaskQueueStats,
   EnqueueCatalogTask,
 } from '../../tasks/index.js';
@@ -35,12 +34,10 @@ import {
 import type {
   CatalogMaintenanceChangePage,
   CatalogMaintenanceChangePageOptions,
-  CatalogMaintenanceChangeStore,
 } from '../../maintenance/changes.js';
 import type {
   CatalogChangeEventPage,
   CatalogChangeEventPageOptions,
-  CatalogChangeEventStore,
 } from '../../events/events.js';
 import {
   applicableMaintenancePolicyScopeHashes,
@@ -61,18 +58,13 @@ import type {
   CatalogMaintenancePolicyPage,
   CatalogMaintenancePolicyPageOptions,
   CatalogMaintenancePolicyScope,
-  CatalogMaintenancePolicyStore,
   CatalogMaintenancePolicyType,
 } from '../../maintenance/policies.js';
 import { SQLiteCatalogTables } from '../tables/index.js';
 
 export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
-  implements
-    CatalogTaskQueue,
-    CatalogMaintenancePolicyStore,
-    CatalogMaintenanceChangeStore,
-    CatalogChangeEventStore
 {
+  /** @internal */
   enqueueTask(
     input: EnqueueCatalogTask,
   ): Promise<{ task: CatalogTask; created: boolean }> {
@@ -116,6 +108,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     }));
   }
 
+  /** @internal */
   listTasksPage(options: CatalogTaskPageOptions): CatalogTaskPage {
     const { after, scope } = validateTaskPageOptions(options, this.name);
     const rows = options.status === undefined
@@ -130,6 +123,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     return catalogTaskPage(rows, options, scope);
   }
 
+  /** @internal */
   getTask(taskId: string): CatalogTask | undefined {
     validateTaskId(taskId);
     const row = this.db.prepare(
@@ -139,6 +133,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     return row ? catalogTaskRow(row) : undefined;
   }
 
+  /** @internal */
   getTaskQueueStats(sampledAt = Date.now()): CatalogTaskQueueStats {
     if (!Number.isSafeInteger(sampledAt) || sampledAt < 0) {
       throw catalogError('INVALID_ARGUMENT', 'Invalid task queue stats');
@@ -155,6 +150,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     return catalogTaskQueueStats(rows, this.name, sampledAt);
   }
 
+  /** @internal */
   getLatestTaskByDedupeKey(dedupeKey: string): CatalogTask | undefined {
     if (typeof dedupeKey !== 'string' || !dedupeKey.trim()) {
       throw catalogError('INVALID_ARGUMENT', 'Invalid task dedupe key');
@@ -166,6 +162,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     return row ? catalogTaskRow(row) : undefined;
   }
 
+  /** @internal */
   listMaintenanceChangesPage(
     options: CatalogMaintenanceChangePageOptions,
   ): CatalogMaintenanceChangePage {
@@ -178,6 +175,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     return maintenanceChangePage(rows, options.pageSize);
   }
 
+  /** @internal */
   markMaintenanceChangesProcessed(changeIds: readonly number[]): void {
     const validated = changeIds.map(maintenanceChangeId);
     if (!validated.length) {
@@ -194,6 +192,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     });
   }
 
+  /** @internal */
   putMaintenancePolicy(
     rawType: CatalogMaintenancePolicyType,
     rawScope: CatalogMaintenancePolicyScope,
@@ -236,6 +235,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     }));
   }
 
+  /** @internal */
   getMaintenancePolicy(
     rawType: CatalogMaintenancePolicyType,
     rawScope: CatalogMaintenancePolicyScope,
@@ -249,6 +249,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     return row ? policyRow(row) : undefined;
   }
 
+  /** @internal */
   deleteMaintenancePolicy(
     rawType: CatalogMaintenancePolicyType,
     rawScope: CatalogMaintenancePolicyScope,
@@ -261,6 +262,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     ).run(this.name, type, maintenancePolicyScopeHash(scope)).changes === 1;
   }
 
+  /** @internal */
   listMaintenancePoliciesPage(
     options: CatalogMaintenancePolicyPageOptions,
   ): CatalogMaintenancePolicyPage {
@@ -287,6 +289,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     return resolveApplicablePolicies(rows.map(policyRow), scope);
   }
 
+  /** @internal */
   claimTask(
     workerId: string,
     leaseMs = defaultTaskLeaseMs,
@@ -341,6 +344,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     });
   }
 
+  /** @internal */
   heartbeatTask(
     taskId: string,
     workerId: string,
@@ -356,6 +360,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     ).run(now + leaseMs, now, now, this.name, taskId, workerId).changes === 1;
   }
 
+  /** @internal */
   completeTask(
     taskId: string,
     workerId: string,
@@ -374,6 +379,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     ).run(resultJson, now, this.name, taskId, workerId).changes === 1;
   }
 
+  /** @internal */
   completeTaskAndEnqueueTask(
     taskId: string,
     workerId: string,
@@ -426,6 +432,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     });
   }
 
+  /** @internal */
   failTask(
     taskId: string,
     workerId: string,
@@ -467,6 +474,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     });
   }
 
+  /** @internal */
   cancelTask(taskId: string, now = Date.now()): boolean {
     validateTaskId(taskId);
     if (!Number.isSafeInteger(now) || now < 0) {
@@ -480,6 +488,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     ).run(now, this.name, taskId).changes === 1;
   }
 
+  /** @internal */
   listCatalogChangeEventsPage(
     options: CatalogChangeEventPageOptions,
   ): CatalogChangeEventPage {

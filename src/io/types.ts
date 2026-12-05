@@ -25,7 +25,10 @@ export interface ObjectStoreFileIO extends WritableFileIO {
 }
 
 export type ObjectStoreReadOperations =
-  Pick<ObjectStoreFileIO, 'read' | 'readRange' | 'size' | 'getFileVersion'>;
+  Pick<
+    ObjectStoreFileIO,
+    'read' | 'readBounded' | 'readRange' | 'size' | 'getFileVersion'
+  >;
 
 export type ObjectStoreListingOperations =
   Pick<ObjectStoreFileIO, 'listFiles' | 'deleteFileIfUnchanged'>;

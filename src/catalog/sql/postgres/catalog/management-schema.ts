@@ -146,6 +146,13 @@ export async function initializeDeletedTabulars(
     );
     await client.query(
       'CREATE INDEX IF NOT EXISTS ' +
+        'iceberg_catalog_deleted_tabulars_missing_location_lookup ON ' +
+        'iceberg_catalog_deleted_tabulars ' +
+        '(catalog_name, table_namespace, table_name) ' +
+        'WHERE table_location IS NULL',
+    );
+    await client.query(
+      'CREATE INDEX IF NOT EXISTS ' +
         'iceberg_catalog_deleted_tabulars_root_child ' +
         'ON iceberg_catalog_deleted_tabulars (catalog_name, ' +
         "(split_part(table_namespace, '.', 1)))",
@@ -157,9 +164,30 @@ export async function initializeDeletedTabulars(
         '(catalog_name, table_namespace varchar_pattern_ops)',
     );
     await client.query(
+      'CREATE INDEX IF NOT EXISTS ' +
+        'iceberg_catalog_deleted_tabulars_hierarchy ' +
+        'ON iceberg_catalog_deleted_tabulars (catalog_name, ' +
+        "(split_part(table_namespace, '.', 1)), " +
+        "(split_part(table_namespace, '.', 2)), " +
+        "(split_part(table_namespace, '.', 3)), " +
+        "(split_part(table_namespace, '.', 4)), " +
+        "(split_part(table_namespace, '.', 5)))",
+    );
+    await client.query(
+      'CREATE INDEX IF NOT EXISTS ' +
+        'iceberg_deleted_tabulars_metadata_location_hash ' +
+        'ON iceberg_catalog_deleted_tabulars USING HASH (metadata_location)',
+    );
+    await client.query(
       'ALTER TABLE iceberg_catalog_deleted_tabulars ADD COLUMN IF NOT EXISTS ' +
         'previous_metadata_location VARCHAR(' +
         catalogMetadataLocationVarcharLength + ')',
+    );
+    await client.query(
+      'CREATE INDEX IF NOT EXISTS ' +
+        'iceberg_deleted_tabulars_previous_metadata_location_hash ' +
+        'ON iceberg_catalog_deleted_tabulars ' +
+        'USING HASH (previous_metadata_location)',
     );
     await client.query(
       'ALTER TABLE iceberg_catalog_deleted_tabulars ADD COLUMN IF NOT EXISTS ' +
@@ -196,6 +224,15 @@ export async function initializeFunctionNamespaceIndex(
       'CREATE INDEX IF NOT EXISTS iceberg_functions_namespace_prefix ' +
         `ON ${functionRelation} ` +
         '(catalog_name, table_namespace varchar_pattern_ops)',
+    );
+    await client.query(
+      'CREATE INDEX IF NOT EXISTS iceberg_functions_namespace_hierarchy ' +
+        'ON ' + functionRelation + ' (catalog_name, ' +
+        "(split_part(table_namespace, '.', 1)), " +
+        "(split_part(table_namespace, '.', 2)), " +
+        "(split_part(table_namespace, '.', 3)), " +
+        "(split_part(table_namespace, '.', 4)), " +
+        "(split_part(table_namespace, '.', 5)))",
     );
   });
 }

@@ -108,6 +108,7 @@ see the [browser setup guide](docs/configuration.md).
 ## Guides
 
 - [API guide](docs/api.md) and [command line guide](docs/cli.md)
+- [Upgrade to 0.3.0](docs/upgrade-0.3.0.md)
 - Generate the public API reference with `npm run docs:api`; download the HTML
   from CI as the `api-reference` artifact.
 - [Catalog and storage setup](docs/configuration.md)

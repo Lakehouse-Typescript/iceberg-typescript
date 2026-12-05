@@ -117,6 +117,82 @@ function loadStreamedDeletes(
   );
 }
 
+function readsWholeParquetTask<T, Task extends ScanSourceTask>(
+  read: TaskRead<T, Task>,
+): boolean {
+  return read.task.file.format === 'PARQUET' && !read.task.range;
+}
+
+function hasNoTaskFilters<T, Task extends ScanSourceTask>(
+  read: TaskRead<T, Task>,
+  lineage: [Field, Field] | undefined,
+): boolean {
+  const { deletes, selection } = read;
+  return !selection && !read.predicate && !read.residual &&
+    !read.readLineage && !read.trackPositions && !lineage &&
+    !deletes.positionDeletes.length &&
+    !deletes.streamedPositionDeletes.length &&
+    !deletes.equalityDeletes.length && !deletes.deleteMask;
+}
+
+function hasNoScanConstraints<T, Task extends ScanSourceTask>(
+  scan: ScanContext<T, Task>,
+  rowLimit: ScanRowLimit | undefined,
+  sequenceFor: ((task: Task) => Promise<bigint | undefined>) | undefined,
+): boolean {
+  return !scan.restrictions && !scan.metadataColumns &&
+    !scan.options.where && !scan.options.filter &&
+    scan.options.limit === undefined && rowLimit === undefined &&
+    !sequenceFor;
+}
+
+function hasNativeParquetOutput<T, Task extends ScanSourceTask>(
+  read: TaskRead<T, Task>,
+  scan: ScanContext<T, Task>,
+  lineage: [Field, Field] | undefined,
+  sequenceFor: ((task: Task) => Promise<bigint | undefined>) | undefined,
+  rowLimit: ScanRowLimit | undefined,
+): boolean {
+  const { columnOutput } = read;
+  const { output } = scan;
+  return columnOutput !== undefined && output.nativeColumns === true &&
+    readsWholeParquetTask(read) && hasNoTaskFilters(read, lineage) &&
+    hasNoScanConstraints(scan, rowLimit, sequenceFor) &&
+    !output.positioned && !output.countFile &&
+    !output.rowBatches?.enabled && !output.remainingRows;
+}
+
+async function* emitNativeParquetBatches<T, Task extends ScanSourceTask>(
+  read: TaskRead<T, Task>,
+  signal: AbortSignal | undefined,
+): AsyncGenerator<T, boolean, unknown> {
+  const columnOutput = read.columnOutput;
+  if (!columnOutput) {
+    return false;
+  }
+  let decodedRows = 0;
+  for await (const batch of read.batches) {
+    signal?.throwIfAborted();
+    const columns = batch.readColumns?.(true);
+    if (!columns) {
+      throw new IcebergError(
+        'INTERNAL_ERROR', 'Native Parquet scan did not return columns',
+      );
+    }
+    for (const value of columnOutput(columns)) {
+      yield value;
+    }
+    columns.finish?.();
+    decodedRows += columns.rowCount;
+  }
+  if (read.position.row + BigInt(decodedRows) !== read.task.file.recordCount) {
+    throw new IcebergError(
+      'CORRUPT_DATA', `Unexpected row count in ${read.task.file.path}`,
+    );
+  }
+  return false;
+}
+
 async function* emitTaskBatches<T, Task extends ScanSourceTask>(
   read: TaskRead<T, Task>,
   scan: ScanContext<T, Task>,
@@ -125,11 +201,15 @@ async function* emitTaskBatches<T, Task extends ScanSourceTask>(
   rowLimit: ScanRowLimit | undefined,
 ): AsyncGenerator<T, boolean, unknown> {
   const { signal, output, remaining } = scan;
+  if (hasNativeParquetOutput(read, scan, lineage, sequenceFor, rowLimit)) {
+    return yield* emitNativeParquetBatches(read, signal);
+  }
+  const {
+    columnOutput, selection, deletes,
+  } = read;
   const rowBatches = output.rowBatches;
   const rows = new TaskRows(read, scan, lineage, sequenceFor);
-  const {
-    columnOutput, selection, deletes: { streamedPositionDeletes },
-  } = read;
+  const { streamedPositionDeletes } = deletes;
   for await (const batch of read.batches) {
     signal?.throwIfAborted();
 

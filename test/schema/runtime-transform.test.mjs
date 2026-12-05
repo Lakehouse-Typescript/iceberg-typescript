@@ -279,8 +279,7 @@ test(
       },
     });
     const id = { namespace: ['ns'], name: 'events' };
-    await catalog.createTable(id, {
-      schema,
+    await catalog.createTable(id, schema, {
       formatVersion: 3,
       partitionSpec,
       sortOrder,

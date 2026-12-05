@@ -1,4 +1,5 @@
 import { bytesPerKibibyte } from '../../units/bytes.js';
+import { manifestMetricFields } from '../wire.js';
 
 export type MetricValue = bigint | Uint8Array;
 
@@ -168,3 +169,13 @@ export function metricProperty(
     },
   };
 }
+
+export const metricReaders = manifestMetricFields.map((metric, index) => ({
+  property: metric[0],
+  id: metric[2],
+  keyId: metric[3],
+  valueId: metric[4],
+  kind: metric[5],
+  index,
+  deferred: metricProperty(metric[0], index),
+}));

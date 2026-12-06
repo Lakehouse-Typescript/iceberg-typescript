@@ -4,31 +4,34 @@ import {
   normalizeCatalogRoleReference,
   normalizeCatalogRoleVersion,
   normalizeIdentityRoleId,
+  prepareCatalogRoleUpdate,
 } from '../../../server/catalog-roles.js';
+import { validateNonEmptyCatalogId } from '../../../server/validation.js';
 import { authorizationSubjectKey } from '../../../server/authorization.js';
 import type {
   IcebergRestCatalogRole,
   IcebergRestCatalogRoleStore,
   IcebergRestGrant,
 } from '../../../server/types.js';
-import { transaction } from '../database.js';
+import { isPostgreSQLUniqueConflict, transaction } from '../database.js';
 import type { PostgreSQLClient, PostgreSQLPool } from '../database.js';
+import {
+  catalogRoleSchemaStatements,
+  catalogRolesTable,
+  identityRoleBindingsTable,
+} from '../../authorization/schema.js';
 
-export const catalogRolesTable = 'iceberg_catalog_authorization_roles';
-export const identityRoleBindingsTable =
-  'iceberg_catalog_authorization_role_bindings';
+export {
+  catalogRolesTable,
+  identityRoleBindingsTable,
+} from '../../authorization/schema.js';
 
 export async function initializePostgreSQLCatalogRoles(
   client: PostgreSQLClient,
 ): Promise<void> {
-  await client.query(
-    `CREATE TABLE IF NOT EXISTS ${catalogRolesTable} (` +
-      'catalog_id TEXT NOT NULL, role_id TEXT NOT NULL, ' +
-      "created_at_ms BIGINT NOT NULL, properties_json TEXT NOT NULL " +
-      "DEFAULT '{}', entity_version BIGINT NOT NULL DEFAULT 1, " +
-      'updated_at_ms BIGINT NOT NULL DEFAULT 0, ' +
-      'PRIMARY KEY (catalog_id, role_id))',
-  );
+  const [catalogRoleSchema, identityRoleBindingsSchema, identityIndexSchema] =
+    catalogRoleSchemaStatements('BIGINT');
+  await client.query(catalogRoleSchema);
   await client.query(
     `ALTER TABLE ${catalogRolesTable} ` +
       "ADD COLUMN IF NOT EXISTS properties_json TEXT NOT NULL DEFAULT '{}'",
@@ -45,19 +48,8 @@ export async function initializePostgreSQLCatalogRoles(
     `UPDATE ${catalogRolesTable} SET updated_at_ms = created_at_ms ` +
       'WHERE updated_at_ms = 0',
   );
-  await client.query(
-    `CREATE TABLE IF NOT EXISTS ${identityRoleBindingsTable} (` +
-      'catalog_id TEXT NOT NULL, role_id TEXT NOT NULL, ' +
-      'identity_role_id TEXT NOT NULL, ' +
-      'PRIMARY KEY (catalog_id, role_id, identity_role_id), ' +
-      `FOREIGN KEY (catalog_id, role_id) REFERENCES ${catalogRolesTable} ` +
-      '(catalog_id, role_id) ON DELETE CASCADE)',
-  );
-  await client.query(
-    `CREATE INDEX IF NOT EXISTS ${identityRoleBindingsTable}_identity ` +
-      `ON ${identityRoleBindingsTable} ` +
-      '(catalog_id, identity_role_id, role_id)',
-  );
+  await client.query(identityRoleBindingsSchema);
+  await client.query(identityIndexSchema);
 }
 
 export class PostgreSQLCatalogRoleStore
@@ -109,7 +101,7 @@ export class PostgreSQLCatalogRoleStore
   }
 
   async listCatalogRoles(catalogId: string): Promise<IcebergRestCatalogRole[]> {
-    validateRoleCatalogId(catalogId);
+    validateNonEmptyCatalogId(catalogId, 'Invalid role catalog ID');
     const { rows } = await this.pool.query(
       `SELECT catalog_id, role_id, created_at_ms, properties_json, ` +
         `entity_version, updated_at_ms FROM ${catalogRolesTable} ` +
@@ -139,10 +131,7 @@ export class PostgreSQLCatalogRoleStore
     currentVersion: number;
     properties: Readonly<Record<string, string>>;
   }): Promise<IcebergRestCatalogRole> {
-    const reference = normalizeCatalogRoleReference(input.catalogId, input.id);
-    const currentVersion = normalizeCatalogRoleVersion(input.currentVersion);
-    const properties = normalizeCatalogRoleProperties(input.properties);
-    const updatedAt = Date.now();
+    const update = prepareCatalogRoleUpdate(input);
     const { rows } = await this.pool.query(
       `UPDATE ${catalogRolesTable} SET properties_json = $1, ` +
         'entity_version = entity_version + 1, updated_at_ms = $2 ' +
@@ -150,17 +139,20 @@ export class PostgreSQLCatalogRoleStore
         'RETURNING catalog_id, role_id, created_at_ms, properties_json, ' +
         'entity_version, updated_at_ms',
       [
-        JSON.stringify(properties),
-        updatedAt,
-        reference.catalogId,
-        reference.roleId,
-        currentVersion,
+        JSON.stringify(update.properties),
+        update.updatedAt,
+        update.reference.catalogId,
+        update.reference.roleId,
+        update.currentVersion,
       ],
     );
     if (rows[0]) {
       return readCatalogRoleRow(rows[0]);
     }
-    if (!(await this.getCatalogRole(reference.catalogId, reference.roleId))) {
+    if (!(await this.getCatalogRole(
+      update.reference.catalogId,
+      update.reference.roleId,
+    ))) {
       throw catalogError('CATALOG_NOT_FOUND', 'Catalog role not found');
     }
     throw catalogError('COMMIT_CONFLICT', 'Catalog role version changed');
@@ -262,7 +254,7 @@ export class PostgreSQLCatalogRoleStore
     catalogId: string,
     identityRoleIds: readonly string[],
   ): Promise<string[]> {
-    validateRoleCatalogId(catalogId);
+    validateNonEmptyCatalogId(catalogId, 'Invalid role catalog ID');
     const identities = [...new Set(identityRoleIds.map(
       normalizeIdentityRoleId,
     ))];
@@ -288,7 +280,7 @@ export class PostgreSQLCatalogRoleStore
     catalogId: string,
     identityRoleIds: readonly string[],
   ): Promise<string[]> {
-    validateRoleCatalogId(catalogId);
+    validateNonEmptyCatalogId(catalogId, 'Invalid role catalog ID');
     const identities = [...new Set(identityRoleIds.map(
       normalizeIdentityRoleId,
     ))];
@@ -395,17 +387,4 @@ async function requireCatalogRole(
   if (!rows[0]) {
     throw catalogError('CATALOG_NOT_FOUND', 'Catalog role not found');
   }
-}
-
-function validateRoleCatalogId(catalogId: string): void {
-  if (typeof catalogId !== 'string' || !catalogId.trim()) {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid role catalog ID');
-  }
-}
-
-function isPostgreSQLUniqueConflict(error: unknown): boolean {
-  if (!error || typeof error !== 'object' || !('code' in error)) {
-    return false;
-  }
-  return error.code === '23505';
 }

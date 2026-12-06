@@ -49,6 +49,13 @@ export interface PostgreSQLPool extends PostgreSQLQueries {
   connect(): Promise<PostgreSQLClient>;
 }
 
+export function isPostgreSQLUniqueConflict(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || !('code' in error)) {
+    return false;
+  }
+  return error.code === '23505';
+}
+
 export interface PostgreSQLCatalogOptions {
   warehouse: string | URL;
   fileIO?: WritableFileIO;

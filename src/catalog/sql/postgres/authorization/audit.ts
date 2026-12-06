@@ -5,7 +5,6 @@ import {
   decodeAuthorizationAuditCursor,
   normalizeAuthorizationAuditEvent,
   normalizeAuthorizationAuditQuery,
-  parseAuthorizationAuditEvent,
 } from '../../../server/audit.js';
 import type {
   IcebergRestAuthorizationAuditEvent,
@@ -13,10 +12,15 @@ import type {
   IcebergRestAuthorizationAuditQuery,
   IcebergRestAuthorizationAuditStore,
 } from '../../../server/types.js';
-import { transaction } from '../database.js';
+import { isPostgreSQLUniqueConflict, transaction } from '../database.js';
 import type { PostgreSQLPool } from '../database.js';
+import { readAuthorizationAuditRow } from '../../authorization/audit.js';
+import {
+  authorizationAuditSchemaStatements,
+  authorizationAuditTable,
+} from '../../authorization/schema.js';
 
-const eventsTable = 'iceberg_rest_authorization_audit';
+const eventsTable = authorizationAuditTable;
 
 export class PostgreSQLRestAuthorizationAuditStore
   implements IcebergRestAuthorizationAuditStore
@@ -31,27 +35,9 @@ export class PostgreSQLRestAuthorizationAuditStore
         "SELECT pg_advisory_xact_lock(hashtext('Iceberg auth audit'), " +
           'hashtext(current_schema()))',
       );
-      await client.query(
-        `CREATE TABLE IF NOT EXISTS ${eventsTable} (` +
-          'event_id TEXT PRIMARY KEY, catalog_id TEXT NOT NULL, ' +
-          'occurred_at_ms BIGINT NOT NULL, principal_id TEXT NOT NULL, ' +
-          'action TEXT NOT NULL, outcome TEXT NOT NULL, ' +
-          'event_json TEXT NOT NULL)',
-      );
-      await client.query(
-        `CREATE INDEX IF NOT EXISTS ${eventsTable}_catalog_time ` +
-          `ON ${eventsTable} (catalog_id, occurred_at_ms DESC, event_id DESC)`,
-      );
-      await client.query(
-        `CREATE INDEX IF NOT EXISTS ${eventsTable}_principal_time ` +
-          `ON ${eventsTable} ` +
-          '(catalog_id, principal_id, occurred_at_ms DESC, event_id DESC)',
-      );
-      await client.query(
-        `CREATE INDEX IF NOT EXISTS ${eventsTable}_action_time ` +
-          `ON ${eventsTable} ` +
-          '(catalog_id, action, occurred_at_ms DESC, event_id DESC)',
-      );
+      for (const statement of authorizationAuditSchemaStatements('BIGINT')) {
+        await client.query(statement);
+      }
     });
     return new PostgreSQLRestAuthorizationAuditStore(pool);
   }
@@ -122,49 +108,8 @@ export class PostgreSQLRestAuthorizationAuditStore
         ' ORDER BY occurred_at_ms DESC, event_id DESC LIMIT $' + values.length,
       values,
     );
-    const events = rows.map(readAuditRow);
+    const events = rows.map((row) => readAuthorizationAuditRow(row, 'postgres'));
     const page = authorizationAuditPage(events, query, scope);
     return { events: page.values, nextPageToken: page.nextPageToken };
   }
-}
-
-function readAuditRow(
-  row: Record<string, unknown>,
-): IcebergRestAuthorizationAuditEvent {
-  if (
-    typeof row.event_id !== 'string' || typeof row.catalog_id !== 'string' ||
-    typeof row.principal_id !== 'string' || typeof row.action !== 'string' ||
-    typeof row.outcome !== 'string' || typeof row.event_json !== 'string'
-  ) {
-    throw catalogError(
-      'INTERNAL_ERROR', 'Invalid stored authorization audit event',
-    );
-  }
-  const occurredAt = typeof row.occurred_at_ms === 'string'
-    ? Number(row.occurred_at_ms)
-    : row.occurred_at_ms;
-  if (!Number.isSafeInteger(occurredAt)) {
-    throw catalogError(
-      'INTERNAL_ERROR', 'Invalid stored authorization audit event',
-    );
-  }
-  const event = parseAuthorizationAuditEvent(row.event_json);
-  if (
-    event.id !== row.event_id || event.catalogId !== row.catalog_id ||
-    event.occurredAt !== occurredAt ||
-    event.principal.id !== row.principal_id ||
-    event.action !== row.action || event.outcome !== row.outcome
-  ) {
-    throw catalogError(
-      'INTERNAL_ERROR', 'Invalid stored authorization audit event',
-    );
-  }
-  return event;
-}
-
-function isPostgreSQLUniqueConflict(error: unknown): boolean {
-  if (!error || typeof error !== 'object' || !('code' in error)) {
-    return false;
-  }
-  return error.code === '23505';
 }

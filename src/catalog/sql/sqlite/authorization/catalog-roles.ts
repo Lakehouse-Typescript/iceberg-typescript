@@ -1,12 +1,15 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { catalogError } from '../../../errors.js';
+import { withSQLiteTransaction } from '../transaction.js';
 import { isRecord } from '../../../../metadata/schema/values.js';
 import {
   normalizeCatalogRoleProperties,
   normalizeCatalogRoleReference,
   normalizeCatalogRoleVersion,
   normalizeIdentityRoleId,
+  prepareCatalogRoleUpdate,
 } from '../../../server/catalog-roles.js';
+import { validateNonEmptyCatalogId } from '../../../server/validation.js';
 import {
   authorizationSubjectKey,
 } from '../../../server/authorization.js';
@@ -15,31 +18,20 @@ import type {
   IcebergRestCatalogRoleStore,
   IcebergRestGrant,
 } from '../../../server/types.js';
+import {
+  catalogRoleSchemaStatements,
+  catalogRolesTable,
+  identityRoleBindingsTable,
+} from '../../authorization/schema.js';
 
-export const catalogRolesTable = 'iceberg_catalog_authorization_roles';
-export const identityRoleBindingsTable =
-  'iceberg_catalog_authorization_role_bindings';
+export {
+  catalogRolesTable,
+  identityRoleBindingsTable,
+} from '../../authorization/schema.js';
 
 export function initializeSQLiteCatalogRoles(db: DatabaseSync): void {
-  db.exec(
-    `CREATE TABLE IF NOT EXISTS ${catalogRolesTable} (` +
-      'catalog_id TEXT NOT NULL, role_id TEXT NOT NULL, ' +
-      "created_at_ms INTEGER NOT NULL, properties_json TEXT NOT NULL " +
-      "DEFAULT '{}', entity_version INTEGER NOT NULL DEFAULT 1, " +
-      'updated_at_ms INTEGER NOT NULL DEFAULT 0, ' +
-      'PRIMARY KEY (catalog_id, role_id));' +
-      `CREATE TABLE IF NOT EXISTS ${identityRoleBindingsTable} (` +
-      'catalog_id TEXT NOT NULL, role_id TEXT NOT NULL, ' +
-      'identity_role_id TEXT NOT NULL, ' +
-      'PRIMARY KEY (catalog_id, role_id, identity_role_id), ' +
-      `FOREIGN KEY (catalog_id, role_id) REFERENCES ${catalogRolesTable} ` +
-      '(catalog_id, role_id) ON DELETE CASCADE);' +
-      `CREATE INDEX IF NOT EXISTS ${identityRoleBindingsTable}_identity ` +
-      `ON ${identityRoleBindingsTable} ` +
-      '(catalog_id, identity_role_id, role_id)',
-  );
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  db.exec(catalogRoleSchemaStatements('INTEGER').join(';'));
+  withSQLiteTransaction(db, () => {
     ensureSQLiteColumn(
       db,
       catalogRolesTable,
@@ -62,15 +54,7 @@ export function initializeSQLiteCatalogRoles(db: DatabaseSync): void {
       `UPDATE ${catalogRolesTable} SET updated_at_ms = created_at_ms ` +
         'WHERE updated_at_ms = 0',
     );
-    db.exec('COMMIT');
-  } catch (error) {
-    try {
-      db.exec('ROLLBACK');
-    } catch {
-      // Failed schema operations can roll back their transaction.
-    }
-    throw error;
-  }
+  });
 }
 
 export class SQLiteCatalogRoleStore implements IcebergRestCatalogRoleStore {
@@ -115,7 +99,7 @@ export class SQLiteCatalogRoleStore implements IcebergRestCatalogRoleStore {
   }
 
   async listCatalogRoles(catalogId: string): Promise<IcebergRestCatalogRole[]> {
-    validateRoleCatalogId(catalogId);
+    validateNonEmptyCatalogId(catalogId, 'Invalid role catalog ID');
     const rows: unknown[] = this.db.prepare(
       `SELECT catalog_id, role_id, created_at_ms, properties_json, ` +
         `entity_version, updated_at_ms FROM ${catalogRolesTable} ` +
@@ -143,10 +127,7 @@ export class SQLiteCatalogRoleStore implements IcebergRestCatalogRoleStore {
     currentVersion: number;
     properties: Readonly<Record<string, string>>;
   }): Promise<IcebergRestCatalogRole> {
-    const reference = normalizeCatalogRoleReference(input.catalogId, input.id);
-    const currentVersion = normalizeCatalogRoleVersion(input.currentVersion);
-    const properties = normalizeCatalogRoleProperties(input.properties);
-    const updatedAt = Date.now();
+    const update = prepareCatalogRoleUpdate(input);
     const row: unknown = this.db.prepare(
       `UPDATE ${catalogRolesTable} SET properties_json = ?, ` +
         'entity_version = entity_version + 1, updated_at_ms = ? ' +
@@ -154,16 +135,19 @@ export class SQLiteCatalogRoleStore implements IcebergRestCatalogRoleStore {
         'RETURNING catalog_id, role_id, created_at_ms, properties_json, ' +
         'entity_version, updated_at_ms',
     ).get(
-      JSON.stringify(properties),
-      updatedAt,
-      reference.catalogId,
-      reference.roleId,
-      currentVersion,
+      JSON.stringify(update.properties),
+      update.updatedAt,
+      update.reference.catalogId,
+      update.reference.roleId,
+      update.currentVersion,
     );
     if (row !== undefined) {
       return readCatalogRoleRow(row);
     }
-    if (!(await this.getCatalogRole(reference.catalogId, reference.roleId))) {
+    if (!(await this.getCatalogRole(
+      update.reference.catalogId,
+      update.reference.roleId,
+    ))) {
       throw catalogError('CATALOG_NOT_FOUND', 'Catalog role not found');
     }
     throw catalogError('COMMIT_CONFLICT', 'Catalog role version changed');
@@ -172,7 +156,7 @@ export class SQLiteCatalogRoleStore implements IcebergRestCatalogRoleStore {
   async deleteCatalogRole(catalogId: string, roleId: string): Promise<boolean> {
     const reference = normalizeCatalogRoleReference(catalogId, roleId);
     let deleted = false;
-    this.withTransaction(() => {
+    withSQLiteTransaction(this.db, () => {
       const exists = this.db.prepare(
         `SELECT 1 FROM ${catalogRolesTable} ` +
           'WHERE catalog_id = ? AND role_id = ?',
@@ -203,7 +187,7 @@ export class SQLiteCatalogRoleStore implements IcebergRestCatalogRoleStore {
   ): Promise<void> {
     const reference = normalizeCatalogRoleReference(catalogId, roleId);
     const identityId = normalizeIdentityRoleId(identityRoleId);
-    this.withTransaction(() => {
+    withSQLiteTransaction(this.db, () => {
       this.requireCatalogRole(reference.catalogId, reference.roleId);
       this.db.prepare(
         `INSERT INTO ${identityRoleBindingsTable} ` +
@@ -221,7 +205,7 @@ export class SQLiteCatalogRoleStore implements IcebergRestCatalogRoleStore {
     const reference = normalizeCatalogRoleReference(catalogId, roleId);
     const identityId = normalizeIdentityRoleId(identityRoleId);
     let removed = false;
-    this.withTransaction(() => {
+    withSQLiteTransaction(this.db, () => {
       this.requireCatalogRole(reference.catalogId, reference.roleId);
       const result = this.db.prepare(
         `DELETE FROM ${identityRoleBindingsTable} ` +
@@ -263,7 +247,7 @@ export class SQLiteCatalogRoleStore implements IcebergRestCatalogRoleStore {
     catalogId: string,
     identityRoleIds: readonly string[],
   ): string[] {
-    validateRoleCatalogId(catalogId);
+    validateNonEmptyCatalogId(catalogId, 'Invalid role catalog ID');
     const identities = [...new Set(identityRoleIds.map(
       normalizeIdentityRoleId,
     ))];
@@ -302,21 +286,6 @@ export class SQLiteCatalogRoleStore implements IcebergRestCatalogRoleStore {
         throw catalogError('INVALID_ARGUMENT', 'Missing grant catalog ID');
       }
       this.requireCatalogRole(catalogId, roleId);
-    }
-  }
-
-  private withTransaction(work: () => void): void {
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      work();
-      this.db.exec('COMMIT');
-    } catch (error) {
-      try {
-        this.db.exec('ROLLBACK');
-      } catch {
-        // SQLite can roll back failed statements itself.
-      }
-      throw error;
     }
   }
 }
@@ -372,11 +341,5 @@ function ensureSQLiteColumn(
   );
   if (!exists) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-  }
-}
-
-function validateRoleCatalogId(catalogId: string): void {
-  if (typeof catalogId !== 'string' || !catalogId.trim()) {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid role catalog ID');
   }
 }

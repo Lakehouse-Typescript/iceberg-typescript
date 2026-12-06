@@ -1,4 +1,5 @@
 import { catalogError } from '../../../errors.js';
+import { validateNonEmptyCatalogId } from '../../../server/validation.js';
 import type {
   IcebergRestAuthorizationCheck,
   IcebergRestGrant,
@@ -20,10 +21,13 @@ import {
   authorizationCheckKeys,
   authorizationResourceKey,
   authorizationSubjectKey,
-  decodeAuthorizationResourceKey,
-  decodeAuthorizationSubjectKey,
   validateIcebergRestGrant,
 } from '../../../server/authorization.js';
+import { readAuthorizationGrantRow } from '../../authorization/grants.js';
+import {
+  authorizationGrantSchemaStatements,
+  authorizationGrantsTable,
+} from '../../authorization/schema.js';
 import { transaction } from '../database.js';
 import type { PostgreSQLPool } from '../database.js';
 import {
@@ -31,7 +35,7 @@ import {
   PostgreSQLCatalogRoleStore,
 } from './catalog-roles.js';
 
-const grantsTable = 'iceberg_catalog_authorization_grants';
+const grantsTable = authorizationGrantsTable;
 
 export class PostgreSQLRestAuthorizationStore
   implements IcebergRestGrantManagementStore, IcebergRestCatalogRoleStore
@@ -49,17 +53,9 @@ export class PostgreSQLRestAuthorizationStore
         "SELECT pg_advisory_xact_lock(hashtext('Iceberg catalog authz'), " +
           'hashtext(current_schema()))',
       );
-      await client.query(
-        `CREATE TABLE IF NOT EXISTS ${grantsTable} (` +
-          'catalog_id TEXT NOT NULL, subject_key TEXT NOT NULL, ' +
-          'resource_key TEXT NOT NULL, action TEXT NOT NULL, ' +
-          'PRIMARY KEY (catalog_id, subject_key, action, resource_key))',
-      );
-      await client.query(
-        `CREATE INDEX IF NOT EXISTS ${grantsTable}_resource ` +
-          `ON ${grantsTable} ` +
-          '(catalog_id, resource_key, subject_key, action)',
-      );
+      for (const statement of authorizationGrantSchemaStatements()) {
+        await client.query(statement);
+      }
       await initializePostgreSQLCatalogRoles(client);
     });
     return new PostgreSQLRestAuthorizationStore(
@@ -121,7 +117,9 @@ export class PostgreSQLRestAuthorizationStore
     from: IcebergRestGrant['resource'],
     to: IcebergRestGrant['resource'],
   ): Promise<void> {
-    validateAuthorizationCatalogId(catalogId);
+    validateNonEmptyCatalogId(
+      catalogId, 'Invalid authorization catalog',
+    );
     const fromKey = authorizationResourceKey(from);
     const toKey = authorizationResourceKey(to);
     if (fromKey === toKey) {
@@ -155,7 +153,9 @@ export class PostgreSQLRestAuthorizationStore
     catalogId: string,
     resource: IcebergRestGrant['resource'],
   ): Promise<void> {
-    validateAuthorizationCatalogId(catalogId);
+    validateNonEmptyCatalogId(
+      catalogId, 'Invalid authorization catalog',
+    );
     await this.pool.query(
       `DELETE FROM ${grantsTable} WHERE catalog_id = $1 AND ` +
         'resource_key = $2',
@@ -199,17 +199,13 @@ export class PostgreSQLRestAuthorizationStore
   }
 
   async list(catalogId: string): Promise<IcebergRestGrant[]> {
-    if (!catalogId || !catalogId.trim()) {
-      throw catalogError(
-        'INVALID_ARGUMENT', 'Invalid authorization catalog',
-      );
-    }
+    validateNonEmptyCatalogId(catalogId, 'Invalid authorization catalog');
     const { rows } = await this.pool.query(
       `SELECT subject_key, resource_key, action FROM ${grantsTable} ` +
         'WHERE catalog_id = $1 ORDER BY subject_key, resource_key, action',
       [catalogId],
     );
-    return rows.map((row) => readGrantRow(row, catalogId));
+    return rows.map((row) => readAuthorizationGrantRow(row, catalogId));
   }
 
   async listResource(
@@ -238,7 +234,9 @@ export class PostgreSQLRestAuthorizationStore
         ' ORDER BY subject_key, action LIMIT $' + values.length,
       values,
     );
-    const grants = rows.map((row) => readGrantRow(row, query.catalogId));
+    const grants = rows.map((row) =>
+      readAuthorizationGrantRow(row, query.catalogId)
+    );
     const page = authorizationGrantPage(grants, query, scope);
     return { grants: page.values, nextPageToken: page.nextPageToken };
   }
@@ -352,31 +350,5 @@ export class PostgreSQLRestAuthorizationStore
     );
   }
 
-}
-
-function readGrantRow(
-  row: Record<string, unknown>,
-  catalogId: string,
-): IcebergRestGrant {
-  if (
-    typeof row.subject_key !== 'string' ||
-    typeof row.resource_key !== 'string' || typeof row.action !== 'string'
-  ) {
-    throw catalogError(
-      'INTERNAL_ERROR', 'Invalid stored catalog authorization grant',
-    );
-  }
-  return {
-    catalogId,
-    subject: decodeAuthorizationSubjectKey(row.subject_key),
-    resource: decodeAuthorizationResourceKey(row.resource_key),
-    action: row.action,
-  };
-}
-
-function validateAuthorizationCatalogId(catalogId: string): void {
-  if (typeof catalogId !== 'string' || !catalogId.trim()) {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid authorization catalog');
-  }
 }
 

@@ -1,7 +1,12 @@
-import { fileURLToPath } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
 import { catalogError } from '../../../errors.js';
-import { isRecord } from '../../../../metadata/schema/values.js';
+import { withSQLiteTransaction } from '../transaction.js';
+import {
+  defaultSQLiteBusyTimeoutMs,
+  openSQLiteDatabase,
+  validateSQLiteBusyTimeout,
+} from '../open.js';
+import { validateNonEmptyCatalogId } from '../../../server/validation.js';
 import type {
   IcebergRestAuthorizationCheck,
   IcebergRestGrantManagementStore,
@@ -23,17 +28,19 @@ import {
   authorizationCheckKeys,
   authorizationResourceKey,
   authorizationSubjectKey,
-  decodeAuthorizationResourceKey,
-  decodeAuthorizationSubjectKey,
   validateIcebergRestGrant,
 } from '../../../server/authorization.js';
+import { readAuthorizationGrantRow } from '../../authorization/grants.js';
+import {
+  authorizationGrantSchemaStatements,
+  authorizationGrantsTable,
+} from '../../authorization/schema.js';
 import {
   initializeSQLiteCatalogRoles,
   SQLiteCatalogRoleStore,
 } from './catalog-roles.js';
 
-const grantsTable = 'iceberg_catalog_authorization_grants';
-const defaultBusyTimeoutMs = 0;
+const grantsTable = authorizationGrantsTable;
 
 export interface SQLiteRestAuthorizationStoreOptions {
   busyTimeoutMs?: number;
@@ -51,35 +58,15 @@ export class SQLiteRestAuthorizationStore
     database: string | URL,
     options: SQLiteRestAuthorizationStoreOptions = {},
   ): Promise<SQLiteRestAuthorizationStore> {
-    const busyTimeoutMs = options.busyTimeoutMs ?? defaultBusyTimeoutMs;
-    if (
-      !Number.isSafeInteger(busyTimeoutMs) ||
-      busyTimeoutMs < 0 ||
-      busyTimeoutMs > 0x7fffffff
-    ) {
-      throw catalogError(
-        'INVALID_ARGUMENT', 'Invalid SQLite authorization busy timeout',
-      );
-    }
-    const { DatabaseSync } = await import('node:sqlite');
-    const filename = database instanceof URL
-      ? fileURLToPath(database)
-      : database;
-    const db = new DatabaseSync(filename);
+    const busyTimeoutMs = validateSQLiteBusyTimeout(
+      options.busyTimeoutMs ?? defaultSQLiteBusyTimeoutMs,
+      'authorization',
+    );
+    const { db } = await openSQLiteDatabase(database);
     try {
       db.exec('PRAGMA busy_timeout = ' + busyTimeoutMs);
       db.exec('PRAGMA foreign_keys = ON');
-      db.exec(
-        `CREATE TABLE IF NOT EXISTS ${grantsTable} (` +
-          'catalog_id TEXT NOT NULL, subject_key TEXT NOT NULL, ' +
-          'resource_key TEXT NOT NULL, action TEXT NOT NULL, ' +
-          'PRIMARY KEY (catalog_id, subject_key, action, resource_key));',
-      );
-      db.exec(
-        `CREATE INDEX IF NOT EXISTS ${grantsTable}_resource ` +
-          `ON ${grantsTable} ` +
-          '(catalog_id, resource_key, subject_key, action)',
-      );
+      db.exec(authorizationGrantSchemaStatements().join(';'));
       initializeSQLiteCatalogRoles(db);
       return new SQLiteRestAuthorizationStore(
         db,
@@ -104,7 +91,7 @@ export class SQLiteRestAuthorizationStore
       grant.action,
     );
     if (grant.subject.type === 'catalog-role') {
-      this.withTransaction(() => {
+      withSQLiteTransaction(this.db, () => {
         this.catalogRoleStore.requireCatalogRole(
           grant.catalogId,
           grant.subject.id,
@@ -135,13 +122,15 @@ export class SQLiteRestAuthorizationStore
     from: IcebergRestGrant['resource'],
     to: IcebergRestGrant['resource'],
   ): Promise<void> {
-    validateAuthorizationCatalogId(catalogId);
+    validateNonEmptyCatalogId(
+      catalogId, 'Invalid authorization catalog',
+    );
     const fromKey = authorizationResourceKey(from);
     const toKey = authorizationResourceKey(to);
     if (fromKey === toKey) {
       return;
     }
-    this.withTransaction(() => {
+    withSQLiteTransaction(this.db, () => {
       this.db.prepare(
         `DELETE FROM ${grantsTable} WHERE catalog_id = ? AND ` +
           'resource_key = ?',
@@ -164,7 +153,9 @@ export class SQLiteRestAuthorizationStore
     catalogId: string,
     resource: IcebergRestGrant['resource'],
   ): Promise<void> {
-    validateAuthorizationCatalogId(catalogId);
+    validateNonEmptyCatalogId(
+      catalogId, 'Invalid authorization catalog',
+    );
     this.db.prepare(
       `DELETE FROM ${grantsTable} WHERE catalog_id = ? AND ` +
         'resource_key = ?',
@@ -173,7 +164,7 @@ export class SQLiteRestAuthorizationStore
 
   async apply(changes: IcebergRestAuthorizationGrantChanges): Promise<void> {
     const normalized = normalizeGrantChanges(changes);
-    this.withTransaction(() => {
+    withSQLiteTransaction(this.db, () => {
       this.catalogRoleStore.requireCatalogRoleGrants(normalized.writes);
       const insert = this.db.prepare(
         `INSERT INTO ${grantsTable} ` +
@@ -204,16 +195,12 @@ export class SQLiteRestAuthorizationStore
   }
 
   async list(catalogId: string): Promise<IcebergRestGrant[]> {
-    if (!catalogId || !catalogId.trim()) {
-      throw catalogError(
-        'INVALID_ARGUMENT', 'Invalid authorization catalog',
-      );
-    }
+    validateNonEmptyCatalogId(catalogId, 'Invalid authorization catalog');
     const rows: unknown[] = this.db.prepare(
       `SELECT subject_key, resource_key, action FROM ${grantsTable} ` +
         'WHERE catalog_id = ? ORDER BY subject_key, resource_key, action',
     ).all(catalogId);
-    return rows.map((row) => readGrantRow(row, catalogId));
+    return rows.map((row) => readAuthorizationGrantRow(row, catalogId));
   }
 
   async listResource(
@@ -238,7 +225,9 @@ export class SQLiteRestAuthorizationStore
         'WHERE catalog_id = ? AND resource_key = ?' + cursorClause +
         ' ORDER BY subject_key, action LIMIT ?',
     ).all(...values, query.pageSize + 1);
-    const grants = rows.map((row) => readGrantRow(row, query.catalogId));
+    const grants = rows.map((row) =>
+      readAuthorizationGrantRow(row, query.catalogId)
+    );
     const page = authorizationGrantPage(grants, query, scope);
     return { grants: page.values, nextPageToken: page.nextPageToken };
   }
@@ -254,8 +243,7 @@ export class SQLiteRestAuthorizationStore
     check: IcebergRestAuthorizationCheck,
     identityRoleIds: readonly string[],
   ): Promise<boolean> {
-    this.db.exec('BEGIN');
-    try {
+    return withSQLiteTransaction(this.db, () => {
       const catalogRoleIds = this.catalogRoleStore.resolveCatalogRoleIdsSync(
         check.catalogId,
         identityRoleIds,
@@ -268,16 +256,8 @@ export class SQLiteRestAuthorizationStore
         ],
       });
       const row = this.findAuthorizationGrant(keys);
-      this.db.exec('COMMIT');
       return row;
-    } catch (error) {
-      try {
-        this.db.exec('ROLLBACK');
-      } catch {
-        // SQLite can roll back failed statements itself.
-      }
-      throw error;
-    }
+    }, 'deferred');
   }
 
   private findAuthorizationGrant(
@@ -374,47 +354,6 @@ export class SQLiteRestAuthorizationStore
 
   close(): void {
     this.db.close();
-  }
-
-  private withTransaction(work: () => void): void {
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      work();
-      this.db.exec('COMMIT');
-    } catch (error) {
-      try {
-        this.db.exec('ROLLBACK');
-      } catch {
-        // SQLite can roll back failed statements itself.
-      }
-      throw error;
-    }
-  }
-
-
-}
-
-function readGrantRow(row: unknown, catalogId: string): IcebergRestGrant {
-  if (
-    !isRecord(row) ||
-    typeof row.subject_key !== 'string' ||
-    typeof row.resource_key !== 'string' || typeof row.action !== 'string'
-  ) {
-    throw catalogError(
-      'INTERNAL_ERROR', 'Invalid stored catalog authorization grant',
-    );
-  }
-  return {
-    catalogId,
-    subject: decodeAuthorizationSubjectKey(row.subject_key),
-    resource: decodeAuthorizationResourceKey(row.resource_key),
-    action: row.action,
-  };
-}
-
-function validateAuthorizationCatalogId(catalogId: string): void {
-  if (typeof catalogId !== 'string' || !catalogId.trim()) {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid authorization catalog');
   }
 }
 

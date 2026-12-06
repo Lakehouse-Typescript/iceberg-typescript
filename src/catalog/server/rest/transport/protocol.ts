@@ -455,6 +455,25 @@ export function jsonResponse(
   });
 }
 
+export function simpleJsonResponse(
+  value: unknown,
+  status = 200,
+  responseHeaders: Readonly<Record<string, string>> = {},
+): Response {
+  const body = JSON.stringify(value);
+  if (body === undefined) {
+    throw new TypeError('Expected a JSON response value');
+  }
+  return new Response(body, {
+    status,
+    headers: {
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+      ...responseHeaders,
+    },
+  });
+}
+
 export function noContent(): Response {
   return new Response(null, {
     status: 204,

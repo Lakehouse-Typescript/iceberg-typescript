@@ -11,11 +11,11 @@ export interface PreparedIdempotencyRequest {
   idempotency?: RestActionState['idempotency'];
 }
 
-export async function prepareIdempotency(
+export function prepareIdempotency(
   context: RestServerContext,
   request: Request,
   principalId: string,
-): Promise<PreparedIdempotencyRequest> {
+): PreparedIdempotencyRequest | Promise<PreparedIdempotencyRequest> {
   const idempotency = context.idempotency;
   if (
     !idempotency ||
@@ -28,17 +28,16 @@ export async function prepareIdempotency(
     return { request };
   }
   if (!uuidV7Pattern.test(value)) {
-    throw catalogError(
+    return Promise.reject(catalogError(
       'INVALID_ARGUMENT', 'Idempotency-Key must be a UUIDv7 value',
-    );
+    ));
   }
-  const prepared = await fingerprintRequest(
+  return fingerprintRequest(
     request,
     context.maxRequestBytes,
     idempotency.scope,
     principalId,
-  );
-  return {
+  ).then((prepared) => ({
     request: prepared.request,
     idempotency: {
       key: value.toLowerCase(),
@@ -46,7 +45,7 @@ export async function prepareIdempotency(
       scope: idempotency.scope + ':' + createHash('sha256')
         .update(principalId).digest('hex'),
     },
-  };
+  }));
 }
 
 export async function runIdempotentMutation(

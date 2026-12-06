@@ -78,6 +78,11 @@ export interface IcebergRestServerCatalog extends
     properties?: Readonly<Record<string, string>>,
     options?: { signal?: AbortSignal },
   ): Awaitable<void>;
+  createNamespaceWithResponseProperties?(
+    namespace: Namespace,
+    properties?: Readonly<Record<string, string>>,
+    options?: { signal?: AbortSignal },
+  ): Awaitable<Record<string, string>>;
   loadNamespace(namespace: Namespace): Awaitable<Record<string, string>>;
   updateNamespaceProperties(
     namespace: Namespace,

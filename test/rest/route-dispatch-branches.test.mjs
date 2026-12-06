@@ -35,6 +35,12 @@ test('routes namespace create, delete, and unknown-subresource cases', async (t)
     '/warehouse/temporary',
   ));
 
+  const namespaces = await handler(request('/namespaces?pageSize=10'));
+  assert.equal(namespaces.status, 200);
+  const namespacePage = await namespaces.json();
+  assert.deepEqual(namespacePage.namespaces, [['temporary']]);
+  assert.equal(namespacePage['next-page-token'], null);
+
   assert.equal(
     (await handler(request('/namespaces/temporary', 'DELETE'))).status,
     204,

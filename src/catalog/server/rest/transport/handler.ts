@@ -12,6 +12,7 @@ import {
 } from './protocol.js';
 import { dispatchRestRequest } from './routes.js';
 import { prepareIdempotency } from './idempotency.js';
+import type { PreparedIdempotencyRequest } from './idempotency.js';
 
 export { createIcebergRestRBACAuthorizer } from '../../authorization.js';
 export type { IcebergRestRBACOptions } from '../../authorization.js';
@@ -152,16 +153,25 @@ export function createIcebergRestHandler(
       const tokenEndpoint = route.parts.length === 2 &&
         route.parts[0] === 'oauth' && route.parts[1] === 'tokens' &&
         route.method === 'POST';
-      await authenticateRestRequest(
+      const authentication = authenticateRestRequest(
         request, tokenEndpoint, options, actionState,
       );
-      const prepared = tokenEndpoint
-        ? { request }
-        : await prepareIdempotency(
+      if (authentication) {
+        await authentication;
+      }
+      let prepared: PreparedIdempotencyRequest;
+      if (tokenEndpoint) {
+        prepared = { request };
+      } else {
+        const preparation = prepareIdempotency(
           context,
           request,
           actionState.principal?.id ?? 'anonymous',
         );
+        prepared = preparation instanceof Promise
+          ? await preparation
+          : preparation;
+      }
       if (prepared.idempotency) {
         actionState.idempotency = prepared.idempotency;
       }
@@ -179,12 +189,12 @@ export function createIcebergRestHandler(
   };
 }
 
-async function authenticateRestRequest(
+function authenticateRestRequest(
   request: Request,
   tokenEndpoint: boolean,
   options: IcebergRestServerOptions,
   actionState: RestActionState,
-): Promise<void> {
+): void | Promise<void> {
   if (tokenEndpoint) {
     return;
   }
@@ -197,18 +207,19 @@ async function authenticateRestRequest(
     actionState.principal = { id: 'anonymous' };
     return;
   }
-  const principal = await resolver(request);
-  if (principal !== undefined) {
-    actionState.principal = resolvedPrincipal(principal);
-    return;
-  }
-  if (options.allowUnauthenticated && !options.authorize) {
-    actionState.principal = { id: 'anonymous' };
-    return;
-  }
-  throw catalogError(
-    'AUTHENTICATION_FAILED', 'A catalog principal is required',
-  );
+  return Promise.resolve(resolver(request)).then((principal) => {
+    if (principal !== undefined) {
+      actionState.principal = resolvedPrincipal(principal);
+      return;
+    }
+    if (options.allowUnauthenticated && !options.authorize) {
+      actionState.principal = { id: 'anonymous' };
+      return;
+    }
+    throw catalogError(
+      'AUTHENTICATION_FAILED', 'A catalog principal is required',
+    );
+  });
 }
 
 function resolvedPrincipal(

@@ -14,7 +14,7 @@ import {
 } from '../table/views.js';
 import {
   createOptions,
-  jsonResponse,
+  simpleJsonResponse,
   namespace,
   noContent,
   readJson,
@@ -40,7 +40,7 @@ import { routeTableSubresource } from '../table/routes.js';
 import { listIcebergResources } from './listings.js';
 import { issueOAuthToken } from '../../oauth-tokens.js';
 import { createStagedTable } from '../table/staged-create.js';
-import { routeSql } from './sql-route.js';
+import { routeSqlIfMatched } from './sql-route.js';
 
 interface NamespaceAccess {
   namespace?: Namespace;
@@ -72,13 +72,18 @@ export async function dispatchRestRequest(
   parts: string[],
   actionState: RestActionState,
 ): Promise<Response> {
-  const sqlRoute = await routeSql(context, request, parts, method, actionState);
+  const sqlRoute = routeSqlIfMatched(
+    context, request, parts, method, actionState,
+  );
   if (sqlRoute) {
-    return sqlRoute;
+    const response = await sqlRoute;
+    if (response) {
+      return response;
+    }
   }
   if (parts.length === 1 && parts[0] === 'config' && method === 'GET') {
     await authorize(context, request, actionState, 'catalog.read');
-    return jsonResponse({
+    return simpleJsonResponse({
       defaults: context.defaults,
       overrides: context.overrides,
       endpoints: context.advertised,
@@ -242,12 +247,21 @@ async function namespaceCollection(
       const properties = input.properties === undefined
         ? {}
         : stringMap(input.properties, 'namespace properties');
-      await context.catalog.createNamespace(target, properties, {
-        signal: request.signal,
-      });
-      return jsonResponse({
+      let responseProperties: Record<string, string>;
+      if (context.catalog.createNamespaceWithResponseProperties) {
+        responseProperties = await context.catalog
+          .createNamespaceWithResponseProperties(target, properties, {
+            signal: request.signal,
+          });
+      } else {
+        await context.catalog.createNamespace(target, properties, {
+          signal: request.signal,
+        });
+        responseProperties = await context.catalog.loadNamespace(target);
+      }
+      return simpleJsonResponse({
         namespace: target,
-        properties: await context.catalog.loadNamespace(target),
+        properties: responseProperties,
       });
     });
   }
@@ -265,7 +279,7 @@ async function namespaceResource(
     await authorize(context, request, actionState, 'namespace.read', {
       namespace: target,
     });
-    return jsonResponse({
+    return simpleJsonResponse({
       namespace: target,
       properties: await context.catalog.loadNamespace(target),
     });
@@ -314,7 +328,7 @@ async function updateNamespaceProperties(
       ...(updates && { updates }),
       ...(removals !== undefined && { removals }),
     });
-    return jsonResponse(result);
+    return simpleJsonResponse(result);
   });
 }
 

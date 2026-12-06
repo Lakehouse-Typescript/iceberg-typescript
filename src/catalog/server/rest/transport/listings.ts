@@ -6,9 +6,9 @@ import type {
 } from '../../types.js';
 import type { Namespace, TableIdentifier } from '../../../types.js';
 import {
-  jsonResponse,
   page,
   pageRequest,
+  simpleJsonResponse,
 } from './protocol.js';
 import {
   authorizeListing,
@@ -40,13 +40,22 @@ interface IcebergRestListingOptions<Item, Output> {
 export async function listIcebergResources<Item, Output>(
   options: IcebergRestListingOptions<Item, Output>,
 ): Promise<Response> {
-  const listAllowed = await authorizeListing(
-    options.context,
-    options.request,
-    options.actionState,
-    options.listAction,
-    { namespace: options.parent },
-  );
+  let listAllowed: boolean;
+  if (
+    !options.context.options.authorize &&
+    options.context.options.allowUnauthenticated === true
+  ) {
+    options.actionState.value = options.listAction;
+    listAllowed = true;
+  } else {
+    listAllowed = await authorizeListing(
+      options.context,
+      options.request,
+      options.actionState,
+      options.listAction,
+      { namespace: options.parent },
+    );
+  }
   const requestedPage = pageRequest(options.url, options.context.pageSize);
   if (requestedPage && options.listPage) {
     const result = await options.listPage({
@@ -63,7 +72,7 @@ export async function listIcebergResources<Item, Output>(
         result.values,
         options.itemResource,
       );
-    return jsonResponse({
+    return simpleJsonResponse({
       [options.responseField]: values.map((value) =>
         options.serialize(value)
       ),
@@ -82,7 +91,7 @@ export async function listIcebergResources<Item, Output>(
       options.itemResource,
     );
   const result = page(visible, options.url, options.context.pageSize);
-  return jsonResponse({
+  return simpleJsonResponse({
     [options.responseField]: result.values.map((value) =>
       options.serialize(value)
     ),

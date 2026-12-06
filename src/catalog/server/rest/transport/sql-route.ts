@@ -12,6 +12,18 @@ function isSqlParameterList(value: unknown): value is readonly unknown[] {
   return Array.isArray(value);
 }
 
+export function routeSqlIfMatched(
+  context: RestServerContext,
+  request: Request,
+  parts: string[],
+  method: string,
+  actionState: RestActionState,
+): Promise<Response | undefined> | undefined {
+  if (parts.length === 1 && parts[0] === 'sql' && method === 'POST') {
+    return routeSql(context, request, parts, method, actionState);
+  }
+}
+
 export async function routeSql(
   context: RestServerContext,
   request: Request,

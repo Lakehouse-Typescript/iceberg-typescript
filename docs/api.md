@@ -86,6 +86,10 @@ Pass that ETag to `loadTableMetadataIfChanged()` to check a cached response.
 An `undefined` result means your cache is current. Pass `expectedUuid` to
 verify the identity of a table you load or reopen.
 
+Use `getCachedTableMetadata(io, location)` from `iceberg-typescript/table` to
+check the `FileIO` metadata cache synchronously. It returns the metadata for
+that cached location, or `undefined` when the cache has no entry.
+
 ### Define and create a table
 
 Use `defineSchema()` to create a table. It assigns field IDs in declaration

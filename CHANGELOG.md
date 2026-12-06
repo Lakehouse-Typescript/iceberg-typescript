@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 — 2026-12-06
+
+- Expose a synchronous lookup for validated table metadata in the `FileIO`
+  cache.
+- Add namespace-location details and metadata-only listing to catalog location
+  indexes.
+- Improve PostgreSQL namespace coordination, paging, and catalog location
+  recovery under concurrent operations.
+- Refine REST namespace responses, pagination, and idempotency handling.
+- Return a null continuation token on the final REST catalog page, as the
+  protocol specifies.
+- Expand browser, Worker, and catalog regression checks for release packages.
+
 ## 0.3.0
 
 - Add writable REST table handles, shared catalog interfaces, typed predicate

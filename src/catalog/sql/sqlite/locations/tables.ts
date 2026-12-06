@@ -22,13 +22,11 @@ function isSQLiteLockError(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) {
     return false;
   }
-  const value = error as {
-    code?: unknown;
-    errcode?: unknown;
-    errno?: unknown;
-    message?: unknown;
-  };
-  const numericCode = value.errcode ?? value.errno ?? value.code;
+  const code = 'code' in error ? error.code : undefined;
+  const errcode = 'errcode' in error ? error.errcode : undefined;
+  const errno = 'errno' in error ? error.errno : undefined;
+  const message = 'message' in error ? error.message : undefined;
+  const numericCode = errcode ?? errno ?? code;
   if (typeof numericCode === 'number') {
     const baseCode = numericCode & 0xff;
     if (baseCode === 5 || baseCode === 6) {
@@ -36,14 +34,14 @@ function isSQLiteLockError(error: unknown): boolean {
     }
   }
   if (
-    typeof value.code === 'string' &&
-    /^SQLITE_(?:BUSY|LOCKED)(?:_|$)/.test(value.code)
+    typeof code === 'string' &&
+    /^SQLITE_(?:BUSY|LOCKED)(?:_|$)/.test(code)
   ) {
     return true;
   }
-  return typeof value.message === 'string' &&
+  return typeof message === 'string' &&
     /^database (?:is (?:busy|locked)|(?:table|schema) is locked)(?:$|:)/i.test(
-      value.message.trim(),
+      message.trim(),
     );
 }
 

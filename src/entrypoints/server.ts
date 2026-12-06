@@ -138,5 +138,7 @@ export type {
 } from '../catalog/rest/signing.js';
 export type {
   MetastoreTableMetadataChange,
+  MetastoreTableMetadataCheck,
+  MetastoreTableMetadataTransactionEntry,
   MetastoreViewMetadataChange,
 } from '../catalog/sql/types.js';

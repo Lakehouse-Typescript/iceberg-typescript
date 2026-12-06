@@ -6,7 +6,9 @@ import {
 import { readTableMetadata } from '../../../../table/local/metadata-cache.js';
 import type { LocalTable } from '../../../../table/local-table.js';
 import type { WriteOptions } from '../../../../write/control.js';
-import type { MetastoreTableMetadataChange } from '../../types.js';
+import type {
+  MetastoreTableMetadataTransactionEntry,
+} from '../../types.js';
 import type {
   TransactionPointer,
   TransactionPointerUpdate,
@@ -185,7 +187,7 @@ export class SQLiteCatalogTransactions
   }
 
   async commitTableMetadataTransaction(
-    changes: readonly MetastoreTableMetadataChange[],
+    changes: readonly MetastoreTableMetadataTransactionEntry[],
     options: Pick<WriteOptions, 'signal'> = {},
   ): Promise<void> {
     const { commitMetastoreMetadataTransaction } = await import(

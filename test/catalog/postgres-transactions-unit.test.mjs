@@ -340,6 +340,32 @@ test('commits metadata changes through a PostgreSQL metadata transaction', async
     table.metadataLocation);
 });
 
+test('checks PostgreSQL metadata pointers without publishing updates', async (
+  t,
+) => {
+  const { table, pool, catalog } = await fixture(t);
+
+  await catalog.commitTableMetadataTransaction([{
+    identifier: id,
+    expectedMetadataLocation: table.metadataLocation,
+  }]);
+  assert.equal(pool.pointers.get(tableKey('events', 'records')),
+    table.metadataLocation);
+  assert.ok(pool.calls.some((sql) =>
+    sql.includes('FOR UPDATE OF iceberg_tables')));
+  assert.equal(pool.calls.some((sql) =>
+    sql.startsWith('UPDATE iceberg_tables SET metadata_location')), false);
+
+  pool.pointers.set(tableKey('events', 'records'), 'file:///changed.json');
+  await assert.rejects(
+    catalog.commitTableMetadataTransaction([{
+      identifier: id,
+      expectedMetadataLocation: table.metadataLocation,
+    }]),
+    /metadata changed during the PostgreSQL transaction/i,
+  );
+});
+
 test('publishes managed metadata commits with cleanup references', async (t) => {
   const { table, pool, catalog } = await fixture(t);
   catalog.managesMetadataCleanup = true;

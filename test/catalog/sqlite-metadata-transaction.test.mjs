@@ -115,6 +115,31 @@ test('SQLite metadata transactions reject duplicate and stale bases', async (t) 
   );
 });
 
+test('SQLite metadata transactions check tables without changing metadata', async (
+  t,
+) => {
+  const catalog = await setup(t);
+  const original = await catalog.createTable(id, schema);
+
+  await catalog.commitTableMetadataTransaction([{
+    identifier: id,
+    expectedMetadataLocation: original.metadataLocation,
+  }]);
+  assert.equal((await catalog.loadTable(id)).metadataLocation,
+    original.metadataLocation);
+
+  const changed = await original.updateProperties({ concurrent: 'yes' });
+  await assert.rejects(
+    catalog.commitTableMetadataTransaction([{
+      identifier: id,
+      expectedMetadataLocation: original.metadataLocation,
+    }]),
+    /metadata changed during the SQLite transaction/i,
+  );
+  assert.equal((await catalog.loadTable(id)).metadataLocation,
+    changed.metadataLocation);
+});
+
 test('SQLite metadata transactions reject invalid declarations and aborts', async (t) => {
   const catalog = await setup(t);
   await assert.rejects(catalog.commitTableMetadataTransaction([]), {

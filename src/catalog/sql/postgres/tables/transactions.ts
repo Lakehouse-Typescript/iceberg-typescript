@@ -21,7 +21,9 @@ import type {
   TransactionTable,
 } from '../../transactions/transaction.js';
 import { validateTransactionTablePaths } from '../../transactions/path-validation.js';
-import type { MetastoreTableMetadataChange } from '../../types.js';
+import type {
+  MetastoreTableMetadataTransactionEntry,
+} from '../../types.js';
 import type { TableIdentifier } from '../../../types.js';
 import type { LocalTable } from '../../../../table/local-table.js';
 import type { WriteOptions } from '../../../../write/control.js';
@@ -312,7 +314,7 @@ export class PostgreSQLCatalogTableTransactions
     });
   }
   async commitTableMetadataTransaction(
-    changes: readonly MetastoreTableMetadataChange[],
+    changes: readonly MetastoreTableMetadataTransactionEntry[],
     options: Pick<WriteOptions, 'signal'> = {},
   ): Promise<void> {
     const { commitMetastoreMetadataTransaction } = await import(

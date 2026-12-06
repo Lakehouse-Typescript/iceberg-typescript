@@ -33,7 +33,7 @@ import type {
 } from '../rest/signing.js';
 import type {
   MetastoreCreateTableOptions,
-  MetastoreTableMetadataChange,
+  MetastoreTableMetadataTransactionEntry,
   MetastoreViewMetadataChange,
   MetastoreViewResponse,
 } from '../sql/types.js';
@@ -133,7 +133,7 @@ export interface IcebergRestServerCatalog extends
     options?: { signal?: AbortSignal },
   ): Promise<TableMetadataCommitResult>;
   commitTableMetadataTransaction(
-    changes: readonly MetastoreTableMetadataChange[],
+    changes: readonly MetastoreTableMetadataTransactionEntry[],
     options?: { signal?: AbortSignal },
   ): Promise<void>;
   renameTable(from: TableIdentifier, to: TableIdentifier): Awaitable<void>;

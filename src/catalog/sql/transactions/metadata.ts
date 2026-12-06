@@ -1,4 +1,3 @@
-import { requiredValue } from '../../../required-value.js';
 import { catalogCommitConflictError, catalogError } from '../../errors.js';
 import {
   metadataCleanupEnabled,
@@ -11,7 +10,11 @@ import { cleanupFiles } from '../../../write/index.js';
 import { awaitWithSignal } from '../../../runtime/abort.js';
 import { WriteControl } from '../../../write/control.js';
 import type { WriteOptions } from '../../../write/control.js';
-import type { MetastoreTableMetadataChange } from '../types.js';
+import type {
+  MetastoreTableMetadataChange,
+  MetastoreTableMetadataCheck,
+  MetastoreTableMetadataTransactionEntry,
+} from '../types.js';
 import type {
   MetastoreTransactionCatalog,
   TransactionPointerUpdate,
@@ -97,6 +100,12 @@ async function prepareMetadataChange(
   };
 }
 
+function isMetadataChange(
+  change: MetastoreTableMetadataTransactionEntry,
+): change is MetastoreTableMetadataChange {
+  return 'metadata' in change;
+}
+
 async function prepareCreatedMetadataChange(
   change: MetastoreTableMetadataChange,
   key: TransactionTable['key'],
@@ -151,7 +160,7 @@ async function stageMetadataChanges(
 }
 
 export async function commitMetastoreMetadataTransaction(
-  changes: readonly MetastoreTableMetadataChange[],
+  changes: readonly MetastoreTableMetadataTransactionEntry[],
   options: Pick<WriteOptions, 'signal'>,
   catalog: MetastoreTransactionCatalog,
 ): Promise<void> {
@@ -169,24 +178,37 @@ export async function commitMetastoreMetadataTransaction(
       'A table cannot be declared twice in a ' + catalog.name + ' transaction',
     );
   }
-  const existing = changes.flatMap((change, index) => {
+  const metadataChanges = changes.filter(isMetadataChange);
+  const metadataChecks = changes.filter(
+    (change): change is MetastoreTableMetadataCheck =>
+      !isMetadataChange(change),
+  );
+  if (metadataChecks.some(({ expectedMetadataLocation }) =>
+    typeof expectedMetadataLocation !== 'string' ||
+    !expectedMetadataLocation.trim()
+  )) {
+    throw catalogError(
+      'INVALID_ARGUMENT',
+      'A metadata check must include an expected metadata location',
+    );
+  }
+  const existing = metadataChanges.flatMap((change) => {
     if (change.expectedMetadataLocation === undefined) {
       return [];
     }
-    const key = requiredValue(
-      keys[index],
-      "commitMetastoreMetadataTransaction keys element",
-    );
+    const key = catalog.key(change.identifier);
     return [{ key, store: catalog.store(key) }];
   });
-  const tables = await awaitWithSignal(
-    catalog.load(existing.map(({ key, store }) => ({ key, store }))),
-    control.signal,
-  );
+  const tables = existing.length
+    ? await awaitWithSignal(
+      catalog.load(existing.map(({ key, store }) => ({ key, store }))),
+      control.signal,
+    )
+    : [];
   const tableByKey = new Map(
     tables.map((target) => [JSON.stringify(target.key), target]),
   );
-  const prepared = await Promise.all(changes.map(async (change) => {
+  const prepared = await Promise.all(metadataChanges.map(async (change) => {
     control.signal?.throwIfAborted();
     const key = catalog.key(change.identifier);
     if (change.expectedMetadataLocation === undefined) {
@@ -202,10 +224,16 @@ export async function commitMetastoreMetadataTransaction(
     }
     return prepareMetadataChange(target, change, control.signal);
   }));
-  const pointers = prepared.map(({ key, table }) => ({
-    key,
-    location: table ? String(table.metadataLocation) : undefined,
-  }));
+  const pointers = [
+    ...prepared.map(({ key, table }) => ({
+      key,
+      location: table ? String(table.metadataLocation) : undefined,
+    })),
+    ...metadataChecks.map(({ identifier, expectedMetadataLocation }) => ({
+      key: catalog.key(identifier),
+      location: expectedMetadataLocation,
+    })),
+  ];
   const staged: string[] = [];
   let retain = false;
   try {

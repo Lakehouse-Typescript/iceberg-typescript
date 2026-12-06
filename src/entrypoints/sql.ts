@@ -68,6 +68,7 @@ export type {
   CatalogTaskPageOptions,
   CatalogTaskQueue,
   CatalogTaskQueueStats,
+  CatalogTaskQueueStatsOptions,
   CatalogTaskStatus,
   CatalogTaskTypeStats,
   EnqueueCatalogTask,
@@ -146,6 +147,8 @@ export type {
 } from '../catalog/sql/maintenance/retention.js';
 export type {
   MetastoreTableMetadataChange,
+  MetastoreTableMetadataCheck,
+  MetastoreTableMetadataTransactionEntry,
   MetastoreViewMetadataChange,
 } from '../catalog/sql/types.js';
 

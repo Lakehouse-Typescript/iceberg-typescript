@@ -1,0 +1,74 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import type { DatabaseSync } from 'node:sqlite';
+import { sqliteBusy } from './database.js';
+
+interface AsyncTransactionState {
+  active: boolean;
+  pending: number;
+  queue: Promise<void>;
+}
+
+const asyncTransactions = new WeakMap<DatabaseSync, AsyncTransactionState>();
+
+function transactionState(db: DatabaseSync): AsyncTransactionState {
+  let state = asyncTransactions.get(db);
+  if (!state) {
+    state = { active: false, pending: 0, queue: Promise.resolve() };
+    asyncTransactions.set(db, state);
+  }
+  return state;
+}
+
+export async function beginSQLiteTransaction(
+  db: DatabaseSync,
+  busyTimeoutMs: number,
+): Promise<void> {
+  const deadline = Date.now() + busyTimeoutMs;
+  let waitMs = Math.min(10, busyTimeoutMs);
+  for (;;) {
+    db.exec('PRAGMA busy_timeout = 0');
+    try {
+      db.exec('BEGIN IMMEDIATE');
+      db.exec('PRAGMA busy_timeout = ' + busyTimeoutMs);
+      return;
+    } catch (error) {
+      db.exec('PRAGMA busy_timeout = ' + busyTimeoutMs);
+      if (!sqliteBusy(error) || Date.now() >= deadline) {
+        throw error;
+      }
+      await delay(Math.min(waitMs, Math.max(1, deadline - Date.now())));
+      waitMs = Math.min(waitMs * 2, 100);
+    }
+  }
+}
+
+export function hasPendingSQLiteAsyncTransaction(db: DatabaseSync): boolean {
+  return transactionState(db).pending > 0;
+}
+
+export function isSQLiteAsyncTransactionActive(db: DatabaseSync): boolean {
+  return transactionState(db).active;
+}
+
+export function withSQLiteAsyncTransaction<T>(
+  db: DatabaseSync,
+  work: () => Promise<T>,
+): Promise<T> {
+  const state = transactionState(db);
+  const previous = state.queue;
+  let release!: () => void;
+  state.pending += 1;
+  state.queue = new Promise((resolve) => {
+    release = resolve;
+  });
+  return previous.then(async () => {
+    state.active = true;
+    try {
+      return await work();
+    } finally {
+      state.active = false;
+      state.pending -= 1;
+      release();
+    }
+  });
+}

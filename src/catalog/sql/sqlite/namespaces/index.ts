@@ -1,6 +1,5 @@
 import { catalogCommitConflictError, catalogError } from '../../../errors.js';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
-import { setTimeout as delay } from 'node:timers/promises';
 import { string } from '../../../../metadata/index.js';
 import { functionRelation } from '../../catalog/function.js';
 import type {
@@ -20,9 +19,14 @@ import { localFileIO } from '../../../../io/local/file-io.js';
 import type { WritableFileIO } from '../../../../io/files/file-io.js';
 import { metastoreLocation } from '../../locations/location.js';
 import {
+  beginSQLiteTransaction,
+  hasPendingSQLiteAsyncTransaction,
+  isSQLiteAsyncTransactionActive,
+  withSQLiteAsyncTransaction,
+} from '../async-transaction.js';
+import {
   namespaceName,
   namespaceProperties,
-  sqliteBusy,
   storageTransactions,
 } from '../database.js';
 import type { CatalogObjectKind, StorageTransactionKey } from '../database.js';
@@ -68,6 +72,11 @@ export class SQLiteCatalogNamespaces {
         'SQLite catalog is busy with metadata storage',
       );
     }
+    if (hasPendingSQLiteAsyncTransaction(this.db)) {
+      throw catalogCommitConflictError(
+        'SQLite catalog is busy with an asynchronous transaction',
+      );
+    }
     this.db.close();
     this.closed = true;
   }
@@ -77,6 +86,11 @@ export class SQLiteCatalogNamespaces {
       this.assertStorageTransactionIdle();
     } else if (this.holdsStorageTransaction) {
       return work();
+    }
+    if (isSQLiteAsyncTransactionActive(this.db)) {
+      throw catalogCommitConflictError(
+        'SQLite catalog is busy with an asynchronous transaction',
+      );
     }
     this.db.exec(writing ? 'BEGIN IMMEDIATE' : 'BEGIN');
     try {
@@ -93,41 +107,23 @@ export class SQLiteCatalogNamespaces {
     }
   }
 
-  protected async beginTransactionAsync(): Promise<void> {
-    const deadline = Date.now() + this.busyTimeoutMs;
-    let waitMs = Math.min(10, this.busyTimeoutMs);
-    for (;;) {
-      this.db.exec('PRAGMA busy_timeout = 0');
-      try {
-        this.db.exec('BEGIN IMMEDIATE');
-        this.db.exec('PRAGMA busy_timeout = ' + this.busyTimeoutMs);
-        return;
-      } catch (error) {
-        this.db.exec('PRAGMA busy_timeout = ' + this.busyTimeoutMs);
-        if (!sqliteBusy(error) || Date.now() >= deadline) {
-          throw error;
-        }
-        await delay(Math.min(waitMs, Math.max(1, deadline - Date.now())));
-        waitMs = Math.min(waitMs * 2, 100);
-      }
-    }
-  }
-
   protected async withTransactionAsync<T>(work: () => T): Promise<T> {
-    this.assertStorageTransactionIdle();
-    await this.beginTransactionAsync();
-    try {
-      const result = work();
-      this.db.exec('COMMIT');
-      return result;
-    } catch (error) {
+    return withSQLiteAsyncTransaction(this.db, async () => {
+      this.assertStorageTransactionIdle();
+      await beginSQLiteTransaction(this.db, this.busyTimeoutMs);
       try {
-        this.db.exec('ROLLBACK');
-      } catch {
-        /* SQLite can roll back failed statements itself. */
+        const result = work();
+        this.db.exec('COMMIT');
+        return result;
+      } catch (error) {
+        try {
+          this.db.exec('ROLLBACK');
+        } catch {
+          /* SQLite can roll back failed statements itself. */
+        }
+        throw error;
       }
-      throw error;
-    }
+    });
   }
 
   protected assertStorageTransactionIdle(): void {
@@ -147,23 +143,25 @@ export class SQLiteCatalogNamespaces {
     const previous = state.completion;
     const transaction = (async () => {
       await previous?.catch(() => {});
-      await this.beginTransactionAsync();
-      state.active = this.db;
-      try {
-        const prepared = await prepare();
-        const result = finish(prepared);
-        this.db.exec('COMMIT');
-        return result;
-      } catch (error) {
+      return withSQLiteAsyncTransaction(this.db, async () => {
+        await beginSQLiteTransaction(this.db, this.busyTimeoutMs);
+        state.active = this.db;
         try {
-          this.db.exec('ROLLBACK');
-        } catch {
-          /* SQLite can roll back failed statements itself. */
+          const prepared = await prepare();
+          const result = finish(prepared);
+          this.db.exec('COMMIT');
+          return result;
+        } catch (error) {
+          try {
+            this.db.exec('ROLLBACK');
+          } catch {
+            /* SQLite can roll back failed statements itself. */
+          }
+          throw error;
+        } finally {
+          delete state.active;
         }
-        throw error;
-      } finally {
-        delete state.active;
-      }
+      });
     })();
     state.completion = transaction;
     storageTransactions.set(key, state);

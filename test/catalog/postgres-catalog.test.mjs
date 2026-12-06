@@ -296,7 +296,9 @@ test(
     assert.equal(await catalog.viewExists(table), false);
     assert.equal(await catalog.dropTable(id), false);
     assert.equal(await catalog.dropView(table), false);
-    await assert.rejects(catalog.createTable(id, schema), CommitConflictError);
+    await assert.rejects(catalog.createTable(id, schema), {
+      icebergCode: 'CATALOG_ALREADY_EXISTS',
+    });
     await assert.rejects(
       catalog.createView(table, definition(1)),
       CommitConflictError,

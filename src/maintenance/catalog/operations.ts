@@ -5,7 +5,10 @@ import type { SnapshotCleanupLevel } from '../expiration/files.js';
 import {
   defaultOrphanFileAgeMs,
 } from '../../catalog/sql/maintenance/policies.js';
-import { numberSetting } from './scheduler.js';
+import {
+  numberSetting,
+  storedMaintenancePolicyNumber,
+} from './scheduler.js';
 
 type MaintenanceConfig = Readonly<Record<string, unknown>>;
 
@@ -191,12 +194,7 @@ function optionalNumber(value: unknown): number | undefined {
   if (value === undefined) {
     return;
   }
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
-    throw new IcebergError(
-      'INVALID_METADATA', 'Invalid stored maintenance policy number',
-    );
-  }
-  return value;
+  return storedMaintenancePolicyNumber(value);
 }
 
 function garbageCollectionEnabled(table: LocalTable): boolean {

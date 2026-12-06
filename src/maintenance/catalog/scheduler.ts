@@ -330,6 +330,10 @@ export function numberSetting(value: unknown, fallback: number): number {
   if (value === undefined) {
     return fallback;
   }
+  return storedMaintenancePolicyNumber(value);
+}
+
+export function storedMaintenancePolicyNumber(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
     throw new IcebergError(
       'INVALID_METADATA', 'Invalid stored maintenance policy number',

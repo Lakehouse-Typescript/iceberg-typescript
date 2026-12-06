@@ -1,4 +1,4 @@
-import { catalogError } from '../../../errors.js';
+import { catalogError } from '../../errors.js';
 import { isRecord } from '../../../metadata/schema/values.js';
 import {
   decodeAuthorizationResourceKey,

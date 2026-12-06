@@ -1,5 +1,4 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { catalogError } from '../../../errors.js';
 import { withSQLiteTransaction } from '../transaction.js';
 import {
   defaultSQLiteBusyTimeoutMs,

@@ -5,7 +5,6 @@ import type {
   NativeColumnPart,
   RowBatchColumns,
 } from '../../rows/batches.js';
-import { IcebergError } from '../../errors.js';
 import { Stream, streamKey } from '../schema.js';
 import type { Field } from '../../metadata/index.js';
 import type { OrcReadProjection } from '../../io/read/projection.js';

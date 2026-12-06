@@ -6,6 +6,7 @@ import type {
   Schema as CedarSchema,
 } from '@cedar-policy/cedar-wasm/nodejs';
 import type {
+  IcebergRestAuthorizationAuditStore,
   IcebergRestAuthorizationContext,
   IcebergRestAuthorizationPrincipal,
   IcebergRestPrincipalAwareAuthorizer,

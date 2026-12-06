@@ -8,9 +8,9 @@ import {
 
 export async function createTableLocation(options: {
   id: TableIdentifier;
-  custom?: string | URL;
+  custom?: string | URL | undefined;
   stageCreate?: boolean;
-  warehouse: string | URL;
+  warehouse: string;
   customStorage: boolean;
   resolveNamespaceLocation: () => string | Promise<string>;
 }): Promise<{ namespaceLocation: string; root: string }> {

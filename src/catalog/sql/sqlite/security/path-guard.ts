@@ -12,7 +12,6 @@ import {
   assertLocationStrictlyWithinRoot,
   assertLocationWithinRoot,
   createStorageLocationPathCache,
-  locationsOverlap,
   metastoreDirectory,
   metastoreLocation,
   tableLocationOverlapPrefixHashes,

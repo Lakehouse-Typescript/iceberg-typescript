@@ -2,7 +2,6 @@ import { catalogError } from '../../../errors.js';
 import {
   normalizeCatalogRoleProperties,
   normalizeCatalogRoleReference,
-  normalizeCatalogRoleVersion,
   normalizeIdentityRoleId,
   prepareCatalogRoleUpdate,
 } from '../../../server/catalog-roles.js';

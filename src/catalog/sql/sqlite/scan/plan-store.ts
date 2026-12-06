@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { catalogError } from '../../../errors.js';
 import {
   restScanPlanTables,
   validateRestScanPlan,

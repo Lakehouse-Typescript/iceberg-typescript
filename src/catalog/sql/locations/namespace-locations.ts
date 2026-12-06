@@ -17,8 +17,8 @@ export function namespaceLocationsFromNames({
   customLocations: ReadonlyMap<string, string>;
   warehouse: string;
   namespaceName(namespace: Namespace): string;
-  limit?: number;
-  signal?: AbortSignal;
+  limit?: number | undefined;
+  signal?: AbortSignal | undefined;
 }): CatalogNamespaceLocation[] {
   const namespaces = new Map<string, Namespace>();
   namespaceNames: for (const name of names) {

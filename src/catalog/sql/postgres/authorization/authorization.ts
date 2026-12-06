@@ -1,4 +1,3 @@
-import { catalogError } from '../../../errors.js';
 import { validateNonEmptyCatalogId } from '../../../server/validation.js';
 import type {
   IcebergRestAuthorizationCheck,

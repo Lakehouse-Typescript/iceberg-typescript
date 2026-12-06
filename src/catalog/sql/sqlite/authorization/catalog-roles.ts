@@ -5,7 +5,6 @@ import { isRecord } from '../../../../metadata/schema/values.js';
 import {
   normalizeCatalogRoleProperties,
   normalizeCatalogRoleReference,
-  normalizeCatalogRoleVersion,
   normalizeIdentityRoleId,
   prepareCatalogRoleUpdate,
 } from '../../../server/catalog-roles.js';

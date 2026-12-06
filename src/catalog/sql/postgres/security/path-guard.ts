@@ -1,4 +1,3 @@
-import { catalogError } from '../../../errors.js';
 import { readTableMetadata } from '../../../../table/local/metadata-cache.js';
 import type { TableMetadata } from '../../../../metadata/index.js';
 import {
@@ -13,7 +12,6 @@ import {
   assertLocationStrictlyWithinRoot,
   assertLocationWithinRoot,
   createStorageLocationPathCache,
-  locationsOverlap,
   metastoreDirectory,
   metastoreLocation,
   tableLocationOverlapPrefixHashes,

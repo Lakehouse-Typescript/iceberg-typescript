@@ -1,8 +1,10 @@
-import { catalogError, missingDependency } from '../../errors.js';
+import { catalogError } from '../../errors.js';
 import type { SignatureV4 } from '@smithy/signature-v4';
 import { nullPrototypeRecord } from '../../../metadata/index.js';
 import type { RestCatalogOptions } from '../types.js';
 import type { S3FileIOOptions } from '../../../io/s3/types.js';
+import { loadSmithySigningDependencies } from '../../signing-dependencies.js';
+import { loadOptionalDependency } from '../../../runtime/optional-dependency.js';
 
 export interface GlueCatalogOptions extends Omit<
   RestCatalogOptions,
@@ -21,31 +23,7 @@ export type GlueRequestSigner = (
   body?: string,
 ) => Promise<Headers>;
 
-async function glueDependency<T>(
-  name: string,
-  load: () => Promise<T>,
-): Promise<T> {
-  try {
-    return await load();
-  } catch (error) {
-    throw missingDependency(error, name);
-  }
-}
-
-async function loadGlueSigning() {
-  const [{ Hash }, { HttpRequest }, { SignatureV4 }] = await Promise.all([
-    glueDependency('@smithy/hash-node', () => import('@smithy/hash-node')),
-    glueDependency(
-      '@smithy/protocol-http', () => import('@smithy/protocol-http'),
-    ),
-    glueDependency(
-      '@smithy/signature-v4', () => import('@smithy/signature-v4'),
-    ),
-  ]);
-  return { Hash, HttpRequest, SignatureV4 };
-}
-
-let glueSigning: ReturnType<typeof loadGlueSigning> | undefined;
+let glueSigning: ReturnType<typeof loadSmithySigningDependencies> | undefined;
 
 export function glueConnection({
   region,
@@ -82,7 +60,7 @@ export function glueConnection({
     credentials ??
     (async () => {
       const resolve = await (defaultCredentials ??=
-        glueDependency('@aws-sdk/credential-provider-node', () =>
+        loadOptionalDependency('@aws-sdk/credential-provider-node', () =>
           import('@aws-sdk/credential-provider-node')
         ).then(({ defaultProvider }) => defaultProvider()));
       return resolve();
@@ -90,7 +68,7 @@ export function glueConnection({
   let signer: SignatureV4 | undefined;
   const sign: GlueRequestSigner = async (url, method, headers, body) => {
     const { Hash, HttpRequest, SignatureV4 } = await (glueSigning ??=
-      loadGlueSigning());
+      loadSmithySigningDependencies());
     signer ??= new SignatureV4({
       service: 'glue',
       region,

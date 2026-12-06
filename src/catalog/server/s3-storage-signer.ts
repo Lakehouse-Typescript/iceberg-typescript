@@ -1,20 +1,18 @@
-import { catalogError, missingDependency } from '../errors.js';
+import { catalogError } from '../errors.js';
 import { nullPrototypeRecord } from '../../metadata/schema/values.js';
 import type { S3Credentials } from '../../io/s3/types.js';
 import { s3Endpoint, s3Prefix } from '../../io/s3/location.js';
 import type { IcebergRestStorageSignContext } from './types.js';
+import { loadSmithySigningDependencies } from '../signing-dependencies.js';
+import { resolveSetting } from './setting.js';
+import type { ContextSetting } from './setting.js';
 
-export type S3SignerSetting<Value> = Value | ((
-  context: IcebergRestStorageSignContext,
-) => Value | Promise<Value>);
+let signing: ReturnType<typeof loadSmithySigningDependencies> | undefined;
 
-function isSettingResolver<Value>(
-  value: unknown,
-): value is (
-  context: IcebergRestStorageSignContext,
-) => Value | Promise<Value> {
-  return typeof value === 'function';
-}
+export type S3SignerSetting<Value> = ContextSetting<
+  IcebergRestStorageSignContext,
+  Value
+>;
 
 export interface S3StorageRequestSignerOptions {
   /** Resolve credentials for the warehouse or trusted request context. */
@@ -27,38 +25,6 @@ export interface S3StorageRequestSignerOptions {
   endpoint?: S3SignerSetting<string | URL | undefined>;
   /** Use path-style addressing; defaults to virtual-host style. */
   pathStyle?: S3SignerSetting<boolean>;
-}
-
-async function dependency<Value>(
-  name: string,
-  load: () => Promise<Value>,
-): Promise<Value> {
-  try {
-    return await load();
-  } catch (error) {
-    throw missingDependency(error, name);
-  }
-}
-
-async function loadSigning() {
-  const [{ Hash }, { HttpRequest }, { SignatureV4 }] = await Promise.all([
-    dependency('@smithy/hash-node', () => import('@smithy/hash-node')),
-    dependency('@smithy/protocol-http', () => import('@smithy/protocol-http')),
-    dependency('@smithy/signature-v4', () => import('@smithy/signature-v4')),
-  ]);
-  return { Hash, HttpRequest, SignatureV4 };
-}
-
-let signing: ReturnType<typeof loadSigning> | undefined;
-
-async function setting<Value>(
-  value: S3SignerSetting<Value> | undefined,
-  context: IcebergRestStorageSignContext,
-): Promise<Value | undefined> {
-  if (isSettingResolver<Value>(value)) {
-    return await value(context);
-  }
-  return value;
 }
 
 function rawPath(uri: string): string {
@@ -294,17 +260,17 @@ export function createS3StorageRequestSigner(
         'UNSUPPORTED_FEATURE', 'Unsupported S3 signing method',
       );
     }
-    const region = await setting(options.region, context) ?? input.region;
+    const region = await resolveSetting(options.region, context) ?? input.region;
     if (!region || region !== input.region) {
       throw catalogError(
         'INVALID_ARGUMENT', 'S3 signing region does not match the request',
       );
     }
-    const endpointSetting = await setting(options.endpoint, context);
+    const endpointSetting = await resolveSetting(options.endpoint, context);
     const endpoint = endpointSetting === undefined
       ? undefined
       : s3Endpoint(endpointSetting);
-    const pathStyle = await setting(options.pathStyle, context) ?? false;
+    const pathStyle = await resolveSetting(options.pathStyle, context) ?? false;
     if (!['http:', 'https:'].includes(new URL(input.uri).protocol)) {
       throw catalogError(
         'INVALID_ARGUMENT', 'S3 signing requires an HTTP(S) URI',
@@ -341,7 +307,7 @@ export function createS3StorageRequestSigner(
       );
     }
     const { Hash, HttpRequest, SignatureV4 } = await (signing ??=
-      loadSigning());
+      loadSmithySigningDependencies());
     const query = nullPrototypeRecord<string[]>();
     for (const [name, value] of uri.searchParams) {
       (query[name] ??= []).push(value);

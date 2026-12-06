@@ -1,13 +1,26 @@
-import { catalogError, IcebergError, missingDependency } from '../errors.js';
+import { catalogError, IcebergError } from '../errors.js';
 import { s3Prefix } from '../../io/s3/location.js';
 import type { StorageCredential } from '../rest/types.js';
+import { createOptionalDependencyLoader } from '../../runtime/optional-dependency.js';
+import {
+  isStringArray,
+  resolveCredentialSetting,
+  resolveStorageCredentialAccess,
+  resolveStorageCredentialLocations,
+  shouldIssueStorageCredentials,
+  uniqueStorageScopes,
+} from './storage-credentials.js';
+import type {
+  StorageCredentialAccess,
+  StorageCredentialLocations,
+  StorageCredentialSetting,
+} from './storage-credentials.js';
 import type { IcebergRestStorageCredentialContext } from './types.js';
 
-export type S3StorageCredentialAccess = 'read-only' | 'read-write';
+export type S3StorageCredentialAccess = StorageCredentialAccess;
 
-export type S3StorageCredentialSetting<Value> = Value | ((
-  context: IcebergRestStorageCredentialContext,
-) => Value | Promise<Value>);
+export type S3StorageCredentialSetting<Value> =
+  StorageCredentialSetting<Value>;
 
 export interface S3StorageCredentialVendorOptions {
   /** Role assumed for each authorized credential request. */
@@ -28,9 +41,7 @@ export interface S3StorageCredentialVendorOptions {
    * S3 locations covered by the session. Defaults to the table's metadata
    * location. Return every table location when files live in separate paths.
    */
-  locations?: (
-    context: IcebergRestStorageCredentialContext,
-  ) => readonly string[] | Promise<readonly string[]>;
+  locations?: StorageCredentialLocations;
   /** KMS key ARNs used to encrypt the table's S3 objects. */
   kmsKeyArns?: (
     context: IcebergRestStorageCredentialContext,
@@ -64,35 +75,10 @@ interface CompleteStsCredentials {
   expiresAt: number;
 }
 
-let stsSdk: Promise<StsSdk> | undefined;
-
-async function loadStsSdk(): Promise<StsSdk> {
-  stsSdk ??= import('@aws-sdk/client-sts').catch((error: unknown) => {
-    throw missingDependency(error, '@aws-sdk/client-sts');
-  });
-  return await stsSdk;
-}
-
-function isSettingResolver<Value>(
-  value: unknown,
-): value is (
-  context: IcebergRestStorageCredentialContext,
-) => Value | Promise<Value> {
-  return typeof value === 'function';
-}
-
-function isStringArray(value: unknown): value is readonly string[] {
-  return Array.isArray(value) && value.every(
-    (item: unknown) => typeof item === 'string',
-  );
-}
-
-async function setting<Value>(
-  value: S3StorageCredentialSetting<Value>,
-  context: IcebergRestStorageCredentialContext,
-): Promise<Value> {
-  return isSettingResolver<Value>(value) ? await value(context) : value;
-}
+const loadStsSdk = createOptionalDependencyLoader<StsSdk>(
+  '@aws-sdk/client-sts',
+  () => import('@aws-sdk/client-sts'),
+);
 
 function validateRoleArn(roleArn: string): string {
   if (typeof roleArn !== 'string') {
@@ -139,20 +125,12 @@ function s3Scope(location: string): S3Scope {
 }
 
 function uniqueScopes(locations: readonly string[]): S3Scope[] {
-  if (
-    !isStringArray(locations) ||
-    locations.length === 0
-  ) {
-    throw catalogError(
-      'INVALID_ARGUMENT', 'At least one S3 table location is required',
-    );
-  }
-  const scopes = new Map<string, S3Scope>();
-  for (const location of locations) {
-    const scope = s3Scope(location);
-    scopes.set(scope.uriPrefix, scope);
-  }
-  return [...scopes.values()];
+  return uniqueStorageScopes(
+    locations,
+    s3Scope,
+    (scope) => scope.uriPrefix,
+    'At least one S3 table location is required',
+  );
 }
 
 function kmsKeys(values: readonly string[] | undefined): string[] {
@@ -280,19 +258,6 @@ function sessionName(value: string): string {
   return value;
 }
 
-function requestedByClient(request: Request): boolean {
-  const mechanisms = request.headers.get('x-iceberg-access-delegation');
-  return mechanisms?.split(',').some(
-    (mechanism) => mechanism.trim().toLowerCase() === 'vended-credentials',
-  ) ?? false;
-}
-
-function credentialRefreshRequest(request: Request): boolean {
-  return new URL(request.url).pathname.replace(/\/+$/u, '').endsWith(
-    '/credentials',
-  );
-}
-
 function completeStsCredentials(
   response: AssumeRoleCommandOutput,
 ): CompleteStsCredentials {
@@ -316,18 +281,6 @@ function completeStsCredentials(
     sessionToken: credentials.SessionToken,
     expiresAt,
   };
-}
-
-function effectiveAccess(
-  requestedAccess: unknown,
-  context: IcebergRestStorageCredentialContext,
-): S3StorageCredentialAccess {
-  if (
-    requestedAccess !== 'read-only' && requestedAccess !== 'read-write'
-  ) {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid S3 credential access');
-  }
-  return context.access === 'read-only' ? 'read-only' : requestedAccess;
 }
 
 async function assumeRole(
@@ -378,18 +331,19 @@ async function issueCredentials(
   durationSeconds: number,
   getClient: (region: string | undefined) => Promise<StsClient>,
 ): Promise<readonly StorageCredential[]> {
-  const roleArn = await setting(options.roleArn, context);
+  const roleArn = await resolveCredentialSetting(options.roleArn, context);
   const partition = validateRoleArn(roleArn);
   const region = options.region === undefined
     ? undefined
-    : await setting(options.region, context);
-  const requestedAccess = options.access === undefined
-    ? 'read-write'
-    : await setting(options.access, context);
-  const access = effectiveAccess(requestedAccess, context);
-  const locations = options.locations === undefined
-    ? [context.metadata.location]
-    : await options.locations(context);
+    : await resolveCredentialSetting(options.region, context);
+  const access = await resolveStorageCredentialAccess(
+    options.access,
+    context,
+    'Invalid S3 credential access',
+  );
+  const locations = await resolveStorageCredentialLocations(
+    options.locations, context,
+  );
   const scopes = uniqueScopes(locations);
   const kmsKeyArns = options.kmsKeyArns === undefined
     ? []
@@ -399,10 +353,10 @@ async function issueCredentials(
   );
   const roleSessionName = options.roleSessionName === undefined
     ? 'iceberg-catalog'
-    : await setting(options.roleSessionName, context);
+    : await resolveCredentialSetting(options.roleSessionName, context);
   const externalId = options.externalId === undefined
     ? undefined
-    : await setting(options.externalId, context);
+    : await resolveCredentialSetting(options.externalId, context);
   const response = await assumeRole(
     getClient,
     region,
@@ -472,10 +426,7 @@ export function createS3StorageCredentialVendor(
 
   const vendor = async (context: IcebergRestStorageCredentialContext) => {
     context.request.signal.throwIfAborted();
-    if (
-      !requestedByClient(context.request) &&
-      !credentialRefreshRequest(context.request)
-    ) {
+    if (!shouldIssueStorageCredentials(context.request)) {
       return [];
     }
     return await issueCredentials(options, context, durationSeconds, getClient);

@@ -1,13 +1,25 @@
-import { catalogError, IcebergError, missingDependency } from '../errors.js';
+import { catalogError, IcebergError } from '../errors.js';
 import { gcsLocation } from '../../io/gcs/location.js';
 import type { StorageCredential } from '../rest/types.js';
+import { createOptionalDependencyLoader } from '../../runtime/optional-dependency.js';
+import {
+  resolveCredentialSetting,
+  resolveStorageCredentialAccess,
+  resolveStorageCredentialLocations,
+  shouldIssueStorageCredentials,
+  uniqueStorageScopes,
+} from './storage-credentials.js';
+import type {
+  StorageCredentialAccess,
+  StorageCredentialLocations,
+  StorageCredentialSetting,
+} from './storage-credentials.js';
 import type { IcebergRestStorageCredentialContext } from './types.js';
 
-export type GcsStorageCredentialAccess = 'read-only' | 'read-write';
+export type GcsStorageCredentialAccess = StorageCredentialAccess;
 
-export type GcsStorageCredentialSetting<Value> = Value | ((
-  context: IcebergRestStorageCredentialContext,
-) => Value | Promise<Value>);
+export type GcsStorageCredentialSetting<Value> =
+  StorageCredentialSetting<Value>;
 
 export type GcsSourceAuthClient =
   import('google-auth-library').AuthClient;
@@ -22,9 +34,7 @@ export interface GcsStorageCredentialVendorOptions {
    * GCS locations covered by the access boundary. Defaults to the table's
    * metadata location. Return every table location when files use other paths.
    */
-  locations?: (
-    context: IcebergRestStorageCredentialContext,
-  ) => readonly string[] | Promise<readonly string[]>;
+  locations?: StorageCredentialLocations;
 }
 
 export type GcsStorageCredentialVendor = (
@@ -38,37 +48,11 @@ type GcsScope = { bucket: string; keyPrefix: string; uriPrefix: string };
 const googleCloudPlatformScope =
   'https://www.googleapis.com/auth/cloud-platform';
 const objectListPrefixAttribute = 'storage.googleapis.com/objectListPrefix';
-let googleAuthSdk: Promise<GoogleAuthSdk> | undefined;
-
-async function loadGoogleAuthSdk(): Promise<GoogleAuthSdk> {
-  googleAuthSdk ??= import('google-auth-library').catch((error: unknown) => {
-    throw missingDependency(error, 'google-auth-library');
-  });
-  const loading = googleAuthSdk;
-  try {
-    return await loading;
-  } catch (error) {
-    if (googleAuthSdk === loading) {
-      googleAuthSdk = undefined;
-    }
-    throw error;
-  }
-}
-
-function isSettingResolver<Value>(
-  value: unknown,
-): value is (
-  context: IcebergRestStorageCredentialContext,
-) => Value | Promise<Value> {
-  return typeof value === 'function';
-}
-
-async function setting<Value>(
-  value: GcsStorageCredentialSetting<Value>,
-  context: IcebergRestStorageCredentialContext,
-): Promise<Value> {
-  return isSettingResolver<Value>(value) ? await value(context) : value;
-}
+const loadGoogleAuthSdk = createOptionalDependencyLoader<GoogleAuthSdk>(
+  'google-auth-library',
+  () => import('google-auth-library'),
+  { retryOnFailure: true },
+);
 
 function gcsScope(location: string): GcsScope {
   const object = gcsLocation(location);
@@ -104,25 +88,11 @@ function gcsScope(location: string): GcsScope {
 }
 
 function uniqueScopes(locations: readonly string[]): GcsScope[] {
-  if (
-    !isStringArray(locations) ||
-    locations.length === 0
-  ) {
-    throw catalogError(
-      'INVALID_ARGUMENT', 'At least one GCS table location is required',
-    );
-  }
-  const scopes = new Map<string, GcsScope>();
-  for (const location of locations) {
-    const scope = gcsScope(location);
-    scopes.set(scope.uriPrefix, scope);
-  }
-  return [...scopes.values()];
-}
-
-function isStringArray(value: unknown): value is readonly string[] {
-  return Array.isArray(value) && value.every(
-    (item: unknown) => typeof item === 'string',
+  return uniqueStorageScopes(
+    locations,
+    gcsScope,
+    (scope) => scope.uriPrefix,
+    'At least one GCS table location is required',
   );
 }
 
@@ -167,42 +137,23 @@ function accessBoundary(
   };
 }
 
-function requestedByClient(request: Request): boolean {
-  const mechanisms = request.headers.get('x-iceberg-access-delegation');
-  return mechanisms?.split(',').some(
-    (mechanism) => mechanism.trim().toLowerCase() === 'vended-credentials',
-  ) ?? false;
-}
-
-function credentialRefreshRequest(request: Request): boolean {
-  return new URL(request.url).pathname.replace(/\/+$/u, '').endsWith(
-    '/credentials',
-  );
-}
-
 async function issueCredentials(
   options: GcsStorageCredentialVendorOptions,
   context: IcebergRestStorageCredentialContext,
   defaultAuthClient: () => Promise<GoogleAuthClient>,
 ): Promise<readonly StorageCredential[]> {
-  const requestedAccess = options.access === undefined
-    ? 'read-write'
-    : await setting(options.access, context);
-  if (
-    requestedAccess !== 'read-only' && requestedAccess !== 'read-write'
-  ) {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid GCS credential access');
-  }
-  const access = context.access === 'read-only'
-    ? 'read-only'
-    : requestedAccess;
-  const locations = options.locations === undefined
-    ? [context.metadata.location]
-    : await options.locations(context);
+  const access = await resolveStorageCredentialAccess(
+    options.access,
+    context,
+    'Invalid GCS credential access',
+  );
+  const locations = await resolveStorageCredentialLocations(
+    options.locations, context,
+  );
   const scopes = uniqueScopes(locations);
   const authClient = options.authClient === undefined
     ? await defaultAuthClient()
-    : await setting(options.authClient, context);
+    : await resolveCredentialSetting(options.authClient, context);
   const { DownscopedClient } = await loadGoogleAuthSdk();
   let response: { token?: string | null; expirationTime?: number | null };
   try {
@@ -277,10 +228,7 @@ export function createGcsStorageCredentialVendor(
   };
   return async (context) => {
     context.request.signal.throwIfAborted();
-    if (
-      !requestedByClient(context.request) &&
-      !credentialRefreshRequest(context.request)
-    ) {
+    if (!shouldIssueStorageCredentials(context.request)) {
       return [];
     }
     return await issueCredentials(options, context, getDefaultAuthClient);

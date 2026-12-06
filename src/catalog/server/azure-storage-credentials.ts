@@ -1,4 +1,4 @@
-import { catalogError, IcebergError, missingDependency } from '../errors.js';
+import { catalogError, IcebergError } from '../errors.js';
 import {
   azureEndpoint,
   azureServiceHost,
@@ -8,13 +8,25 @@ import {
   parseAzureLocation,
 } from '../../io/azure/location.js';
 import type { StorageCredential } from '../rest/types.js';
+import {
+  resolveCredentialSetting,
+  resolveStorageCredentialAccess,
+  resolveStorageCredentialLocations,
+  shouldIssueStorageCredentials,
+  uniqueStorageScopes,
+} from './storage-credentials.js';
+import type {
+  StorageCredentialAccess,
+  StorageCredentialLocations,
+  StorageCredentialSetting,
+} from './storage-credentials.js';
 import type { IcebergRestStorageCredentialContext } from './types.js';
+import { createOptionalDependencyLoader } from '../../runtime/optional-dependency.js';
 
-export type AzureStorageCredentialAccess = 'read-only' | 'read-write';
+export type AzureStorageCredentialAccess = StorageCredentialAccess;
 
-export type AzureStorageCredentialSetting<Value> = Value | ((
-  context: IcebergRestStorageCredentialContext,
-) => Value | Promise<Value>);
+export type AzureStorageCredentialSetting<Value> =
+  StorageCredentialSetting<Value>;
 
 export type AzureStorageTokenCredential =
   import('@azure/identity').TokenCredential;
@@ -33,9 +45,7 @@ export interface AzureStorageCredentialVendorOptions {
    * metadata location. Include one directory root per storage account and
    * list any nested artifact paths beneath that root.
    */
-  locations?: (
-    context: IcebergRestStorageCredentialContext,
-  ) => readonly string[] | Promise<readonly string[]>;
+  locations?: StorageCredentialLocations;
 }
 
 export type AzureStorageCredentialVendor = (
@@ -62,47 +72,19 @@ const defaultDurationSeconds = 3600;
 const maxDurationSeconds = 604500;
 const maxOneLakeDurationSeconds = 3600;
 const keyTimeSkewMs = 5 * 60 * 1000;
-let azureBlobSdk: Promise<AzureBlobSdk> | undefined;
-let azureDataLakeSdk: Promise<AzureDataLakeSdk> | undefined;
-let azureIdentitySdk: Promise<AzureIdentitySdk> | undefined;
-
-async function loadAzureBlobSdk(): Promise<AzureBlobSdk> {
-  azureBlobSdk ??= import('@azure/storage-blob').catch((error: unknown) => {
-    throw missingDependency(error, '@azure/storage-blob');
-  });
-  return await azureBlobSdk;
-}
-
-async function loadAzureDataLakeSdk(): Promise<AzureDataLakeSdk> {
-  azureDataLakeSdk ??= import('@azure/storage-file-datalake').catch(
-    (error: unknown) => {
-      throw missingDependency(error, '@azure/storage-file-datalake');
-    },
+const loadAzureBlobSdk = createOptionalDependencyLoader<AzureBlobSdk>(
+  '@azure/storage-blob',
+  () => import('@azure/storage-blob'),
+);
+const loadAzureDataLakeSdk =
+  createOptionalDependencyLoader<AzureDataLakeSdk>(
+    '@azure/storage-file-datalake',
+    () => import('@azure/storage-file-datalake'),
   );
-  return await azureDataLakeSdk;
-}
-
-async function loadAzureIdentitySdk(): Promise<AzureIdentitySdk> {
-  azureIdentitySdk ??= import('@azure/identity').catch((error: unknown) => {
-    throw missingDependency(error, '@azure/identity');
-  });
-  return await azureIdentitySdk;
-}
-
-function isSettingResolver<Value>(
-  value: unknown,
-): value is (
-  context: IcebergRestStorageCredentialContext,
-) => Value | Promise<Value> {
-  return typeof value === 'function';
-}
-
-async function setting<Value>(
-  value: AzureStorageCredentialSetting<Value>,
-  context: IcebergRestStorageCredentialContext,
-): Promise<Value> {
-  return isSettingResolver<Value>(value) ? await value(context) : value;
-}
+const loadAzureIdentitySdk = createOptionalDependencyLoader<AzureIdentitySdk>(
+  '@azure/identity',
+  () => import('@azure/identity'),
+);
 
 function azureScope(location: string): AzureScope {
   const uriParts =
@@ -160,19 +142,12 @@ function azureScope(location: string): AzureScope {
 }
 
 function uniqueScopes(locations: readonly string[]): AzureScope[] {
-  if (
-    !isStringArray(locations) ||
-    locations.length === 0
-  ) {
-    throw catalogError(
-      'INVALID_ARGUMENT', 'At least one Azure table location is required',
-    );
-  }
-  const scopes = new Map<string, AzureScope>();
-  for (const location of locations) {
-    const scope = azureScope(location);
-    scopes.set(scope.prefix, scope);
-  }
+  const scopes = uniqueStorageScopes(
+    locations,
+    azureScope,
+    (scope) => scope.prefix,
+    'At least one Azure table location is required',
+  );
   const byAccount = new Map<string, AzureScope[]>();
   for (const scope of scopes.values()) {
     const accountScopes = byAccount.get(scope.account) ?? [];
@@ -208,25 +183,6 @@ function uniqueScopes(locations: readonly string[]): AzureScope[] {
     }
     return root;
   });
-}
-
-function isStringArray(value: unknown): value is readonly string[] {
-  return Array.isArray(value) && value.every(
-    (item: unknown) => typeof item === 'string',
-  );
-}
-
-function requestedByClient(request: Request): boolean {
-  const mechanisms = request.headers.get('x-iceberg-access-delegation');
-  return mechanisms?.split(',').some(
-    (mechanism) => mechanism.trim().toLowerCase() === 'vended-credentials',
-  ) ?? false;
-}
-
-function credentialRefreshRequest(request: Request): boolean {
-  return new URL(request.url).pathname.replace(/\/+$/u, '').endsWith(
-    '/credentials',
-  );
 }
 
 function validateDuration(durationSeconds: number): number {
@@ -323,22 +279,14 @@ async function issueCredentials(
   getDefaultCredential: () => Promise<AzureTokenCredential>,
   durationSeconds: number,
 ): Promise<readonly StorageCredential[]> {
-  const requestedAccess = options.access === undefined
-    ? 'read-write'
-    : await setting(options.access, context);
-  if (
-    requestedAccess !== 'read-only' && requestedAccess !== 'read-write'
-  ) {
-    throw catalogError(
-      'INVALID_ARGUMENT', 'Invalid Azure credential access',
-    );
-  }
-  const access = context.access === 'read-only'
-    ? 'read-only'
-    : requestedAccess;
-  const locations = options.locations === undefined
-    ? [context.metadata.location]
-    : await options.locations(context);
+  const access = await resolveStorageCredentialAccess(
+    options.access,
+    context,
+    'Invalid Azure credential access',
+  );
+  const locations = await resolveStorageCredentialLocations(
+    options.locations, context,
+  );
   const scopes = uniqueScopes(locations);
   if (
     scopes.some((scope) => scope.oneLake) &&
@@ -351,7 +299,7 @@ async function issueCredentials(
   }
   const credential = options.tokenCredential === undefined
     ? await getDefaultCredential()
-    : await setting(options.tokenCredential, context);
+    : await resolveCredentialSetting(options.tokenCredential, context);
   const now = Date.now();
   const startsOn = new Date(now - keyTimeSkewMs);
   const output: StorageCredential[] = [];
@@ -370,7 +318,7 @@ async function issueCredentials(
         ? `https://${azureServiceHost(
           scope.host, scope.oneLake ? 'dfs' : 'blob',
         )}`
-        : await setting(options.endpoint, context);
+        : await resolveCredentialSetting(options.endpoint, context);
       const endpoint = azureEndpoint(endpointValue);
       if (endpoint.protocol !== 'https:') {
         throw catalogError(
@@ -449,10 +397,7 @@ export function createAzureStorageCredentialVendor(
 
   return async (context) => {
     context.request.signal.throwIfAborted();
-    if (
-      !requestedByClient(context.request) &&
-      !credentialRefreshRequest(context.request)
-    ) {
+    if (!shouldIssueStorageCredentials(context.request)) {
       return [];
     }
     return await issueCredentials(

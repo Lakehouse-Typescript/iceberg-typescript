@@ -1,4 +1,5 @@
 import { catalogError } from '../../errors.js';
+import { isValidPageSize } from '../../page-size.js';
 import { string } from '../../../metadata/schema/values.js';
 import type { TableIdentifier } from '../../types.js';
 import {
@@ -40,8 +41,8 @@ export function validateMaintenanceChangePageOptions(
 ): void {
   if (
     !Number.isSafeInteger(options.afterChangeId) ||
-    options.afterChangeId < 0 || !Number.isSafeInteger(options.pageSize) ||
-    options.pageSize < 1 || options.pageSize > maximumPageSize
+    options.afterChangeId < 0 ||
+    !isValidPageSize(options.pageSize, maximumPageSize)
   ) {
     throw catalogError(
       'INVALID_ARGUMENT', 'Invalid maintenance change page request',

@@ -10,12 +10,14 @@ import type {
   TableIdentifier,
 } from '../../../types.js';
 import {
+  deletedTabularRecord,
   deletedTabularCursor,
   deletedTabularPage,
   deletedTabularTimestamp,
   deletionTimes,
   deletedTabularNamespace,
   tabularType,
+  validateDeletedTabularPageOptions,
 } from '../../catalog/deleted-tabulars.js';
 import type {
   DeletedTabularPageOptions,
@@ -26,7 +28,6 @@ import { defaultTaskAttempts } from '../../tasks/index.js';
 import {
   cancelScheduledPurge,
   listDeletedTabularsOverlappingLocations,
-  validateDeletedTabularPageOptions,
 } from './deleted-tabulars-helpers.js';
 import type { purgeMetadataReferences } from '../../maintenance/purge.js';
 import {
@@ -198,15 +199,15 @@ export class PostgreSQLCatalogDeletedTabulars
           'deleted-tabular-purge:' + deletedId,
         ],
       );
-      return {
+      return deletedTabularRecord({
         id: deletedId,
         type: normalizedType,
-        identifier: structuredClone(id),
+        identifier: id,
         ...(location !== undefined && { location }),
         metadataLocation,
         deletedAt: times.deletedAt,
         expiresAt: times.expiresAt,
-      };
+      });
     });
   }
 

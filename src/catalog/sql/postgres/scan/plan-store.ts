@@ -1,10 +1,14 @@
 import { catalogError } from '../../../errors.js';
+import {
+  restScanPlanTables,
+  validateRestScanPlan,
+  validateRestScanTaskId,
+} from '../../scan/plan-store.js';
 import type { IcebergRestScanPlanStore } from '../../../server/types.js';
 import { transaction } from '../database.js';
 import type { PostgreSQLPool, PostgreSQLQueries } from '../database.js';
 
-const plansTable = 'iceberg_rest_scan_plans';
-const tasksTable = 'iceberg_rest_scan_plan_tasks';
+const { plans: plansTable, tasks: tasksTable } = restScanPlanTables;
 
 export class PostgreSQLRestScanPlanStore implements IcebergRestScanPlanStore {
   private constructor(private readonly pool: PostgreSQLPool) {}
@@ -45,7 +49,7 @@ export class PostgreSQLRestScanPlanStore implements IcebergRestScanPlanStore {
     taskIds: readonly string[],
     expiresAt: number,
   ): Promise<void> {
-    validatePlan(planId, value, expiresAt);
+    validateRestScanPlan(planId, value, expiresAt);
     await transaction(this.pool, async (client) => {
       await removeExpired(client);
       await client.query(
@@ -54,9 +58,7 @@ export class PostgreSQLRestScanPlanStore implements IcebergRestScanPlanStore {
         [planId, value, expiresAt],
       );
       for (const taskId of taskIds) {
-        if (typeof taskId !== 'string' || !taskId) {
-          throw catalogError('INVALID_ARGUMENT', 'Invalid scan task ID');
-        }
+        validateRestScanTaskId(taskId);
         await client.query(
           `INSERT INTO ${tasksTable} (task_id, plan_id) VALUES ($1, $2)`,
           [taskId, planId],
@@ -122,17 +124,4 @@ async function removeExpired(client: PostgreSQLQueries): Promise<void> {
     `DELETE FROM ${plansTable} WHERE expires_at <= $1`,
     [Date.now()],
   );
-}
-
-function validatePlan(
-  planId: string,
-  value: string,
-  expiresAt: number,
-): void {
-  if (typeof planId !== 'string' || !planId || typeof value !== 'string') {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid REST scan plan');
-  }
-  if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid REST scan plan expiry');
-  }
 }

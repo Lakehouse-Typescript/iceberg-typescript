@@ -3,11 +3,13 @@ import {
   assertWarehouseRootIsAvailable,
   createProjectRecord,
   createWarehouseRecord,
+  isCatalogId,
   normalizeCatalogId,
   normalizeCatalogName,
   normalizeNameKey,
   normalizeWarehouseLocation,
   parseWarehouseRootKey,
+  publicWarehouseRecord,
 } from '../../catalog/registry.js';
 import type {
   CreateIcebergCatalogProject,
@@ -17,7 +19,7 @@ import type {
   IcebergCatalogWarehouse,
   IcebergCatalogWarehouseStatus,
 } from '../../catalog/registry.js';
-import { transaction } from '../database.js';
+import { isPostgreSQLUniqueConflict, transaction } from '../database.js';
 import type { PostgreSQLPool, PostgreSQLQueries } from '../database.js';
 
 const projectsTable = 'iceberg_catalog_projects';
@@ -181,18 +183,7 @@ export class PostgreSQLCatalogRegistry implements IcebergCatalogRegistry {
       }
       throw error;
     }
-    return {
-      id: warehouse.id,
-      projectId: warehouse.projectId,
-      name: warehouse.name,
-      status: warehouse.status,
-      storageLocation: warehouse.storageLocation,
-      ...(warehouse.credentialRef !== undefined && {
-        credentialRef: warehouse.credentialRef,
-      }),
-      catalogName: warehouse.catalogName,
-      createdAt: warehouse.createdAt,
-    };
+    return publicWarehouseRecord(warehouse);
   }
 
   async listWarehouses(projectId: string): Promise<IcebergCatalogWarehouse[]> {
@@ -443,20 +434,4 @@ function readWarehouseRow(
     ...(credentialRef !== null && { credentialRef }),
     createdAt,
   };
-}
-
-function isCatalogId(value: string): boolean {
-  try {
-    normalizeCatalogId(value, 'catalog ID');
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function isPostgreSQLUniqueConflict(error: unknown): boolean {
-  if (!error || typeof error !== 'object' || !('code' in error)) {
-    return false;
-  }
-  return error.code === '23505';
 }

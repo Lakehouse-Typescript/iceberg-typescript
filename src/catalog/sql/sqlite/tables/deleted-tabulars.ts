@@ -10,12 +10,14 @@ import type {
   TableIdentifier,
 } from '../../../types.js';
 import {
+  deletedTabularRecord,
   deletedTabularCursor,
   deletedTabularPage,
   deletedTabularTimestamp,
   deletionTimes,
   deletedTabularNamespace,
   tabularType,
+  validateDeletedTabularPageOptions,
 } from '../../catalog/deleted-tabulars.js';
 import type {
   DeletedTabularPageOptions,
@@ -126,15 +128,15 @@ export class SQLiteCatalogDeletedTabulars
           'Catalog object changed during deletion',
         );
       }
-      return {
+      return deletedTabularRecord({
         id: deletedId,
         type: normalizedType,
-        identifier: structuredClone(id),
+        identifier: id,
         ...(location !== undefined && { location }),
         metadataLocation,
         deletedAt: times.deletedAt,
         expiresAt: times.expiresAt,
-      };
+      });
     });
   }
 
@@ -403,19 +405,3 @@ export class SQLiteCatalogDeletedTabulars
   }
 
 }
-
-function validateDeletedTabularPageOptions(
-  options: DeletedTabularPageOptions,
-): void {
-  if (
-    typeof options.catalogName !== 'string' ||
-    !options.catalogName.trim() || typeof options.pageToken !== 'string' ||
-    !Number.isSafeInteger(options.pageSize) || options.pageSize < 1 ||
-    options.pageSize > 1000
-  ) {
-    throw catalogError(
-      'INVALID_ARGUMENT', 'Invalid deleted tabular page request',
-    );
-  }
-}
-

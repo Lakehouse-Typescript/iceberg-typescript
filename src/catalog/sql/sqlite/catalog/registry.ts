@@ -1,14 +1,22 @@
-import { fileURLToPath } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
 import { catalogError } from '../../../errors.js';
+import { isSQLiteUniqueConflict } from '../database.js';
+import {
+  defaultSQLiteBusyTimeoutMs,
+  openSQLiteDatabase,
+  validateSQLiteBusyTimeout,
+} from '../open.js';
+import { withSQLiteTransaction } from '../transaction.js';
 import {
   assertWarehouseRootIsAvailable,
   createProjectRecord,
   createWarehouseRecord,
+  isCatalogId,
   normalizeCatalogId,
   normalizeCatalogName,
   normalizeNameKey,
   normalizeWarehouseLocation,
+  publicWarehouseRecord,
 } from '../../catalog/registry.js';
 import type {
   CreateIcebergCatalogProject,
@@ -22,7 +30,6 @@ import { migrateWarehouseRootKeys } from '../migrations/warehouse-root-key.js';
 
 const projectsTable = 'iceberg_catalog_projects';
 const warehousesTable = 'iceberg_catalog_warehouses';
-const defaultBusyTimeoutMs = 0;
 type RegistryRow = Record<string, unknown>;
 
 export interface SQLiteCatalogRegistryOptions {
@@ -36,36 +43,15 @@ export class SQLiteCatalogRegistry implements IcebergCatalogRegistry {
     database: string | URL,
     options: SQLiteCatalogRegistryOptions = {},
   ): Promise<SQLiteCatalogRegistry> {
-    const busyTimeoutMs = options.busyTimeoutMs ?? defaultBusyTimeoutMs;
-    if (
-      !Number.isSafeInteger(busyTimeoutMs) ||
-      busyTimeoutMs < 0 ||
-      busyTimeoutMs > 0x7fffffff
-    ) {
-      throw catalogError(
-        'INVALID_ARGUMENT', 'Invalid SQLite registry busy timeout',
-      );
-    }
-    const { DatabaseSync } = await import('node:sqlite');
-    const filename = database instanceof URL
-      ? fileURLToPath(database)
-      : database;
-    const db = new DatabaseSync(filename);
+    const busyTimeoutMs = validateSQLiteBusyTimeout(
+      options.busyTimeoutMs ?? defaultSQLiteBusyTimeoutMs,
+      'registry',
+    );
+    const { db } = await openSQLiteDatabase(database);
     try {
       db.exec('PRAGMA busy_timeout = ' + busyTimeoutMs);
       db.exec('PRAGMA foreign_keys = ON');
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        initializeSchema(db);
-        db.exec('COMMIT');
-      } catch (error) {
-        try {
-          db.exec('ROLLBACK');
-        } catch {
-          // SQLite can roll back failed statements itself.
-        }
-        throw error;
-      }
+      withSQLiteTransaction(db, () => initializeSchema(db));
       return new SQLiteCatalogRegistry(db);
     } catch (error) {
       db.close();
@@ -78,7 +64,7 @@ export class SQLiteCatalogRegistry implements IcebergCatalogRegistry {
   ): Promise<IcebergCatalogProject> {
     const project = createProjectRecord(input);
     try {
-      this.withTransaction(() => {
+      withSQLiteTransaction(this.db, () => {
         this.db.prepare(
           `INSERT INTO ${projectsTable} ` +
             '(project_id, name, name_key, created_at_ms) ' +
@@ -165,7 +151,7 @@ export class SQLiteCatalogRegistry implements IcebergCatalogRegistry {
   ): Promise<IcebergCatalogWarehouse> {
     const warehouse = createWarehouseRecord(input);
     try {
-      this.withTransaction(() => {
+      withSQLiteTransaction(this.db, () => {
         const project: RegistryRow | undefined = this.db.prepare(
           `SELECT 1 AS found FROM ${projectsTable} WHERE project_id = ?`,
         ).get(warehouse.projectId);
@@ -207,18 +193,7 @@ export class SQLiteCatalogRegistry implements IcebergCatalogRegistry {
       }
       throw error;
     }
-    return {
-      id: warehouse.id,
-      projectId: warehouse.projectId,
-      name: warehouse.name,
-      status: warehouse.status,
-      storageLocation: warehouse.storageLocation,
-      ...(warehouse.credentialRef !== undefined && {
-        credentialRef: warehouse.credentialRef,
-      }),
-      catalogName: warehouse.catalogName,
-      createdAt: warehouse.createdAt,
-    };
+    return publicWarehouseRecord(warehouse);
   }
 
   async listWarehouses(projectId: string): Promise<IcebergCatalogWarehouse[]> {
@@ -385,21 +360,6 @@ export class SQLiteCatalogRegistry implements IcebergCatalogRegistry {
     const row = matches[0];
     return row === undefined ? undefined : readWarehouseRow(row);
   }
-
-  private withTransaction(work: () => void): void {
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      work();
-      this.db.exec('COMMIT');
-    } catch (error) {
-      try {
-        this.db.exec('ROLLBACK');
-      } catch {
-        // SQLite can roll back failed statements itself.
-      }
-      throw error;
-    }
-  }
 }
 
 function initializeSchema(db: DatabaseSync): void {
@@ -493,27 +453,4 @@ function readWarehouseRootKey(row: RegistryRow): string {
     );
   }
   return row['storage_root_key'];
-}
-
-function isCatalogId(value: string): boolean {
-  try {
-    normalizeCatalogId(value, 'catalog ID');
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function isSQLiteUniqueConflict(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) {
-    return false;
-  }
-  const errorCode = 'errcode' in error ? error.errcode : undefined;
-  if (errorCode === 1555 || errorCode === 2067) {
-    return true;
-  }
-  const code = 'code' in error ? error.code : undefined;
-  return typeof code === 'string' &&
-    (code.includes('CONSTRAINT_UNIQUE') ||
-      code.includes('CONSTRAINT_PRIMARYKEY'));
 }

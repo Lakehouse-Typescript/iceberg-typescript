@@ -1,11 +1,14 @@
-import { randomUUID } from 'node:crypto';
-import { string } from '../../../../metadata/schema/values.js';
 import {
   catalogIdentifierVarcharLength,
   catalogMetadataLocationVarcharLength,
 } from '../../constants.js';
-import { deletedTabularTimestamp } from '../../catalog/deleted-tabulars.js';
-import { defaultTaskAttempts, serializeTaskJson } from '../../tasks/index.js';
+import { deletedTabularSchemaStatements } from
+  '../../catalog/deleted-tabulars-schema.js';
+import {
+  deletedTabularPurgeTaskFromRow,
+  pendingDeletedTabularPurgeTasksQuery,
+} from '../../tasks/deleted-tabular-purge.js';
+import { catalogTaskSchemaStatements } from '../../tasks/schema.js';
 import { functionRelation } from '../../catalog/function.js';
 import { transaction } from '../database.js';
 import type { PostgreSQLPool } from '../database.js';
@@ -16,75 +19,15 @@ export async function initializeTaskQueue(pool: PostgreSQLPool): Promise<void> {
       "SELECT pg_advisory_xact_lock(hashtext('Iceberg catalog tasks'), " +
         "hashtext(current_schema()))",
     );
-    await client.query(
-      'CREATE TABLE IF NOT EXISTS iceberg_catalog_tasks (' +
-        'task_id VARCHAR(36) NOT NULL PRIMARY KEY, ' +
-        `catalog_name VARCHAR(${catalogIdentifierVarcharLength}) NOT NULL, ` +
-        'task_type VARCHAR(128) NOT NULL, ' +
-        'task_status VARCHAR(12) NOT NULL, payload_json TEXT NOT NULL, ' +
-        'result_json TEXT, error_message TEXT, ' +
-        'attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL, ' +
-        'available_at_ms BIGINT NOT NULL, created_at_ms BIGINT NOT NULL, ' +
-        'updated_at_ms BIGINT NOT NULL, worker_id VARCHAR(200), ' +
-        'lease_expires_at_ms BIGINT, heartbeat_at_ms BIGINT, ' +
-        'dedupe_key VARCHAR(200))',
-    );
-    await client.query(
-      'CREATE INDEX IF NOT EXISTS iceberg_catalog_tasks_ready ' +
-        'ON iceberg_catalog_tasks ' +
-        '(catalog_name, task_status, available_at_ms, created_at_ms, task_id)',
-    );
-    await client.query(
-      'CREATE INDEX IF NOT EXISTS iceberg_catalog_tasks_lease ' +
-        'ON iceberg_catalog_tasks ' +
-        '(catalog_name, task_status, lease_expires_at_ms)',
-    );
-    await client.query(
-      'CREATE INDEX IF NOT EXISTS iceberg_catalog_tasks_page ' +
-        'ON iceberg_catalog_tasks (catalog_name, task_id)',
-    );
-    await client.query(
-      'CREATE INDEX IF NOT EXISTS iceberg_catalog_tasks_stats ' +
-        'ON iceberg_catalog_tasks ' +
-        '(catalog_name, task_type, task_status, available_at_ms, ' +
-        'created_at_ms)',
-    );
-    await client.query(
-      'CREATE UNIQUE INDEX IF NOT EXISTS iceberg_catalog_tasks_dedupe ' +
-        'ON iceberg_catalog_tasks (catalog_name, dedupe_key) ' +
-        "WHERE dedupe_key IS NOT NULL AND task_status IN ('queued', 'running')",
-    );
-    await client.query(
-      'CREATE TABLE IF NOT EXISTS iceberg_catalog_maintenance_policies (' +
-        'policy_id VARCHAR(36) NOT NULL PRIMARY KEY, ' +
-        `catalog_name VARCHAR(${catalogIdentifierVarcharLength}) NOT NULL, ` +
-        'policy_type VARCHAR(64) NOT NULL, scope_key VARCHAR(64) NOT NULL, ' +
-        'scope_json TEXT NOT NULL, policy_json TEXT NOT NULL, ' +
-        'updated_at_ms BIGINT NOT NULL, ' +
-        'UNIQUE (catalog_name, policy_type, scope_key))',
-    );
-    await client.query(
-      'CREATE INDEX IF NOT EXISTS iceberg_catalog_maintenance_policies_page ' +
-        'ON iceberg_catalog_maintenance_policies (catalog_name, policy_id)',
-    );
+    for (const statement of catalogTaskSchemaStatements) {
+      await client.query(statement);
+    }
     const { rows } = await client.query(
-      'SELECT deleted.deleted_id, deleted.catalog_name, ' +
-        'deleted.deleted_at_ms, deleted.expires_at_ms ' +
-        'FROM iceberg_catalog_deleted_tabulars AS deleted WHERE NOT EXISTS (' +
-        'SELECT 1 FROM iceberg_catalog_tasks AS task WHERE ' +
-        'task.catalog_name = deleted.catalog_name AND task.dedupe_key = ' +
-        '\'deleted-tabular-purge:\' || deleted.deleted_id)',
+      pendingDeletedTabularPurgeTasksQuery,
     );
     for (const row of rows) {
-      const deletedId = string(row.deleted_id, 'deleted object ID');
-      const catalogName = string(row.catalog_name, 'catalog name');
-      const deletedAt = deletedTabularTimestamp(
-        row.deleted_at_ms, 'deletion time',
-      );
-      const expiresAt = deletedTabularTimestamp(
-        row.expires_at_ms, 'expiration time',
-      );
-      if (expiresAt <= deletedAt) {
+      const task = deletedTabularPurgeTaskFromRow(row);
+      if (!task) {
         continue;
       }
       await client.query(
@@ -95,13 +38,13 @@ export async function initializeTaskQueue(pool: PostgreSQLPool): Promise<void> {
           'VALUES ($1, $2, \'deleted-tabular.purge-expired\', \'queued\', ' +
           '$3, 0, $4, $5, $6, $6, $7) ON CONFLICT DO NOTHING',
         [
-          randomUUID(),
-          catalogName,
-          serializeTaskJson({ limit: 100 }, 'catalog task payload'),
-          defaultTaskAttempts,
-          expiresAt,
-          deletedAt,
-          'deleted-tabular-purge:' + deletedId,
+          task.taskId,
+          task.catalogName,
+          task.payloadJson,
+          task.maxAttempts,
+          task.availableAt,
+          task.createdAt,
+          task.dedupeKey,
         ],
       );
     }
@@ -116,34 +59,9 @@ export async function initializeDeletedTabulars(
       "SELECT pg_advisory_xact_lock(hashtext('Iceberg deleted tabulars'), " +
         "hashtext(current_schema()))",
     );
-    await client.query(
-      'CREATE TABLE IF NOT EXISTS iceberg_catalog_deleted_tabulars (' +
-        'deleted_id VARCHAR(36) NOT NULL PRIMARY KEY, ' +
-        (`catalog_name VARCHAR(${catalogIdentifierVarcharLength}) ` +
-          'NOT NULL, table_namespace ' +
-          `VARCHAR(${catalogIdentifierVarcharLength}) NOT NULL, ` +
-          `table_name VARCHAR(${catalogIdentifierVarcharLength}) ` +
-          'NOT NULL, ') +
-        'namespace_json TEXT NOT NULL, object_type VARCHAR(5) NOT NULL, ' +
-        (`metadata_location ` +
-          `VARCHAR(${catalogMetadataLocationVarcharLength}) NOT NULL, ` +
-          `table_location VARCHAR(${catalogMetadataLocationVarcharLength}), ` +
-          'previous_metadata_location ' +
-          `VARCHAR(${catalogMetadataLocationVarcharLength}), `) +
-        'deleted_at_ms BIGINT NOT NULL, expires_at_ms BIGINT NOT NULL, ' +
-        'purge_started BOOLEAN NOT NULL DEFAULT FALSE, ' +
-        'purge_started_at_ms BIGINT, ' +
-        'UNIQUE (catalog_name, table_namespace, table_name))',
-    );
-    await client.query(
-      'CREATE INDEX IF NOT EXISTS iceberg_catalog_deleted_tabulars_expiry ' +
-        'ON iceberg_catalog_deleted_tabulars ' +
-        '(catalog_name, expires_at_ms, deleted_id)',
-    );
-    await client.query(
-      'CREATE INDEX IF NOT EXISTS iceberg_catalog_deleted_tabulars_page ' +
-        'ON iceberg_catalog_deleted_tabulars (catalog_name, deleted_id)',
-    );
+    for (const statement of deletedTabularSchemaStatements('postgres')) {
+      await client.query(statement);
+    }
     await client.query(
       'CREATE INDEX IF NOT EXISTS ' +
         'iceberg_catalog_deleted_tabulars_missing_location_lookup ON ' +

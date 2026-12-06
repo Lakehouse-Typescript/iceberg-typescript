@@ -1,4 +1,6 @@
 import { catalogError } from '../../errors.js';
+import { isValidPageSize } from '../../page-size.js';
+import { nonNegativeSafeInteger } from '../values.js';
 import { string } from '../../../metadata/schema/values.js';
 import type {
   CatalogTabularType,
@@ -14,6 +16,20 @@ export interface DeletedTabularPageOptions {
   catalogName: string;
   pageToken: string;
   pageSize: number;
+}
+
+export function validateDeletedTabularPageOptions(
+  options: DeletedTabularPageOptions,
+): void {
+  if (
+    typeof options.catalogName !== 'string' ||
+    !options.catalogName.trim() || typeof options.pageToken !== 'string' ||
+    !isValidPageSize(options.pageSize, 1000)
+  ) {
+    throw catalogError(
+      'INVALID_ARGUMENT', 'Invalid deleted tabular page request',
+    );
+  }
 }
 
 export function deletedTabularPage(
@@ -81,6 +97,26 @@ export function deletedTabularRow(
   };
 }
 
+export function deletedTabularRecord(input: {
+  id: string;
+  type: CatalogTabularType;
+  identifier: DeletedCatalogTabular['identifier'];
+  location?: string;
+  metadataLocation: string;
+  deletedAt: number;
+  expiresAt: number;
+}): DeletedCatalogTabular {
+  return {
+    id: input.id,
+    type: input.type,
+    identifier: structuredClone(input.identifier),
+    ...(input.location !== undefined && { location: input.location }),
+    metadataLocation: input.metadataLocation,
+    deletedAt: input.deletedAt,
+    expiresAt: input.expiresAt,
+  };
+}
+
 export function tabularType(value: unknown): CatalogTabularType {
   if (value === 'table' || value === 'view') {
     return value;
@@ -133,20 +169,7 @@ export function deletedTabularTimestamp(
   value: unknown,
   label: string,
 ): number {
-  let numeric: number;
-  if (typeof value === 'bigint') {
-    numeric = Number(value);
-  } else if (typeof value === 'string' && /^\d+$/u.test(value)) {
-    numeric = Number(value);
-  } else if (typeof value === 'number') {
-    numeric = value;
-  } else {
-    throw catalogError('INVALID_METADATA', 'Invalid ' + label);
-  }
-  if (!Number.isSafeInteger(numeric) || numeric < 0) {
-    throw catalogError('INVALID_METADATA', 'Invalid ' + label);
-  }
-  return numeric;
+  return nonNegativeSafeInteger(value, label);
 }
 
 function isTabularType(value: string): value is CatalogTabularType {

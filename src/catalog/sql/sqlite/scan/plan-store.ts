@@ -1,11 +1,18 @@
-import { fileURLToPath } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
-import { catalogError } from '../../../errors.js';
+import {
+  restScanPlanTables,
+  validateRestScanPlan,
+  validateRestScanTaskId,
+} from '../../scan/plan-store.js';
+import { withSQLiteTransaction } from '../transaction.js';
+import {
+  defaultSQLiteBusyTimeoutMs,
+  openSQLiteDatabase,
+  validateSQLiteBusyTimeout,
+} from '../open.js';
 import type { IcebergRestScanPlanStore } from '../../../server/types.js';
 
-const plansTable = 'iceberg_rest_scan_plans';
-const tasksTable = 'iceberg_rest_scan_plan_tasks';
-const defaultBusyTimeoutMs = 0;
+const { plans: plansTable, tasks: tasksTable } = restScanPlanTables;
 
 export interface SQLiteRestScanPlanStoreOptions {
   busyTimeoutMs?: number;
@@ -18,21 +25,11 @@ export class SQLiteRestScanPlanStore implements IcebergRestScanPlanStore {
     database: string | URL,
     options: SQLiteRestScanPlanStoreOptions = {},
   ): Promise<SQLiteRestScanPlanStore> {
-    const busyTimeoutMs = options.busyTimeoutMs ?? defaultBusyTimeoutMs;
-    if (
-      !Number.isSafeInteger(busyTimeoutMs) ||
-      busyTimeoutMs < 0 ||
-      busyTimeoutMs > 0x7fffffff
-    ) {
-      throw catalogError(
-        'INVALID_ARGUMENT', 'Invalid SQLite scan plan busy timeout',
-      );
-    }
-    const { DatabaseSync } = await import('node:sqlite');
-    const filename = database instanceof URL
-      ? fileURLToPath(database)
-      : database;
-    const db = new DatabaseSync(filename);
+    const busyTimeoutMs = validateSQLiteBusyTimeout(
+      options.busyTimeoutMs ?? defaultSQLiteBusyTimeoutMs,
+      'scan plan',
+    );
+    const { db } = await openSQLiteDatabase(database);
     try {
       db.exec('PRAGMA busy_timeout = ' + busyTimeoutMs);
       db.exec('PRAGMA foreign_keys = ON');
@@ -61,8 +58,8 @@ export class SQLiteRestScanPlanStore implements IcebergRestScanPlanStore {
     taskIds: readonly string[],
     expiresAt: number,
   ): Promise<void> {
-    validatePlan(planId, value, expiresAt);
-    this.withTransaction(() => {
+    validateRestScanPlan(planId, value, expiresAt);
+    withSQLiteTransaction(this.db, () => {
       this.removeExpired();
       this.db.prepare(
         `INSERT INTO ${plansTable} (plan_id, value, expires_at) ` +
@@ -72,9 +69,7 @@ export class SQLiteRestScanPlanStore implements IcebergRestScanPlanStore {
         `INSERT INTO ${tasksTable} (task_id, plan_id) VALUES (?, ?)`,
       );
       for (const taskId of taskIds) {
-        if (typeof taskId !== 'string' || !taskId) {
-          throw catalogError('INVALID_ARGUMENT', 'Invalid scan task ID');
-        }
+        validateRestScanTaskId(taskId);
         insertTask.run(taskId, planId);
       }
     });
@@ -114,7 +109,7 @@ export class SQLiteRestScanPlanStore implements IcebergRestScanPlanStore {
   }
 
   async delete(planId: string): Promise<void> {
-    this.withTransaction(() => {
+    withSQLiteTransaction(this.db, () => {
       this.db.prepare(
         `DELETE FROM ${plansTable} WHERE plan_id = ?`,
       ).run(planId);
@@ -129,33 +124,5 @@ export class SQLiteRestScanPlanStore implements IcebergRestScanPlanStore {
     this.db.prepare(
       `DELETE FROM ${plansTable} WHERE expires_at <= ?`,
     ).run(Date.now());
-  }
-
-  private withTransaction(work: () => void): void {
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      work();
-      this.db.exec('COMMIT');
-    } catch (error) {
-      try {
-        this.db.exec('ROLLBACK');
-      } catch {
-        /* SQLite can roll back failed statements itself. */
-      }
-      throw error;
-    }
-  }
-}
-
-function validatePlan(
-  planId: string,
-  value: string,
-  expiresAt: number,
-): void {
-  if (typeof planId !== 'string' || !planId || typeof value !== 'string') {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid REST scan plan');
-  }
-  if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid REST scan plan expiry');
   }
 }

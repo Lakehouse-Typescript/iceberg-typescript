@@ -1,15 +1,16 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { randomUUID } from 'node:crypto';
-import { string } from '../../../../metadata/schema/values.js';
 import {
-  catalogIcebergTypeVarcharLength,
   catalogIdentifierVarcharLength,
   catalogMetadataLocationVarcharLength,
-  catalogPropertyKeyVarcharLength,
-  catalogPropertyValueVarcharLength,
 } from '../../constants.js';
-import { deletedTabularTimestamp } from '../../catalog/deleted-tabulars.js';
-import { defaultTaskAttempts, serializeTaskJson } from '../../tasks/index.js';
+import { catalogBaseSchemaStatements } from '../../catalog/base-schema.js';
+import { deletedTabularSchemaStatements } from
+  '../../catalog/deleted-tabulars-schema.js';
+import {
+  deletedTabularPurgeTaskFromRow,
+  pendingDeletedTabularPurgeTasksQuery,
+} from '../../tasks/deleted-tabular-purge.js';
+import { catalogTaskSchemaStatements } from '../../tasks/schema.js';
 import {
   createSQLiteTableLocationTrackingTriggers,
   upgradeSQLiteLocationPrefixIndex,
@@ -44,14 +45,7 @@ export function initializeSQLiteCatalogSchema(
 }
 
 function enqueueMissingDeletedTabularTasks(db: DatabaseSync): void {
-  const rows = db.prepare(
-    'SELECT deleted.deleted_id, deleted.catalog_name, ' +
-      'deleted.deleted_at_ms, deleted.expires_at_ms ' +
-      'FROM iceberg_catalog_deleted_tabulars AS deleted WHERE NOT EXISTS (' +
-      'SELECT 1 FROM iceberg_catalog_tasks AS task WHERE ' +
-      'task.catalog_name = deleted.catalog_name AND task.dedupe_key = ' +
-      '\'deleted-tabular-purge:\' || deleted.deleted_id)',
-  ).all();
+  const rows = db.prepare(pendingDeletedTabularPurgeTasksQuery).all();
   const insert = db.prepare(
     'INSERT INTO iceberg_catalog_tasks (' +
       'task_id, catalog_name, task_type, task_status, payload_json, ' +
@@ -61,27 +55,19 @@ function enqueueMissingDeletedTabularTasks(db: DatabaseSync): void {
       '0, ?, ?, ?, ?, ?)',
   );
   for (const row of rows) {
-    const deletedId = string(row.deleted_id, 'deleted object ID');
-    const catalogName = string(row.catalog_name, 'catalog name');
-    const deletedAt = deletedTabularTimestamp(
-      row.deleted_at_ms, 'deletion time',
-    );
-    const expiresAt = deletedTabularTimestamp(
-      row.expires_at_ms, 'expiration time',
-    );
-    if (expiresAt <= deletedAt) {
+    const task = deletedTabularPurgeTaskFromRow(row);
+    if (!task) {
       continue;
     }
-    const dedupeKey = 'deleted-tabular-purge:' + deletedId;
     insert.run(
-      randomUUID(),
-      catalogName,
-      serializeTaskJson({ limit: 100 }, 'catalog task payload'),
-      defaultTaskAttempts,
-      expiresAt,
-      deletedAt,
-      deletedAt,
-      dedupeKey,
+      task.taskId,
+      task.catalogName,
+      task.payloadJson,
+      task.maxAttempts,
+      task.availableAt,
+      task.createdAt,
+      task.createdAt,
+      task.dedupeKey,
     );
   }
 }
@@ -228,26 +214,7 @@ function initializeMaintenanceChangeTracking(
 
 function createCatalogTables(db: DatabaseSync): void {
   db.exec(
-    'CREATE TABLE IF NOT EXISTS iceberg_tables (' +
-      (`catalog_name VARCHAR(${catalogIdentifierVarcharLength}) ` +
-        'NOT NULL, table_namespace ' +
-        `VARCHAR(${catalogIdentifierVarcharLength}) NOT NULL, ` +
-        `table_name VARCHAR(${catalogIdentifierVarcharLength}) ` +
-        'NOT NULL, ') +
-      (`metadata_location ` +
-        `VARCHAR(${catalogMetadataLocationVarcharLength}), ` +
-        'previous_metadata_location ' +
-        `VARCHAR(${catalogMetadataLocationVarcharLength}), ` +
-        `iceberg_type VARCHAR(${catalogIcebergTypeVarcharLength}), `) +
-      'PRIMARY KEY (catalog_name, table_namespace, table_name));' +
-      'CREATE TABLE IF NOT EXISTS iceberg_namespace_properties (' +
-      (`catalog_name VARCHAR(${catalogIdentifierVarcharLength}) ` +
-        `NOT NULL, namespace ` +
-        `VARCHAR(${catalogIdentifierVarcharLength}) ` +
-        'NOT NULL, ') +
-      (`property_key VARCHAR(${catalogPropertyKeyVarcharLength}), ` +
-        `property_value VARCHAR(${catalogPropertyValueVarcharLength}), ` +
-        'PRIMARY KEY (catalog_name, namespace, property_key));') +
+    catalogBaseSchemaStatements.join(';') + ';' +
       'CREATE INDEX IF NOT EXISTS ' +
       'iceberg_namespace_properties_location_lookup ON ' +
       'iceberg_namespace_properties ' +
@@ -311,71 +278,13 @@ function createCatalogTables(db: DatabaseSync): void {
         `table_name VARCHAR(${catalogIdentifierVarcharLength}) ` +
         'NOT NULL, ') +
       'PRIMARY KEY (catalog_name, table_namespace, table_name));' +
-      'CREATE TABLE IF NOT EXISTS iceberg_catalog_deleted_tabulars (' +
-      'deleted_id VARCHAR(36) NOT NULL PRIMARY KEY, ' +
-      (`catalog_name VARCHAR(${catalogIdentifierVarcharLength}) ` +
-        'NOT NULL, table_namespace ' +
-        `VARCHAR(${catalogIdentifierVarcharLength}) NOT NULL, ` +
-        `table_name VARCHAR(${catalogIdentifierVarcharLength}) ` +
-        'NOT NULL, ') +
-      'namespace_json TEXT NOT NULL, object_type VARCHAR(5) NOT NULL, ' +
-      (`metadata_location ` +
-        `VARCHAR(${catalogMetadataLocationVarcharLength}) NOT NULL, ` +
-        `table_location VARCHAR(${catalogMetadataLocationVarcharLength}), ` +
-        'previous_metadata_location ' +
-        `VARCHAR(${catalogMetadataLocationVarcharLength}), `) +
-      'deleted_at_ms BIGINT NOT NULL, expires_at_ms BIGINT NOT NULL, ' +
-      'purge_started INTEGER NOT NULL DEFAULT 0, ' +
-      'purge_started_at_ms BIGINT, ' +
-      'UNIQUE (catalog_name, table_namespace, table_name));' +
-      'CREATE INDEX IF NOT EXISTS iceberg_catalog_deleted_tabulars_expiry ' +
-      'ON iceberg_catalog_deleted_tabulars ' +
-      '(catalog_name, expires_at_ms, deleted_id);' +
-      'CREATE INDEX IF NOT EXISTS iceberg_catalog_deleted_tabulars_page ' +
-      'ON iceberg_catalog_deleted_tabulars (catalog_name, deleted_id);',
+      deletedTabularSchemaStatements('sqlite').join(';') + ';',
   );
   createCatalogTaskTables(db);
 }
 
 function createCatalogTaskTables(db: DatabaseSync): void {
-  db.exec(
-      'CREATE TABLE IF NOT EXISTS iceberg_catalog_tasks (' +
-      'task_id VARCHAR(36) NOT NULL PRIMARY KEY, ' +
-      `catalog_name VARCHAR(${catalogIdentifierVarcharLength}) NOT NULL, ` +
-      'task_type VARCHAR(128) NOT NULL, ' +
-      'task_status VARCHAR(12) NOT NULL, payload_json TEXT NOT NULL, ' +
-      'result_json TEXT, error_message TEXT, ' +
-      'attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL, ' +
-      'available_at_ms BIGINT NOT NULL, created_at_ms BIGINT NOT NULL, ' +
-      'updated_at_ms BIGINT NOT NULL, worker_id VARCHAR(200), ' +
-      'lease_expires_at_ms BIGINT, heartbeat_at_ms BIGINT, ' +
-      'dedupe_key VARCHAR(200));' +
-      'CREATE INDEX IF NOT EXISTS iceberg_catalog_tasks_ready ' +
-      'ON iceberg_catalog_tasks ' +
-      '(catalog_name, task_status, available_at_ms, created_at_ms, task_id);' +
-      'CREATE INDEX IF NOT EXISTS iceberg_catalog_tasks_lease ' +
-      'ON iceberg_catalog_tasks ' +
-      '(catalog_name, task_status, lease_expires_at_ms);' +
-      'CREATE INDEX IF NOT EXISTS iceberg_catalog_tasks_page ' +
-      'ON iceberg_catalog_tasks (catalog_name, task_id);' +
-      'CREATE INDEX IF NOT EXISTS iceberg_catalog_tasks_stats ' +
-      'ON iceberg_catalog_tasks ' +
-      '(catalog_name, task_type, task_status, available_at_ms, ' +
-      'created_at_ms);' +
-      'CREATE UNIQUE INDEX IF NOT EXISTS iceberg_catalog_tasks_dedupe ' +
-      'ON iceberg_catalog_tasks (catalog_name, dedupe_key) ' +
-      'WHERE dedupe_key IS NOT NULL AND ' +
-      "task_status IN ('queued', 'running');" +
-      'CREATE TABLE IF NOT EXISTS iceberg_catalog_maintenance_policies (' +
-      'policy_id VARCHAR(36) NOT NULL PRIMARY KEY, ' +
-      `catalog_name VARCHAR(${catalogIdentifierVarcharLength}) NOT NULL, ` +
-      'policy_type VARCHAR(64) NOT NULL, scope_key VARCHAR(64) NOT NULL, ' +
-      'scope_json TEXT NOT NULL, policy_json TEXT NOT NULL, ' +
-      'updated_at_ms BIGINT NOT NULL, ' +
-      'UNIQUE (catalog_name, policy_type, scope_key));' +
-      'CREATE INDEX IF NOT EXISTS iceberg_catalog_maintenance_policies_page ' +
-      'ON iceberg_catalog_maintenance_policies (catalog_name, policy_id);',
-  );
+  db.exec(catalogTaskSchemaStatements.join(';\n'));
 }
 
 function createTableLocationReservations(db: DatabaseSync): void {

@@ -1,5 +1,4 @@
 
-import { randomUUID } from 'node:crypto';
 import {
   metadataCodec,
 } from '../../../../table/local/metadata.js';
@@ -39,6 +38,7 @@ import {
 import {
   assertTableLocationDoesNotOverlapOtherNamespaces,
 } from '../../locations/namespace-boundary.js';
+import { createTableLocation } from '../../locations/create-table-location.js';
 import { isTablePurge, purgeMetastoreTable } from '../../maintenance/purge.js';
 import type { TableDropOptions } from '../../maintenance/purge.js';
 import type { LocalTable } from '../../../../table/local-table.js';
@@ -411,29 +411,14 @@ export class PostgreSQLCatalogTables
     custom?: string | URL,
     stageCreate = false,
   ): Promise<{ namespaceLocation: string; root: string }> {
-    const namespaceLocation = await this.resolveNamespaceLocation(id);
-    if (stageCreate && custom !== undefined) {
-      throw catalogError(
-        'INVALID_ARGUMENT',
-        'Staged table creation uses the catalog-managed table location',
-      );
-    }
-    let root: string;
-    if (stageCreate) {
-      root = metastoreLocation(
-        namespaceLocation, `__stage_${randomUUID()}`,
-      );
-    } else if (custom === undefined) {
-      root = metastoreLocation(namespaceLocation, id.name);
-    } else {
-      root = metastoreObjectLocation(
-        this.warehouse, id, this.storage !== undefined, custom,
-      );
-    }
-    return {
-      namespaceLocation,
-      root,
-    };
+    return createTableLocation({
+      id,
+      custom,
+      stageCreate,
+      warehouse: this.warehouse,
+      customStorage: this.storage !== undefined,
+      resolveNamespaceLocation: () => this.resolveNamespaceLocation(id),
+    });
   }
 
   async unregisterTable(

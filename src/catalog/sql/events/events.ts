@@ -1,4 +1,5 @@
 import { catalogError } from '../../errors.js';
+import { isValidPageSize } from '../../page-size.js';
 import { string } from '../../../metadata/schema/values.js';
 import type { TableIdentifier } from '../../types.js';
 import {
@@ -83,8 +84,7 @@ export function validateCatalogChangeEventPageOptions(
 ): void {
   if (
     typeof options.pageToken !== 'string' ||
-    !Number.isSafeInteger(options.pageSize) || options.pageSize < 1 ||
-    options.pageSize > maximumPageSize
+    !isValidPageSize(options.pageSize, maximumPageSize)
   ) {
     throw catalogError(
       'INVALID_ARGUMENT', 'Invalid catalog change event page request',

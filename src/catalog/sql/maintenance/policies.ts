@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { catalogError, IcebergError } from '../../errors.js';
+import { isValidPageSize } from '../../page-size.js';
+import { nonNegativeSafeInteger } from '../values.js';
 import { isRecord } from '../../../metadata/schema/values.js';
 import { metastoreIdentifiers } from '../catalog/identifiers.js';
 import {
@@ -44,6 +46,14 @@ export interface CatalogApplicableMaintenancePolicy {
   config: Readonly<Record<string, CatalogMaintenancePolicyValue>>;
   appliedAt: CatalogMaintenancePolicyScope['type'];
   policyId: string;
+  updatedAt: number;
+}
+
+export interface PreparedMaintenancePolicy {
+  type: CatalogMaintenancePolicyType;
+  scopeKey: string;
+  scopeJson: string;
+  policyJson: string;
   updatedAt: number;
 }
 
@@ -190,6 +200,21 @@ export function newMaintenancePolicyId(): string {
   return randomUUID();
 }
 
+export function prepareMaintenancePolicy(
+  rawType: CatalogMaintenancePolicyType,
+  rawScope: CatalogMaintenancePolicyScope,
+  rawContent: CatalogMaintenancePolicyContent,
+): PreparedMaintenancePolicy {
+  const type = normalizeMaintenancePolicyType(rawType);
+  const scope = normalizeMaintenancePolicyScope(rawScope);
+  const content = normalizeMaintenancePolicyContent(type, rawContent);
+  const scopeJson = JSON.stringify(scope);
+  const scopeKey = maintenancePolicyScopeHash(scope);
+  const updatedAt = Date.now();
+  const policyJson = JSON.stringify(content);
+  return { type, scopeKey, scopeJson, policyJson, updatedAt };
+}
+
 export function maintenancePolicyRow(
   row: Record<string, unknown>,
 ): CatalogMaintenancePolicy {
@@ -224,8 +249,7 @@ export function validateMaintenancePolicyPageOptions(
 ): { after: string; scope: string } {
   if (
     !options || typeof options.pageToken !== 'string' ||
-    !Number.isSafeInteger(options.pageSize) || options.pageSize < 1 ||
-    options.pageSize > maxPolicyPageSize
+    !isValidPageSize(options.pageSize, maxPolicyPageSize)
   ) {
     throw catalogError(
       'INVALID_ARGUMENT', 'Invalid maintenance policy page request',
@@ -515,20 +539,7 @@ function storedString(value: unknown, label: string): string {
 }
 
 function safeTimestamp(value: unknown, label: string): number {
-  let numeric: number;
-  if (typeof value === 'bigint') {
-    numeric = Number(value);
-  } else if (typeof value === 'string' && /^\d+$/u.test(value)) {
-    numeric = Number(value);
-  } else if (typeof value === 'number') {
-    numeric = value;
-  } else {
-    throw catalogError('INVALID_METADATA', 'Invalid ' + label);
-  }
-  if (!Number.isSafeInteger(numeric) || numeric < 0) {
-    throw catalogError('INVALID_METADATA', 'Invalid ' + label);
-  }
-  return numeric;
+  return nonNegativeSafeInteger(value, label);
 }
 
 function validCleanupLevel(value: string): boolean {

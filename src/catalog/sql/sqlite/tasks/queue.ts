@@ -44,10 +44,10 @@ import {
   maintenancePolicyPage,
   maintenancePolicyRow as policyRow,
   maintenancePolicyScopeHash,
-  normalizeMaintenancePolicyContent,
   normalizeMaintenancePolicyScope,
   normalizeMaintenancePolicyType,
   newMaintenancePolicyId,
+  prepareMaintenancePolicy,
   resolveApplicablePolicies,
   validateMaintenancePolicyPageOptions,
 } from '../../maintenance/policies.js';
@@ -198,12 +198,8 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
     rawScope: CatalogMaintenancePolicyScope,
     rawContent: CatalogMaintenancePolicyContent,
   ): Promise<CatalogMaintenancePolicy> {
-    const type = normalizeMaintenancePolicyType(rawType);
-    const scope = normalizeMaintenancePolicyScope(rawScope);
-    const content = normalizeMaintenancePolicyContent(type, rawContent);
-    const scopeJson = JSON.stringify(scope);
-    const scopeKey = maintenancePolicyScopeHash(scope);
-    const updatedAt = Date.now();
+    const { type, scopeJson, scopeKey, policyJson, updatedAt } =
+      prepareMaintenancePolicy(rawType, rawScope, rawContent);
     return Promise.resolve(this.withTransaction(() => {
       this.db.prepare(
         'INSERT INTO iceberg_catalog_maintenance_policies (' +
@@ -219,7 +215,7 @@ export class SQLiteCatalogTaskQueue extends SQLiteCatalogTables
         type,
         scopeKey,
         scopeJson,
-        JSON.stringify(content),
+        policyJson,
         updatedAt,
       );
       const row = this.db.prepare(

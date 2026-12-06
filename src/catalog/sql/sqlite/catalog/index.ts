@@ -1,6 +1,5 @@
 import { catalogError } from '../../../errors.js';
 
-import { fileURLToPath } from 'node:url';
 import {
   replaceFunctionDefinition,
   rollbackFunctionDefinition,
@@ -40,6 +39,11 @@ import { viewId } from '../../../view.js';
 import type { ViewDefinition, ViewMetadata } from '../../../view.js';
 import type { MetastoreViewMetadataChange } from '../../types.js';
 import { storageTransactionKey } from '../database.js';
+import {
+  defaultSQLiteBusyTimeoutMs,
+  openSQLiteDatabase,
+  validateSQLiteBusyTimeout,
+} from '../open.js';
 import type {
   CatalogObjectKey,
   SQLiteCatalogOptions,
@@ -89,17 +93,11 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue
       options.warehouse,
       options.fileIO !== undefined,
     );
-    const timeout = options.busyTimeoutMs ?? 0;
-    if (!Number.isInteger(timeout) || timeout < 0 || timeout > 0x7fffffff) {
-      throw catalogError(
-        'INVALID_ARGUMENT',
-        'Invalid SQLite catalog busy timeout',
-      );
-    }
-    const { DatabaseSync } = await import('node:sqlite');
-    const filename =
-      database instanceof URL ? fileURLToPath(database) : database;
-    const db = new DatabaseSync(filename);
+    const timeout = validateSQLiteBusyTimeout(
+      options.busyTimeoutMs ?? defaultSQLiteBusyTimeoutMs,
+      'catalog',
+    );
+    const { db, filename } = await openSQLiteDatabase(database);
     try {
       db.function('iceberg_catalog_change_principal_id', () =>
         currentCatalogChangeEventContext()?.principal.id ?? null);

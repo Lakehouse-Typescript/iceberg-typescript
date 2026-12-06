@@ -2,6 +2,8 @@ import { catalogError } from '../../../errors.js';
 import { metastoreDirectory } from '../../locations/location.js';
 import type { PostgreSQLCatalogOptions, PostgreSQLPool } from '../database.js';
 import { PostgreSQLCatalogTaskQueue } from '../tasks/queue.js';
+import type { CatalogMaintenanceWorkerCatalog } from
+  '../../../../maintenance/catalog/worker.js';
 import type {
   Catalog,
   SupportsNamespaces,
@@ -21,7 +23,11 @@ export type {
 } from '../database.js';
 
 export class PostgreSQLCatalog extends PostgreSQLCatalogTaskQueue
-  implements Catalog<LocalTable>, SupportsNamespaces, ViewCatalog
+  implements
+    Catalog<LocalTable>,
+    SupportsNamespaces,
+    ViewCatalog,
+    CatalogMaintenanceWorkerCatalog
 {
   static async open(
     pool: PostgreSQLPool,

@@ -75,6 +75,11 @@ export interface CatalogTaskQueueStats {
   byType: readonly CatalogTaskTypeStats[];
 }
 
+export interface CatalogTaskQueueStatsOptions {
+  sampledAt?: number;
+  signal?: AbortSignal;
+}
+
 export interface CatalogTaskQueue {
   enqueueTask(
     task: EnqueueCatalogTask,
@@ -92,7 +97,9 @@ export interface CatalogTaskQueue {
   getLatestTaskByDedupeKey?(
     dedupeKey: string,
   ): Promise<CatalogTask | undefined> | CatalogTask | undefined;
-  getTaskQueueStats?(): Promise<CatalogTaskQueueStats> |
+  getTaskQueueStats?(
+    options?: CatalogTaskQueueStatsOptions | number,
+  ): Promise<CatalogTaskQueueStats> |
     CatalogTaskQueueStats;
   heartbeatTask(
     taskId: string,

@@ -80,7 +80,7 @@ export interface CatalogMaintenanceWorkerCatalog extends
   listNamespaces(
     parent?: Namespace,
     options?: { signal?: AbortSignal },
-  ): string[][] | Promise<string[][]>;
+  ): Namespace[] | Promise<Namespace[]>;
   listNamespacesPage?(
     parent: Namespace,
     options: MaintenancePageRequest,

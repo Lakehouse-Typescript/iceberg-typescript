@@ -59,6 +59,8 @@ import { currentCatalogChangeEventContext } from
   '../../events/context.js';
 import { createCleanupTable } from '../../maintenance/retention.js';
 import { awaitWithSignal } from '../../../../runtime/abort.js';
+import type { CatalogMaintenanceWorkerCatalog } from
+  '../../../../maintenance/catalog/worker.js';
 import type {
   Catalog,
   SupportsNamespaces,
@@ -76,7 +78,11 @@ export type {
 } from '../database.js';
 
 export class SQLiteCatalog extends SQLiteCatalogTaskQueue
-  implements Catalog<LocalTable>, SupportsNamespaces, ViewCatalog
+  implements
+    Catalog<LocalTable>,
+    SupportsNamespaces,
+    ViewCatalog,
+    CatalogMaintenanceWorkerCatalog
 {
   static async open(
     database: string | URL,

@@ -1,4 +1,5 @@
 import { catalogError } from '../../../errors.js';
+import { awaitWithSignal } from '../../../../runtime/abort.js';
 import {
   catalogTaskPage,
   catalogTaskQueueStats,
@@ -18,6 +19,7 @@ import type {
   CatalogTaskPage,
   CatalogTaskPageOptions,
   CatalogTaskQueueStats,
+  CatalogTaskQueueStatsOptions,
   EnqueueCatalogTask,
 } from '../../tasks/index.js';
 import {
@@ -49,7 +51,6 @@ import { PostgreSQLCatalogMaintenanceChanges }
 export class PostgreSQLCatalogTaskQueue extends
   PostgreSQLCatalogMaintenanceChanges
 {
-  /** @internal */
   async enqueueTask(
     input: EnqueueCatalogTask,
   ): Promise<{ task: CatalogTask; created: boolean }> {
@@ -75,7 +76,6 @@ export class PostgreSQLCatalogTaskQueue extends
     });
   }
 
-  /** @internal */
   async listTasksPage(
     options: CatalogTaskPageOptions,
   ): Promise<CatalogTaskPage> {
@@ -97,7 +97,6 @@ export class PostgreSQLCatalogTaskQueue extends
     return catalogTaskPage(rows, options, scope);
   }
 
-  /** @internal */
   async getTask(taskId: string): Promise<CatalogTask | undefined> {
     validateTaskId(taskId);
     const { rows } = await this.pool.query(
@@ -108,14 +107,18 @@ export class PostgreSQLCatalogTaskQueue extends
     return rows[0] ? catalogTaskRow(rows[0]) : undefined;
   }
 
-  /** @internal */
   async getTaskQueueStats(
-    sampledAt = Date.now(),
+    options: CatalogTaskQueueStatsOptions | number = {},
   ): Promise<CatalogTaskQueueStats> {
+    const signal = typeof options === 'number' ? undefined : options.signal;
+    const sampledAt = typeof options === 'number'
+      ? options
+      : options.sampledAt ?? Date.now();
+    signal?.throwIfAborted();
     if (!Number.isSafeInteger(sampledAt) || sampledAt < 0) {
       throw catalogError('INVALID_ARGUMENT', 'Invalid task queue stats');
     }
-    const { rows } = await this.pool.query(
+    const { rows } = await awaitWithSignal(this.pool.query(
       'SELECT task_type, task_status, COUNT(*) AS task_count, ' +
         'SUM(CASE WHEN task_status = \'queued\' AND available_at_ms <= $2 ' +
         'THEN 1 ELSE 0 END) AS ready_count, ' +
@@ -124,11 +127,11 @@ export class PostgreSQLCatalogTaskQueue extends
         'FROM iceberg_catalog_tasks WHERE catalog_name = $1 ' +
         'GROUP BY task_type, task_status',
       [this.name, sampledAt],
-    );
+    ), signal);
+    signal?.throwIfAborted();
     return catalogTaskQueueStats(rows, this.name, sampledAt);
   }
 
-  /** @internal */
   async getLatestTaskByDedupeKey(
     dedupeKey: string,
   ): Promise<CatalogTask | undefined> {
@@ -143,7 +146,6 @@ export class PostgreSQLCatalogTaskQueue extends
     return rows[0] ? catalogTaskRow(rows[0]) : undefined;
   }
 
-  /** @internal */
   async putMaintenancePolicy(
     rawType: CatalogMaintenancePolicyType,
     rawScope: CatalogMaintenancePolicyScope,
@@ -177,7 +179,6 @@ export class PostgreSQLCatalogTaskQueue extends
     return policyRow(rows[0]);
   }
 
-  /** @internal */
   async getMaintenancePolicy(
     rawType: CatalogMaintenancePolicyType,
     rawScope: CatalogMaintenancePolicyScope,
@@ -192,7 +193,6 @@ export class PostgreSQLCatalogTaskQueue extends
     return rows[0] ? policyRow(rows[0]) : undefined;
   }
 
-  /** @internal */
   async deleteMaintenancePolicy(
     rawType: CatalogMaintenancePolicyType,
     rawScope: CatalogMaintenancePolicyScope,
@@ -207,7 +207,6 @@ export class PostgreSQLCatalogTaskQueue extends
     return result.rowCount === 1;
   }
 
-  /** @internal */
   async listMaintenancePoliciesPage(
     options: CatalogMaintenancePolicyPageOptions,
   ): Promise<CatalogMaintenancePolicyPage> {
@@ -237,7 +236,6 @@ export class PostgreSQLCatalogTaskQueue extends
     return resolveApplicablePolicies(rows.map(policyRow), scope);
   }
 
-  /** @internal */
   async claimTask(
     workerId: string,
     leaseMs = defaultTaskLeaseMs,
@@ -283,7 +281,6 @@ export class PostgreSQLCatalogTaskQueue extends
     });
   }
 
-  /** @internal */
   async heartbeatTask(
     taskId: string,
     workerId: string,
@@ -301,7 +298,6 @@ export class PostgreSQLCatalogTaskQueue extends
     return result.rowCount === 1;
   }
 
-  /** @internal */
   async completeTask(
     taskId: string,
     workerId: string,
@@ -322,7 +318,6 @@ export class PostgreSQLCatalogTaskQueue extends
     return updated.rowCount === 1;
   }
 
-  /** @internal */
   async completeTaskAndEnqueueTask(
     taskId: string,
     workerId: string,
@@ -355,7 +350,6 @@ export class PostgreSQLCatalogTaskQueue extends
     });
   }
 
-  /** @internal */
   async failTask(
     taskId: string,
     workerId: string,
@@ -393,7 +387,6 @@ export class PostgreSQLCatalogTaskQueue extends
     });
   }
 
-  /** @internal */
   async cancelTask(taskId: string, now = Date.now()): Promise<boolean> {
     validateTaskId(taskId);
     if (!Number.isSafeInteger(now) || now < 0) {

@@ -23,6 +23,8 @@ import {
 import {
   assertTableLocationDoesNotOverlapOtherNamespaces,
 } from '../../locations/namespace-boundary.js';
+import { assertProbesDoNotOverlap } from '../../locations/reservation-overlap.js';
+import { addTableLocationIndexRow } from '../../locations/indexed-rows.js';
 import type { EncryptionOptions } from '../../../../encryption/index.js';
 import { UnverifiedTableLocationsError } from '../../locations/errors.js';
 import {
@@ -171,7 +173,7 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
       : undefined;
     if (!prefixes) {
       const reserved = await this.otherTableLocations(key, tableUuid);
-      this.assertProbesDoNotOverlap(
+      assertProbesDoNotOverlap(
         probes,
         reserved,
         pathCache,
@@ -186,7 +188,7 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
     );
     if (verifiedPrefixes.length !== prefixes.length) {
       const reserved = await this.otherTableLocations(key, tableUuid);
-      this.assertProbesDoNotOverlap(
+      assertProbesDoNotOverlap(
         probes,
         reserved,
         pathCache,
@@ -204,7 +206,7 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
     );
     if (rows[0]?.unverified === true) {
       const reserved = await this.otherTableLocations(key, tableUuid);
-      this.assertProbesDoNotOverlap(
+      assertProbesDoNotOverlap(
         probes,
         reserved,
         pathCache,
@@ -249,47 +251,13 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
         reserved.set(objectKey + '\0metadata', row.metadata_location);
       }
     }
-    this.assertProbesDoNotOverlap(
+    assertProbesDoNotOverlap(
       probes,
       [...reserved.values()],
       pathCache,
       tableLocationProbe,
       tableLocationOverlapCode,
     );
-  }
-
-  private assertProbesDoNotOverlap(
-    probes: readonly string[],
-    reserved: readonly string[],
-    pathCache: StorageLocationPathCache,
-    tableLocationProbe = true,
-    tableLocationOverlapCode: 'CATALOG_ALREADY_EXISTS' | 'INVALID_ARGUMENT' =
-      'INVALID_ARGUMENT',
-  ): void {
-    const tableLocation = tableLocationProbe ? probes[0] : undefined;
-    const referencedLocations = tableLocationProbe ? probes.slice(1) : probes;
-    if (
-      tableLocation !== undefined &&
-      reserved.some((location) =>
-        locationsOverlap(tableLocation, location, pathCache)
-      )
-    ) {
-      throw catalogError(
-        tableLocationOverlapCode, 'Table locations must not overlap',
-      );
-    }
-    if (
-      referencedLocations.some((referenced) =>
-        reserved.some((location) =>
-          locationsOverlap(referenced, location, pathCache)
-        )
-      )
-    ) {
-      throw catalogError(
-        'INVALID_METADATA',
-        'Table metadata references a path overlapping another table',
-      );
-    }
   }
 
   protected async assertNoUnverifiedTableLocations(
@@ -328,36 +296,7 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
       if (await this.isSharedTableLocation(key, tableUuid, row)) {
         continue;
       }
-      this.addIndexedLocation(row, locations);
-    }
-  }
-
-  private addIndexedLocation(
-    row: Record<string, unknown>,
-    locations: Map<string, string>,
-  ): void {
-    if (
-      typeof row.catalog_name === 'string' &&
-      typeof row.table_namespace === 'string' &&
-      typeof row.table_name === 'string' &&
-      typeof row.table_location === 'string'
-    ) {
-      locations.set(
-        `${row.catalog_name}\0${row.table_namespace}\0${row.table_name}`,
-        row.table_location,
-      );
-    }
-    if (
-      typeof row.catalog_name === 'string' &&
-      typeof row.table_namespace === 'string' &&
-      typeof row.table_name === 'string' &&
-      typeof row.metadata_location === 'string'
-    ) {
-      locations.set(
-        `${row.catalog_name}\0${row.table_namespace}\0${row.table_name}` +
-          '\0metadata',
-        row.metadata_location,
-      );
+      addTableLocationIndexRow(row, locations);
     }
   }
 

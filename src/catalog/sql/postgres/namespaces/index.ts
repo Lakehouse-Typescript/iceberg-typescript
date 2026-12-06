@@ -20,6 +20,9 @@ import {
 import { localFileIO } from '../../../../io/local/file-io.js';
 import type { WritableFileIO } from '../../../../io/files/file-io.js';
 import { metastoreLocation } from '../../locations/location.js';
+import {
+  namespaceLocationPropertiesFromRows,
+} from '../../locations/namespace-locations.js';
 import { postgresqlNamespacesPage } from './page.js';
 import { listPostgreSQLNamespaceLocations } from './locations.js';
 import {
@@ -30,6 +33,9 @@ import { PostgreSQLFunctionRelation } from './function-relation.js';
 import { listPostgreSQLNamespaces } from './list.js';
 import { postgresCatalogObjectFilter } from './object-filter.js';
 import { currentCatalogChangeEventContext } from '../../events/context.js';
+import {
+  validatedNamespacePropertyRemovals,
+} from '../../catalog/namespace-properties.js';
 import {
   namespaceChildSources,
   namespaceObjectSources,
@@ -192,10 +198,7 @@ export class PostgreSQLCatalogNamespaces {
       [this.name, ...(limit === undefined ? [] : [limit])],
     ), signal);
     signal?.throwIfAborted();
-    return rows.map((row) => ({
-      namespace: string(row.namespace, 'namespace').split('.'),
-      location: string(row.property_value, 'namespace location'),
-    }));
+    return namespaceLocationPropertiesFromRows(rows);
   }
 
   async listNamespaces(
@@ -384,22 +387,11 @@ export class PostgreSQLCatalogNamespaces {
     signal?.throwIfAborted();
     const name = namespaceName(namespace);
     const updates = propertyUpdates(change.updates ?? {});
-    const removedKeys = new Set(change.removals);
-    if (removedKeys.has('exists')) {
-      throw catalogError(
-        'INVALID_ARGUMENT',
-        'Cannot remove the PostgreSQL namespace existence property',
-      );
-    }
-    if (updates.some(([key]) => removedKeys.has(key))) {
-      throw catalogError(
-        'INVALID_ARGUMENT',
-        'A namespace property cannot be updated and removed together',
-      );
-    }
+    const removals = validatedNamespacePropertyRemovals(
+      updates, change.removals, 'PostgreSQL',
+    );
     return this.changeNamespace([name], async (client) => {
       signal?.throwIfAborted();
-      const removals = [...removedKeys];
       const removed = new Set<unknown>();
       if (removals.length === 0) {
         const functions = await this.hasFunctionRelation(client);

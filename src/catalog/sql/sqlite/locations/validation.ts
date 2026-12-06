@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { catalogError } from '../../../errors.js';
 import type { TableIdentifier } from '../../../types.js';
 import {
@@ -9,11 +8,11 @@ import {
   locationsOverlap,
   metastoreDirectory,
   metastoreLocation,
-  metastoreObjectLocation,
 } from '../../locations/location.js';
 import {
   assertTableLocationDoesNotOverlapOtherNamespaces,
 } from '../../locations/namespace-boundary.js';
+import { createTableLocation } from '../../locations/create-table-location.js';
 import { SQLiteCatalogDeletedTabulars } from '../tables/deleted-tabulars.js';
 
 export class SQLiteCatalogTableLocationValidation
@@ -103,25 +102,13 @@ export class SQLiteCatalogTableLocationValidation
     custom?: string | URL,
     stageCreate = false,
   ): Promise<{ namespaceLocation: string; root: string }> {
-    const namespaceLocation = await this.resolveNamespaceLocation(id);
-    if (stageCreate && custom !== undefined) {
-      throw catalogError(
-        'INVALID_ARGUMENT',
-        'Staged table creation uses the catalog-managed table location',
-      );
-    }
-    let root: string;
-    if (stageCreate) {
-      root = metastoreLocation(
-        namespaceLocation, `__stage_${randomUUID()}`,
-      );
-    } else if (custom === undefined) {
-      root = metastoreLocation(namespaceLocation, id.name);
-    } else {
-      root = metastoreObjectLocation(
-        this.warehouse, id, this.storage !== undefined, custom,
-      );
-    }
-    return { namespaceLocation, root };
+    return createTableLocation({
+      id,
+      custom,
+      stageCreate,
+      warehouse: this.warehouse,
+      customStorage: this.storage !== undefined,
+      resolveNamespaceLocation: () => this.resolveNamespaceLocation(id),
+    });
   }
 }

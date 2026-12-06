@@ -8,29 +8,13 @@ import type { TableIdentifier } from '../../../types.js';
 import {
   assertLocationWithinRoot,
   createStorageLocationPathCache,
-  locationsOverlap,
   stagedTableLocationReservationLifetimeMs,
 } from '../../locations/location.js';
-import type { StorageLocationPathCache } from '../../locations/location.js';
+import {
+  assertReservationLocationsDoNotOverlap,
+} from '../../locations/reservation-overlap.js';
 import { SQLiteCatalogTableLocations } from './tables.js';
 import type { CatalogObjectKey } from '../database.js';
-
-function assertNoOverlap(
-  location: string,
-  rows: readonly Record<string, unknown>[],
-  pathCache: StorageLocationPathCache,
-): void {
-  for (const row of rows) {
-    if (
-      typeof row.table_location !== 'string' ||
-      locationsOverlap(location, row.table_location, pathCache)
-    ) {
-      throw catalogCommitConflictError(
-        'Table locations must not overlap', 'CATALOG_ALREADY_EXISTS',
-      );
-    }
-  }
-}
 
 export class SQLiteCatalogLocationReservations
   extends SQLiteCatalogTableLocations
@@ -162,6 +146,6 @@ export class SQLiteCatalogLocationReservations
         'expires_at_ms > ? AND NOT (' +
         'catalog_name = ? AND table_namespace = ? AND table_name = ?)',
     ).all(now, ...key);
-    assertNoOverlap(location, reservations, pathCache);
+    assertReservationLocationsDoNotOverlap(location, reservations, pathCache);
   }
 }

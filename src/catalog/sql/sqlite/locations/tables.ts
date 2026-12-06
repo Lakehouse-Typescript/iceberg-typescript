@@ -10,6 +10,7 @@ import type { StorageLocationPathCache } from '../../locations/location.js';
 import {
   resolveIndexedTableLocation,
 } from '../../locations/table-location.js';
+import { tableLocationSelect } from '../../locations/table-location-query.js';
 import type {
   ResolvedTableLocation,
   TableLocationCleanupEntry,
@@ -119,26 +120,11 @@ export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {
     const rootHashes = prefixes?.filter((prefix) => prefix.isRoot).map(
       (prefix) => prefix.hash,
     );
-    const namespaceLocationSelect = options.includeNamespaceLocation
-      ? 'namespace_properties.property_value AS indexed_namespace_location, '
-      : '';
-    const namespaceLocationJoin = options.includeNamespaceLocation
-      ? ' LEFT JOIN iceberg_namespace_properties AS namespace_properties ' +
-        'ON namespace_properties.catalog_name = t.catalog_name AND ' +
-        'namespace_properties.namespace = t.table_namespace AND ' +
-        "namespace_properties.property_key = 'location'"
-      : '';
     let query =
-      'SELECT t.table_namespace, t.table_name, t.metadata_location, ' +
-      namespaceLocationSelect +
-      'locations.metadata_location AS indexed_metadata_location, ' +
-      'locations.table_location AS indexed_table_location ' +
-      'FROM iceberg_tables AS t LEFT JOIN ' +
-      'iceberg_catalog_table_locations AS locations ON ' +
-      'locations.catalog_name = t.catalog_name AND ' +
-      'locations.table_namespace = t.table_namespace AND ' +
-      'locations.table_name = t.table_name' + namespaceLocationJoin +
-      ' WHERE t.catalog_name = ?';
+      tableLocationSelect(
+        options.includeNamespaceLocation === true,
+        '?',
+      );
     const parameters: (string | number)[] = [this.name];
     if (prefixes && rootHashes?.length) {
       const placeholders = prefixes.map(() => '?').join(', ');
@@ -154,18 +140,11 @@ export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {
         ')) UNION SELECT catalog_name, table_namespace, ' +
         'table_name FROM iceberg_catalog_table_location_dirty ' +
         'WHERE catalog_name = ?) ' +
-        'SELECT t.table_namespace, t.table_name, t.metadata_location, ' +
-        'locations.metadata_location AS indexed_metadata_location, ' +
-        'locations.table_location AS indexed_table_location ' +
-        'FROM candidate_keys AS candidates JOIN iceberg_tables AS t ON ' +
-        't.catalog_name = candidates.catalog_name AND ' +
-        't.table_namespace = candidates.table_namespace AND ' +
-        't.table_name = candidates.table_name LEFT JOIN ' +
-        'iceberg_catalog_table_locations AS locations ON ' +
-        'locations.catalog_name = t.catalog_name AND ' +
-        'locations.table_namespace = t.table_namespace AND ' +
-        'locations.table_name = t.table_name' + namespaceLocationJoin +
-        ' WHERE t.catalog_name = ?';
+        tableLocationSelect(
+          options.includeNamespaceLocation === true,
+          '?',
+          'candidate_keys',
+        );
       parameters.splice(
         0,
         parameters.length,

@@ -3,6 +3,9 @@ import { string } from '../../../../metadata/index.js';
 import {
   namespaceLocationPrefixesForRemotePath,
 } from '../../locations/namespace-boundary.js';
+import {
+  namespaceLocationsFromNames,
+} from '../../locations/namespace-locations.js';
 import { metastoreLocation } from '../../locations/location.js';
 import { functionRelation } from '../../catalog/function.js';
 import type {
@@ -62,31 +65,14 @@ export async function listPostgreSQLNamespaceLocations(
     string(row.namespace, 'namespace'),
     string(row.property_value, 'namespace location'),
   ]));
-  const namespaces = new Map<string, Namespace>();
-  namespaceNames: for (const name of names) {
-    signal?.throwIfAborted();
-    if (!name) {
-      continue;
-    }
-    const parts = name.split('.');
-    for (let length = 1; length <= parts.length; length += 1) {
-      const namespace = parts.slice(0, length);
-      const key = namespaceName(namespace);
-      if (!namespaces.has(key)) {
-        namespaces.set(key, namespace);
-        if (limit !== undefined && namespaces.size >= limit) {
-          break namespaceNames;
-        }
-      }
-    }
-  }
-  return Array.from(namespaces, ([key, namespace]) => ({
-    namespace,
-    location: locations.get(key) ?? metastoreLocation(
-      catalog.warehouse,
-      ...namespace,
-    ),
-  }));
+  return namespaceLocationsFromNames({
+    names,
+    customLocations: locations,
+    warehouse: catalog.warehouse,
+    namespaceName,
+    limit,
+    signal,
+  });
 }
 
 async function listNamespaceLocationsForPrefixes(

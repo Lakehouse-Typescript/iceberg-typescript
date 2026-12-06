@@ -21,6 +21,8 @@ import type { StorageLocationPathCache } from '../../locations/location.js';
 import {
   assertTableLocationDoesNotOverlapOtherNamespaces,
 } from '../../locations/namespace-boundary.js';
+import { assertProbesDoNotOverlap } from '../../locations/reservation-overlap.js';
+import { addTableLocationIndexRow } from '../../locations/indexed-rows.js';
 import type { EncryptionOptions } from '../../../../encryption/index.js';
 
 export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
@@ -106,29 +108,7 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
         'iceberg_catalog_table_locations WHERE NOT (' +
         'catalog_name = ? AND table_namespace = ? AND table_name = ?)',
     ).all(...key)) {
-      if (
-        typeof row.catalog_name === 'string' &&
-        typeof row.table_namespace === 'string' &&
-        typeof row.table_name === 'string' &&
-        typeof row.table_location === 'string'
-      ) {
-        locations.set(
-          `${row.catalog_name}\0${row.table_namespace}\0${row.table_name}`,
-          row.table_location,
-        );
-      }
-      if (
-        typeof row.catalog_name === 'string' &&
-        typeof row.table_namespace === 'string' &&
-        typeof row.table_name === 'string' &&
-        typeof row.metadata_location === 'string'
-      ) {
-        locations.set(
-          `${row.catalog_name}\0${row.table_namespace}\0${row.table_name}` +
-            '\0metadata',
-          row.metadata_location,
-        );
-      }
+      addTableLocationIndexRow(row, locations);
     }
     for (const [reservationKey, location] of this.reservedTableLocations(key)) {
       locations.set(reservationKey, location);
@@ -219,7 +199,7 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
       tableLocationOverlapPrefixHashes(location, pathCache)
     );
     if (prefixes.some((prefix) => prefix === undefined)) {
-      this.assertProbesDoNotOverlap(
+      assertProbesDoNotOverlap(
         probes,
         await this.otherTableLocations(key),
         pathCache,
@@ -273,7 +253,7 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
         'no such column: iceberg_type',
       ).get(...key);
       if (dirty || unindexed) {
-        this.assertProbesDoNotOverlap(
+        assertProbesDoNotOverlap(
           probes,
           await this.otherTableLocations(key),
           pathCache,
@@ -297,7 +277,7 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
           'prefixes.table_name = locations.table_name)) LIMIT 1',
       ).get(...key);
       if (missingPrefixes) {
-        this.assertProbesDoNotOverlap(
+        assertProbesDoNotOverlap(
           probes,
           await this.otherTableLocations(key),
           pathCache,
@@ -311,7 +291,7 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
     for (const [reservationKey, location] of this.reservedTableLocations(key)) {
       reserved.set(reservationKey, location);
     }
-    this.assertProbesDoNotOverlap(
+    assertProbesDoNotOverlap(
       probes, [...reserved.values()], pathCache, tableLocationProbe,
       tableLocationOverlapCode,
     );
@@ -365,58 +345,10 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
         ...key,
       );
       for (const row of rows) {
-        if (
-          typeof row.catalog_name !== 'string' ||
-          typeof row.table_namespace !== 'string' ||
-          typeof row.table_name !== 'string'
-        ) {
-          continue;
-        }
-        const tableKey =
-          `${row.catalog_name}\0${row.table_namespace}\0${row.table_name}`;
-        if (typeof row.table_location === 'string') {
-          reserved.set(tableKey, row.table_location);
-        }
-        if (typeof row.metadata_location === 'string') {
-          reserved.set(tableKey + '\0metadata', row.metadata_location);
-        }
+        addTableLocationIndexRow(row, reserved);
       }
     }
     return reserved;
-  }
-
-  private assertProbesDoNotOverlap(
-    probes: readonly string[],
-    reservedLocations: readonly string[],
-    pathCache: StorageLocationPathCache,
-    tableLocationProbe: boolean,
-    tableLocationOverlapCode: 'CATALOG_ALREADY_EXISTS' | 'INVALID_ARGUMENT',
-  ): void {
-    const tableLocation = tableLocationProbe ? probes[0] : undefined;
-    const referencedLocations = tableLocationProbe ? probes.slice(1) : probes;
-    if (
-      tableLocation !== undefined &&
-      reservedLocations.some((reserved) =>
-        locationsOverlap(tableLocation, reserved, pathCache)
-      )
-    ) {
-      throw catalogError(
-        tableLocationOverlapCode,
-        'Table locations must not overlap',
-      );
-    }
-    if (
-      referencedLocations.some((referenced) =>
-        reservedLocations.some((reserved) =>
-          locationsOverlap(referenced, reserved, pathCache)
-        )
-      )
-    ) {
-      throw catalogError(
-        'INVALID_METADATA',
-        'Table metadata references a path overlapping another table',
-      );
-    }
   }
 
   private reservedTableLocations(

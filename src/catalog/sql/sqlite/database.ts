@@ -69,6 +69,20 @@ export function sqliteBusy(error: unknown): boolean {
   return code === 5 || code === 6;
 }
 
+export function isSQLiteUniqueConflict(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) {
+    return false;
+  }
+  const errorCode = 'errcode' in error ? error.errcode : undefined;
+  if (errorCode === 1555 || errorCode === 2067) {
+    return true;
+  }
+  const code = 'code' in error ? error.code : undefined;
+  return typeof code === 'string' &&
+    (code.includes('CONSTRAINT_UNIQUE') ||
+      code.includes('CONSTRAINT_PRIMARYKEY'));
+}
+
 export function missingFile(error: unknown): boolean {
   return hasErrorCode(error, 'ENOENT');
 }

@@ -25,6 +25,13 @@ import {
   withSQLiteAsyncTransaction,
 } from '../async-transaction.js';
 import {
+  namespaceLocationPropertiesFromRows,
+  namespaceLocationsFromNames,
+} from '../../locations/namespace-locations.js';
+import {
+  validatedNamespacePropertyRemovals,
+} from '../../catalog/namespace-properties.js';
+import {
   namespaceName,
   namespaceProperties,
   storageTransactions,
@@ -35,6 +42,7 @@ import {
   sqliteNamespaceExists,
   sqliteNamespacesPage,
 } from './page.js';
+import { withSQLiteTransaction } from '../transaction.js';
 
 export class SQLiteCatalogNamespaces {
   protected closed = false;
@@ -92,19 +100,11 @@ export class SQLiteCatalogNamespaces {
         'SQLite catalog is busy with an asynchronous transaction',
       );
     }
-    this.db.exec(writing ? 'BEGIN IMMEDIATE' : 'BEGIN');
-    try {
-      const result = work();
-      this.db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      try {
-        this.db.exec('ROLLBACK');
-      } catch {
-        /* SQLite can roll back failed statements itself. */
-      }
-      throw error;
-    }
+    return withSQLiteTransaction(
+      this.db,
+      work,
+      writing ? 'immediate' : 'deferred',
+    );
   }
 
   protected async withTransactionAsync<T>(work: () => T): Promise<T> {
@@ -266,32 +266,17 @@ export class SQLiteCatalogNamespaces {
       string(row.namespace, 'namespace'),
       string(row.property_value, 'namespace location'),
     ]));
-    const namespaces = new Map<string, Namespace>();
-    namespaceNames: for (const name of names) {
-      signal?.throwIfAborted();
-      if (!name) {
-        continue;
-      }
-      const parts = name.split('.');
-      for (let length = 1; length <= parts.length; length += 1) {
-        const namespace = parts.slice(0, length);
-        const key = namespaceName(namespace);
-        if (!namespaces.has(key)) {
-          namespaces.set(key, namespace);
-          if (limit !== undefined && namespaces.size >= limit) {
-            break namespaceNames;
-          }
-        }
-      }
-    }
     signal?.throwIfAborted();
-    return Array.from(namespaces, ([key, namespace]) => ({
-      namespace,
-      location: locations.get(key) ?? metastoreLocation(
-        this.warehouse,
-        ...namespace,
-      ),
-    }));
+    const results = namespaceLocationsFromNames({
+      names,
+      customLocations: locations,
+      warehouse: this.warehouse,
+      namespaceName,
+      limit,
+      signal,
+    });
+    signal?.throwIfAborted();
+    return results;
   }
 
   listNamespaceLocationProperties(
@@ -305,10 +290,7 @@ export class SQLiteCatalogNamespaces {
         (limit === undefined ? '' : ' LIMIT ?'),
     ).all(this.name, ...(limit === undefined ? [] : [limit]));
     signal?.throwIfAborted();
-    return rows.map((row) => ({
-      namespace: string(row.namespace, 'namespace').split('.'),
-      location: string(row.property_value, 'namespace location'),
-    }));
+    return namespaceLocationPropertiesFromRows(rows);
   }
 
   async listNamespaces(
@@ -428,20 +410,9 @@ export class SQLiteCatalogNamespaces {
     signal?.throwIfAborted();
     const key = namespaceName(namespace);
     const updates = namespaceProperties(change.updates ?? {});
-    const removals = [...new Set(change.removals ?? [])];
-    if (removals.includes('exists')) {
-      throw catalogError(
-        'INVALID_ARGUMENT',
-        'Cannot remove the SQLite namespace existence property',
-      );
-    }
-    const removedKeys = new Set(removals);
-    if (updates.some(([name]) => removedKeys.has(name))) {
-      throw catalogError(
-        'INVALID_ARGUMENT',
-        'A namespace property cannot be updated and removed together',
-      );
-    }
+    const removals = validatedNamespacePropertyRemovals(
+      updates, change.removals, 'SQLite',
+    );
     return this.withTransaction(() => {
       if (!this.namespaceExists(namespace)) {
         throw catalogError(

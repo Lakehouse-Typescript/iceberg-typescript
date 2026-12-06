@@ -20,6 +20,7 @@ import type {
   TransactionPointerUpdate,
   TransactionTable,
 } from '../../transactions/transaction.js';
+import { validateTransactionTablePaths } from '../../transactions/path-validation.js';
 import type { MetastoreTableMetadataChange } from '../../types.js';
 import type { TableIdentifier } from '../../../types.js';
 import type { LocalTable } from '../../../../table/local-table.js';
@@ -31,7 +32,6 @@ import type {
   TableKey,
 } from '../database.js';
 import { PostgreSQLCatalogTableLocations } from '../locations/tables.js';
-import { createStorageLocationPathCache } from '../../locations/location.js';
 
 export class PostgreSQLCatalogTableTransactions
   extends PostgreSQLCatalogTableLocations
@@ -137,24 +137,11 @@ export class PostgreSQLCatalogTableTransactions
     expected: readonly TransactionPointer[],
     updates: readonly TransactionPointerUpdate[],
   ): Promise<void> {
-    const pathCache = createStorageLocationPathCache();
-    for (const update of updates) {
-      const metadata = update.change?.after ?? update.metadata;
-      if (!metadata) {
-        throw catalogError(
-          'INTERNAL_ERROR', 'Missing table metadata for transaction commit',
-        );
-      }
-      await this.validateTablePathsAgainstCatalog(
-        metadata,
-        update.key,
-        {
-          allowEncryptedSnapshots: true,
-          pathCache,
-          ...(update.change && { previousMetadata: update.change.before }),
-        },
-      );
-    }
+    await validateTransactionTablePaths(
+      updates,
+      (metadata, key, options) =>
+        this.validateTablePathsAgainstCatalog(metadata, key, options),
+    );
     const receipts = updates.map((update) => ({
       ...update,
       policy: commitStatusPolicy(update),

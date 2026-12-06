@@ -12,6 +12,7 @@ import type {
   TransactionPointerUpdate,
   TransactionTable,
 } from '../../transactions/transaction.js';
+import { validateTransactionTablePaths } from '../../transactions/path-validation.js';
 import {
   SQLiteTransactionUnknownError,
   missingFile,
@@ -24,7 +25,6 @@ import {
   metastoreMetadataVersion as metadataVersion,
 } from '../../catalog/metadata.js';
 import type { TableIdentifier } from '../../../types.js';
-import { createStorageLocationPathCache } from '../../locations/location.js';
 
 export class SQLiteCatalogTransactions
   extends SQLiteCatalogTableLocationValidation
@@ -76,24 +76,11 @@ export class SQLiteCatalogTransactions
     expected: readonly TransactionPointer[],
     updates: readonly TransactionPointerUpdate[],
   ): Promise<void> {
-    const pathCache = createStorageLocationPathCache();
-    for (const update of updates) {
-      const metadata = update.change?.after ?? update.metadata;
-      if (!metadata) {
-        throw catalogError(
-          'INTERNAL_ERROR', 'Missing table metadata for transaction commit',
-        );
-      }
-      await this.validateTablePathsAgainstCatalog(
-        metadata,
-        update.key,
-        {
-          allowEncryptedSnapshots: true,
-          pathCache,
-          ...(update.change && { previousMetadata: update.change.before }),
-        },
-      );
-    }
+    await validateTransactionTablePaths(
+      updates,
+      (metadata, key, options) =>
+        this.validateTablePathsAgainstCatalog(metadata, key, options),
+    );
     let committing = false;
     try {
       await this.withTransactionAsync(() => {

@@ -1,6 +1,7 @@
 import type { TableKey, PostgreSQLQueries } from '../database.js';
 import type { TableLocationOverlapPrefixHashes }
   from '../../locations/location.js';
+import { indexedTableLocationSelect } from '../locations/indexed-select.js';
 
 export async function indexedTableLocationCandidates(
   pool: PostgreSQLQueries,
@@ -45,21 +46,7 @@ export async function indexedTableLocationCandidates(
       'AS lookup(prefix_hash) JOIN ' +
       'iceberg_catalog_table_metadata_prefixes AS prefixes ON ' +
       'prefixes.prefix_hash = lookup.prefix_hash' +
-      '), indexed_locations AS (' +
-      'SELECT locations.catalog_name, locations.table_namespace, ' +
-      'locations.table_name, locations.metadata_location, ' +
-      'locations.table_location ' +
-      'FROM candidate_keys AS candidates CROSS JOIN LATERAL (' +
-      'SELECT locations.catalog_name, locations.table_namespace, ' +
-      'locations.table_name, locations.metadata_location, ' +
-      'locations.table_location FROM ' +
-      'iceberg_catalog_table_locations AS locations WHERE ' +
-      'locations.catalog_name = candidates.catalog_name AND ' +
-      'locations.table_namespace = candidates.table_namespace AND ' +
-      'locations.table_name = candidates.table_name OFFSET 0' +
-      ') AS locations WHERE NOT (' +
-      'locations.catalog_name = $3 AND ' +
-      'locations.table_namespace = $4 AND locations.table_name = $5)' +
+      '), indexed_locations AS (' + indexedTableLocationSelect +
       '), reserved_locations AS (' +
       'SELECT catalog_name, table_namespace, table_name, ' +
       'NULL::text AS metadata_location, table_location, ' +

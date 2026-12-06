@@ -15,6 +15,7 @@ import {
   locationsOverlap,
   metastoreMetadataRoot,
 } from './location.js';
+import { assertNoReservedPathOverlap } from './reserved-path-overlap.js';
 import { DATA_PATH } from '../../../table/properties.js';
 import { resolveWriteRoot } from '../../../io/locations/data-location.js';
 import { withReadPathValidation } from '../../../io/files/validated-file-io.js';
@@ -446,23 +447,4 @@ async function snapshotFileLocations(
     );
   }
   return files;
-}
-
-function assertNoReservedPathOverlap(
-  referencedLocations: ReadonlySet<string>,
-  reservedLocations: readonly string[] | undefined,
-  pathCache: StorageLocationPathCache,
-): void {
-  for (const referencedLocation of referencedLocations) {
-    if (
-      reservedLocations?.some((reservedLocation) =>
-        locationsOverlap(referencedLocation, reservedLocation, pathCache)
-      )
-    ) {
-      throw catalogError(
-        'INVALID_METADATA',
-        'Table metadata references a path overlapping another table',
-      );
-    }
-  }
 }

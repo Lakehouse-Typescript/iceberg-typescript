@@ -7,28 +7,14 @@ import type { TableMetadata } from '../../../../metadata/types.js';
 import type { TableIdentifier } from '../../../types.js';
 import {
   assertLocationWithinRoot,
-  locationsOverlap,
   stagedTableLocationReservationLifetimeMs,
 } from '../../locations/location.js';
+import {
+  assertReservationLocationsDoNotOverlap,
+} from '../../locations/reservation-overlap.js';
 import { tableKey, transaction } from '../database.js';
 import type { PostgreSQLQueries, TableKey } from '../database.js';
 import { PostgreSQLCatalogTableTransactions } from '../tables/transactions.js';
-
-function assertNoOverlap(
-  location: string,
-  rows: readonly Record<string, unknown>[],
-): void {
-  for (const row of rows) {
-    if (
-      typeof row.table_location !== 'string' ||
-      locationsOverlap(location, row.table_location)
-    ) {
-      throw catalogCommitConflictError(
-        'Table locations must not overlap', 'CATALOG_ALREADY_EXISTS',
-      );
-    }
-  }
-}
 
 export class PostgreSQLCatalogLocationReservations
   extends PostgreSQLCatalogTableTransactions
@@ -159,7 +145,7 @@ export class PostgreSQLCatalogLocationReservations
         'NOT (catalog_name = $1 AND table_namespace = $2 AND table_name = $3)',
       key,
     );
-    assertNoOverlap(location, existing.rows);
+    assertReservationLocationsDoNotOverlap(location, existing.rows);
     const reservations = await client.query(
       'SELECT table_location FROM ' +
         'iceberg_catalog_table_location_reservations WHERE ' +
@@ -167,6 +153,6 @@ export class PostgreSQLCatalogLocationReservations
         'catalog_name = $2 AND table_namespace = $3 AND table_name = $4)',
       [now, ...key],
     );
-    assertNoOverlap(location, reservations.rows);
+    assertReservationLocationsDoNotOverlap(location, reservations.rows);
   }
 }

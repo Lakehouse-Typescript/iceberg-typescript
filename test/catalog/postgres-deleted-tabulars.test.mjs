@@ -133,7 +133,7 @@ test('soft deletes tables and views with their metadata pointers', async () => {
   assert.match(calls.at(-3).sql, /iceberg_type = 'VIEW'/);
 });
 
-test('soft deletion treats missing and duplicate catalog objects explicitly',
+test('soft deletion treats missing objects and insert conflicts explicitly',
   async () => {
     const missing = catalog(async () => ({ rows: [], rowCount: 0 }));
     assert.equal(await missing.value.softDeleteTabular(id, 'table', 10, 1),

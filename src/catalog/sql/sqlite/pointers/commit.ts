@@ -144,20 +144,6 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
           'CATALOG_ALREADY_EXISTS',
         );
       }
-      if (
-        this.db
-          .prepare(
-            'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
-              'catalog_name = ? AND table_namespace = ? AND table_name = ?',
-          )
-          .get(...destination)
-      ) {
-        throw catalogCommitConflictError(
-          'A deleted catalog object already uses ' +
-            destination.slice(1).join('.'),
-          'CATALOG_ALREADY_EXISTS',
-        );
-      }
       this.db
         .prepare(
           'UPDATE iceberg_tables SET table_namespace = ?, table_name = ? ' +

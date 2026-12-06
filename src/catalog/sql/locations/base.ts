@@ -14,6 +14,8 @@ import type { TableIdentifier } from '../../types.js';
 
 export const stagedTableLocationReservationLifetimeMs =
   6 * 60 * 60 * 1000;
+export const unregisteredTableLocationReservationExpiresAtMs =
+  Date.UTC(9999, 11, 31, 23, 59, 59, 999);
 
 export function isRemoteMetastorePath(location: string): boolean {
   return !isAbsolute(location) &&

@@ -486,6 +486,11 @@ test('registers and unregisters a table with optimistic pointer checks',
       if (sql.includes('deleted_pointer AS (DELETE FROM iceberg_tables')) {
         return { rows: [{ pointer_deleted: true }], rowCount: 1 };
       }
+      if (sql.includes(
+        'INSERT INTO iceberg_catalog_table_location_reservations',
+      )) {
+        return { rows: [], rowCount: 1 };
+      }
       return undefined;
     });
     const io = ioFor({ [metadataLocation]: state });
@@ -504,6 +509,51 @@ test('registers and unregisters a table with optimistic pointer checks',
     assert.equal(removed.metadataLocation, metadataLocation);
     assert.equal(value.locationDeletes.length, 1);
     assert.ok(calls.some(({ sql }) => sql.includes('metadata_location = $4')));
+    assert.ok(calls.some(({ sql }) => sql.includes(
+      'INSERT INTO iceberg_catalog_table_location_reservations',
+    )));
+  });
+
+test('registration ignores only its own unregistered location reservation',
+  async () => {
+    const metadataLocation =
+      's3://warehouse/events/records/metadata/00001-table.metadata.json';
+    const state = metadata();
+    const { pool, calls } = database(async (sql) => {
+      if (sql.includes('iceberg_catalog_table_location_reservations')) {
+        return {
+          rows: sql.includes('NOT (catalog_name = $2')
+            ? []
+            : [{
+              catalog_name: 'main',
+              table_namespace: 'events',
+              table_name: 'records',
+              table_location: state.location,
+            }],
+        };
+      }
+      return undefined;
+    });
+    const value = new TestTables(pool, {
+      io: ioFor({ [metadataLocation]: state }),
+    });
+    value.listNamespaceLocations = async () => [];
+    value.assertTableLocationAvailable = (...args) =>
+      value.checkAvailability(...args);
+    let validations = 0;
+    value.validateTablePathsAgainstCatalog = async () => {
+      if (validations++ === 0) {
+        throw new UnverifiedTableLocationsError();
+      }
+      return new Set();
+    };
+
+    const registered = await value.registerTable(id, metadataLocation);
+
+    assert.equal(registered.metadata.location, state.location);
+    assert.ok(calls.some(({ sql }) =>
+      sql.includes('NOT (catalog_name = $2 AND table_namespace = $3')
+    ));
   });
 
 test('recovers registration validation and forwards signals', async () => {

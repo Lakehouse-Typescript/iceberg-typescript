@@ -43,6 +43,32 @@ async function workspace(t) {
   };
 }
 
+test('unregister keeps the table storage path reserved until it is reused',
+  async (t) => {
+    const { database, warehouse } = await workspace(t);
+    const catalog = await SQLiteCatalog.open(database, { warehouse });
+    t.after(() => catalog.close());
+    await catalog.createNamespace(['events']);
+
+    const id = { namespace: ['events'], name: 'records' };
+    const otherId = { namespace: ['events'], name: 'other' };
+    const table = await catalog.createTable(id, schema);
+    const removed = await catalog.unregisterTable(id);
+
+    assert.equal(removed.metadata.location, table.metadata.location);
+    assert.equal(
+      (await catalog.loadStagedTableMetadata(id)).location,
+      table.metadata.location,
+    );
+    await assert.rejects(
+      catalog.reserveTableLocation(otherId, table.metadata),
+      (error) => error.icebergCode === 'CATALOG_ALREADY_EXISTS',
+    );
+
+    await catalog.releaseTableLocationReservation(id, table.metadata.location);
+    await catalog.reserveTableLocation(otherId, table.metadata);
+  });
+
 test('recovers listed v1 partition specs before writes', async (t) => {
   const { database, warehouse } = await workspace(t);
   const catalog = await SQLiteCatalog.open(database, { warehouse });

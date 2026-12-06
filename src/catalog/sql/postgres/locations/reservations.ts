@@ -95,9 +95,7 @@ export class PostgreSQLCatalogLocationReservations
     now: number,
   ): Promise<void> {
     const occupied = await client.query(
-      'SELECT 1 FROM iceberg_tables WHERE ' + tableKey + ' UNION ALL ' +
-        'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
-        tableKey + ' LIMIT 1',
+      'SELECT 1 FROM iceberg_tables WHERE ' + tableKey + ' LIMIT 1',
       key,
     );
     if (occupied.rows.length) {

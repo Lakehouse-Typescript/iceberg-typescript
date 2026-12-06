@@ -12,6 +12,9 @@ import {
   commitStatusPolicy,
 } from '../../../../commit/status.js';
 
+import {
+  stringifyIcebergJson,
+} from '../../../../metadata/index.js';
 import type { Schema, TableMetadata } from '../../../../metadata/index.js';
 import {
   metastoreMetadataVersion,
@@ -48,6 +51,9 @@ import {
   type PostgreSQLCreateTableOptions,
 } from '../database.js';
 import { awaitWithSignal } from '../../../../runtime/abort.js';
+import {
+  unregisteredTableLocationReservationExpiresAtMs,
+} from '../../locations/base.js';
 
 import {
   PostgreSQLCatalogDeletedTabulars,
@@ -128,9 +134,7 @@ export class PostgreSQLCatalogTables
   async tableOrViewExists(id: TableIdentifier): Promise<boolean> {
     const key = this.key(id);
     const { rows } = await this.pool.query(
-      'SELECT 1 FROM iceberg_tables WHERE ' + tableKey + ' UNION ALL ' +
-        'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' + tableKey +
-        ' LIMIT 1',
+      'SELECT 1 FROM iceberg_tables WHERE ' + tableKey + ' LIMIT 1',
       key,
     );
     return rows.length !== 0;
@@ -283,6 +287,7 @@ export class PostgreSQLCatalogTables
       await this.assertTableLocationAvailable(id, state.location, {
         overlapCode: 'INVALID_ARGUMENT',
         checkEmpty: false,
+        ignoreOwnReservation: true,
         ...(state['table-uuid'] !== undefined && {
           tableUuid: state['table-uuid'],
         }),
@@ -317,6 +322,7 @@ export class PostgreSQLCatalogTables
       overlapCode?: 'CATALOG_ALREADY_EXISTS' | 'INVALID_ARGUMENT';
       signal?: AbortSignal | undefined;
       tableUuid?: string;
+      ignoreOwnReservation?: boolean;
     } = {},
   ): Promise<void> {
     assertLocationWithinRoot(this.warehouse, location);
@@ -368,11 +374,15 @@ export class PostgreSQLCatalogTables
     }
     const key = this.key(id);
     await this.assertNoUnverifiedTableLocations(key);
+    const reservationExclusion = options.ignoreOwnReservation
+      ? ' AND NOT (catalog_name = $2 AND table_namespace = $3 AND ' +
+        'table_name = $4)'
+      : '';
     const reservations = await this.pool.query(
       'SELECT catalog_name, table_namespace, table_name, table_location ' +
         'FROM iceberg_catalog_table_location_reservations WHERE ' +
-        'expires_at_ms > $1',
-      [Date.now()],
+        'expires_at_ms > $1' + reservationExclusion,
+      options.ignoreOwnReservation ? [Date.now(), ...key] : [Date.now()],
     );
     for (const row of reservations.rows) {
       const sameKey = row.catalog_name === key[0] &&
@@ -427,12 +437,45 @@ export class PostgreSQLCatalogTables
     const key = this.key(id);
     const result = await this.readMetadata(key, 'table', readTableMetadata);
     await transaction(this.pool, async (client) => {
+      await this.lockTableLocationPath(client, result.metadata.location);
+      const reservation = await client.query(
+        'SELECT 1 FROM iceberg_catalog_table_location_reservations WHERE ' +
+          tableKey + ' AND expires_at_ms > $4 FOR UPDATE',
+        [...key, Date.now()],
+      );
+      if (reservation.rows.length) {
+        throw catalogCommitConflictError(
+          'A staged table creation is already active',
+          'CATALOG_ALREADY_EXISTS',
+        );
+      }
       const removed = await this.deleteTableLocation(client, key, {
         expectedMetadataLocation: result.metadataLocation,
       });
       if (!removed) {
         throw catalogCommitConflictError(
           'Table metadata changed before unregister',
+        );
+      }
+      await client.query(
+        'DELETE FROM iceberg_catalog_table_location_reservations WHERE ' +
+          tableKey + ' AND expires_at_ms <= $4',
+        [...key, Date.now()],
+      );
+      const inserted = await client.query(
+        'INSERT INTO iceberg_catalog_table_location_reservations (' +
+          'catalog_name, table_namespace, table_name, table_location, ' +
+          'metadata_json, expires_at_ms) VALUES ($1, $2, $3, $4, $5, $6)',
+        [
+          ...key,
+          result.metadata.location,
+          stringifyIcebergJson(result.metadata),
+          unregisteredTableLocationReservationExpiresAtMs,
+        ],
+      );
+      if (!inserted.rowCount) {
+        throw catalogCommitConflictError(
+          'Could not reserve unregistered table storage',
         );
       }
     });

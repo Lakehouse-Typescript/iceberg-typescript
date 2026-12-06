@@ -24,20 +24,6 @@ export class SQLiteCatalogPointerInserts extends SQLiteCatalogPathGuard {
         'CATALOG_NOT_FOUND',
       );
     }
-    if (
-      kind !== 'function' &&
-      this.db
-        .prepare(
-          'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
-            'catalog_name = ? AND table_namespace = ? AND table_name = ?',
-        )
-        .get(...key)
-    ) {
-      throw catalogCommitConflictError(
-        'A deleted catalog object already uses ' + key.slice(1).join('.'),
-        'CATALOG_ALREADY_EXISTS',
-      );
-    }
     if (kind === 'function') {
       this.db.exec(initializeFunctionRelation);
     }

@@ -3,6 +3,7 @@ import { access, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import { SQLiteCatalog } from '../../dist/entrypoints/sql.js';
 
 const schema = {
@@ -28,6 +29,76 @@ const expiredTimes = () => {
   const deletedAt = Date.now() - 2;
   return { deletedAt, expiresAt: deletedAt + 1 };
 };
+
+test('migrates deleted names so old records can coexist with new ones',
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'iceberg-deleted-migration-'));
+    const database = join(root, 'catalog.db');
+    const warehouse = join(root, 'warehouse');
+    const legacy = new DatabaseSync(database);
+    legacy.exec(
+      'CREATE TABLE iceberg_catalog_deleted_tabulars (' +
+        'deleted_id VARCHAR(36) NOT NULL PRIMARY KEY, ' +
+        'catalog_name VARCHAR(255) NOT NULL, ' +
+        'table_namespace VARCHAR(255) NOT NULL, ' +
+        'table_name VARCHAR(255) NOT NULL, namespace_json TEXT NOT NULL, ' +
+        'object_type VARCHAR(5) NOT NULL, metadata_location TEXT NOT NULL, ' +
+        'deleted_at_ms BIGINT NOT NULL, expires_at_ms BIGINT NOT NULL, ' +
+        'UNIQUE (catalog_name, table_namespace, table_name))',
+    );
+    const deletedAt = Date.now();
+    legacy.prepare(
+      'INSERT INTO iceberg_catalog_deleted_tabulars (' +
+        'deleted_id, catalog_name, table_namespace, table_name, ' +
+        'namespace_json, object_type, metadata_location, deleted_at_ms, ' +
+        'expires_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      '00000000-0000-4000-8000-000000000001',
+      'iceberg',
+      'events',
+      'records',
+      '["events"]',
+      'TABLE',
+      'file:///warehouse/events/records/metadata/v1.metadata.json',
+      deletedAt,
+      deletedAt + 60_000,
+    );
+    legacy.close();
+
+    const catalog = await SQLiteCatalog.open(database, { warehouse });
+    t.after(async () => {
+      catalog.close();
+      await rm(root, { recursive: true, force: true });
+    });
+    const inserted = catalog.db.prepare(
+      'INSERT INTO iceberg_catalog_deleted_tabulars (' +
+        'deleted_id, catalog_name, table_namespace, table_name, ' +
+        'namespace_json, object_type, metadata_location, deleted_at_ms, ' +
+        'expires_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      '00000000-0000-4000-8000-000000000002',
+      'iceberg',
+      'events',
+      'records',
+      '["events"]',
+      'TABLE',
+      'file:///warehouse/events/records-replacement/metadata/v1.metadata.json',
+      deletedAt + 1,
+      deletedAt + 60_001,
+    );
+    assert.equal(inserted.changes, 1);
+    const page = catalog.listDeletedTabularsPage({
+      catalogName: 'iceberg', pageToken: '', pageSize: 10,
+    });
+    assert.deepEqual(
+      page.values.map(({ id, identifier }) => [id, identifier.name]),
+      [
+        ['00000000-0000-4000-8000-000000000002', 'records'],
+        ['00000000-0000-4000-8000-000000000001', 'records'],
+      ].sort(([left], [right]) => left.localeCompare(right)),
+    );
+  },
+);
 
 test('pages deleted tables and views, then restores them and cancels purge tasks',
   async (t) => {
@@ -135,6 +206,64 @@ test('pages deleted tables and views, then restores them and cancels purge tasks
       (await catalog.loadView(viewId)).metadata.location,
     );
     assert.equal(await catalog.restoreDeletedTabular(tableDeletion.id), false);
+  },
+);
+
+test('reuses soft-deleted table names while keeping recovery records',
+  async (t) => {
+    const { catalog, warehouse } = await openCatalog(t);
+    const id = { namespace: ['events'], name: 'records' };
+    const original = await (await catalog.createTable(id, schema))
+      .append([{ id: 1n }]);
+    const deletion = catalog.softDeleteTabular(
+      id,
+      'table',
+      Date.now() + 60_000,
+      Date.now(),
+      original.metadata.location,
+    );
+    assert.ok(deletion);
+
+    const replacement = await catalog.createTable(id, schema, {
+      location: join(warehouse, 'events', 'records-replacement'),
+    });
+    assert.notEqual(
+      replacement.metadata.location,
+      original.metadata.location,
+    );
+    await assert.rejects(
+      catalog.restoreDeletedTabular(deletion.id),
+      { icebergCode: 'CATALOG_ALREADY_EXISTS' },
+    );
+    assert.equal(catalog.listDeletedTabularsPage({
+      catalogName: 'iceberg', pageToken: '', pageSize: 10,
+    }).values.some(({ id }) => id === deletion.id), true);
+
+    const replacementDeletion = catalog.softDeleteTabular(
+      id,
+      'table',
+      Date.now() + 60_000,
+      Date.now(),
+      replacement.metadata.location,
+    );
+    assert.ok(replacementDeletion);
+    assert.equal(catalog.listDeletedTabularsPage({
+      catalogName: 'iceberg', pageToken: '', pageSize: 10,
+    }).values.filter((entry) =>
+      entry.identifier.name === id.name
+    ).length, 2);
+
+    assert.equal(await catalog.restoreDeletedTabular(deletion.id), true);
+    const restored = await catalog.loadTable(id);
+    assert.equal(restored.metadata['table-uuid'],
+      original.metadata['table-uuid']);
+    assert.deepEqual(await Array.fromAsync(restored.scan()), [{ id: 1n }]);
+    assert.deepEqual(
+      catalog.listDeletedTabularsPage({
+        catalogName: 'iceberg', pageToken: '', pageSize: 10,
+      }).values.map(({ id }) => id),
+      [replacementDeletion.id],
+    );
   },
 );
 

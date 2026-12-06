@@ -1,5 +1,4 @@
 import {
-  catalogIdentifierVarcharLength,
   catalogMetadataLocationVarcharLength,
 } from '../../constants.js';
 import { deletedTabularSchemaStatements } from
@@ -62,6 +61,21 @@ export async function initializeDeletedTabulars(
     for (const statement of deletedTabularSchemaStatements('postgres')) {
       await client.query(statement);
     }
+    await client.query(
+      'DO $iceberg$ DECLARE unique_name_constraint text; BEGIN ' +
+        'SELECT c.conname INTO unique_name_constraint ' +
+        'FROM pg_constraint AS c WHERE c.conrelid = ' +
+        "'iceberg_catalog_deleted_tabulars'::regclass AND c.contype = 'u' " +
+        'AND (SELECT array_agg(a.attname ORDER BY key.ordinality) ' +
+        'FROM unnest(c.conkey) WITH ORDINALITY AS key(attnum, ordinality) ' +
+        'JOIN pg_attribute AS a ON a.attrelid = c.conrelid AND ' +
+        'a.attnum = key.attnum) = ' +
+        "ARRAY['catalog_name', 'table_namespace', 'table_name']::name[] " +
+        'LIMIT 1; IF unique_name_constraint IS NOT NULL THEN ' +
+        "EXECUTE format('ALTER TABLE iceberg_catalog_deleted_tabulars " +
+        "DROP CONSTRAINT %I', unique_name_constraint); END IF; END " +
+        '$iceberg$',
+    );
     await client.query(
       'CREATE INDEX IF NOT EXISTS ' +
         'iceberg_catalog_deleted_tabulars_missing_location_lookup ON ' +

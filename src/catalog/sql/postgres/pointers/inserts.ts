@@ -124,20 +124,6 @@ export class PostgreSQLCatalogPointerInserts
     if (this.strictNamespaces) {
       await this.requireNamespace(client, key[1]);
     }
-    if (kind !== 'function') {
-      const deleted = await client.query(
-        'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
-          'catalog_name = $1 AND table_namespace = $2 AND ' +
-          'table_name = $3',
-        key,
-      );
-      if (deleted.rows.length) {
-        throw catalogCommitConflictError(
-          'A deleted catalog object already uses ' + key.slice(1).join('.'),
-          'CATALOG_ALREADY_EXISTS',
-        );
-      }
-    }
     if (registering) {
       await client.query('LOCK TABLE iceberg_tables IN ROW EXCLUSIVE MODE');
       const managed =

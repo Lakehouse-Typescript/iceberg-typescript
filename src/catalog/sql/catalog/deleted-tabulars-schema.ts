@@ -25,8 +25,7 @@ export function deletedTabularSchemaStatements(
         `VARCHAR(${catalogMetadataLocationVarcharLength}), `) +
       'deleted_at_ms BIGINT NOT NULL, expires_at_ms BIGINT NOT NULL, ' +
       purgeStartedColumn +
-      'purge_started_at_ms BIGINT, ' +
-      'UNIQUE (catalog_name, table_namespace, table_name))',
+      'purge_started_at_ms BIGINT)',
     'CREATE INDEX IF NOT EXISTS iceberg_catalog_deleted_tabulars_expiry ' +
       'ON iceberg_catalog_deleted_tabulars ' +
       '(catalog_name, expires_at_ms, deleted_id)',

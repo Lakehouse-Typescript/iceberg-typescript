@@ -10,6 +10,7 @@ import {
   createStorageLocationPathCache,
   stagedTableLocationReservationLifetimeMs,
 } from '../../locations/location.js';
+import type { StorageLocationPathCache } from '../../locations/location.js';
 import {
   assertReservationLocationsDoNotOverlap,
 } from '../../locations/reservation-overlap.js';
@@ -93,11 +94,8 @@ export class SQLiteCatalogLocationReservations
     if (
       this.db.prepare(
         'SELECT 1 FROM iceberg_tables WHERE catalog_name = ? AND ' +
-          'table_namespace = ? AND table_name = ? UNION ALL ' +
-          'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
-          'catalog_name = ? AND table_namespace = ? AND table_name = ? ' +
-          'LIMIT 1',
-      ).get(...key, ...key)
+          'table_namespace = ? AND table_name = ? LIMIT 1',
+      ).get(...key)
     ) {
       throw catalogCommitConflictError(
         'A table or view already exists', 'CATALOG_ALREADY_EXISTS',

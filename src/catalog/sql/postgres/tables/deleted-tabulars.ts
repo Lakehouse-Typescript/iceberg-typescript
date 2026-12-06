@@ -153,7 +153,7 @@ export class PostgreSQLCatalogDeletedTabulars
           'namespace_json, object_type, metadata_location, table_location, ' +
           'previous_metadata_location, deleted_at_ms, expires_at_ms) ' +
           'VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ' +
-          'ON CONFLICT (catalog_name, table_namespace, table_name) DO NOTHING',
+          'ON CONFLICT DO NOTHING',
         [
           deletedId,
           ...key,
@@ -168,7 +168,8 @@ export class PostgreSQLCatalogDeletedTabulars
       );
       if (!inserted.rowCount) {
         throw catalogCommitConflictError(
-          'A deleted catalog object already uses ' + key.slice(1).join('.'),
+          'Could not record deleted catalog object ' +
+            key.slice(1).join('.'),
           'CATALOG_ALREADY_EXISTS',
         );
       }

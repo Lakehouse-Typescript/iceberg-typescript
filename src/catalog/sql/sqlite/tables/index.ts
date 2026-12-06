@@ -5,6 +5,7 @@ import {
 import { readTableMetadata } from '../../../../table/local/metadata-cache.js';
 import type { LocalTransaction } from '../../../../table/local/transaction.js';
 import type { Schema, TableMetadata } from '../../../../metadata/index.js';
+import { stringifyIcebergJson } from '../../../../metadata/index.js';
 import {
   loadMetastoreTable,
   metastoreMetadataVersion as metadataVersion,
@@ -25,6 +26,9 @@ import {
   metastoreLocation,
   metastoreObjectLocation,
 } from '../../locations/location.js';
+import {
+  unregisteredTableLocationReservationExpiresAtMs,
+} from '../../locations/base.js';
 import { isTablePurge, purgeMetastoreTable } from '../../maintenance/purge.js';
 import { validateTablePaths } from '../../locations/table-paths.js';
 import type {
@@ -112,11 +116,8 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
     const key = this.objectKey(id);
     return this.db.prepare(
       'SELECT 1 FROM iceberg_tables WHERE catalog_name = ? AND ' +
-        'table_namespace = ? AND table_name = ? UNION ALL ' +
-        'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
-        'catalog_name = ? AND table_namespace = ? AND table_name = ? ' +
-        'LIMIT 1',
-    ).get(...key, ...key) !== undefined;
+        'table_namespace = ? AND table_name = ? LIMIT 1',
+    ).get(...key) !== undefined;
   }
 
   createTransaction(
@@ -320,6 +321,18 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
     const key = this.objectKey(id);
     const result = await this.readMetadata(key, 'table', readTableMetadata);
     this.withTransaction(() => {
+      const now = Date.now();
+      const reservation = this.db.prepare(
+        'SELECT 1 FROM iceberg_catalog_table_location_reservations WHERE ' +
+          'catalog_name = ? AND table_namespace = ? AND table_name = ? ' +
+          'AND expires_at_ms > ?',
+      ).get(...key, now);
+      if (reservation) {
+        throw catalogCommitConflictError(
+          'A staged table creation is already active',
+          'CATALOG_ALREADY_EXISTS',
+        );
+      }
       const changed = this.db
         .prepare(
           'DELETE FROM iceberg_tables WHERE catalog_name = ? AND ' +
@@ -334,6 +347,26 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
         );
       }
       this.deleteTableLocation(key);
+      this.db.prepare(
+        'DELETE FROM iceberg_catalog_table_location_reservations WHERE ' +
+          'catalog_name = ? AND table_namespace = ? AND table_name = ? ' +
+          'AND expires_at_ms <= ?',
+      ).run(...key, now);
+      const inserted = this.db.prepare(
+        'INSERT INTO iceberg_catalog_table_location_reservations (' +
+          'catalog_name, table_namespace, table_name, table_location, ' +
+          'metadata_json, expires_at_ms) VALUES (?, ?, ?, ?, ?, ?)',
+      ).run(
+        ...key,
+        result.metadata.location,
+        stringifyIcebergJson(result.metadata),
+        unregisteredTableLocationReservationExpiresAtMs,
+      ).changes;
+      if (inserted !== 1) {
+        throw catalogCommitConflictError(
+          'Could not reserve unregistered table storage',
+        );
+      }
     });
     return result;
   }

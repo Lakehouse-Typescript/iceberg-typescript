@@ -80,6 +80,70 @@ test(
 );
 
 test(
+  'PostgreSQL reuses soft-deleted table names and keeps prior records restorable',
+  { skip: !connectionString },
+  async (t) => {
+    const { db, warehouse } = await fixture(t);
+    const catalog = await PostgreSQLCatalog.open(db, { warehouse });
+    const id = { namespace: ['events'], name: 'records' };
+    await catalog.createNamespace(id.namespace);
+    const original = await (await catalog.createTable(id, schema))
+      .append([{ id: 1n }]);
+    const deletedAt = Date.now();
+    const deletion = await catalog.softDeleteTabular(
+      id,
+      'table',
+      deletedAt + 60_000,
+      deletedAt,
+      original.metadata.location,
+    );
+    assert.ok(deletion);
+
+    const replacement = await catalog.createTable(id, schema, {
+      location: join(warehouse, 'events', 'records-replacement'),
+    });
+    assert.notEqual(
+      replacement.metadata.location,
+      original.metadata.location,
+    );
+    await assert.rejects(
+      catalog.restoreDeletedTabular(deletion.id),
+      { icebergCode: 'CATALOG_ALREADY_EXISTS' },
+    );
+    assert.ok((await catalog.listDeletedTabularsPage({
+      catalogName: catalog.name,
+      pageToken: '',
+      pageSize: 10,
+    })).values.some(({ id: deletedId }) => deletedId === deletion.id));
+
+    const replacementDeletion = await catalog.softDeleteTabular(
+      id,
+      'table',
+      Date.now() + 60_000,
+      Date.now(),
+      replacement.metadata.location,
+    );
+    assert.ok(replacementDeletion);
+    assert.equal((await catalog.listDeletedTabularsPage({
+      catalogName: catalog.name,
+      pageToken: '',
+      pageSize: 10,
+    })).values.filter((entry) =>
+      entry.identifier.name === id.name
+    ).length, 2);
+
+    assert.equal(await catalog.restoreDeletedTabular(deletion.id), true);
+    assert.deepEqual(await readRows(await catalog.loadTable(id)), [1n]);
+    assert.deepEqual((await catalog.listDeletedTabularsPage({
+      catalogName: catalog.name,
+      pageToken: '',
+      pageSize: 10,
+    })).values.map(({ id: deletedId }) => deletedId),
+    [replacementDeletion.id]);
+  },
+);
+
+test(
   'PostgreSQL shares table pointers, preserves files on drop, and isolates namespace changes',
   { skip: !connectionString },
   async (t) => {

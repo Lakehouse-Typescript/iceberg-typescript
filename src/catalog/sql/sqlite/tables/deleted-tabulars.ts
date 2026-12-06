@@ -96,7 +96,8 @@ export class SQLiteCatalogDeletedTabulars
         ).changes;
       if (inserted !== 1) {
         throw catalogCommitConflictError(
-          'A deleted catalog object already uses ' + key.slice(1).join('.'),
+          'Could not record deleted catalog object ' +
+            key.slice(1).join('.'),
           'CATALOG_ALREADY_EXISTS',
         );
       }

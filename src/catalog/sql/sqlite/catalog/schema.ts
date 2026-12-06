@@ -97,6 +97,71 @@ function upgradeDeletedTabulars(db: DatabaseSync): void {
         `table_location VARCHAR(${catalogMetadataLocationVarcharLength})`,
     );
   }
+  if (!columns.has('purge_started')) {
+    db.exec(
+      'ALTER TABLE iceberg_catalog_deleted_tabulars ADD COLUMN ' +
+        'purge_started INTEGER NOT NULL DEFAULT 0',
+    );
+  }
+  rebuildDeletedTabularsWithoutNameUniqueIndex(db);
+}
+
+function rebuildDeletedTabularsWithoutNameUniqueIndex(
+  db: DatabaseSync,
+): void {
+  const indexes = db.prepare(
+    'PRAGMA index_list(iceberg_catalog_deleted_tabulars)',
+  ).all();
+  const reservedNameColumns = [
+    'catalog_name',
+    'table_namespace',
+    'table_name',
+  ];
+  const reservedNameIndex = indexes.find((index) => {
+    if (index.unique !== 1) {
+      return false;
+    }
+    const indexName = String(index.name).replace(/"/gu, '""');
+    const columns = db.prepare(`PRAGMA index_info("${indexName}")`)
+      .all()
+      .map((column) => column.name);
+    return JSON.stringify(columns) === JSON.stringify(reservedNameColumns);
+  });
+  if (!reservedNameIndex) {
+    return;
+  }
+
+  const columns = [
+    'deleted_id',
+    'catalog_name',
+    'table_namespace',
+    'table_name',
+    'namespace_json',
+    'object_type',
+    'metadata_location',
+    'table_location',
+    'previous_metadata_location',
+    'deleted_at_ms',
+    'expires_at_ms',
+    'purge_started',
+    'purge_started_at_ms',
+  ];
+  const columnList = columns.join(', ');
+  db.exec(
+    'DROP INDEX IF EXISTS iceberg_catalog_deleted_tabulars_expiry;' +
+      'DROP INDEX IF EXISTS iceberg_catalog_deleted_tabulars_page;' +
+      'ALTER TABLE iceberg_catalog_deleted_tabulars ' +
+      'RENAME TO iceberg_catalog_deleted_tabulars_legacy;',
+  );
+  for (const statement of deletedTabularSchemaStatements('sqlite')) {
+    db.exec(statement);
+  }
+  db.exec(
+    'INSERT INTO iceberg_catalog_deleted_tabulars (' + columnList +
+      ') SELECT ' + columnList + ' FROM ' +
+      'iceberg_catalog_deleted_tabulars_legacy;' +
+      'DROP TABLE iceberg_catalog_deleted_tabulars_legacy;',
+  );
 }
 
 function initializeMaintenanceChangeTracking(

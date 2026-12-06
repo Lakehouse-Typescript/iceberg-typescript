@@ -799,15 +799,15 @@ test(
       [{ id: 3n }],
     );
     await t.test(
-      'server-side planning reads Java file tasks and position deletes',
+      'server-side planning reads Java file tasks after whole-file deletes',
       async () => {
         const plan = await catalog.planTableScan(id);
         assert.equal(
           plan.snapshotId,
           (await catalog.loadTableMetadata(id)).metadata['current-snapshot-id'],
         );
-        assert.equal(plan.tasks.length, 3);
-        assert.ok(plan.tasks.some((task) => task.deletes.length > 0));
+        assert.equal(plan.tasks.length, 1);
+        assert.ok(plan.tasks.every((task) => task.deletes.length === 0));
         const reads = [];
         const scanner = await connect({
           fileIO: () => ({
@@ -854,6 +854,34 @@ test(
         );
         assert.ok(reads.length > 0);
         assert.ok(reads.every((path) => !path.includes('/metadata/')));
+      },
+    );
+    await t.test(
+      'server-side planning reads Java position deletes',
+      async (subtest) => {
+        const target = { namespace, name: 'position_delete_events' };
+        await catalog.createTable(target, schema, {
+          properties: {
+            'format-version': '2',
+            'write.delete.mode': 'merge-on-read',
+          },
+        });
+        subtest.after(() => catalog.dropTable(target));
+        await catalog.append(target, [{ id: 1n }, { id: 2n }, { id: 3n }]);
+        await catalog.deleteWhere(target, {
+          op: 'in',
+          column: 'id',
+          values: [1n, 2n],
+        });
+        const plan = await catalog.planTableScan(target);
+        assert.equal(plan.tasks.length, 1);
+        assert.ok(plan.tasks[0].deletes.length > 0);
+        assert.deepEqual(
+          await Array.fromAsync(
+            catalog.scan(target, { planning: 'server' }),
+          ),
+          [{ id: 3n }],
+        );
       },
     );
     await t.test(
@@ -1135,14 +1163,28 @@ test(
     );
     await t.test(
       'enforces catalog rules on Java-planned scans after applying position deletes',
-      async () => {
+      async (subtest) => {
+        const target = { namespace, name: 'restricted_position_deletes' };
+        await catalog.createTable(target, schema, {
+          properties: {
+            'format-version': '2',
+            'write.delete.mode': 'merge-on-read',
+          },
+        });
+        subtest.after(() => catalog.dropTable(target));
+        await catalog.append(target, [{ id: 1n }, { id: 2n }, { id: 3n }]);
+        await catalog.deleteWhere(target, {
+          op: 'in',
+          column: 'id',
+          values: [1n, 2n],
+        });
         const restricted = await connect({
           async fetch(url, request) {
             const result = await fetch(url, request);
             if (
               !result.ok ||
               request.method !== 'GET' ||
-              !url.pathname.endsWith('/tables/events')
+              !url.pathname.endsWith('/tables/restricted_position_deletes')
             ) {
               return result;
             }
@@ -1166,7 +1208,7 @@ test(
         for (const planning of ['server', 'client']) {
           assert.deepEqual(
             await Array.fromAsync(
-              restricted.scan(id, {
+              restricted.scan(target, {
                 planning,
                 where: { op: 'eq', column: 'id', value: 0n },
                 fileConcurrency: 3,
@@ -1176,7 +1218,7 @@ test(
           );
           assert.deepEqual(
             await Array.fromAsync(
-              restricted.scanColumns(id, {
+              restricted.scanColumns(target, {
                 planning,
                 where: { op: 'eq', column: 'id', value: 0n },
                 batchSize: 1,
@@ -1320,7 +1362,7 @@ test(
     );
     assert.equal(
       rewrite.metadata.snapshots.at(-1).summary['entries-processed'],
-      '5',
+      '3',
     );
     const rewritten = await catalog.openTable(id);
     assert.deepEqual(

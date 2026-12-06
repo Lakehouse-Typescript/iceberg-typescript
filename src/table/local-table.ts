@@ -9,6 +9,7 @@ import {
   assertTableUuid,
   type CreateMetadataOptions, type Schema, type TableMetadata,
 } from '../metadata/index.js';
+import { freezeOwnedSnapshot } from '../metadata/snapshot/frozen.js';
 import { localFileLocation } from '../metadata/location.js';
 import { metastoreDirectory } from '../catalog/sql/locations/base.js';
 import {
@@ -156,7 +157,7 @@ export class LocalTable extends LocalTableStorage {
     return new LocalTable(
       metastoreDirectory(state.location, store.io !== undefined),
       version,
-      state,
+      freezeOwnedSnapshot(state),
       location,
       undefined,
       store,

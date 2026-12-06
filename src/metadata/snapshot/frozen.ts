@@ -1,9 +1,13 @@
 import { isArray, isRecord } from '../schema/values.js';
 
+const frozenSnapshots = new WeakSet<object>();
+
 export function frozenSnapshot<T extends object>(
   value: T,
 ): T {
-  return freezeSnapshot(structuredClone(value));
+  return frozenSnapshots.has(value)
+    ? value
+    : freezeSnapshot(structuredClone(value));
 }
 
 /** Freezes metadata whose ownership has already moved to the table. */
@@ -17,6 +21,9 @@ function freezeSnapshot<T extends object>(snapshot: T): T {
   while (pending.length) {
     const item = pending.pop();
     if (!item || visited.has(item)) {
+      continue;
+    }
+    if (frozenSnapshots.has(item)) {
       continue;
     }
     visited.add(item);
@@ -45,6 +52,7 @@ function freezeSnapshot<T extends object>(snapshot: T): T {
       }
     }
     Object.freeze(item);
+    frozenSnapshots.add(item);
   }
   return snapshot;
 }

@@ -17,6 +17,7 @@ import { gunzipMetadata } from '../../metadata/gzip.js';
 import { assertTableUuid, parseMetadata } from '../../metadata/index.js';
 import type { ParseMetadataOptions, TableMetadata }
   from '../../metadata/index.js';
+import { freezeOwnedSnapshot } from '../../metadata/snapshot/frozen.js';
 import { bytesPerKibibyte, bytesPerMebibyte } from '../../units/bytes.js';
 
 const oversized = Symbol('oversized metadata');
@@ -134,7 +135,7 @@ export function cacheWrittenTableMetadata(
   }
   try {
     const cached = structuredClone(state);
-    freezeMetadata(cached);
+    freezeOwnedSnapshot(cached);
     rememberRemoteMetadata(
       remoteMetadataCache(io),
       location,
@@ -215,7 +216,7 @@ async function readRemoteTableMetadata(
       decodedLength <= remoteEntryByteLimit &&
       !pendingRead.invalidated
     ) {
-      freezeMetadata(state);
+      freezeOwnedSnapshot(state);
       rememberRemoteMetadata(
         cache,
         location,
@@ -341,7 +342,7 @@ function openLocalMetadataBytes(
     remember(location, null);
     return state;
   }
-  freezeMetadata(state);
+  freezeOwnedSnapshot(state);
   remember(location, { bytes, state, capture });
   return { ...state };
 }
@@ -365,23 +366,9 @@ function rememberLargeMetadata(
     bytes.length <= largeByteLimit &&
     decodedLength <= largeByteLimit
   ) {
-    freezeMetadata(state);
+    freezeOwnedSnapshot(state);
     largeMetadata = { location, bytes, state };
     return { ...state };
   }
   return state;
-}
-
-// Each handle has its own scan caches. Only the parsed metadata is shared.
-function freezeMetadata(state: TableMetadata): void {
-  const pending: object[] = [state];
-  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
-    const children: unknown[] = Object.values(item);
-    for (const value of children) {
-      if (value && typeof value === 'object') {
-        pending.push(value);
-      }
-    }
-    Object.freeze(item);
-  }
 }

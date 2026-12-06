@@ -2,6 +2,7 @@
 
 export { parseNameMapping } from '../metadata/name-mapping.js';
 export type { NameMappingField } from '../metadata/name-mapping.js';
+export { getCachedTableMetadata } from '../table/local/metadata-cache.js';
 export { IcebergTable } from '../table/iceberg-table.js';
 export { IcebergTableScan, TableScan } from '../scan/builder.js';
 export { LocalTable } from '../table/local-table-entry.js';

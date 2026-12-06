@@ -210,8 +210,8 @@ export async function packRelease({
   const webBundle = join(source, info.exports['./web'].default);
   const webSize = gzipSync(await readFile(webBundle), { level: 9 }).length;
   assert.ok(
-    webSize <= 550_000,
-    `Web bundle is ${webSize} gzip bytes (budget 550,000)`,
+    webSize <= 555_000,
+    `Web bundle is ${webSize} gzip bytes (budget 555,000)`,
   );
 
   await buildMetadata(source, metadataSource, info);

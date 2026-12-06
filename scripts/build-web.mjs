@@ -109,7 +109,7 @@ export async function buildWeb({
               const key = args.path.startsWith('.')
                 ? resolve(dirname(args.importer), args.path)
                 : args.path;
-              if (key === join(src, 'web/aes.js')) {
+              if (key === join(src, 'web/crypto/aes.js')) {
                 return { path: 'aes', namespace: 'web-crypto' };
               }
               const path = platformImports.get(key);
@@ -121,9 +121,8 @@ export async function buildWeb({
           builder.onLoad(
             { filter: /^aes$/, namespace: 'web-crypto' },
             () => ({
-              // esbuild bundles this call and defers AES table initialization.
-              contents: 'export const loadAes = () => ' +
-                'require("@noble/ciphers/aes.js");',
+              contents: 'import { ctr, gcm } from "@noble/ciphers/aes.js";' +
+                ' export const loadAes = () => ({ ctr, gcm });',
               resolveDir: root,
               loader: 'js',
             }),

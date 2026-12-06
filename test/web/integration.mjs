@@ -43,9 +43,9 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const codecSource = join(codecDir, 'codecs.mjs');
 const codecBundle = join(codecDir, 'bundle.mjs');
 await writeFile(codecSource, [
-  ['gunzipSync, crc32', 'web/zlib'],
-  ['decompressZstd', 'web/zstd'],
-  ['parseParquetFooter', 'parquet/read/footer'],
+      ['gunzipSync, crc32', 'web/codecs/zlib'],
+      ['decompressZstd', 'web/zstd/index'],
+      ['parseParquetFooter', 'parquet/read/file/footer'],
 ].map(([names, module]) =>
   `export { ${names} } from ` +
     JSON.stringify(join(root, 'src', module + '.ts')) + ';',

@@ -27,7 +27,11 @@ async function bundle(site, code, driver, platform, conditions = []) {
     write: false,
     metafile: true,
   });
-  assert.ok('dist/web/root.js' in output.metafile.inputs);
+  const rootEntry = conditions.includes('workerd')
+    ? 'dist/worker/root.js'
+    : 'dist/web/root.js';
+  assert.ok(Object.keys(output.metafile.inputs).some((path) =>
+    path.endsWith(rootEntry)));
   return output.outputFiles[0].text;
 }
 

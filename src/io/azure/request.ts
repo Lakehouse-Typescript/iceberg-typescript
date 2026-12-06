@@ -1,6 +1,4 @@
-import { request as httpRequest } from 'node:http';
 import type { IncomingMessage } from 'node:http';
-import { request as httpsRequest } from 'node:https';
 import type {
   AzureFileIOOptions, AzureStorageCredentials,
 } from './file-io.js';
@@ -10,7 +8,7 @@ import {
 import { AzureFileIOError } from './request-error.js';
 import { IcebergError } from '../../errors.js';
 import { combineReadSignals } from '../files/file-io.js';
-import { setDownloadTimeout } from '../http/download-timeout.js';
+import { sendHttpRequest } from '../http/cloud-request.js';
 
 const sasParameters = new Set([
   'sv',
@@ -143,33 +141,18 @@ export function azureSender(
       requestSignal, download ? undefined : AbortSignal.timeout(timeoutMs),
     );
     transportSignal?.throwIfAborted();
-    const transport =
-      service.protocol === 'https:' ? httpsRequest : httpRequest;
-    const response = await new Promise<IncomingMessage>((resolve, reject) => {
-      const request = transport(
-        service,
-        {
-          method,
-          path,
-          signal: transportSignal,
-          headers: {
-            ...headers,
-            'x-ms-version': '2024-11-04',
-            'x-ms-date': new Date().toUTCString(),
-            'accept-encoding': 'identity',
-          },
-          // Let the upload code handle an ambiguous response from a mutation.
-          ...(process.versions.deno &&
-            method !== 'GET' &&
-            method !== 'HEAD' && { agent: false }),
-        },
-        resolve,
-      );
-      request.once('error', reject);
-      if (download) {
-        setDownloadTimeout(request, timeoutMs);
-      }
-      request.end(bytes);
+    const response = await sendHttpRequest(service, {
+      method,
+      path,
+      signal: transportSignal,
+      headers: {
+        ...headers,
+        'x-ms-version': '2024-11-04',
+        'x-ms-date': new Date().toUTCString(),
+        'accept-encoding': 'identity',
+      },
+      bytes,
+      ...(download && { downloadTimeoutMs: timeoutMs }),
     }).catch((error: unknown) => {
       requestSignal?.throwIfAborted();
       throw error;

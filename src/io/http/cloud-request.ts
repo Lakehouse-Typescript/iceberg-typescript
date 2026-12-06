@@ -11,6 +11,7 @@ interface CloudRequestOptions {
   signal?: AbortSignal | undefined;
   bytes?: Uint8Array | undefined;
   downloadTimeoutMs?: number | undefined;
+  disableDenoAgent?: boolean | undefined;
 }
 
 type HttpRequest = typeof import('node:http')['request'];
@@ -34,10 +35,20 @@ function loadRequest(protocol: 'node:http' | 'node:https'): HttpRequest {
 
 export function sendHttpRequest(
   url: URL,
-  { method, path, headers, signal, bytes, downloadTimeoutMs }:
+  {
+    method,
+    path,
+    headers,
+    signal,
+    bytes,
+    downloadTimeoutMs,
+    disableDenoAgent,
+  }:
     CloudRequestOptions,
   joinDuplicateHeaders = false,
 ): Promise<IncomingMessage> {
+  const useDenoAgent = disableDenoAgent ??
+    (method !== 'GET' && method !== 'HEAD');
   const transport = url.protocol === 'https:'
     ? (httpsRequest ??= loadRequest('node:https'))
     : (httpRequest ??= loadRequest('node:http'));
@@ -49,7 +60,7 @@ export function sendHttpRequest(
       signal,
       joinDuplicateHeaders,
       // Let the upload code handle an ambiguous response from a mutation.
-      ...(process.versions.deno && method !== 'GET' && method !== 'HEAD' && {
+      ...(process.versions.deno && useDenoAgent && {
         agent: false,
       }),
     }, resolve);

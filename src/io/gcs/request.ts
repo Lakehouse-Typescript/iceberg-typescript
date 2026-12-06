@@ -1,9 +1,7 @@
-import { request as httpRequest } from 'node:http';
 import type { IncomingMessage } from 'node:http';
-import { setDownloadTimeout } from '../http/download-timeout.js';
-import { request as httpsRequest } from 'node:https';
 import { IcebergError } from '../../errors.js';
 import { combineReadSignals, storageHttpErrorCode } from '../files/file-io.js';
+import { sendHttpRequest } from '../http/cloud-request.js';
 
 export class GcsFileIOError extends IcebergError {
   constructor(
@@ -62,25 +60,14 @@ export function gcsRequest(
       active, download ? undefined : AbortSignal.timeout(timeoutMs),
     );
     requestSignal?.throwIfAborted();
-    const transport = url.protocol === 'https:' ? httpsRequest : httpRequest;
-    const response = await new Promise<IncomingMessage>((resolve, reject) => {
-      // This transport preserves compressed object bytes and does not follow
-      // redirects.
-      const request = transport(
-        url,
-        {
-          method,
-          signal: requestSignal,
-          headers: { ...headers, ...(authorization && { authorization }) },
-          ...(process.versions.deno && method !== 'GET' && { agent: false }),
-        },
-        resolve,
-      );
-      request.once('error', reject);
-      if (download) {
-        setDownloadTimeout(request, timeoutMs);
-      }
-      request.end(bytes);
+    // Node transport preserves compressed bytes and does not follow redirects.
+    const response = await sendHttpRequest(url, {
+      method,
+      signal: requestSignal,
+      headers: { ...headers, ...(authorization && { authorization }) },
+      bytes,
+      disableDenoAgent: method !== 'GET',
+      ...(download && { downloadTimeoutMs: timeoutMs }),
     }).catch((error: unknown) => {
       active?.throwIfAborted();
       throw error;

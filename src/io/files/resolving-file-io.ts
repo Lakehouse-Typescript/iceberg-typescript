@@ -7,6 +7,7 @@ import {
   deleteIndividualFiles,
   isWritableFileIO,
   scanRangeOpeners,
+  validateMaximumReadBytes,
 } from './file-io.js';
 import type { FileIO, FileLocations, WritableFileIO } from './file-io.js';
 
@@ -37,12 +38,7 @@ function resolvingReads(
       return adapter(location).read(location, signal);
     },
     async readBounded(location, maximumBytes, signal) {
-      if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 0) {
-        throw new IcebergError(
-          'INVALID_ARGUMENT',
-          'Maximum read size must be a non-negative safe integer',
-        );
-      }
+      validateMaximumReadBytes(maximumBytes);
       const io = adapter(location);
       if (io.readBounded) {
         return io.readBounded.call(io, location, maximumBytes, signal);

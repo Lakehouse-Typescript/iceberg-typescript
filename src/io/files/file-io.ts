@@ -30,6 +30,15 @@ export function storageHttpErrorCode(status: number): IcebergErrorCode {
   }
 }
 
+export function validateMaximumReadBytes(maximumBytes: number): void {
+  if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 0) {
+    throw new IcebergError(
+      'INVALID_ARGUMENT',
+      'Maximum read size must be a non-negative safe integer',
+    );
+  }
+}
+
 const verifiesRangeSize = Symbol('verifiesRangeSize');
 
 type RangeReader = ((

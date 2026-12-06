@@ -4,7 +4,11 @@ import type {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { IcebergError } from '../../errors.js';
-import { checkedRangeReader, contentRangeSize } from '../files/file-io.js';
+import {
+  checkedRangeReader,
+  contentRangeSize,
+  validateMaximumReadBytes,
+} from '../files/file-io.js';
 import type { ObjectStoreReadOperations } from '../types.js';
 import type { FileVersion } from '../files/file-version.js';
 import type { loadS3Sdk } from './sdk.js';
@@ -96,12 +100,7 @@ export function s3ReadOperations(
       );
     },
     async readBounded(location, maximumBytes, signal) {
-      if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 0) {
-        throw new IcebergError(
-          'INVALID_ARGUMENT',
-          'Maximum read size must be a non-negative safe integer',
-        );
-      }
+      validateMaximumReadBytes(maximumBytes);
       return boundedObjectBytes(
         await client.send(
           new GetObjectCommand(s3Location(location)),

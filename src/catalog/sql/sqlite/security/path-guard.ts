@@ -273,10 +273,14 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
         'no such column: iceberg_type',
       ).get(...key);
       if (dirty || unindexed) {
-        throw catalogError(
-          'INVALID_OPERATION',
-          'Could not verify existing table locations',
+        this.assertProbesDoNotOverlap(
+          probes,
+          await this.otherTableLocations(key),
+          pathCache,
+          tableLocationProbe,
+          tableLocationOverlapCode,
         );
+        return;
       }
       const missingPrefixes = this.db.prepare(
         'SELECT 1 FROM iceberg_catalog_table_locations AS locations WHERE ' +

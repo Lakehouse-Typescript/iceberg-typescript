@@ -101,6 +101,44 @@ test('table creation and location changes stay inside non-overlapping roots',
     );
   },
 );
+
+test('refreshes external metadata pointers before checking location overlap',
+  async (t) => {
+    const { root, catalog } = await workspace(t);
+    const changedId = { namespace: ['events'], name: 'changed' };
+    const writerId = { namespace: ['events'], name: 'writer' };
+    const changed = await catalog.createTable(changedId, schema);
+    await catalog.createTable(writerId, schema);
+    const externalMetadata = structuredClone(changed.metadata);
+    externalMetadata['last-updated-ms'] = 2;
+    const path = join(root, 'external.metadata.json');
+    await writeFile(path, stringifyIcebergJson(externalMetadata));
+    const metadataLocation = pathToFileURL(path).href;
+    catalog.db.prepare(
+      'UPDATE iceberg_tables SET metadata_location = ? WHERE ' +
+        'catalog_name = ? AND table_namespace = ? AND table_name = ?',
+    ).run(metadataLocation, 'iceberg', 'events', 'changed');
+
+    const writer = await catalog.loadTable(writerId);
+    await writer.append([{ id: 1n }], { format: 'avro' });
+
+    const indexed = catalog.db.prepare(
+      'SELECT metadata_location, table_location FROM ' +
+        'iceberg_catalog_table_locations WHERE catalog_name = ? AND ' +
+        'table_namespace = ? AND table_name = ?',
+    ).get('iceberg', 'events', 'changed');
+    assert.equal(indexed.metadata_location, metadataLocation);
+    assert.equal(indexed.table_location, changed.metadata.location);
+    assert.equal(
+      catalog.db.prepare(
+        'SELECT 1 FROM iceberg_catalog_table_location_dirty WHERE ' +
+          'catalog_name = ? AND table_namespace = ? AND table_name = ?',
+      ).get('iceberg', 'events', 'changed'),
+      undefined,
+    );
+  },
+);
+
 test('purge refuses metadata that points outside the warehouse', async (t) => {
   const { root, catalog } = await workspace(t);
   const id = { namespace: ['events'], name: 'purge' };

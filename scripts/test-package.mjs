@@ -146,7 +146,7 @@ try {
     denoPermissions: [
       `--allow-read=${consumer},${tmpdir()}`,
       `--allow-write=${consumer},${tmpdir()}`,
-      '--allow-env=TMPDIR',
+      '--allow-env=TMP,TMPDIR,TEMP',
     ],
   });
   assert.equal(

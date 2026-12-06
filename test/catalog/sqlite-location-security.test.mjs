@@ -3,7 +3,7 @@ import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { stringifyIcebergJson } from '../../dist/index.js';
 import { SQLiteCatalog } from '../../dist/entrypoints/sql.js';
 import { storageLocationPrefixEntries } from
@@ -104,14 +104,18 @@ test('table creation and location changes stay inside non-overlapping roots',
 
 test('refreshes external metadata pointers before checking location overlap',
   async (t) => {
-    const { root, catalog } = await workspace(t);
+    const { catalog } = await workspace(t);
     const changedId = { namespace: ['events'], name: 'changed' };
     const writerId = { namespace: ['events'], name: 'writer' };
     const changed = await catalog.createTable(changedId, schema);
     await catalog.createTable(writerId, schema);
     const externalMetadata = structuredClone(changed.metadata);
     externalMetadata['last-updated-ms'] = 2;
-    const path = join(root, 'external.metadata.json');
+    const path = join(
+      fileURLToPath(changed.metadata.location),
+      'metadata',
+      'external.metadata.json',
+    );
     await writeFile(path, stringifyIcebergJson(externalMetadata));
     const metadataLocation = pathToFileURL(path).href;
     catalog.db.prepare(

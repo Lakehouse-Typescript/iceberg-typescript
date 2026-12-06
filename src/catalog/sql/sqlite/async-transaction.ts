@@ -56,19 +56,16 @@ export function withSQLiteAsyncTransaction<T>(
 ): Promise<T> {
   const state = transactionState(db);
   const previous = state.queue;
-  let release!: () => void;
   state.pending += 1;
-  state.queue = new Promise((resolve) => {
-    release = resolve;
-  });
-  return previous.then(async () => {
+  const transaction = previous.then(async () => {
     state.active = true;
     try {
       return await work();
     } finally {
       state.active = false;
       state.pending -= 1;
-      release();
     }
   });
+  state.queue = transaction.then(() => undefined, () => undefined);
+  return transaction;
 }

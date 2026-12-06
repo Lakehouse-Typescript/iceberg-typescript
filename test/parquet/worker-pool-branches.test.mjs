@@ -11,7 +11,7 @@ import {
 
 test(
   'falls back when a Parquet worker returns a message error or rejects a job',
-  { skip: availableParallelism() < 2 },
+  { skip: availableParallelism() < 2 || typeof Deno !== 'undefined' },
   async (t) => {
     const originalPostMessage = Worker.prototype.postMessage;
     const originalUnref = Worker.prototype.unref;

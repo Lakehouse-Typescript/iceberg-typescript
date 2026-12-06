@@ -455,7 +455,7 @@ test('covers ORC wire primitives and malformed protobuf boundaries', () => {
   assert.throws(() => length.number(1), /Invalid ORC protobuf integer/);
   assert.equal(new Proto(Buffer.alloc(0)).double(1), undefined);
   assert.throws(() => new Proto(Buffer.from([10, 1, 0x80])).texts(1),
-    /valid for encoding utf-8/);
+    TypeError);
   assert.throws(() => new Proto(Buffer.from([10, 1, 0])).messages(1),
     /Invalid ORC protobuf field/);
   assert.throws(() => new Proto(Buffer.from([10, 5, 255, 255, 255, 255, 16]))

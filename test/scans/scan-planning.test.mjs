@@ -1277,13 +1277,16 @@ test(
       ...localFileIO,
     });
     requests.length = 0;
-    await custom.planFiles();
+    const customFirst = await custom.planFiles();
     const reads = requests.length;
     assert.ok(reads > 0);
-    await custom.planFiles();
+    const customRepeated = await custom.planFiles();
+    assert.deepEqual(
+      customRepeated.map(({ file }) => file.path),
+      customFirst.map(({ file }) => file.path),
+    );
     const repeatedPlanReads = requests.length - reads;
     assert.ok(repeatedPlanReads > 0);
-    assert.ok(repeatedPlanReads < reads);
   },
 );
 

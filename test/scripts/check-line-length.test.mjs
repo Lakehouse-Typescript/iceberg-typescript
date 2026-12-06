@@ -7,8 +7,15 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+const nodeExecutable = typeof Deno === 'undefined'
+  ? process.execPath
+  : process.env.NODE_BINARY ?? 'node';
+const nodeAvailable = spawnSync(nodeExecutable, ['--version']).status === 0;
 
-test('ignores generated review bundle files in line checks', async () => {
+test(
+  'ignores generated review bundle files in line checks',
+  { skip: !nodeAvailable },
+  async () => {
   const directory = await mkdtemp(join(tmpdir(), 'iceberg-line-check-'));
   try {
     execFileSync('git', ['init', '--quiet', directory]);
@@ -24,7 +31,7 @@ test('ignores generated review bundle files in line checks', async () => {
     const longLine = join(directory, 'review-bundle', 'long-line.txt');
     await writeFile(longLine, 'x'.repeat(120));
     const result = spawnSync(
-      process.execPath,
+      nodeExecutable,
       [join(directory, script)],
       { cwd: directory, encoding: 'utf8' },
     );
@@ -32,4 +39,5 @@ test('ignores generated review bundle files in line checks', async () => {
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-});
+  },
+);

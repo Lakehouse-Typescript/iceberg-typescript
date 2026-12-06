@@ -11,6 +11,8 @@ export interface PostgreSQLNamespaceChangeOptions {
   lockMode?: 'shared' | 'exclusive';
   signal?: AbortSignal;
   hierarchical?: boolean;
+  rootLockInWork?: boolean;
+  eventContextInWork?: boolean;
 }
 
 export function changePostgreSQLNamespace<T>(
@@ -25,6 +27,7 @@ export function changePostgreSQLNamespace<T>(
     lockMode = 'exclusive',
     signal,
     hierarchical = false,
+    rootLockInWork = false,
   } = options;
   const roots = [...new Set(namespaceNames.map((name) =>
     requiredValue(name.split('.')[0], 'PostgreSQL namespace root')
@@ -32,6 +35,12 @@ export function changePostgreSQLNamespace<T>(
   const useRootLockForExactNamespace = hierarchical &&
     lockMode === 'exclusive' &&
     namespaceNames.every((name) => !name.includes('.'));
+  if (rootLockInWork && !useRootLockForExactNamespace) {
+    throw new TypeError(
+      'An inline PostgreSQL namespace lock requires an exact top-level ' +
+        'namespace change',
+    );
+  }
   const rootLockFunction = lockMode === 'shared' ||
     (hierarchical && !useRootLockForExactNamespace)
     ? 'pg_advisory_xact_lock_shared'
@@ -39,14 +48,16 @@ export function changePostgreSQLNamespace<T>(
   return transaction(
     pool,
     async (client) => {
-      for (const root of roots) {
-        signal?.throwIfAborted();
-        await client.query(
-          `SELECT ${rootLockFunction}(` +
-            "hashtext('Iceberg JDBC namespace changes'), " +
-            "hashtext(current_schema() || '.' || $1 || '.' || $2))",
-          [catalogName, root],
-        );
+      if (!rootLockInWork) {
+        for (const root of roots) {
+          signal?.throwIfAborted();
+          await client.query(
+            `SELECT ${rootLockFunction}(` +
+              "hashtext('Iceberg JDBC namespace changes'), " +
+              "hashtext(current_schema() || '.' || $1 || '.' || $2))",
+            [catalogName, root],
+          );
+        }
       }
       if (hierarchical) {
         const locks = new Map<string, 'shared' | 'exclusive'>();
@@ -93,5 +104,8 @@ export function changePostgreSQLNamespace<T>(
       ? undefined
       : (cause) => catalogLocalCommitUnknownError(metadataLocation, cause),
     signal,
+    options.eventContextInWork === undefined
+      ? undefined
+      : { eventContextInWork: options.eventContextInWork },
   );
 }

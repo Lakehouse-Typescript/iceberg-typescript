@@ -574,7 +574,7 @@ test(
   'renames tables and reports conflicts or missing source rows',
   async () => {
   const { pool, calls } = database(async (sql) => {
-    if (sql.includes('WITH moved AS')) {
+    if (sql.includes('moved AS (')) {
       return { rows: [{ moved: true }], rowCount: null };
     }
     return undefined;
@@ -592,7 +592,7 @@ test(
   ));
 
   const missing = new TestTables(database(async (sql) => {
-    if (sql.includes('WITH moved AS')) {
+    if (sql.includes('moved AS (')) {
       return { rows: [{ moved: false }] };
     }
     return undefined;
@@ -602,7 +602,7 @@ test(
   });
 
   const duplicate = new TestTables(database(async (sql) => {
-    if (sql.includes('WITH moved AS')) {
+    if (sql.includes('moved AS (')) {
       const error = new Error('duplicate key');
       error.code = '23505';
       throw error;

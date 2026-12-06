@@ -3,7 +3,6 @@ import {
 } from '../../../errors.js';
 import { awaitWithSignal } from '../../../../runtime/abort.js';
 import { string } from '../../../../metadata/index.js';
-import { functionRelation } from '../../catalog/function.js';
 import type {
   CatalogListOptions,
   CatalogNamespaceLocation,
@@ -28,7 +27,9 @@ import {
 } from './locks.js';
 import type { PostgreSQLNamespaceChangeOptions } from './locks.js';
 import { PostgreSQLFunctionRelation } from './function-relation.js';
+import { listPostgreSQLNamespaces } from './list.js';
 import { postgresCatalogObjectFilter } from './object-filter.js';
+import { currentCatalogChangeEventContext } from '../../events/context.js';
 import {
   namespaceChildSources,
   namespaceObjectSources,
@@ -130,42 +131,12 @@ export class PostgreSQLCatalogNamespaces {
     this.functionRelations.markAvailable();
   }
 
-  private async namespaces(
-    db: PostgreSQLQueries,
-    parent: string,
-    first = false,
-    limit?: number,
-  ): Promise<string[]> {
+  private async namespaces(db: PostgreSQLQueries, parent: string,
+    first = false, limit?: number): Promise<string[]> {
     const functions = await this.hasFunctionRelation(db);
-    const condition = (column: string) =>
-      `${column} = $2 OR ${column} LIKE $3 ESCAPE '!'`;
-    const prefix = parent ? parent + '.' : '';
-    const pattern = namespaceDescendantPattern(prefix);
-    const { rows } = await db.query(
-      'SELECT table_namespace AS name FROM iceberg_tables WHERE ' +
-        'catalog_name = $1 ' +
-        `AND (${condition('table_namespace')}) ` +
-        (first ? 'UNION ALL ' : 'UNION ') +
-        'SELECT table_namespace AS name FROM ' +
-        'iceberg_catalog_deleted_tabulars WHERE catalog_name = $1 ' +
-        `AND (${condition('table_namespace')}) ` +
-        (first ? 'UNION ALL ' : 'UNION ') +
-        ('SELECT namespace AS name FROM iceberg_namespace_properties ' +
-          'WHERE catalog_name = $1 ') +
-        `AND (${condition('namespace')}) ` +
-        (functions
-          ? (first ? 'UNION ALL ' : 'UNION ') +
-            `SELECT table_namespace AS name FROM ${functionRelation
-              } WHERE catalog_name = $1 ` +
-            `AND (${condition('table_namespace')})`
-          : '') +
-        (first
-          ? ' LIMIT 1'
-          : ' ORDER BY name' + (limit === undefined ? '' : ' LIMIT $4')),
-      [this.name, parent, pattern,
-        ...(first || limit === undefined ? [] : [limit])],
+    return listPostgreSQLNamespaces(
+      db, this.name, parent, functions, first, limit,
     );
-    return rows.map((row) => string(row.name, 'namespace'));
   }
 
   private async hasNamespace(
@@ -278,16 +249,43 @@ export class PostgreSQLCatalogNamespaces {
   ): Promise<void> {
     signal?.throwIfAborted();
     const name = namespaceName(namespace);
+    const inlineRootLock = !name.includes('.');
+    const functions = await this.hasFunctionRelation(this.pool);
     const entries = Object.fromEntries([
       ['exists', 'true'],
       ...propertyUpdates(properties),
     ]);
+    const eventContext = currentCatalogChangeEventContext();
     await this.changeNamespace([name], async (client) => {
-      const functions = await this.hasFunctionRelation(client);
+      const namespacePresence = namespacePresenceSql(name, functions);
+      const eventContextCte = eventContext
+        ? 'event_context AS MATERIALIZED (SELECT ' +
+          "set_config('iceberg.catalog_change_principal_id', $5, true), " +
+          "set_config('iceberg.catalog_change_request_id', $6, true), " +
+          "set_config('iceberg.catalog_change_request_method', $7, true), " +
+          "set_config('iceberg.catalog_change_request_path', $8, true)), "
+        : '';
+      const eventContextJoin = eventContext
+        ? ' CROSS JOIN event_context'
+        : '';
+      let presenceCte: string;
+      if (inlineRootLock) {
+        presenceCte = 'namespace_lock AS MATERIALIZED (' +
+          'SELECT pg_advisory_xact_lock(' +
+          "hashtext('Iceberg JDBC namespace changes'), " +
+          "hashtext(current_schema() || '.' || $1 || '.' || $2))), " +
+          'namespace_presence AS (SELECT presence.found FROM (' +
+          namespacePresence +
+          ') AS presence CROSS JOIN namespace_lock' + eventContextJoin + '), '
+      } else if (eventContext) {
+        presenceCte = 'namespace_presence AS (SELECT presence.found FROM (' +
+          namespacePresence + ') AS presence CROSS JOIN event_context), '
+      } else {
+        presenceCte = 'namespace_presence AS (' + namespacePresence + '), ';
+      }
       const { rows } = await client.query(
-        'WITH namespace_presence AS (' +
-          namespacePresenceSql(name, functions) +
-          '), inserted AS (' +
+        'WITH ' + eventContextCte + presenceCte +
+          'inserted AS (' +
           'INSERT INTO iceberg_namespace_properties ' +
             '(catalog_name, namespace, property_key, property_value) ' +
             'SELECT $1, $2, key, value FROM jsonb_each_text($4::jsonb) ' +
@@ -302,6 +300,12 @@ export class PostgreSQLCatalogNamespaces {
           name,
           namespaceDescendantPattern(name + '.'),
           JSON.stringify(entries),
+          ...(eventContext ? [
+            eventContext.principal.id,
+            eventContext.request.id,
+            eventContext.request.method,
+            eventContext.request.path,
+          ] : []),
         ],
       );
       if (rows[0]?.namespace_exists === true) {
@@ -311,7 +315,24 @@ export class PostgreSQLCatalogNamespaces {
         );
       }
       signal?.throwIfAborted();
-}, { ...(signal && { signal }), hierarchical: true });
+    }, {
+      ...(signal && { signal }),
+      hierarchical: true,
+      ...(inlineRootLock && { rootLockInWork: true }),
+      eventContextInWork: true,
+    });
+  }
+
+  async createNamespaceWithResponseProperties(
+    namespace: Namespace,
+    properties: Readonly<Record<string, string>> = {},
+    options: { signal?: AbortSignal } = {},
+  ): Promise<Record<string, string>> {
+    await this.createNamespace(namespace, properties, options);
+    return {
+      location: metastoreLocation(this.warehouse, ...namespace),
+      ...properties,
+    };
   }
 
   async loadNamespace(

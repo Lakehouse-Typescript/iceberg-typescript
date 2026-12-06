@@ -73,7 +73,10 @@ export class PostgreSQLCatalogCommitPointers
     location: string,
     state: TableMetadata,
     previous?: TableMetadata,
+    previousMetadata?: TableMetadata,
   ): Promise<void> {
+    const allowStableTableLocation = previous?.location === state.location ||
+      previousMetadata?.location === state.location;
     if (!this.managesMetadataCleanup) {
       return transaction(
         this.pool,
@@ -85,7 +88,7 @@ export class PostgreSQLCatalogCommitPointers
             location,
             client,
             state.location,
-            previous?.location === state.location,
+            allowStableTableLocation,
           );
         },
         (cause) => catalogLocalCommitUnknownError(location, cause),
@@ -103,7 +106,7 @@ export class PostgreSQLCatalogCommitPointers
           location,
           client,
           state.location,
-          previous?.location === state.location,
+          allowStableTableLocation,
         );
         if (previous) {
           await this.enqueueMetadataCleanup(client, [
@@ -119,7 +122,10 @@ export class PostgreSQLCatalogCommitPointers
     contents: string,
     codec: ReturnType<typeof metadataCodec>,
     state: Parameters<typeof stageMetastoreMetadata>[3],
-    publish: (location: string) => Promise<void>,
+    publish: (
+      location: string,
+      previousMetadata?: TableMetadata,
+    ) => Promise<void>,
     tableKey?: TableKey,
   ): Promise<string> {
     const location = await stageMetastoreMetadata(
@@ -131,10 +137,11 @@ export class PostgreSQLCatalogCommitPointers
       this.warehouse,
     );
     try {
+      let previousMetadata: TableMetadata | undefined;
       if (isTableMetadata(state)) {
         if (tableKey) {
           const previousLocation = await this.pointer(tableKey, 'table');
-          const previousMetadata = previousLocation
+          previousMetadata = previousLocation
             ? await readTableMetadata(this.io, previousLocation)
             : undefined;
           await this.validateTablePathsAgainstCatalog(state, tableKey, {
@@ -150,7 +157,7 @@ export class PostgreSQLCatalogCommitPointers
           });
         }
       }
-      await publish(location);
+      await publish(location, previousMetadata);
       if (isTableMetadata(state)) {
         cacheWrittenTableMetadata(this.io, location, state, contents);
       }
@@ -205,14 +212,19 @@ export class PostgreSQLCatalogCommitPointers
     client: PostgreSQLClient,
     source: TableKey,
     destination: TableKey,
-  ): Promise<boolean> {
+  ): Promise<{ moved: boolean; deleted: boolean }> {
     await this.deleteTableLocation(client, destination);
     const { rows } = await client.query(
-      'WITH moved AS (' +
+      'WITH deleted AS MATERIALIZED (' +
+        'SELECT EXISTS (SELECT 1 FROM iceberg_catalog_deleted_tabulars ' +
+        'WHERE catalog_name = $1 AND table_namespace = $4 AND ' +
+        'table_name = $5) AS found), ' +
+        'moved AS (' +
         'UPDATE iceberg_tables SET table_namespace = $4, ' +
         'table_name = $5 WHERE ' +
         tableKey +
         this.objectFilter('table') +
+        ' AND NOT (SELECT found FROM deleted) ' +
         ' RETURNING 1), ' +
         'locations_moved AS (' +
         'UPDATE iceberg_catalog_table_locations SET ' +
@@ -230,6 +242,7 @@ export class PostgreSQLCatalogCommitPointers
         tableKey +
         ' AND EXISTS (SELECT 1 FROM moved) RETURNING 1) ' +
         'SELECT EXISTS (SELECT 1 FROM moved) AS moved, ' +
+        '(SELECT found FROM deleted) AS deleted, ' +
         '(SELECT count(*) FROM locations_moved) AS locations, ' +
         '(SELECT count(*) FROM location_prefixes_moved) ' +
         'AS location_prefixes, ' +
@@ -237,7 +250,10 @@ export class PostgreSQLCatalogCommitPointers
         'AS metadata_prefixes',
       [...source, destination[1], destination[2]],
     );
-    return rows[0]?.moved === true;
+    return {
+      moved: rows[0]?.moved === true,
+      deleted: rows[0]?.deleted === true,
+    };
   }
 
   private async renameOtherPointer(
@@ -274,36 +290,53 @@ export class PostgreSQLCatalogCommitPointers
         ) {
           await this.requireNamespace(client, destination[1]);
         }
-        const deleted = await client.query(
-          'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
-            'catalog_name = $1 AND table_namespace = $2 AND table_name = $3',
-          destination,
-        );
-        if (deleted.rows.length) {
-          throw catalogCommitConflictError(
-            'A deleted catalog object already uses ' +
-              destination.slice(1).join('.'),
-            'CATALOG_ALREADY_EXISTS',
+        if (kind !== 'table') {
+          const deleted = await client.query(
+            'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
+              'catalog_name = $1 AND table_namespace = $2 AND ' +
+              'table_name = $3',
+            destination,
           );
+          if (deleted.rows.length) {
+            throw catalogCommitConflictError(
+              'A deleted catalog object already uses ' +
+                destination.slice(1).join('.'),
+              'CATALOG_ALREADY_EXISTS',
+            );
+          }
         }
         try {
-          const moved = kind === 'table'
-            ? await this.renameTablePointer(client, source, destination)
-            : await this.renameOtherPointer(
+          let moved: boolean;
+          if (kind === 'table') {
+            const result = await this.renameTablePointer(
+              client, source, destination,
+            );
+            if (result.deleted) {
+              throw catalogCommitConflictError(
+                'A deleted catalog object already uses ' +
+                  destination.slice(1).join('.'),
+                'CATALOG_ALREADY_EXISTS',
+              );
+            }
+            moved = result.moved;
+            if (moved) {
+              // The update trigger writes the dirty marker in this statement.
+              // Clear it in a following statement within the same transaction.
+              await client.query(
+                'DELETE FROM iceberg_catalog_table_location_dirty WHERE ' +
+                  tableKey,
+                destination,
+              );
+            }
+          } else {
+            moved = await this.renameOtherPointer(
               client, source, destination, kind,
             );
+          }
           if (!moved) {
             throw catalogError(
               'CATALOG_NOT_FOUND',
               'No such PostgreSQL ' + kind + ' ' + source.slice(1).join('.'),
-            );
-          }
-          if (kind === 'table') {
-            // The index is current, so clear the trigger's dirty marker.
-            await client.query(
-              'DELETE FROM iceberg_catalog_table_location_dirty WHERE ' +
-                tableKey,
-              destination,
             );
           }
         } catch (error) {
@@ -374,7 +407,7 @@ export class PostgreSQLCatalogCommitPointers
           contents,
           codec,
           state,
-          async (location) => {
+          async (location, previousMetadata) => {
             await beforeCommit?.();
             await this.confirmPublication(key, 'table', location, policy, () =>
               this.publishTablePointer(
@@ -383,6 +416,7 @@ export class PostgreSQLCatalogCommitPointers
                 location,
                 state,
                 previous,
+                previousMetadata,
               ),
             );
           },

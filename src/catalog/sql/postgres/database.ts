@@ -124,6 +124,7 @@ export async function transaction<T>(
   work: (client: PostgreSQLClient) => Promise<T>,
   commitError?: (cause: unknown) => Error,
   signal?: AbortSignal,
+  options: { eventContextInWork?: boolean } = {},
 ): Promise<T> {
   signal?.throwIfAborted();
   const client = await pool.connect();
@@ -132,7 +133,7 @@ export async function transaction<T>(
     signal?.throwIfAborted();
     await client.query('BEGIN');
     const context = currentCatalogChangeEventContext();
-    if (context) {
+    if (context && !options.eventContextInWork) {
       await client.query(
         "SELECT set_config('iceberg.catalog_change_principal_id', $1, true), " +
           "set_config('iceberg.catalog_change_request_id', $2, true), " +

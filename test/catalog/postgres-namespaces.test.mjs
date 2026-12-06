@@ -56,7 +56,7 @@ function database() {
     if (sql.startsWith('LOCK TABLE iceberg_tables')) {
       return rows();
     }
-    if (sql.startsWith('WITH namespace_presence AS (')) {
+    if (sql.includes('namespace_presence AS (')) {
       const namespace = values[1];
       const found = namespaceExists(namespace);
       if (sql.includes('), inserted AS (')) {
@@ -313,7 +313,7 @@ test('checks namespace cancellation before and during creation', async () => {
   const query = second.client.query;
   second.client.query = async (sql, values) => {
     const result = await query(sql, values);
-    if (sql.startsWith('WITH namespace_presence AS (')) {
+    if (sql.includes('namespace_presence AS (')) {
       controller.abort();
     }
     return result;
@@ -324,6 +324,8 @@ test('checks namespace cancellation before and during creation', async () => {
     }),
     { name: 'AbortError' },
   );
+  assert.ok(second.calls.some(({ sql }) =>
+    sql.includes('namespace_lock AS MATERIALIZED')));
 });
 
 test('uses permissive namespace properties for missing and table namespaces',

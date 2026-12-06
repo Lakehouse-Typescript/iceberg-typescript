@@ -44,8 +44,7 @@ function connect(warehouse = aws.glueWarehouse) {
 async function temporaryTable(t, catalog, options = {}) {
   const namespace = options.namespace ?? aws.namespace;
   const id = { namespace: [namespace], name: uniqueName() };
-  await catalog.createTable(id, {
-    schema: options.schema ?? keyed,
+  await catalog.createTable(id, options.schema ?? keyed, {
     ...(options.partitionSpec && { partitionSpec: options.partitionSpec }),
     ...(options.managedLocation || {
       location: aws.location.replace(/\/+$/, '') + '/' + id.name,

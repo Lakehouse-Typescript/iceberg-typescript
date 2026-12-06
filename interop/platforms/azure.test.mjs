@@ -175,8 +175,7 @@ describe('Azure ADLS Gen2 and Azure-hosted catalogs', { skip: !azure }, () => {
       namespace: [azure.catalogNamespace ?? 'default'],
       name: uniqueName(),
     };
-    await catalog.createTable(id, {
-      schema: keyed,
+    await catalog.createTable(id, keyed, {
       properties: { 'format-version': '2' },
     });
     t.after(() => catalog.dropTable(id, true));

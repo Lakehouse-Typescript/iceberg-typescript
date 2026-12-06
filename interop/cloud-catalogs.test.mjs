@@ -59,8 +59,7 @@ async function temporaryTable(t, catalog, namespace, scheme, baseLocation) {
   if (location && !location.startsWith(scheme)) {
     throw new Error('Expected a sandbox object storage location');
   }
-  const created = await catalog.createTable(id, {
-    schema,
+  const created = await catalog.createTable(id, schema, {
     location,
     properties: { 'format-version': '2' },
   });

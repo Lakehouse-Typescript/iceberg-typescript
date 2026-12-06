@@ -178,8 +178,8 @@ async function runCloudGuide(t, settings, storage, options) {
   };
   const table = JSON.stringify(id);
   const afterConnect = `
-    await catalog.createTable(${table}, {
-      schema: ${JSON.stringify(schema)},
+    const inputSchema = ${JSON.stringify(schema)};
+    await catalog.createTable(${table}, inputSchema, {
       properties: { 'format-version': '2' },
     });
     await catalog.append(${table}, [{ id: ${exactLong}n }]);

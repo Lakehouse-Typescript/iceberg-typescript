@@ -192,8 +192,7 @@ test(
       const name = 'events_v' + version;
       const id = { namespace, name };
       const target = root + '/table-data/' + name;
-      await catalog.createTable(id, {
-        schema,
+      await catalog.createTable(id, schema, {
         properties: {
           'format-version': String(version),
           'write.data.path': target,

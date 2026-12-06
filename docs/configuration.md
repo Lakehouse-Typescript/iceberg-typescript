@@ -77,11 +77,12 @@ try {
     name: 'iceberg-example',
   });
   await catalog.createNamespace(id.namespace);
-  const table = await catalog.createTable(id, {
+  const schema = {
     type: 'struct',
     'schema-id': 0,
     fields: [{ id: 1, name: 'id', type: 'long', required: true }],
-  });
+  };
+  const table = await catalog.createTable(id, schema);
   await table.append([{ id: 9_007_199_254_740_993n }]);
 
   const current = await catalog.loadTable(id);

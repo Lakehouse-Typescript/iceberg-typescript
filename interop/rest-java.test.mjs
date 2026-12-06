@@ -181,8 +181,8 @@ test(
       async (subtest) => {
         const target = { namespace, name: 'server_only_v3_lineage' };
         const path = '/tables/' + target.name;
-        await catalog.createTable(target, {
-          schema, properties: { 'format-version': '3' },
+        await catalog.createTable(target, schema, {
+          properties: { 'format-version': '3' },
         });
         subtest.after(() => catalog.dropTable(target));
         await catalog.append(target, [{ id: 1n }], { format: 'avro' });
@@ -354,7 +354,7 @@ test(
         for (const name of ['first', 'second']) {
           await catalog.createTable(
             { namespace: target, name: 'table_' + name },
-            { schema },
+            schema,
           );
           await catalog.createView(
             { namespace: target, name: 'view_' + name },
@@ -431,8 +431,7 @@ test(
       'revalidates Java table ETags across updates and snapshot projections',
       async () => {
         const target = { namespace, name: 'conditional_load' };
-        const initial = await catalog.createTable(target, {
-          schema,
+        const initial = await catalog.createTable(target, schema, {
           properties: { 'format-version': '3' },
         });
         assert.ok(initial.etag);
@@ -499,8 +498,7 @@ test(
       async () => {
         const target = { namespace, name: 'scoped_writes' };
         const path = '/v1/namespaces/test/tables/scoped_writes';
-        await catalog.createTable(target, {
-          schema,
+        await catalog.createTable(target, schema, {
           properties: { 'format-version': '3' },
         });
         const writes = [];
@@ -583,8 +581,7 @@ test(
         const target = { namespace, name: 'commit_retry_backoff' };
         const path = '/v1/namespaces/test/tables/commit_retry_backoff';
         const minWaitMs = 120;
-        await catalog.createTable(target, {
-          schema,
+        await catalog.createTable(target, schema, {
           properties: {
             'format-version': '3',
             'commit.retry.min-wait-ms': String(minWaitMs),
@@ -750,8 +747,7 @@ test(
         );
       },
     );
-    const created = await catalog.createTable(id, {
-      schema,
+    const created = await catalog.createTable(id, schema, {
       properties: {
         'format-version': '2',
         'write.delete.mode': 'merge-on-read',
@@ -861,8 +857,7 @@ test(
       async () => {
         for (const version of [1, 2, 3]) {
           const target = { namespace, name: `append_range_v${version}` };
-          await catalog.createTable(target, {
-            schema,
+          await catalog.createTable(target, schema, {
             properties: { 'format-version': String(version) },
           });
           const base = await catalog.append(target, [{ id: 1n }]);
@@ -1013,8 +1008,7 @@ test(
             return result;
           },
         });
-        await reporter.createTable(target, {
-          schema,
+        await reporter.createTable(target, schema, {
           properties: { 'format-version': '3' },
         });
         const precise = 9_007_199_254_740_993n;
@@ -1079,8 +1073,7 @@ test(
           9_223_372_036_854_775_807n,
         );
         const second = { namespace, name: 'reported_events_second' };
-        await reporter.createTable(second, {
-          schema,
+        await reporter.createTable(second, schema, {
           properties: { 'format-version': '2' },
         });
         const changes = [];
@@ -1202,8 +1195,7 @@ test(
             { id: 2, name: 'region', type: 'string', required: false },
           ],
         };
-        await catalog.createTable(target, {
-          schema: typed,
+        await catalog.createTable(target, typed, {
           properties: { 'format-version': '3' },
           partitionSpec: {
             'spec-id': 0,
@@ -1382,8 +1374,7 @@ test(
     ]);
     await catalog.dropTable(id);
     const v1 = { namespace, name: 'legacy' };
-    const legacy = await catalog.createTable(v1, {
-      schema,
+    const legacy = await catalog.createTable(v1, schema, {
       properties: { 'format-version': '1' },
     });
     assert.equal(legacy.metadata['format-version'], 1);
@@ -1407,8 +1398,7 @@ test(
       'publishes an audited snapshot and rejects a concurrent change to its source ref',
       async () => {
         const audited = { namespace, name: 'audited' };
-        await catalog.createTable(audited, {
-          schema,
+        await catalog.createTable(audited, schema, {
           properties: { 'format-version': '3' },
         });
         const start = (await catalog.append(audited, [{ id: 1n }])).metadata[
@@ -1525,8 +1515,7 @@ test(
       'commits prewritten data and delete files to the Java catalog atomically',
       async () => {
         const target = { namespace, name: 'prewritten_delta' };
-        await catalog.createTable(target, {
-          schema,
+        await catalog.createTable(target, schema, {
           properties: { 'format-version': '2' },
         });
         const base = await catalog.append(target, [{ id: 1n }, { id: 2n }], {
@@ -1601,8 +1590,7 @@ test(
       'updates retained snapshots and guards expiry on the Java catalog',
       async () => {
         const target = { namespace, name: 'snapshot_maintenance' };
-        await catalog.createTable(target, {
-          schema,
+        await catalog.createTable(target, schema, {
           properties: { 'format-version': '3' },
         });
         const first = selectSnapshot(
@@ -1697,8 +1685,7 @@ test(
           },
         };
         const input = { ...schema, fields: [...schema.fields, details] };
-        const created = await catalog.createTable(target, {
-          schema: input,
+        const created = await catalog.createTable(target, input, {
           properties: { 'format-version': '3' },
         });
         await catalog.append(target, [{ id: 1n, details: { code: 'old' } }]);
@@ -1753,8 +1740,7 @@ test(
           name: 'id_bucket',
           transform: 'bucket[4]',
         };
-        const created = await catalog.createTable(target, {
-          schema,
+        const created = await catalog.createTable(target, schema, {
           partitionSpec: { 'spec-id': 0, fields: [bucket] },
         });
         const same = await catalog.updatePartitionSpec(target, [
@@ -1792,8 +1778,7 @@ test(
             { id: 2, name: 'part', type: 'string', required: false },
           ],
         };
-        await catalog.createTable(partitioned, {
-          schema: input,
+        await catalog.createTable(partitioned, input, {
           properties: { 'format-version': '3' },
           partitionSpec: {
             'spec-id': 0,
@@ -2019,8 +2004,7 @@ test(
             name: 'id',
             transform: 'identity',
           };
-          await catalog.createTable(identifier, {
-            schema,
+          await catalog.createTable(identifier, schema, {
             properties: { 'format-version': String(version) },
             partitionSpec: {
               'spec-id': 0,
@@ -2115,8 +2099,7 @@ test(
             namespace,
             name: `append_across_evolution_v${version}`,
           };
-          await catalog.createTable(target, {
-            schema: original,
+          await catalog.createTable(target, original, {
             partitionSpec: { 'spec-id': 0, fields: [partition] },
             properties: {
               'format-version': String(version),
@@ -2183,8 +2166,7 @@ test(
       'retries V3 row ID allocation across branches after a V2 upgrade',
       async (t) => {
         const target = { namespace, name: 'v3_cross_branch_row_ids' };
-        await catalog.createTable(target, {
-          schema,
+        await catalog.createTable(target, schema, {
           properties: {
             'format-version': '2',
             'commit.retry.min-wait-ms': '0',
@@ -2241,8 +2223,7 @@ test(
       'stages a v3 write and retries cherry-pick on the Java REST catalog',
       async () => {
         const stagedTable = { namespace, name: 'staged' };
-        await catalog.createTable(stagedTable, {
-          schema,
+        await catalog.createTable(stagedTable, schema, {
           properties: { 'format-version': '3' },
         });
         const staged = await catalog.append(stagedTable, [{ id: 1n }], {
@@ -2300,8 +2281,7 @@ test(
       'retries a stale root stage rejected by the Java v2 catalog',
       async () => {
         const staged = { namespace, name: 'v2-roots' };
-        await catalog.createTable(staged, {
-          schema,
+        await catalog.createTable(staged, schema, {
           properties: { 'format-version': '2' },
         });
         let attempts = 0;
@@ -2336,8 +2316,7 @@ test(
       'commits an encrypted v3 snapshot and both keys through the Java catalog',
       async () => {
         const encrypted = { namespace, name: 'encrypted' };
-        await catalog.createTable(encrypted, {
-          schema,
+        await catalog.createTable(encrypted, schema, {
           properties: {
             'format-version': '3',
             'encryption.key-id': fixtureMasterKeyId,
@@ -2564,8 +2543,7 @@ test(
       async () => {
         for (const version of [1, 2, 3]) {
           const target = { namespace, name: `transaction-v${version}` };
-          await catalog.createTable(target, {
-            schema,
+          await catalog.createTable(target, schema, {
             properties: { 'format-version': String(version), owner: 'old' },
           });
           const base = await catalog.append(target, [{ id: 1n }]);
@@ -2687,8 +2665,7 @@ test(
       'commits REST table evolution and uses staged metadata for Parquet writes',
       async (subtest) => {
         const target = { namespace, name: 'rest-evolution' };
-        await catalog.createTable(target, {
-          schema,
+        await catalog.createTable(target, schema, {
           properties: { 'format-version': '1', owner: 'old' },
         });
         subtest.after(() => catalog.dropTable(target));
@@ -2834,7 +2811,7 @@ test(
       'removes an orphan without changing the Java REST table or its retained files',
       async (subtest) => {
         const target = { namespace, name: 'orphan-cleanup' };
-        await catalog.createTable(target, { schema });
+        await catalog.createTable(target, schema);
         subtest.after(() => catalog.dropTable(target));
         const committed = await catalog.append(target, [{ id: 1n }], {
           format: 'parquet',
@@ -2875,8 +2852,7 @@ test(
       'removes full files on REST branches and transactions and scans the resulting row changes',
       async (subtest) => {
         const target = { namespace, name: 'rest-remove-files' };
-        await catalog.createTable(target, {
-          schema,
+        await catalog.createTable(target, schema, {
           properties: { 'format-version': '3' },
         });
         subtest.after(() => catalog.dropTable(target));
@@ -3102,7 +3078,7 @@ test(
               const [snapshot] = tx.table.metadata.snapshots;
               paths = [file.file.path, snapshot['manifest-list']];
               if (competing) {
-                await catalog.createTable(target, { schema });
+                await catalog.createTable(target, schema);
               } else {
                 throw cancelled;
               }
@@ -3169,8 +3145,7 @@ test(
       async () => {
         for (const version of [1, 2, 3]) {
           const target = { namespace, name: 'atomic-replace-v' + version };
-          await catalog.createTable(target, {
-            schema,
+          await catalog.createTable(target, schema, {
             properties: { 'format-version': String(version), owner: 'initial' },
           });
           try {
@@ -3388,7 +3363,7 @@ test(
       'cleans staged REST replacement files when a concurrent append moves main',
       async (subtest) => {
         const target = { namespace, name: 'replace-conflict' };
-        await catalog.createTable(target, { schema });
+        await catalog.createTable(target, schema);
         subtest.after(() => catalog.dropTable(target));
         await catalog.append(target, [{ id: 1n }]);
         const replacing = await connect({
@@ -3427,8 +3402,7 @@ test(
       'rejects a stale v2 table replacement after an unattached snapshot has been committed',
       async (subtest) => {
         const target = { namespace, name: 'replace-staged-conflict' };
-        await catalog.createTable(target, {
-          schema,
+        await catalog.createTable(target, schema, {
           properties: { 'format-version': '2' },
         });
         subtest.after(() => catalog.dropTable(target));
@@ -3468,8 +3442,7 @@ test(
       'publishes merged v3 manifests through a REST transaction and preserves older snapshots',
       async (subtest) => {
         const target = { namespace, name: 'automatic-manifest-merge' };
-        await catalog.createTable(target, {
-          schema,
+        await catalog.createTable(target, schema, {
           properties: {
             'format-version': '3',
             'commit.manifest.min-count-to-merge': '2',
@@ -3544,16 +3517,13 @@ test(
         const orders = { namespace, name: 'batch_orders' };
         const ledger = { namespace, name: 'batch_ledger' };
         const rates = { namespace, name: 'batch_rates' };
-        await catalog.createTable(orders, {
-          schema,
+        await catalog.createTable(orders, schema, {
           properties: { 'format-version': '3' },
         });
-        await catalog.createTable(ledger, {
-          schema,
+        await catalog.createTable(ledger, schema, {
           properties: { 'format-version': '1' },
         });
-        await catalog.createTable(rates, {
-          schema,
+        await catalog.createTable(rates, schema, {
           properties: { 'format-version': '2' },
         });
         const ratesBefore = await catalog.append(rates, [{ id: 7n }]);
@@ -3681,8 +3651,7 @@ test(
           (name) => ({ namespace, name }),
         );
         for (const id of ids) {
-          await catalog.createTable(id, {
-            schema,
+          await catalog.createTable(id, schema, {
             properties: { 'format-version': '3' },
           });
         }
@@ -3749,10 +3718,13 @@ test(
           [metrics + 'details.code']: 'none',
           'write.parquet.bloom-filter-max-bytes': '512',
         };
-        await catalog.createTable(target, {
-          schema: { ...schema, fields: [...schema.fields, details] },
-          properties,
-        });
+        await catalog.createTable(
+          target,
+          { ...schema, fields: [...schema.fields, details] },
+          {
+            properties,
+          },
+        );
         const before = await catalog.openTable(target);
         const commits = [];
         const observed = await connect({
@@ -3848,8 +3820,7 @@ test(
         const optionalId = { ...schema.fields[0], required: false };
         const original = { ...schema, fields: [optionalId] };
         const mapping = JSON.stringify([{ names: ['id'], 'field-id': 1 }]);
-        await catalog.createTable(target, {
-          schema: original,
+        await catalog.createTable(target, original, {
           properties: { 'format-version': '3', [property]: mapping },
         });
         async function legacyFile(field, value) {
@@ -3910,8 +3881,7 @@ test(
       async () => {
         const identifier = { namespace, name: 'content_locations' };
         const root = pathToFileURL(join(dir, 'content')).href;
-        await catalog.createTable(identifier, {
-          schema,
+        await catalog.createTable(identifier, schema, {
           properties: {
             'format-version': '2',
             'write.data.path': root,
@@ -3981,8 +3951,7 @@ test(
       'honors compression settings for REST row writes and deletes',
       async () => {
         const identifier = { namespace, name: 'compression_settings' };
-        await catalog.createTable(identifier, {
-          schema,
+        await catalog.createTable(identifier, schema, {
           properties: {
             'format-version': '2',
             'write.parquet.compression-codec': 'zstd',
@@ -4035,8 +4004,7 @@ test(
       'deletes positions directly and within a REST transaction using the staged format',
       async () => {
         const target = { namespace, name: 'position_delete_formats' };
-        await catalog.createTable(target, {
-          schema,
+        await catalog.createTable(target, schema, {
           properties: {
             'format-version': '2',
             'commit.manifest-merge.enabled': 'false',
@@ -4120,8 +4088,7 @@ test(
       'migrates legacy position deletes to v3 vectors through the Java REST catalog',
       async () => {
         const target = { namespace, name: 'position_delete_migration' };
-        await catalog.createTable(target, {
-          schema,
+        await catalog.createTable(target, schema, {
           properties: { 'format-version': '2' },
         });
         try {
@@ -4178,8 +4145,7 @@ test(
       'applies each staged row-operation mode in a REST transaction',
       async () => {
         const target = { namespace, name: 'row_rewrite_modes' };
-        await catalog.createTable(target, {
-          schema,
+        await catalog.createTable(target, schema, {
           properties: { 'format-version': '3' },
         });
         try {
@@ -4234,8 +4200,6 @@ test(
           'write-default': value,
         });
         const created = await catalog.createTable(identifier, {
-          properties: { 'format-version': '3' },
-          schema: {
             ...schema,
             fields: [
               ...schema.fields,
@@ -4247,7 +4211,8 @@ test(
                 ...defaults('1970-01-01T00:59:59.999999+01:00'),
               },
             ],
-          },
+          }, {
+          properties: { 'format-version': '3' },
         });
         try {
           assert.equal(
@@ -4314,8 +4279,7 @@ test(
           ['date_bucket', 'bucket[16]'],
         ]) {
           const identifier = { namespace, name };
-          await catalog.createTable(identifier, {
-            schema: input,
+          await catalog.createTable(identifier, input, {
             properties: { 'format-version': '3' },
             ...(transform && {
               partitionSpec: {
@@ -4385,7 +4349,7 @@ test(
       'cancels REST staging before commit and verifies a commit already in flight',
       async (subtest) => {
         const target = { namespace, name: 'write-control' };
-        const base = await catalog.createTable(target, { schema });
+        const base = await catalog.createTable(target, schema);
         subtest.after(() => catalog.dropTable(target));
         const path = '/tables/' + target.name;
         const staged = [];
@@ -4447,8 +4411,7 @@ test(
       'cleans rejected REST transactions and retains files after an ambiguous commit',
       async () => {
         const target = { namespace, name: 'transaction-recovery' };
-        await catalog.createTable(target, {
-          schema,
+        await catalog.createTable(target, schema, {
           properties: {
             'format-version': '3',
             'commit.status-check.min-wait-ms': '0',
@@ -4587,8 +4550,7 @@ test(
       'retains staged schema IDs and encryption keys across a REST transaction',
       async () => {
         const target = { namespace, name: 'transaction-encrypted' };
-        await catalog.createTable(target, {
-          schema,
+        await catalog.createTable(target, schema, {
           properties: {
             'format-version': '3',
             'encryption.key-id': fixtureMasterKeyId,
@@ -4652,8 +4614,7 @@ test(
       'registers existing files directly and through a REST transaction',
       async () => {
         const target = { namespace, name: 'external-files' };
-        await catalog.createTable(target, {
-          schema,
+        await catalog.createTable(target, schema, {
           properties: { 'format-version': '3' },
         });
         const opened = await catalog.openTable(target);
@@ -4727,7 +4688,7 @@ test(
     await t.test('validates v3 file rewrites before a Java REST commit',
       async (subtest) => {
         const target = { namespace, name: 'external-rewrite' };
-        await catalog.createTable(target, { schema, formatVersion: 3 });
+        await catalog.createTable(target, schema, { formatVersion: 3 });
         subtest.after(() => catalog.dropTable(target));
         await catalog.append(target, [
           { id: 1n }, { id: 2n }, { id: 3n },
@@ -4774,8 +4735,7 @@ test(
       'publishes a file overwrite by filter in one Java REST snapshot',
       async () => {
         const target = { namespace, name: 'file-overwrite' };
-        await catalog.createTable(target, {
-          schema,
+        await catalog.createTable(target, schema, {
           properties: { 'format-version': '3' },
         });
         await catalog.append(target, [{ id: 1n }, { id: 2n }]);

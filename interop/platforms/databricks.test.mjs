@@ -43,8 +43,7 @@ function connect() {
 
 async function temporaryTable(t, catalog) {
   const id = { namespace: [databricks.namespace], name: uniqueName() };
-  await catalog.createTable(id, {
-    schema,
+  await catalog.createTable(id, schema, {
     properties: { 'format-version': '2' },
   });
   t.after(() => catalog.dropTable(id, true));

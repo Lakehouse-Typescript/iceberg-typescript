@@ -43,8 +43,7 @@ function connect() {
 
 async function temporaryTable(t, catalog, options = {}) {
   const id = { namespace: [gcp.namespace], name: uniqueName() };
-  await catalog.createTable(id, {
-    schema: options.schema ?? keyed,
+  await catalog.createTable(id, options.schema ?? keyed, {
     ...(options.partitionSpec && { partitionSpec: options.partitionSpec }),
     properties: { 'format-version': '2' },
   });

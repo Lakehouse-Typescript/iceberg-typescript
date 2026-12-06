@@ -123,8 +123,7 @@ test(
     await catalog.createNamespace(namespace);
     for (const version of [1, 2, 3]) {
       const id = { namespace, name: 'events_v' + version };
-      const created = await catalog.createTable(id, {
-        schema,
+      const created = await catalog.createTable(id, schema, {
         properties: { 'format-version': String(version) },
       });
       assert.match(created.metadataLocation, /^gs:\/\//);

@@ -34,8 +34,7 @@ const exactLong = 9_007_199_254_740_993n;
 async function table(catalog, namespace, storage = /^s3:\/\//) {
   const id = { namespace: [namespace], name: 'events' };
   await catalog.createNamespace(id.namespace);
-  const created = await catalog.createTable(id, {
-    schema,
+  const created = await catalog.createTable(id, schema, {
     properties: { 'format-version': '2' },
   });
   assert.match(created.metadataLocation, storage);
@@ -153,7 +152,7 @@ describe('Apache Polaris', { skip: !polaris || !silo }, () => {
     });
     const id = await table(catalog, 'oauth_append');
     const other = { namespace: id.namespace, name: 'other' };
-    await catalog.createTable(other, { schema });
+    await catalog.createTable(other, schema);
     rejectNextRead = true;
     await catalog.loadNamespace(id.namespace);
     assert.equal(grants, 2);
@@ -333,8 +332,7 @@ describe('Project Nessie', { skip: !nessie || !silo }, () => {
     const id = { namespace: ['format_check'], name: 'events' };
     await catalog.createNamespace(id.namespace);
     await assert.rejects(
-      catalog.createTable(id, {
-        schema,
+      catalog.createTable(id, schema, {
         properties: { 'format-version': '3' },
       }),
       { icebergCode: 'INVALID_RESPONSE', message: /returned format-version 2/ },

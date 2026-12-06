@@ -128,8 +128,7 @@ test(
     await catalog.createNamespace(namespace);
     for (const version of [1, 2, 3]) {
       const id = { namespace, name: 'events_v' + version };
-      const created = await catalog.createTable(id, {
-        schema,
+      const created = await catalog.createTable(id, schema, {
         properties: { 'format-version': String(version) },
       });
       assert.match(created.metadataLocation, /^s3:\/\//);
@@ -179,8 +178,7 @@ test(
       s3Endpoint: objectEndpoint,
     });
     const id = { namespace, name: 'basin_v3' };
-    await basin.createTable(id, {
-      schema,
+    await basin.createTable(id, schema, {
       properties: { 'format-version': '3' },
     });
     const committed = await basin.append(id, [{ id: 42n }]);

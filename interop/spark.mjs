@@ -184,8 +184,7 @@ test('Spark SQL and the npm archive exchange v2 and v3 table updates', {
     ({ version, id: { namespace, name: 'events_v' + version } }));
   const sql = [];
   for (const { version, id } of tables) {
-    await catalog.createTable(id, {
-      schema,
+    await catalog.createTable(id, schema, {
       partitionSpec,
       properties: {
         'format-version': String(version),

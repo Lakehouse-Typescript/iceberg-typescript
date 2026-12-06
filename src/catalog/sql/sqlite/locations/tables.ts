@@ -17,17 +17,34 @@ import type {
 } from '../../locations/table-location.js';
 import { SQLiteCatalogCommitPointers } from '../pointers/commit.js';
 
-/** SQLITE_BUSY (5) or SQLITE_LOCKED (6), including extended codes. */
+/** SQLite lock codes and the canonical lock messages returned by Deno. */
 function isSQLiteLockError(error: unknown): boolean {
-  const code = typeof error === 'object' && error !== null &&
-      'errcode' in error
-    ? error.errcode
-    : undefined;
-  if (typeof code !== 'number') {
+  if (typeof error !== 'object' || error === null) {
     return false;
   }
-  const baseCode = code & 0xff;
-  return baseCode === 5 || baseCode === 6;
+  const value = error as {
+    code?: unknown;
+    errcode?: unknown;
+    errno?: unknown;
+    message?: unknown;
+  };
+  const numericCode = value.errcode ?? value.errno ?? value.code;
+  if (typeof numericCode === 'number') {
+    const baseCode = numericCode & 0xff;
+    if (baseCode === 5 || baseCode === 6) {
+      return true;
+    }
+  }
+  if (
+    typeof value.code === 'string' &&
+    /^SQLITE_(?:BUSY|LOCKED)(?:_|$)/.test(value.code)
+  ) {
+    return true;
+  }
+  return typeof value.message === 'string' &&
+    /^database (?:is (?:busy|locked)|(?:table|schema) is locked)(?:$|:)/i.test(
+      value.message.trim(),
+    );
 }
 
 export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {

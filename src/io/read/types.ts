@@ -1,5 +1,6 @@
 import { IcebergError } from '../../errors.js';
-import type { FormatVersion, IcebergType } from '../../metadata/index.js';
+import type { Field, FormatVersion, IcebergType }
+  from '../../metadata/index.js';
 import { allowsPrimitivePromotion } from '../../values/conversion.js';
 
 export const fileReadTypeContext = Symbol('file read type context');
@@ -13,6 +14,15 @@ export interface ReadField {
   path: readonly string[];
   id: number;
   type: IcebergType;
+}
+
+export function missingRequiredFieldError(
+  field: Pick<Field, 'id' | 'name'>,
+): IcebergError<'CORRUPT_DATA'> {
+  return new IcebergError(
+    'CORRUPT_DATA',
+    `Missing required field ${field.name} (ID ${field.id})`,
+  );
 }
 
 export function checkReadType(

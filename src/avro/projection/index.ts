@@ -9,6 +9,7 @@ import type { Schema, Field, IcebergType, Primitive }
 import type { NameMappingField } from '../../metadata/name-mapping.js';
 import { avroImportSchema, type AvroReadProjection }
   from '../../io/read/projection.js';
+import { missingRequiredFieldError } from '../../io/read/types.js';
 import { IcebergError } from '../../errors.js';
 import { missingValue } from '../../metadata/schema/field-values.js';
 import { object, isArray, asLong } from '../../metadata/schema/values.js';
@@ -164,10 +165,7 @@ function recordProjector(
     for (const { field, read } of reads) {
       const value = read(record);
       if (value == null && field.required) {
-        throw new IcebergError(
-          'CORRUPT_DATA',
-          `Missing required field ${field.name} (ID ${field.id})`,
-        );
+        throw missingRequiredFieldError(field);
       }
       projected[field.name] = value;
     }

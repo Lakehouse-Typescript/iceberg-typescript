@@ -7,6 +7,7 @@ import { IcebergError } from '../../errors.js';
 import { Stream, streamKey, OrcKind } from '../schema.js';
 import type { IcebergType, Field } from '../../metadata/index.js';
 import type { OrcReadProjection } from '../../io/read/projection.js';
+import { missingRequiredFieldError } from '../../io/read/types.js';
 import { ownBinaryValues, packBinaryValues }
   from '../../io/read/binary-cache.js';
 import type { PackedUtf8 } from '../../rows/packed-utf8.js';
@@ -157,10 +158,7 @@ export function packedStruct(
     }
   }
   if (field.required && present !== count) {
-    throw new IcebergError(
-      'CORRUPT_DATA',
-      `Missing required field ${field.name} (ID ${field.id})`,
-    );
+    throw missingRequiredFieldError(field);
   }
   const parts = fields.map(
     ({ field: child, id: column }): PackedUtf8 | NullableInt32Slice => {
@@ -170,10 +168,7 @@ export function packedStruct(
           : undefined;
       if (text) {
         if (child.required && text.nullCount) {
-          throw new IcebergError(
-            'CORRUPT_DATA',
-            `Missing required field ${child.name} (ID ${child.id})`,
-          );
+          throw missingRequiredFieldError(child);
         }
         return alignOrcStructText(
           'indexes' in text ? packOrcDictionary(text, 0, present) : text,
@@ -194,10 +189,7 @@ export function packedStruct(
         input.streams.has(streamKey(column, Stream.Present)) &&
         values.some((value) => value == null)
       ) {
-        throw new IcebergError(
-          'CORRUPT_DATA',
-          `Missing required field ${child.name} (ID ${child.id})`,
-        );
+        throw missingRequiredFieldError(child);
       }
       if (child.type === 'string') {
         if (values instanceof Int32Array) {

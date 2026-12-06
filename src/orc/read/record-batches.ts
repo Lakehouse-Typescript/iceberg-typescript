@@ -9,6 +9,7 @@ import { IcebergError } from '../../errors.js';
 import { Stream, streamKey } from '../schema.js';
 import type { Field } from '../../metadata/index.js';
 import type { OrcReadProjection } from '../../io/read/projection.js';
+import { missingRequiredFieldError } from '../../io/read/types.js';
 import { missingValue } from '../../metadata/schema/field-values.js';
 import { rowTemplate, wideRowFactory } from '../../rows/wide-row-factory.js';
 import { packOrcDictionary, orcTextSlice } from './column-cache.js';
@@ -59,10 +60,7 @@ function bindRecordColumns(
         !input.isMasked(column) &&
         values.some((value) => value == null)
       ) {
-        throw new IcebergError(
-          'CORRUPT_DATA',
-          `Missing required field ${field.name} (ID ${field.id})`,
-        );
+        throw missingRequiredFieldError(field);
       }
       return values;
     };
@@ -73,10 +71,7 @@ function bindRecordColumns(
         const text = packedText(input, column, count);
         if (text) {
           if (field.required && text.nullCount) {
-            throw new IcebergError(
-              'CORRUPT_DATA',
-              `Missing required field ${field.name} (ID ${field.id})`,
-            );
+            throw missingRequiredFieldError(field);
           }
           native =
             'indexes' in text

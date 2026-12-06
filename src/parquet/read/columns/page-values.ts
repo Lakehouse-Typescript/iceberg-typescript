@@ -1,6 +1,7 @@
 import type { Field, IcebergType } from '../../../metadata/index.js';
 import { IcebergError } from '../../../errors.js';
 import type { ColumnData as ParquetChunk } from '../../types.js';
+import { missingRequiredFieldError } from '../../../io/read/types.js';
 import { lowerBound } from '../../../values/binary-search.js';
 import type { ParquetReadColumn } from '../values/rows.js';
 
@@ -28,10 +29,7 @@ export function parquetChunkColumn(
 
 export function checkedParquetValue(field: Field, value: unknown): unknown {
   if (value == null && field.required) {
-    throw new IcebergError(
-      'CORRUPT_DATA',
-      `Missing required field ${field.name} (ID ${field.id})`,
-    );
+    throw missingRequiredFieldError(field);
   }
   return value;
 }

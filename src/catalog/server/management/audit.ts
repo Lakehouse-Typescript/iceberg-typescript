@@ -10,6 +10,7 @@ import type {
 import {
   jsonResponse,
 } from './wire.js';
+import { parseManagementPageSize } from './page-size.js';
 
 export type AuthorizeAuditRead = (
   request: Request,
@@ -43,7 +44,9 @@ export async function routeAudit(
     ...(action !== undefined && { action }),
     ...(outcome !== undefined && { outcome }),
     pageToken: url.searchParams.get('pageToken') ?? '',
-    pageSize: parseAuditPageSize(url.searchParams.get('pageSize')),
+    pageSize: parseManagementPageSize(
+      url.searchParams.get('pageSize'), 'Invalid audit page size',
+    ),
   });
   await authorize(request, query);
   const page = await options.auditStore.list(query);
@@ -51,16 +54,6 @@ export async function routeAudit(
     'authorization-events': page.events.map(authorizationAuditEventJson),
     'next-page-token': page.nextPageToken,
   });
-}
-
-function parseAuditPageSize(value: string | null): number {
-  if (value === null) {
-    return 100;
-  }
-  if (!/^\d+$/u.test(value)) {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid audit page size');
-  }
-  return Number(value);
 }
 
 function parseAuditOutcome(

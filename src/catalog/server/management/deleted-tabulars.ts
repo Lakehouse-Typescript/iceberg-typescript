@@ -13,6 +13,7 @@ import {
   loadWarehouseCatalog,
   requireWarehouse,
 } from './warehouse.js';
+import { parseManagementPageSize } from './page-size.js';
 
 export async function routeDeletedTabularManagement(
   options: IcebergRestManagementHandlerOptions,
@@ -71,13 +72,10 @@ async function listDeletedTabulars(
     );
   }
   const url = new URL(request.url);
-  const pageSizeValue = url.searchParams.get('pageSize');
-  const pageSize = pageSizeValue === null ? 100 : Number(pageSizeValue);
-  if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 1000) {
-    throw catalogError(
-      'INVALID_ARGUMENT', 'Invalid deleted object page size',
-    );
-  }
+  const pageSize = parseManagementPageSize(
+    url.searchParams.get('pageSize'),
+    'Invalid deleted object page size',
+  );
   const page = await catalog.listDeletedTabularsPage({
     catalogName: warehouse.catalogName,
     pageToken: url.searchParams.get('pageToken') ?? '',

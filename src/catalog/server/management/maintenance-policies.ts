@@ -20,6 +20,7 @@ import {
   loadWarehouseCatalog,
   requireWarehouse,
 } from './warehouse.js';
+import { parseManagementPageSize } from './page-size.js';
 
 export async function routeMaintenancePolicyManagement(
   options: IcebergRestManagementHandlerOptions,
@@ -67,10 +68,11 @@ async function listPolicies(
     );
   }
   const url = new URL(request.url);
-  const pageSizeValue = url.searchParams.get('pageSize');
-  const pageSize = pageSizeValue === null
-    ? defaultMaintenancePolicyPageSize
-    : Number(pageSizeValue);
+  const pageSize = parseManagementPageSize(
+    url.searchParams.get('pageSize'),
+    'Invalid maintenance policy page size',
+    defaultMaintenancePolicyPageSize,
+  );
   const page = await catalog.listMaintenancePoliciesPage({
     pageToken: url.searchParams.get('pageToken') ?? '',
     pageSize,

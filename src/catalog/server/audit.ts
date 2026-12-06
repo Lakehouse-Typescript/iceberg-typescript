@@ -1,5 +1,10 @@
 import { catalogError } from '../errors.js';
-import { isRecord } from '../../metadata/schema/values.js';
+import { isValidPageSize } from '../page-size.js';
+import {
+  arrayOrUndefined,
+  isRecord,
+  isStringArray,
+} from '../../metadata/schema/values.js';
 import {
   catalogPage,
   decodeCatalogPageToken,
@@ -12,19 +17,17 @@ import {
   authorizationCheckKeys,
   copyAuthorizationResource,
 } from './authorization.js';
+import { validateNonEmptyCatalogId } from './validation.js';
 
 const maxAuditPageSize = 1000;
 
 export function normalizeAuthorizationAuditQuery(
   query: IcebergRestAuthorizationAuditQuery,
 ): IcebergRestAuthorizationAuditQuery {
-  if (typeof query.catalogId !== 'string' || !query.catalogId.trim()) {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid audit catalog ID');
-  }
+  validateNonEmptyCatalogId(query.catalogId, 'Invalid audit catalog ID');
   if (
     typeof query.pageToken !== 'string' ||
-    !Number.isSafeInteger(query.pageSize) || query.pageSize < 1 ||
-    query.pageSize > maxAuditPageSize
+    !isValidPageSize(query.pageSize, maxAuditPageSize)
   ) {
     throw catalogError(
       'INVALID_ARGUMENT', 'Invalid authorization audit page request',
@@ -132,7 +135,7 @@ export function decodeAuthorizationAuditCursor(
       cause,
     });
   }
-  const parts = unknownArray(value);
+  const parts = arrayOrUndefined(value);
   const occurredAt = parts?.[0];
   const id = parts?.[1];
   if (
@@ -231,7 +234,7 @@ function isAuditPrincipal(
   const roles = value['roles'];
   return typeof id === 'string' && Boolean(id.trim()) &&
     (roles === undefined || (
-      unknownArray(roles)?.every((role: unknown) =>
+      arrayOrUndefined(roles)?.every((role: unknown) =>
         typeof role === 'string' && Boolean(role.trim())
       ) ?? false
     ));
@@ -240,7 +243,7 @@ function isAuditPrincipal(
 function isAuditResources(
   value: unknown,
 ): value is readonly IcebergRestAuthorizationAuditEvent['resources'][number][] {
-  const resources = unknownArray(value);
+  const resources = arrayOrUndefined(value);
   return resources !== undefined && resources.length <= 256 &&
     resources.every(isAuditResource);
 }
@@ -266,18 +269,4 @@ function isAuditResource(
       Boolean(identifier['name'].trim());
   }
   return false;
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return unknownArray(value)?.every((part: unknown) =>
-    typeof part === 'string'
-  ) ?? false;
-}
-
-function unknownArray(value: unknown): unknown[] | undefined {
-  if (!Array.isArray(value)) {
-    return;
-  }
-  const items: unknown[] = value;
-  return items;
 }

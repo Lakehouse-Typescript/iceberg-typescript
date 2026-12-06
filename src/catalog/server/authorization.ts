@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { catalogError } from '../errors.js';
-import { isRecord } from '../../metadata/schema/values.js';
+import {
+  arrayOrUndefined,
+  copyStringArray,
+  isRecord,
+  isStringArray,
+} from '../../metadata/schema/values.js';
+import { validateNonEmptyCatalogId } from './validation.js';
 import type { Namespace, TableIdentifier } from '../types.js';
 import type {
   IcebergRestAuthorizationCheck,
@@ -35,9 +41,9 @@ export interface IcebergRestRBACOptions {
 export function createIcebergRestRBACAuthorizer(
   options: IcebergRestRBACOptions,
 ): IcebergRestPrincipalAwareAuthorizer {
-  if (!options.catalogId || !options.catalogId.trim()) {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid authorization catalog');
-  }
+  validateNonEmptyCatalogId(
+    options.catalogId, 'Invalid authorization catalog',
+  );
   const authorize = async (context: IcebergRestAuthorizationContext) => {
     const principal = context.principal ??
       await options.resolvePrincipal(context.request);
@@ -128,7 +134,9 @@ export async function renameAuthorizationResourceGrants(
   from: IcebergRestGrantResource,
   to: IcebergRestGrantResource,
 ): Promise<void> {
-  validateAuthorizationCatalogId(catalogId);
+  validateNonEmptyCatalogId(
+    catalogId, 'Invalid authorization catalog',
+  );
   const fromKey = authorizationResourceKey(from);
   const toKey = authorizationResourceKey(to);
   if (fromKey === toKey) {
@@ -154,7 +162,9 @@ export async function removeAuthorizationResourceGrants(
   catalogId: string,
   resource: IcebergRestGrantResource,
 ): Promise<void> {
-  validateAuthorizationCatalogId(catalogId);
+  validateNonEmptyCatalogId(
+    catalogId, 'Invalid authorization catalog',
+  );
   const resourceKey = authorizationResourceKey(resource);
   if (store.removeResourceGrants) {
     await store.removeResourceGrants(catalogId, resource);
@@ -168,13 +178,7 @@ export async function removeAuthorizationResourceGrants(
   }
 }
 
-function validateAuthorizationCatalogId(catalogId: string): void {
-  if (typeof catalogId !== 'string' || !catalogId.trim()) {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid authorization catalog');
-  }
-}
-
-async function recordAuthorizationDecision(
+export async function recordAuthorizationDecision(
   store: IcebergRestAuthorizationAuditStore | undefined,
   catalogId: string,
   principal: IcebergRestAuthorizationPrincipal,
@@ -245,7 +249,7 @@ export function decodeAuthorizationSubjectKey(
       'INTERNAL_ERROR', 'Invalid stored authorization subject', { cause },
     );
   }
-  const parts = unknownArray(parsed);
+  const parts = arrayOrUndefined(parsed);
   if (
     !parts || parts.length !== 2 ||
     (parts[0] !== 'principal' && parts[0] !== 'role' &&
@@ -298,7 +302,7 @@ export function decodeAuthorizationResourceKey(
       'INTERNAL_ERROR', 'Invalid stored authorization resource', { cause },
     );
   }
-  const parts = stringArray(parsed);
+  const parts = copyStringArray(parsed);
   if (!parts) {
     throw catalogError(
       'INTERNAL_ERROR', 'Invalid stored authorization resource',
@@ -419,14 +423,6 @@ export function authorizationCheckKeys(
   };
 }
 
-function isStringArray(value: unknown): value is readonly string[] {
-  if (!Array.isArray(value)) {
-    return false;
-  }
-  const entries: unknown[] = value;
-  return entries.every((entry) => typeof entry === 'string');
-}
-
 function validateSubject(subject: IcebergRestGrantSubject): void {
   if (
     !subject ||
@@ -451,36 +447,13 @@ function validPrincipal(
 }
 
 function validRoles(value: unknown): value is readonly string[] {
-  const roles = unknownArray(value);
+  const roles = arrayOrUndefined(value);
   return roles !== undefined && roles.length <= maxPrincipalRoles &&
     roles.every((role) => typeof role === 'string' && Boolean(role.trim()));
 }
 
-function unknownArray(value: unknown): unknown[] | undefined {
-  if (!Array.isArray(value)) {
-    return;
-  }
-  const items: unknown[] = value;
-  return items;
-}
-
-function stringArray(value: unknown): string[] | undefined {
-  const items = unknownArray(value);
-  if (!items) {
-    return;
-  }
-  const values: string[] = [];
-  for (const item of items) {
-    if (typeof item !== 'string') {
-      return;
-    }
-    values.push(item);
-  }
-  return values;
-}
-
 function validateNamespace(namespace: Namespace): void {
-  const parts = stringArray(namespace);
+  const parts = copyStringArray(namespace);
   if (
     !parts || parts.length === 0 || parts.some((part) => !part.trim())
   ) {

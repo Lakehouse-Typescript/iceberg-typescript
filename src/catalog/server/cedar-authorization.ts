@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { catalogError, missingDependency } from '../errors.js';
-import { isArray } from '../../metadata/schema/values.js';
+import { catalogError } from '../errors.js';
+import { isStringArray } from '../../metadata/schema/values.js';
+import { loadOptionalDependency } from '../../runtime/optional-dependency.js';
 import type {
   Schema as CedarSchema,
 } from '@cedar-policy/cedar-wasm/nodejs';
 import type {
-  IcebergRestAuthorizationAuditStore,
   IcebergRestAuthorizationContext,
   IcebergRestAuthorizationPrincipal,
   IcebergRestPrincipalAwareAuthorizer,
 } from './types.js';
+import { recordAuthorizationDecision } from './authorization.js';
 import {
   auditResources,
   authorizationEntities,
@@ -50,11 +51,10 @@ export interface IcebergRestCedarAuthorizerOptions {
 }
 
 async function loadCedar(): Promise<CedarModule> {
-  try {
-    return await import('@cedar-policy/cedar-wasm/nodejs');
-  } catch (error) {
-    throw missingDependency(error, '@cedar-policy/cedar-wasm');
-  }
+  return await loadOptionalDependency(
+    '@cedar-policy/cedar-wasm',
+    () => import('@cedar-policy/cedar-wasm/nodejs'),
+  );
 }
 
 function configuredPolicies(
@@ -80,18 +80,6 @@ function configuredPolicies(
     throw catalogError('INVALID_ARGUMENT', 'Cedar policies are required');
   }
   return policyText;
-}
-
-function isStringArray(value: unknown): value is readonly string[] {
-  if (!isArray(value)) {
-    return false;
-  }
-  for (const item of value) {
-    if (typeof item !== 'string') {
-      return false;
-    }
-  }
-  return true;
 }
 
 function cedarErrors(errors: readonly { message: string }[]): string {
@@ -234,21 +222,21 @@ export async function createIcebergRestCedarAuthorizer(
     try {
       outcome = await cedarOutcome(prepared, options, context, actor);
     } catch (error) {
-      await recordDecision(
+      await recordAuthorizationDecision(
         options.auditStore,
         options.catalogId,
         actor,
-        context,
+        context.action,
         resources,
         'error',
       );
       throw error;
     }
-    await recordDecision(
+    await recordAuthorizationDecision(
       options.auditStore,
       options.catalogId,
       actor,
-      context,
+      context.action,
       resources,
       outcome,
     );
@@ -256,30 +244,5 @@ export async function createIcebergRestCedarAuthorizer(
   };
   return Object.assign(authorize, {
     resolvePrincipal: options.resolvePrincipal,
-  });
-}
-
-async function recordDecision(
-  store: IcebergRestAuthorizationAuditStore | undefined,
-  catalogId: string,
-  actor: IcebergRestAuthorizationPrincipal,
-  context: IcebergRestAuthorizationContext,
-  resources: ReturnType<typeof auditResources>,
-  outcome: 'allowed' | 'denied' | 'error',
-): Promise<void> {
-  if (!store) {
-    return;
-  }
-  await store.record({
-    id: randomUUID(),
-    occurredAt: Date.now(),
-    catalogId,
-    principal: {
-      id: actor.id,
-      ...(actor.roles !== undefined && { roles: [...actor.roles] }),
-    },
-    action: context.action,
-    resources,
-    outcome,
   });
 }

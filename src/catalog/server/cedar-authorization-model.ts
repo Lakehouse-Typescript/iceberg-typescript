@@ -1,5 +1,9 @@
 import { catalogError } from '../errors.js';
-import { isArray, isRecord } from '../../metadata/schema/values.js';
+import {
+  isArray,
+  isRecord,
+  isStringArray,
+} from '../../metadata/schema/values.js';
 import type {
   EntityJson,
   EntityUid,
@@ -179,18 +183,6 @@ export function normalizePrincipal(
       roles: [...new Set(candidateRoles)],
     }),
   };
-}
-
-function isStringArray(value: unknown): value is readonly string[] {
-  if (!isArray(value)) {
-    return false;
-  }
-  for (const item of value) {
-    if (typeof item !== 'string') {
-      return false;
-    }
-  }
-  return true;
 }
 
 function identifierKind(

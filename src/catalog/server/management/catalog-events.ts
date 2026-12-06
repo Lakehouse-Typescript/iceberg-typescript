@@ -16,6 +16,7 @@ import {
   loadWarehouseCatalog,
   requireWarehouse,
 } from './warehouse.js';
+import { parseManagementPageSize } from './page-size.js';
 
 export async function routeCatalogChangeEvents(
   options: IcebergRestManagementHandlerOptions,
@@ -45,10 +46,11 @@ export async function routeCatalogChangeEvents(
     );
   }
   const url = new URL(request.url);
-  const pageSizeValue = url.searchParams.get('pageSize');
-  const pageSize = pageSizeValue === null
-    ? defaultCatalogChangeEventPageSize
-    : parsePageSize(pageSizeValue);
+  const pageSize = parseManagementPageSize(
+    url.searchParams.get('pageSize'),
+    'Invalid catalog change event page size',
+    defaultCatalogChangeEventPageSize,
+  );
   const page = await catalog.listCatalogChangeEventsPage({
     pageToken: url.searchParams.get('pageToken') ?? '',
     pageSize,
@@ -88,13 +90,4 @@ function catalogChangeEventJson(
       },
     }),
   };
-}
-
-function parsePageSize(value: string): number {
-  if (!/^\d+$/u.test(value)) {
-    throw catalogError(
-      'INVALID_ARGUMENT', 'Invalid catalog change event page size',
-    );
-  }
-  return Number(value);
 }

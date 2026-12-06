@@ -1,4 +1,5 @@
 import { catalogError } from './errors.js';
+import { isValidPageSize } from './page-size.js';
 import { awaitWithSignal } from '../runtime/abort.js';
 import type { CatalogListOptions, Namespace } from './types.js';
 
@@ -33,9 +34,7 @@ export function validateCatalogListOptions(
     ? defaultPageSize
     : options.pageSize;
   if (
-    pageSize !== undefined &&
-    (!Number.isSafeInteger(pageSize) || pageSize < 1 ||
-      pageSize > maxCatalogPageSize)
+    pageSize !== undefined && !isValidPageSize(pageSize, maxCatalogPageSize)
   ) {
     throw catalogError(
       'INVALID_ARGUMENT', 'Invalid page size',

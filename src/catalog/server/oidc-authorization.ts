@@ -1,5 +1,8 @@
 import { catalogError, IcebergError } from '../errors.js';
-import { isArray, isRecord } from '../../metadata/schema/values.js';
+import {
+  copyStringArray,
+  isRecord,
+} from '../../metadata/schema/values.js';
 import type { IcebergRestAuthorizationPrincipal } from './types.js';
 import {
   createOidcJwtVerifier,
@@ -57,7 +60,7 @@ function configuredAudience(value: unknown): string | string[] {
     }
     return value;
   }
-  const audience = stringArray(value);
+  const audience = copyStringArray(value);
   if (!audience?.length || audience.some((item) => !item.trim())) {
     throw catalogError('INVALID_ARGUMENT', 'Invalid OIDC audience');
   }
@@ -76,7 +79,7 @@ function configuredAlgorithms(value: unknown): string[] {
   if (value === undefined) {
     return getSupportedOidcJwtAlgorithms();
   }
-  const algorithms = stringArray(value);
+  const algorithms = copyStringArray(value);
   if (
     !algorithms?.length ||
     algorithms.some((algorithm) =>
@@ -92,7 +95,7 @@ function configuredAlgorithms(value: unknown): string[] {
 function configuredTokenTypes(value: unknown): ReadonlySet<string> {
   const types = value === undefined
     ? defaultAccessTokenTypes
-    : stringArray(value);
+    : copyStringArray(value);
   if (!types?.length || types.some((type) => !type.trim())) {
     throw catalogError(
       'INVALID_ARGUMENT',
@@ -100,20 +103,6 @@ function configuredTokenTypes(value: unknown): ReadonlySet<string> {
     );
   }
   return new Set(types.map((type) => type.toLowerCase()));
-}
-
-function stringArray(value: unknown): string[] | undefined {
-  if (!isArray(value)) {
-    return;
-  }
-  const result: string[] = [];
-  for (const item of value) {
-    if (typeof item !== 'string') {
-      return;
-    }
-    result.push(item);
-  }
-  return result;
 }
 
 function boundedInteger(
@@ -262,7 +251,7 @@ function principalFromClaims(
   }
   let roles: string[] = [];
   if (roleValue !== undefined) {
-    const roleNames = stringArray(roleValue);
+    const roleNames = copyStringArray(roleValue);
     if (
       !roleNames || roleNames.length > maxRoles ||
       roleNames.some((role) =>

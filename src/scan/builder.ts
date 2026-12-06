@@ -5,6 +5,7 @@ import type { Predicate } from '../predicate/index.js';
 import type { ProjectedRow } from './projection-types.js';
 import type { ColumnBatch } from './output/index.js';
 import { assertScanPredicateDepth } from './predicate-depth.js';
+import { isStringArray } from '../metadata/schema/values.js';
 import type {
   ColumnScanOptions,
   ScanOptions,
@@ -338,9 +339,4 @@ function copyOptions<
     Object.assign(copy, { where: structuredClone(copy.where) });
   }
   return copy;
-}
-
-function isStringArray(value: unknown): value is readonly string[] {
-  return Array.isArray(value) &&
-    value.every((item: unknown) => typeof item === 'string');
 }

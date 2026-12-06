@@ -19,6 +19,7 @@ import type {
   RestActionState,
   RestServerContext,
 } from '../../types.js';
+import { isCredentialRefreshRequest } from '../../storage-credentials.js';
 import { authorizeStorageAccess } from '../storage/access.js';
 import {
   jsonResponse,
@@ -300,7 +301,7 @@ export async function loadVendedCredentials(
   authorizedAccess: IcebergRestStorageAccess | undefined,
   readRestrictions: unknown,
 ): Promise<readonly StorageCredential[]> {
-  const refreshRequest = credentialRefreshRequest(request);
+  const refreshRequest = isCredentialRefreshRequest(request);
   const delegation = storageDelegation(request);
   if (!refreshRequest && (!delegation.vended || delegation.none)) {
     return [];
@@ -364,7 +365,7 @@ export async function authorizeVendedCredentialAccess(
   actionState: RestActionState,
   identifier: TableIdentifier,
 ): Promise<IcebergRestStorageAccess | undefined> {
-  const refreshRequest = credentialRefreshRequest(request);
+  const refreshRequest = isCredentialRefreshRequest(request);
   const delegation = storageDelegation(request);
   if (!refreshRequest && (!delegation.vended || delegation.none)) {
     return;
@@ -401,11 +402,5 @@ function storageDelegation(
 ): StorageDelegationMechanisms {
   return parseStorageDelegationHeader(
     request.headers.get('x-iceberg-access-delegation'),
-  );
-}
-
-function credentialRefreshRequest(request: Request): boolean {
-  return new URL(request.url).pathname.replace(/\/+$/u, '').endsWith(
-    '/credentials',
   );
 }

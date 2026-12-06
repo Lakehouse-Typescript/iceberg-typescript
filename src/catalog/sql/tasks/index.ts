@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { catalogError } from '../../errors.js';
+import { isValidPageSize } from '../../page-size.js';
+import { isStringArray } from '../../../metadata/schema/values.js';
+import { nonNegativeSafeInteger } from '../values.js';
 import {
   catalogPage,
   decodeCatalogPageToken,
@@ -247,8 +250,7 @@ export function validateTaskPageOptions(
 ): { after: string; scope: string } {
   if (
     typeof options.pageToken !== 'string' ||
-    !Number.isSafeInteger(options.pageSize) || options.pageSize < 1 ||
-    options.pageSize > maxTaskPageSize ||
+    !isValidPageSize(options.pageSize, maxTaskPageSize) ||
     (options.status !== undefined && !isTaskStatus(options.status))
   ) {
     throw catalogError('INVALID_ARGUMENT', 'Invalid task page request');
@@ -421,28 +423,7 @@ function taskString(value: unknown, label: string): string {
 }
 
 function taskInteger(value: unknown, label: string): number {
-  let numeric: number;
-  if (typeof value === 'bigint') {
-    numeric = Number(value);
-  } else if (typeof value === 'string' && /^\d+$/u.test(value)) {
-    numeric = Number(value);
-  } else if (typeof value === 'number') {
-    numeric = value;
-  } else {
-    throw catalogError('INVALID_METADATA', 'Invalid task ' + label);
-  }
-  if (!Number.isSafeInteger(numeric) || numeric < 0) {
-    throw catalogError('INVALID_METADATA', 'Invalid task ' + label);
-  }
-  return numeric;
-}
-
-function isStringArray(value: unknown): value is readonly string[] {
-  if (!Array.isArray(value)) {
-    return false;
-  }
-  const entries: unknown[] = value;
-  return entries.every((entry) => typeof entry === 'string');
+  return nonNegativeSafeInteger(value, 'task ' + label);
 }
 
 function checkedTaskCount(value: number): number {

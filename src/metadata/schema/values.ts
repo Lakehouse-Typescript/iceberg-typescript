@@ -86,6 +86,37 @@ export function isArray(value: unknown): value is unknown[] {
   return Array.isArray(value);
 }
 
+export function arrayOrUndefined(value: unknown): unknown[] | undefined {
+  return isArray(value) ? value : undefined;
+}
+
+export function isStringArray(value: unknown): value is string[] {
+  if (!isArray(value)) {
+    return false;
+  }
+  for (const item of value) {
+    if (typeof item !== 'string') {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function copyStringArray(value: unknown): string[] | undefined {
+  const items = arrayOrUndefined(value);
+  if (items === undefined) {
+    return;
+  }
+  const strings: string[] = [];
+  for (const item of items) {
+    if (typeof item !== 'string') {
+      return;
+    }
+    strings.push(item);
+  }
+  return strings;
+}
+
 export function array(value: unknown, label: string): unknown[] {
   if (!isArray(value)) {
     throw new IcebergError('INVALID_ARGUMENT', `Expected array for ${label}`);

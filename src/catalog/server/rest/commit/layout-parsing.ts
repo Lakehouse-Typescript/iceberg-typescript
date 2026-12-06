@@ -1,5 +1,6 @@
 import { catalogError } from '../../../errors.js';
 import { integer, object, string } from '../../../../metadata/schema/values.js';
+import { integerArray } from '../transport/arrays.js';
 import type {
   PartitionField,
   PartitionSpec,
@@ -7,14 +8,6 @@ import type {
   SortOrder,
   TransformSource,
 } from '../../../../metadata/types.js';
-
-function integerArray(value: unknown, label: string): number[] {
-  if (!Array.isArray(value)) {
-    throw catalogError('INVALID_ARGUMENT', `Expected ${label}`);
-  }
-  const values: unknown[] = value;
-  return values.map((part) => integer(part, label));
-}
 
 function transformSource(
   source: Record<string, unknown>,

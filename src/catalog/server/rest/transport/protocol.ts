@@ -1,4 +1,5 @@
 import { catalogError, getIcebergErrorCode } from '../../../errors.js';
+import { isValidPageSize } from '../../../page-size.js';
 import { isStorageSecret } from '../../../../io/locations/credentials.js';
 import { stringifyIcebergJson } from '../../../../metadata/json.js';
 import { validateSchema } from '../../../../metadata/schema/schema.js';
@@ -7,8 +8,8 @@ import type {
   Schema,
 } from '../../../../metadata/types.js';
 import {
+  copyStringArray,
   defaultFormatVersion,
-  integer,
   tableCreationVersion,
 } from '../../../../metadata/schema/values.js';
 import {
@@ -33,6 +34,7 @@ import { createScanPlanConfig } from '../scan/config.js';
 import { record } from './json.js';
 import { maxPageSize } from './page.js';
 
+export { integerArray } from './arrays.js';
 export { errorResponse } from '../../../errors.js';
 export { readJson, record } from './json.js';
 export { page, pageRequest } from './page.js';
@@ -94,26 +96,11 @@ export function string(value: unknown, label: string): string {
 }
 
 export function stringArray(value: unknown, label: string): string[] {
-  if (!Array.isArray(value)) {
+  const result = copyStringArray(value);
+  if (result === undefined) {
     throw catalogError('INVALID_ARGUMENT', `Expected ${label}`);
-  }
-  const values: unknown[] = value;
-  const result: string[] = [];
-  for (const part of values) {
-    if (typeof part !== 'string') {
-      throw catalogError('INVALID_ARGUMENT', `Expected ${label}`);
-    }
-    result.push(part);
   }
   return result;
-}
-
-export function integerArray(value: unknown, label: string): number[] {
-  if (!Array.isArray(value)) {
-    throw catalogError('INVALID_ARGUMENT', `Expected ${label}`);
-  }
-  const values: unknown[] = value;
-  return values.map((part) => integer(part, label));
 }
 
 export function stringMap(
@@ -288,11 +275,7 @@ function configuredPageSize(
   const pageSize = options.pageSize ?? (
     configuredPageSize === undefined ? 100 : Number(configuredPageSize)
   );
-  if (
-    !Number.isSafeInteger(pageSize) ||
-    pageSize < 1 ||
-    pageSize > maxPageSize
-  ) {
+  if (!isValidPageSize(pageSize, maxPageSize)) {
     throw catalogError('INVALID_ARGUMENT', 'Invalid default page size');
   }
   return pageSize;

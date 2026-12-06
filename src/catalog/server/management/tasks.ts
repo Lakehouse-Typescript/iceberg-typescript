@@ -24,6 +24,7 @@ import {
   loadWarehouseCatalog,
   requireWarehouse,
 } from './warehouse.js';
+import { parseManagementPageSize } from './page-size.js';
 
 export async function routeTaskManagement(
   options: IcebergRestManagementHandlerOptions,
@@ -106,10 +107,11 @@ async function listTasks(
     );
   }
   const url = new URL(request.url);
-  const pageSizeValue = url.searchParams.get('pageSize');
-  const pageSize = pageSizeValue === null
-    ? defaultTaskPageSize
-    : Number(pageSizeValue);
+  const pageSize = parseManagementPageSize(
+    url.searchParams.get('pageSize'),
+    'Invalid task page size',
+    defaultTaskPageSize,
+  );
   const statusValue = url.searchParams.get('status');
   const status = statusValue === null ? undefined : parseStatus(statusValue);
   const page = await catalog.listTasksPage({

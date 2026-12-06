@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { basename, dirname, resolve, sep } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { catalogError, hasErrorCode } from '../../errors.js';
+import { isStringArray } from '../../../metadata/schema/values.js';
 import {
   normalizeStorageLocation,
 } from '../../../io/locations/storage-location.js';
@@ -117,6 +118,23 @@ export function createWarehouseRecord(
   };
 }
 
+export function publicWarehouseRecord(
+  warehouse: IcebergCatalogWarehouse,
+): IcebergCatalogWarehouse {
+  return {
+    id: warehouse.id,
+    projectId: warehouse.projectId,
+    name: warehouse.name,
+    status: warehouse.status,
+    storageLocation: warehouse.storageLocation,
+    ...(warehouse.credentialRef !== undefined && {
+      credentialRef: warehouse.credentialRef,
+    }),
+    catalogName: warehouse.catalogName,
+    createdAt: warehouse.createdAt,
+  };
+}
+
 export function normalizeCatalogId(value: string, label: string): string {
   if (
     typeof value !== 'string' ||
@@ -126,6 +144,15 @@ export function normalizeCatalogId(value: string, label: string): string {
     throw catalogError('INVALID_ARGUMENT', 'Invalid ' + label);
   }
   return value.toLowerCase();
+}
+
+export function isCatalogId(value: string): boolean {
+  try {
+    normalizeCatalogId(value, 'catalog ID');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function normalizeCatalogName(value: string, label: string): string {
@@ -254,14 +281,6 @@ export function parseWarehouseRootKey(value: string): string[] {
     );
   }
   return parsed;
-}
-
-function isStringArray(value: unknown): value is string[] {
-  if (!Array.isArray(value)) {
-    return false;
-  }
-  const values: unknown[] = value;
-  return values.every((part) => typeof part === 'string');
 }
 
 function canonicalLocalLocation(location: string): string {

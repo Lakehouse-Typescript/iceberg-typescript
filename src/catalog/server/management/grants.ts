@@ -12,6 +12,7 @@ import {
   pathComponent,
   requiredString,
 } from './wire.js';
+import { parseManagementPageSize } from './page-size.js';
 
 type GrantAction = 'grant.list' | 'grant.apply';
 
@@ -55,7 +56,9 @@ export async function routeGrantManagement(
       catalogId,
       resource,
       pageToken: url.searchParams.get('pageToken') ?? '',
-      pageSize: parseGrantPageSize(url.searchParams.get('pageSize')),
+      pageSize: parseManagementPageSize(
+        url.searchParams.get('pageSize'), 'Invalid grant page size',
+      ),
     };
     await authorize(request, 'grant.list', catalogId, resource);
     const page = await options.grantStore.listResource(query);
@@ -240,14 +243,4 @@ function parseNamespaceValue(value: unknown): string[] {
     parts.push(entry);
   }
   return parseNamespace(parts);
-}
-
-function parseGrantPageSize(value: string | null): number {
-  if (value === null) {
-    return 100;
-  }
-  if (!/^\d+$/u.test(value)) {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid grant page size');
-  }
-  return Number(value);
 }

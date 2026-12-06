@@ -1,5 +1,6 @@
 import { catalogError } from '../errors.js';
 import { isRecord } from '../../metadata/schema/values.js';
+import { validateNonEmptyCatalogId } from './validation.js';
 
 const maxCatalogRoleIdLength = 256;
 const maxIdentityRoleIdLength = 1024;
@@ -10,9 +11,7 @@ export function normalizeCatalogRoleReference(
   catalogId: string,
   roleId: string,
 ): { catalogId: string; roleId: string } {
-  if (typeof catalogId !== 'string' || !catalogId.trim()) {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid role catalog ID');
-  }
+  validateNonEmptyCatalogId(catalogId, 'Invalid role catalog ID');
   return { catalogId, roleId: normalizeCatalogRoleId(roleId) };
 }
 
@@ -73,4 +72,21 @@ export function normalizeCatalogRoleVersion(value: number): number {
     throw catalogError('INVALID_ARGUMENT', 'Invalid catalog role version');
   }
   return value;
+}
+
+export function prepareCatalogRoleUpdate(input: {
+  catalogId: string;
+  id: string;
+  currentVersion: number;
+  properties: Readonly<Record<string, string>>;
+}): {
+  reference: { catalogId: string; roleId: string };
+  currentVersion: number;
+  properties: Record<string, string>;
+  updatedAt: number;
+} {
+  const reference = normalizeCatalogRoleReference(input.catalogId, input.id);
+  const currentVersion = normalizeCatalogRoleVersion(input.currentVersion);
+  const properties = normalizeCatalogRoleProperties(input.properties);
+  return { reference, currentVersion, properties, updatedAt: Date.now() };
 }

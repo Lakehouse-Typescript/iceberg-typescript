@@ -417,9 +417,37 @@ test('classifies table-root and referenced-path overlaps separately', () => {
 });
 
 test('handles unverified and shared prefix-index rows', async () => {
-  const unverified = makeGuard({ candidates: [{ unverified: true }] });
+  const activeMetadataLocation = 's3://warehouse/active/metadata.json';
+  const activeMetadata = metadata('s3://warehouse/db/owner/');
+  const refreshed = makeGuard({
+    candidates: [{ unverified: true }],
+    active: [{
+      catalog_name: 'main',
+      table_namespace: 'events',
+      table_name: 'active',
+      metadata_location: activeMetadataLocation,
+    }],
+    refreshedMetadataLocation: activeMetadataLocation,
+    io: {
+      async read(location) {
+        assert.equal(location, activeMetadataLocation);
+        return new TextEncoder().encode(stringifyIcebergJson(activeMetadata));
+      },
+    },
+  });
   await assert.rejects(
-    unverified.guard.overlap(key, undefined, ['s3://warehouse/db/table/']),
+    refreshed.guard.overlap(
+      key, undefined, ['s3://warehouse/db/owner/'],
+    ),
+    { icebergCode: 'INVALID_ARGUMENT' },
+  );
+
+  const stillDirty = makeGuard({
+    candidates: [{ unverified: true }],
+    dirty: [{ '?column?': 1 }],
+  });
+  await assert.rejects(
+    stillDirty.guard.overlap(key, undefined, ['s3://warehouse/db/table/']),
     { icebergCode: 'INVALID_OPERATION' },
   );
 

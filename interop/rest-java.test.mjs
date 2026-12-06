@@ -1696,17 +1696,21 @@ test(
           { maxRefAgeMs: 1n },
         );
         const now = removed.metadata['last-updated-ms'] + 1000;
-        await assert.rejects(
-          catalog.expireSnapshots(target, { olderThan: now, now }),
-          { icebergCode: 'UNSUPPORTED_FEATURE' },
-        );
-        const retained = await catalog.loadTableMetadata(target);
-        assert.equal(retained.metadataLocation, tagged.metadataLocation);
-        assert.equal(retained.metadata.refs.short_lived['snapshot-id'],
-          first['snapshot-id'],
-        );
-        assert.equal(retained.metadata.statistics.length, 1);
-        assert.ok((await localFileIO.size(oldStatisticsPath)) > 0n);
+        const expired = await catalog.expireSnapshots(target, {
+          olderThan: now,
+          now,
+        });
+        assert.notEqual(expired.metadataLocation, tagged.metadataLocation);
+        assert.ok(!expired.metadata.snapshots.some(
+          (snapshot) =>
+            snapshot['snapshot-id'] === first['snapshot-id'] ||
+            snapshot['snapshot-id'] === unpublished['snapshot-id'],
+        ));
+        assert.equal(expired.metadata.refs.short_lived, undefined);
+        assert.equal(expired.metadata.statistics.length, 0);
+        await assert.rejects(localFileIO.read(oldStatisticsPath), {
+          code: 'ENOENT',
+        });
         assert.deepEqual(
           (await Array.fromAsync(catalog.scan(target)))
             .map((row) => row.id)
@@ -3927,7 +3931,14 @@ test(
       async () => {
         const identifier = { namespace, name: 'content_locations' };
         const root = pathToFileURL(join(dir, 'content')).href;
-        await catalog.createTable(identifier, schema, {
+        const contentSchema = {
+          ...schema,
+          fields: [
+            ...schema.fields,
+            { id: 2, name: 'key', type: 'string', required: true },
+          ],
+        };
+        await catalog.createTable(identifier, contentSchema, {
           properties: {
             'format-version': '2',
             'write.data.path': root,
@@ -3938,7 +3949,7 @@ test(
             'spec-id': 0,
             fields: [
               {
-                'source-id': 1,
+                'source-id': 2,
                 'field-id': 1000,
                 name: 'key',
                 transform: 'identity',
@@ -3947,22 +3958,25 @@ test(
           },
         });
         try {
-          await catalog.append(identifier, [{ id: 1n }]);
+          await catalog.append(identifier, [
+            { id: 1n, key: 'same' },
+            { id: 3n, key: 'same' },
+          ]);
           const table = await catalog.openTable(identifier);
           const [{ file }] = await table.planFiles();
           assert.ok(file.path.startsWith(root + '/'));
           assert.match(
             file.path,
             new RegExp(
-              '\\/[01]{4}\\/[01]{4}\\/[01]{4}\\/[01]{8}\\/test\\/content_lo' +
-                'cations\\/key=1\\/',
+                '\\/[01]{4}\\/[01]{4}\\/[01]{4}\\/[01]{8}\\/test\\/content_lo' +
+                  'cations\\/key=same\\/',
             ),
           );
           await catalog.transaction(identifier, async (tx) => {
             tx.updateProperties({
               'write.object-storage.partitioned-paths': 'false',
             });
-            await tx.append([{ id: 2n }], { format: 'avro' });
+            await tx.append([{ id: 2n, key: 'other' }], { format: 'avro' });
             await tx.deleteWhere(
               { op: 'eq', column: 'id', value: 1n },
               { format: 'avro' },
@@ -3986,7 +4000,14 @@ test(
               ),
             );
           }
-          assert.deepEqual(await Array.fromAsync(changed.scan()), [{ id: 2n }]);
+          assert.deepEqual(
+            (await Array.fromAsync(changed.scan()))
+              .sort((left, right) => Number(left.id - right.id)),
+            [
+              { id: 2n, key: 'other' },
+              { id: 3n, key: 'same' },
+            ],
+          );
         } finally {
           await catalog.dropTable(identifier, false);
         }

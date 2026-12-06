@@ -4,7 +4,7 @@ import {
   nullableInt,
   nullableLong,
 } from '../metadata/schema/values.js';
-import { isEntryStatus, type EntryStatus } from './wire.js';
+import { FileContent, isEntryStatus, type EntryStatus } from './wire.js';
 import { IcebergError } from '../errors.js';
 
 export function bytesOrNull(value: unknown): Uint8Array | null {
@@ -36,6 +36,18 @@ export function optionalCount(value: unknown, label: string): number | null {
     throw new IcebergError('CORRUPT_DATA', `Negative ${label}`);
   }
   return result;
+}
+
+export function validateFileFirstRowId(
+  content: FileContent,
+  firstRowId: bigint | null,
+): void {
+  if (content !== FileContent.Data && firstRowId !== null) {
+    throw new IcebergError(
+      'CORRUPT_DATA',
+      'A delete file cannot have a first row ID',
+    );
+  }
 }
 
 export function nullableArray<T>(

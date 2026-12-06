@@ -1,4 +1,7 @@
-import { nonnegative } from '../field-validation.js';
+import {
+  nonnegative,
+  validateFileFirstRowId,
+} from '../field-validation.js';
 import {
   isEntryStatus,
   isFileContent,
@@ -341,12 +344,7 @@ export async function readJavaPreviewParquetManifest(
     }
     const recordCount = nonnegative(data.record_count, 'record count');
     let firstRowId = sequence(data.first_row_id, 'file first row ID', null);
-    if (content !== FileContent.Data && firstRowId !== null) {
-      throw new IcebergError(
-        'CORRUPT_DATA',
-        'A delete file cannot have a first row ID',
-      );
-    }
+    validateFileFirstRowId(content, firstRowId);
     if (
       content === FileContent.Data &&
       status !== EntryStatus.Deleted &&

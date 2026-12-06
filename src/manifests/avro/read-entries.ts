@@ -58,6 +58,7 @@ import {
   bytesOrNull,
   manifestEntryStatus,
   validateEntrySequenceOrder,
+  validateFileFirstRowId,
 } from '../field-validation.js';
 import {
   FileContent,
@@ -366,12 +367,7 @@ function manifestDataFileReader(
     let firstRowId = optionalNonnegativeLong(
       raw.first_row_id, 'file first row ID',
     );
-    if (content !== FileContent.Data && firstRowId !== null) {
-      throw new IcebergError(
-        'CORRUPT_DATA',
-        'A delete file cannot have a first row ID',
-      );
-    }
+    validateFileFirstRowId(content, firstRowId);
     if (
       content === FileContent.Data &&
       status !== EntryStatus.Deleted &&

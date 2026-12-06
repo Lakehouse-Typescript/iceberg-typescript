@@ -7,7 +7,8 @@ import {
   defaultNameMappingProperty, parseNameMapping,
 } from '../../metadata/name-mapping.js';
 import {
-  mainBranch, partitionSpecsById, schemaFor, usesV4RootManifests,
+  mainBranch, partitionSpecsById, requirePartitionSpec, schemaFor,
+  usesV4RootManifests,
 } from '../../metadata/index.js';
 import { matchesExpectedSnapshot, writeBranchSnapshot }
   from '../../metadata/snapshot/index.js';
@@ -334,13 +335,7 @@ export async function planFileMetricsRepair(
     ]),
   );
   for (const manifest of prior) {
-    const spec = specs.get(manifest.partitionSpecId);
-    if (!spec) {
-      throw new IcebergError(
-        'INVALID_METADATA',
-        `Missing partition spec ${manifest.partitionSpecId}`,
-      );
-    }
+    const spec = requirePartitionSpec(specs, manifest.partitionSpecId);
     const loaded = await loadManifest(
       read, manifest, spec, table, false, options.readLimits,
     );

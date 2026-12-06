@@ -8,6 +8,7 @@ export {
   javaV4PreviewManifestLayout,
   partitionSpecKey,
   partitionSpecsById,
+  requirePartitionSpec,
   partitionTransformKey,
   singleTransformSource,
   sortOrderKey,

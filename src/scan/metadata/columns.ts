@@ -5,7 +5,8 @@ import { IcebergError } from '../../errors.js';
 import type { FileIO } from '../../io/files/file-io.js';
 import { columnPath } from '../../metadata/schema/fields.js';
 import type { ColumnReference } from '../../metadata/schema/fields.js';
-import { specsFor } from '../../metadata/index.js';
+import { partitionSpecsById, requirePartitionSpec }
+  from '../../metadata/index.js';
 import type { Field, Schema, Snapshot, TableMetadata }
   from '../../metadata/index.js';
 import { partitionProjection } from '../../partition/projection.js';
@@ -216,7 +217,7 @@ export function scanMetadataColumns(
     });
   }
   const metadataFields = [...requested.values()];
-  const allSpecs = layout && specsFor(table);
+  const allSpecs = layout && partitionSpecsById(table);
   const selectedLineage = metadataFields.filter((field) =>
     isLineageMetadataId(field.id),
   );
@@ -240,14 +241,8 @@ export function scanMetadataColumns(
         constants._spec_id = task.specId;
       }
       let partition: Row | null = null;
-      if (layout?.fields.length) {
-        const spec = allSpecs?.find((spec) => spec['spec-id'] === task.specId);
-        if (!spec) {
-          throw new IcebergError(
-            'INVALID_METADATA',
-            `Missing partition spec ${task.specId}`,
-          );
-        }
+      if (layout?.fields.length && allSpecs) {
+        const spec = requirePartitionSpec(allSpecs, task.specId);
         const names = new Map(
           spec.fields.map((field) => [field['field-id'], field.name]),
         );

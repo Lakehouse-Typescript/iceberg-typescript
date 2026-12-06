@@ -3,6 +3,7 @@ import {
   hasLegacySpecs, recoverLegacyScanSpecs,
 } from '../manifests/legacy-specs.js';
 import { IcebergError } from '../errors.js';
+import { requireManifestPartitionSpec } from '../manifests/partition-spec.js';
 import { columnPath, nestedValue } from '../metadata/schema/fields.js';
 import type { ColumnReference } from '../metadata/schema/fields.js';
 import { withReadSignal } from '../io/files/file-io.js';
@@ -362,13 +363,7 @@ async function aggregatePlannedFiles(
   for (const task of tasks) {
     options.signal?.throwIfAborted();
     const { file, specId } = task;
-    const spec = specs.get(specId);
-    if (!spec) {
-      throw new IcebergError(
-        'INVALID_METADATA',
-        `Unknown manifest partition spec ${specId}`,
-      );
-    }
+    const spec = requireManifestPartitionSpec(specs, specId);
     if (requiresRowAggregation(task, options)) {
       fallback.push(task);
       continue;

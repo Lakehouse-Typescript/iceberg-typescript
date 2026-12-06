@@ -8,6 +8,7 @@ import type { TableMetadata, PartitionSpec, Snapshot }
 import type { ContentFileDescriptor, ManifestFile }
   from '../../manifests/index.js';
 import { IcebergError } from '../../errors.js';
+import { requireManifestPartitionSpec } from '../../manifests/partition-spec.js';
 import {
   loadManifest,
   EntryStatus,
@@ -46,13 +47,9 @@ export async function liveFiles(
     if (!mayHaveAddedOrExistingFiles(manifest)) {
       continue;
     }
-    const spec = specs.get(manifest.partitionSpecId);
-    if (!spec) {
-      throw new IcebergError(
-        'INVALID_METADATA',
-        `Unknown manifest partition spec ${manifest.partitionSpecId}`,
-      );
-    }
+    const spec = requireManifestPartitionSpec(
+      specs, manifest.partitionSpecId,
+    );
     const loaded = await loadManifest(io, manifest, spec, metadata);
     const historicalLayout =
       includeLayouts && manifest.content === ManifestContent.Data

@@ -2,6 +2,7 @@ import {
   hasLegacySpecs, recoverLegacySpecs,
 } from '../../manifests/legacy-specs.js';
 import { IcebergError } from '../../errors.js';
+import { requireManifestPartitionSpec } from '../../manifests/partition-spec.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { EncryptionOptions } from '../../encryption/index.js';
 import { withReadSignal } from '../../io/files/file-io.js';
@@ -77,14 +78,7 @@ async function exclusiveFiles(
 ): Promise<Map<string, ContentFileDescriptor>> {
   const specs = partitionSpecsById(table);
   const specFor = (manifest: ManifestFile) => {
-    const spec = specs.get(manifest.partitionSpecId);
-    if (!spec) {
-      throw new IcebergError(
-        'INVALID_METADATA',
-        `Unknown manifest partition spec ${manifest.partitionSpecId}`,
-      );
-    }
-    return spec;
+    return requireManifestPartitionSpec(specs, manifest.partitionSpecId);
   };
   const reads: ManifestRead<Iterable<ManifestEntry, void, unknown>>[] = [];
   for (const source of manifests) {

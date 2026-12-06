@@ -10,7 +10,8 @@ import {
   loadManifest,
 } from '../manifests/index.js';
 import type { HistoricalPartitionLayout } from '../manifests/index.js';
-import { partitionSpecsById } from '../metadata/index.js';
+import { partitionSpecsById, requirePartitionSpec }
+  from '../metadata/index.js';
 import type { Schema, Snapshot, TableMetadata } from '../metadata/index.js';
 import {
   loadSnapshotManifests,
@@ -74,13 +75,7 @@ export async function readRewriteInputs(
     if (!mayHaveAddedOrExistingFiles(manifest)) {
       continue;
     }
-    const spec = specs.get(manifest.partitionSpecId);
-    if (!spec) {
-      throw new IcebergError(
-        'INVALID_METADATA',
-        `Missing partition spec ${manifest.partitionSpecId}`,
-      );
-    }
+    const spec = requirePartitionSpec(specs, manifest.partitionSpecId);
     const loaded = await loadManifest(
       read,
       manifest,

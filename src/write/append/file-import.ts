@@ -18,6 +18,7 @@ import {
   parseNameMapping,
 } from '../../metadata/name-mapping.js';
 import { IcebergError } from '../../errors.js';
+import { requireManifestPartitionSpec } from '../../manifests/partition-spec.js';
 import type { ContentGroup } from '../index.js';
 import { assertExternalDataFilesAllowed } from '../../orc/table-encryption.js';
 import { stagedWriteSummary, appendSummary } from '../index.js';
@@ -194,13 +195,9 @@ async function assertNoLiveFiles(
     if (!mayHaveAddedOrExistingFiles(manifest)) {
       continue;
     }
-    const spec = specs.get(manifest.partitionSpecId);
-    if (!spec) {
-      throw new IcebergError(
-        'INVALID_METADATA',
-        `Unknown manifest partition spec ${manifest.partitionSpecId}`,
-      );
-    }
+    const spec = requireManifestPartitionSpec(
+      specs, manifest.partitionSpecId,
+    );
     const entries = await readExistingEntries(
       io, manifest, spec,
       manifest.content === ManifestContent.Data ? retired : undefined,

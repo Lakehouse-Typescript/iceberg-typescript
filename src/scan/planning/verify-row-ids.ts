@@ -1,4 +1,5 @@
 import { IcebergError } from '../../errors.js';
+import { requireManifestPartitionSpec } from '../../manifests/partition-spec.js';
 import { fileReadSignal, type FileIO } from '../../io/files/file-io.js';
 import type { ReadLimits } from '../../io/read/limits.js';
 import { EntryStatus, ManifestContent } from '../../manifests/model.js';
@@ -24,13 +25,9 @@ export async function verifyAvroRowIdAllocations(
     if (manifest.content !== ManifestContent.Data) {
       continue;
     }
-    const spec = specs.get(manifest.partitionSpecId);
-    if (!spec) {
-      throw new IcebergError(
-        'INVALID_METADATA',
-        `Unknown manifest partition spec ${manifest.partitionSpecId}`,
-      );
-    }
+    const spec = requireManifestPartitionSpec(
+      specs, manifest.partitionSpecId,
+    );
     signal?.throwIfAborted();
     const { entries } = await loadManifest(
       io, manifest, spec, undefined, false, readLimits,

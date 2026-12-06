@@ -25,7 +25,9 @@ import type {
   ManifestEntry,
   ManifestFile,
 } from '../../manifests/index.js';
-import { asLong, propertyInt, partitionSpecsById }
+import {
+  asLong, propertyInt, partitionSpecsById, requirePartitionSpec,
+}
   from '../../metadata/index.js';
 import type { PartitionSpec, Snapshot, TableMetadata }
   from '../../metadata/index.js';
@@ -395,13 +397,7 @@ export async function checkRowIdAllocation(
       if (checked.has(key)) {
         continue;
       }
-      const spec = specs.get(manifest.partitionSpecId);
-      if (!spec) {
-        throw new IcebergError(
-          'INVALID_METADATA',
-          `Missing partition spec ${manifest.partitionSpecId}`,
-        );
-      }
+      const spec = requirePartitionSpec(specs, manifest.partitionSpecId);
       for (const { status, file } of (await loadManifest(io, manifest, spec))
         .entries) {
         if (
@@ -464,13 +460,7 @@ export async function finalizeManifestListEntries(
     const manifest = { ...original };
     (finished ??= manifests.slice())[index] = manifest;
     if (completeCounts) {
-      const spec = specs.get(manifest.partitionSpecId);
-      if (!spec) {
-        throw new IcebergError(
-          'INVALID_METADATA',
-          `Missing partition spec ${manifest.partitionSpecId}`,
-        );
-      }
+      const spec = requirePartitionSpec(specs, manifest.partitionSpecId);
       const counts: [number, number, number] = [0, 0, 0];
       const rows: [bigint, bigint, bigint] = [0n, 0n, 0n];
       for (const { file, status } of (await loadManifest(io, manifest, spec))

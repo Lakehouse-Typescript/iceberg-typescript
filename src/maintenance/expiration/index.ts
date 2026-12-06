@@ -1,7 +1,7 @@
 import { mayHaveAddedOrExistingFiles } from '../../manifests/model.js';
 import { ManifestContent } from '../../manifests/wire.js';
-import { IcebergError } from '../../errors.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
+import { requireManifestPartitionSpec } from '../../manifests/partition-spec.js';
 import type { SnapshotCleanupLevel } from './files.js';
 import type { FileIO } from '../../io/files/file-io.js';
 import {
@@ -125,13 +125,9 @@ async function collectManifestRetention(
       metadata,
       encryption,
     )) {
-      const spec = specsById.get(manifest.partitionSpecId);
-      if (!spec) {
-        throw new IcebergError(
-          'INVALID_METADATA',
-          `Unknown manifest partition spec ${manifest.partitionSpecId}`,
-        );
-      }
+      const spec = requireManifestPartitionSpec(
+        specsById, manifest.partitionSpecId,
+      );
       retainedSpecIds.add(manifest.partitionSpecId);
       if (manifest.schemaId !== undefined) {
         retainedSchemaIds.add(manifest.schemaId);

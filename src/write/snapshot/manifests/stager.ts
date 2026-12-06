@@ -7,7 +7,6 @@ import { partitionPath } from '../../../io/locations/data-location.js';
 import { checkUnassignedFileLineage }
   from '../../../io/checks/data-file-lineage.js';
 import { sealFile, type EncryptionWriter } from '../../../encryption/index.js';
-import { IcebergError } from '../../../errors.js';
 import {
   encodeManifestEntries,
   EntryStatus,
@@ -23,7 +22,7 @@ import type {
   ManifestEntry,
   ManifestFile,
 } from '../../../manifests/index.js';
-import { propertyInt, partitionSpecsById }
+import { propertyInt, partitionSpecsById, requirePartitionSpec }
   from '../../../metadata/index.js';
 import type {
   FormatVersion,
@@ -342,14 +341,7 @@ export class ManifestStager {
   }
 
   spec(id: number): PartitionSpec {
-    const spec = this.specs.get(id);
-    if (!spec) {
-      throw new IcebergError(
-        'INVALID_METADATA',
-        `Missing partition spec ${id}`,
-      );
-    }
-    return spec;
+    return requirePartitionSpec(this.specs, id);
   }
 
   /**

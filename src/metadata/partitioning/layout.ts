@@ -188,6 +188,17 @@ export function partitionSpecsById(
   return new Map(specsFor(metadata).map((spec) => [spec['spec-id'], spec]));
 }
 
+export function requirePartitionSpec<Spec>(
+  specs: ReadonlyMap<number, Spec>,
+  id: number,
+): Spec {
+  const spec = specs.get(id);
+  if (spec === undefined || spec === null) {
+    invalidMetadata(`Missing partition spec ${id}`);
+  }
+  return spec;
+}
+
 export function legacyPartitionFieldsKey(fields: readonly unknown[]): string {
   return JSON.stringify(fields.map((value, index) => {
     const field = object(value, 'partition field');

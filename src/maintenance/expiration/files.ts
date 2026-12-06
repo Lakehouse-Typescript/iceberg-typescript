@@ -1,4 +1,5 @@
 import { IcebergError } from '../../errors.js';
+import { requireManifestPartitionSpec } from '../../manifests/partition-spec.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
 import type { FileIO } from '../../io/files/file-io.js';
 import { isMissingFile } from '../../io/files/file-error.js';
@@ -313,13 +314,9 @@ async function addSnapshotFiles(
     if (readManifests.has(key)) {
       continue;
     }
-    const spec = specs.get(manifest.partitionSpecId);
-    if (!spec) {
-      throw new IcebergError(
-        'INVALID_METADATA',
-        `Unknown manifest partition spec ${manifest.partitionSpecId}`,
-      );
-    }
+    const spec = requireManifestPartitionSpec(
+      specs, manifest.partitionSpecId,
+    );
     const rows = inlineBytes
       ? modules[5].readManifest(inlineBytes, manifest, spec)
       : (

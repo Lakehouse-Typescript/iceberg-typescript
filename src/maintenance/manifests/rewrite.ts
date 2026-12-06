@@ -10,7 +10,8 @@ import type {
   ManifestEntry,
   ManifestFile,
 } from '../../manifests/index.js';
-import { partitionSpecsById } from '../../metadata/index.js';
+import { partitionSpecsById, requirePartitionSpec }
+  from '../../metadata/index.js';
 import type { PartitionSpec, Snapshot, TableMetadata }
   from '../../metadata/index.js';
 import type { OrcReadOptions } from '../../orc/read/encryption.js';
@@ -156,13 +157,7 @@ export async function planManifestRewrite(
       continue;
     }
     replaced++;
-    const spec = specs.get(manifest.partitionSpecId);
-    if (!spec) {
-      throw new IcebergError(
-        'INVALID_METADATA',
-        `Missing partition spec ${manifest.partitionSpecId}`,
-      );
-    }
+    const spec = requirePartitionSpec(specs, manifest.partitionSpecId);
     const { entries, historicalLayout } = await loadManifest(
       io,
       manifest,

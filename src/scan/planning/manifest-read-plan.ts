@@ -1,5 +1,6 @@
 import { v4VectorDataLocations } from '../../manifests/v4/types.js';
 import { ManifestContent } from '../../manifests/wire.js';
+import { requireManifestPartitionSpec } from '../../manifests/partition-spec.js';
 import { IcebergError } from '../../errors.js';
 import {
   fileReadSignal,
@@ -138,13 +139,9 @@ function manifestFilter(
     if (added === 0 && existing === 0) {
       return;
     }
-    const spec = specs.get(manifest.partitionSpecId);
-    if (!spec) {
-      throw new IcebergError(
-        'INVALID_METADATA',
-        `Unknown manifest partition spec ${manifest.partitionSpecId}`,
-      );
-    }
+    const spec = requireManifestPartitionSpec(
+      specs, manifest.partitionSpecId,
+    );
     if (pruning && (data || (!capturing && !isUnpartitioned(spec))) &&
         !pruning.manifest(manifest, spec)) {
       if (counts && data) {

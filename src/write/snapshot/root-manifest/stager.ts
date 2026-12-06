@@ -7,6 +7,7 @@ import { maxMumblingBitmapPositions }
   from '../../../deletes/mumbling-bitmap.js';
 import { sealFile } from '../../../encryption/index.js';
 import { IcebergError } from '../../../errors.js';
+import { requireManifestPartitionSpec } from '../../../manifests/partition-spec.js';
 import { allowsPrimitivePromotion } from '../../../table-evolution/index.js';
 import { manifestTargetSize } from '../../../maintenance/manifests/merge.js';
 import {
@@ -79,14 +80,7 @@ export class V4ManifestStager {
   }
 
   spec(id: number): PartitionSpec {
-    const spec = this.specs.get(id);
-    if (!spec) {
-      throw new IcebergError(
-        'INVALID_METADATA',
-        `Unknown manifest partition spec ${id}`,
-      );
-    }
-    return spec;
+    return requireManifestPartitionSpec(this.specs, id);
   }
 
   trackedData(

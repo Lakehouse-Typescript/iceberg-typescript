@@ -1,5 +1,6 @@
 import { ManifestContent } from '../manifests/wire.js';
 import type { FileIO } from '../io/files/file-io.js';
+import { requireManifestPartitionSpec } from '../manifests/partition-spec.js';
 import type {
   ContentFileDescriptor, ManifestEntry, ManifestReadDescriptor,
 } from '../manifests/index.js';
@@ -210,14 +211,7 @@ function manifestSpec(
   specs: ReadonlyMap<number, PartitionSpec>,
   specId: number,
 ): PartitionSpec {
-  const spec = specs.get(specId);
-  if (!spec) {
-    throw new IcebergError(
-      'INVALID_METADATA',
-      `Unknown manifest partition spec ${specId}`,
-    );
-  }
-  return spec;
+  return requireManifestPartitionSpec(specs, specId);
 }
 
 async function planManifestReads(

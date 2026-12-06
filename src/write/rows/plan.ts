@@ -21,6 +21,7 @@ import {
   partitionSpecsById,
   isUnpartitioned,
   partitionSpecKey,
+  requirePartitionSpec,
   schemaFor,
   specsFor,
   transformSourceIds,
@@ -319,13 +320,7 @@ async function partitionReplacement(
     if (!mayHaveAddedOrExistingFiles(manifest)) {
       continue;
     }
-    const spec = specs.get(manifest.partitionSpecId);
-    if (!spec) {
-      throw new IcebergError(
-        'INVALID_METADATA',
-        `Missing partition spec ${manifest.partitionSpecId}`,
-      );
-    }
+    const spec = requirePartitionSpec(specs, manifest.partitionSpecId);
     // Older writers could store the same definition under more than one spec
     // ID.
     const matchSpec =

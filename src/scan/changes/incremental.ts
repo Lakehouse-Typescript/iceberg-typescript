@@ -2,6 +2,7 @@ import {
   hasLegacySpecs, recoverLegacySpecs,
 } from '../../manifests/legacy-specs.js';
 import { mainBranch } from '../../metadata/schema/values.js';
+import { requireManifestPartitionSpec } from '../../manifests/partition-spec.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import { IcebergError } from '../../errors.js';
 import type { FileIO } from '../../io/files/file-io.js';
@@ -210,13 +211,9 @@ function appendFromManifest(
         counts.scannedDataManifests++;
       }
     }
-    const spec = specs.get(manifest.partitionSpecId);
-    if (!spec) {
-      throw new IcebergError(
-        'INVALID_METADATA',
-        `Unknown manifest partition spec ${manifest.partitionSpecId}`,
-      );
-    }
+    const spec = requireManifestPartitionSpec(
+      specs, manifest.partitionSpecId,
+    );
     if (!pruning.manifest(manifest, spec)) {
       return;
     }

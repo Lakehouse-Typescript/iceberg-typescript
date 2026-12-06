@@ -1,4 +1,3 @@
-import { IcebergError } from '../../errors.js';
 import type { FileIO } from '../../io/files/file-io.js';
 import { loadManifest, manifestKey } from '../../manifests/index.js';
 import type {
@@ -6,7 +5,9 @@ import type {
   LoadedManifest,
   ManifestFile,
 } from '../../manifests/index.js';
-import { partitionSpecKey, partitionSpecsById } from '../../metadata/index.js';
+import {
+  partitionSpecKey, partitionSpecsById, requirePartitionSpec,
+} from '../../metadata/index.js';
 import type { Snapshot, TableMetadata } from '../../metadata/index.js';
 import { loadSnapshotManifests } from '../../manifests/snapshot-manifests.js';
 import { partitionKey } from '../../values/index.js';
@@ -42,13 +43,7 @@ export function cherryPickManifests(
     ]);
     let rows = cache.get(key);
     if (!rows) {
-      const spec = specs.get(manifest.partitionSpecId);
-      if (!spec) {
-        throw new IcebergError(
-          'INVALID_METADATA',
-          `Missing partition spec ${manifest.partitionSpecId}`,
-        );
-      }
+      const spec = requirePartitionSpec(specs, manifest.partitionSpecId);
       rows = await loadManifest(io, manifest, spec, table);
       cache.set(key, rows);
     }

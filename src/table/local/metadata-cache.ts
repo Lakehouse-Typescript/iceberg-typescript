@@ -18,6 +18,7 @@ import { assertTableUuid, parseMetadata } from '../../metadata/index.js';
 import type { ParseMetadataOptions, TableMetadata }
   from '../../metadata/index.js';
 import { freezeOwnedSnapshot } from '../../metadata/snapshot/frozen.js';
+import { ByteBudgetCache } from '../../io/read/byte-budget-cache.js';
 import { bytesPerKibibyte, bytesPerMebibyte } from '../../units/bytes.js';
 
 const oversized = Symbol('oversized metadata');
@@ -41,7 +42,7 @@ const recurringCaptures = new LocalReadCache<SmallLocalFile>(
 );
 interface RemoteMetadataEntry {
   state: TableMetadata;
-  weight: number;
+  bytes: number;
 }
 
 interface PendingRemoteMetadataRead {
@@ -51,9 +52,8 @@ interface PendingRemoteMetadataRead {
 }
 
 interface RemoteMetadataCache {
-  entries: Map<string, RemoteMetadataEntry>;
+  entries: ByteBudgetCache<RemoteMetadataEntry>;
   pendingReads: Map<string, PendingRemoteMetadataRead>;
-  weight: number;
 }
 
 const remoteMetadataCaches = new WeakMap<FileIO, RemoteMetadataCache>();
@@ -164,11 +164,7 @@ export function forgetRemoteTableMetadata(
   if (!cache) {
     return;
   }
-  const entry = cache.entries.get(location);
-  if (entry) {
-    cache.entries.delete(location);
-    cache.weight -= entry.weight;
-  }
+  cache.entries.delete(location);
   const pendingRead = cache.pendingReads.get(location);
   if (pendingRead) {
     pendingRead.invalidated = true;
@@ -241,9 +237,8 @@ function remoteMetadataCache(io: FileIO): RemoteMetadataCache {
   let cache = remoteMetadataCaches.get(io);
   if (!cache) {
     cache = {
-      entries: new Map<string, RemoteMetadataEntry>(),
+      entries: new ByteBudgetCache(remoteByteLimit, remoteEntryLimit),
       pendingReads: new Map<string, PendingRemoteMetadataRead>(),
-      weight: 0,
     };
     remoteMetadataCaches.set(io, cache);
   }
@@ -254,13 +249,7 @@ function getRemoteMetadata(
   cache: RemoteMetadataCache,
   location: string,
 ): TableMetadata | undefined {
-  const entry = cache.entries.get(location);
-  if (!entry) {
-    return;
-  }
-  cache.entries.delete(location);
-  cache.entries.set(location, entry);
-  return entry.state;
+  return cache.entries.get(location)?.state;
 }
 
 function rememberRemoteMetadata(
@@ -269,28 +258,7 @@ function rememberRemoteMetadata(
   state: TableMetadata,
   weight: number,
 ): void {
-  const previous = cache.entries.get(location);
-  if (previous) {
-    cache.weight -= previous.weight;
-    cache.entries.delete(location);
-  }
-  cache.entries.set(location, { state, weight });
-  cache.weight += weight;
-  while (
-    cache.entries.size > remoteEntryLimit ||
-    cache.weight > remoteByteLimit
-  ) {
-    const key = requiredValue(
-      cache.entries.keys().next().value,
-      "rememberRemoteMetadata cache.entries.keys().next().value value",
-    );
-    const removed = requiredValue(
-      cache.entries.get(key),
-      "rememberRemoteMetadata lookup result",
-    );
-    cache.entries.delete(key);
-    cache.weight -= removed.weight;
-  }
+  cache.entries.set(location, { state, bytes: weight });
 }
 
 function remember(location: string, entry: MetadataEntry): void {

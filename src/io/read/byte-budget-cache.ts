@@ -21,6 +21,16 @@ export class ByteBudgetCache<Entry extends { bytes: number }> {
     return this.entries.get(key);
   }
 
+  delete(key: string): boolean {
+    const entry = this.entries.get(key);
+    if (entry === undefined) {
+      return false;
+    }
+    this.entries.delete(key);
+    this.bytes -= entry.bytes;
+    return true;
+  }
+
   get(key: string): Entry | undefined {
     const entry = this.entries.get(key);
     if (entry) {

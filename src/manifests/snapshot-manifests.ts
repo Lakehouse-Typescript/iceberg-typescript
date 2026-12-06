@@ -1,4 +1,3 @@
-import { requiredValue } from '../required-value.js';
 import { ManifestContent } from './wire.js';
 import type {
   ManifestFile, ManifestReadDescriptor,
@@ -28,16 +27,16 @@ import type { Snapshot, TableMetadata } from '../metadata/types.js';
 import type { EncryptionOptions } from '../encryption/index.js';
 import { IcebergError } from '../errors.js';
 import type { ReadLimits } from '../io/read/limits.js';
+import { ByteBudgetCache } from '../io/read/byte-budget-cache.js';
 import { bytesPerKibibyte } from '../units/bytes.js';
 
 interface ParsedManifestListCacheEntry {
   readonly manifests: ManifestFile[];
-  readonly weight: number;
+  readonly bytes: number;
 }
 
 interface ParsedManifestListCache {
-  readonly entries: Map<string, ParsedManifestListCacheEntry>;
-  bytes: number;
+  readonly entries: ByteBudgetCache<ParsedManifestListCacheEntry>;
 }
 
 type VersionedFileIO = FileIO & {
@@ -186,7 +185,7 @@ export async function readSnapshotManifestList(
     ])
     : undefined;
   const cached = cacheKey
-    ? touchParsedManifestList(cache, cacheKey)
+    ? cache?.entries.get(cacheKey)
     : undefined;
   if (cached) {
     const manifests = cloneManifestList(cached.manifests);
@@ -225,8 +224,9 @@ function parsedManifestListCache(io: FileIO): ParsedManifestListCache {
   let cache = parsedManifestLists.get(io);
   if (!cache) {
     cache = {
-      entries: new Map<string, ParsedManifestListCacheEntry>(),
-      bytes: 0,
+      entries: new ByteBudgetCache(
+        parsedManifestListCacheBytes, parsedManifestListCacheEntries,
+      ),
     };
     parsedManifestLists.set(io, cache);
   }
@@ -259,19 +259,6 @@ function sameFileVersion(
     left.lastModifiedMs === right.lastModifiedMs;
 }
 
-function touchParsedManifestList(
-  cache: ParsedManifestListCache | undefined,
-  key: string,
-): ParsedManifestListCacheEntry | undefined {
-  const entry = cache?.entries.get(key);
-  if (!cache || !entry) {
-    return;
-  }
-  cache.entries.delete(key);
-  cache.entries.set(key, entry);
-  return entry;
-}
-
 function cacheParsedManifestList(
   cache: ParsedManifestListCache,
   key: string,
@@ -282,28 +269,10 @@ function cacheParsedManifestList(
   if (weight > parsedManifestListCacheEntryBytes) {
     return;
   }
-  const previous = cache.entries.get(key);
-  if (previous) {
-    cache.bytes -= previous.weight;
-    cache.entries.delete(key);
-  }
-  cache.entries.set(key, { manifests: cloneManifestList(manifests), weight });
-  cache.bytes += weight;
-  while (
-    cache.entries.size > parsedManifestListCacheEntries ||
-    cache.bytes > parsedManifestListCacheBytes
-  ) {
-    const key = requiredValue(
-      cache.entries.keys().next().value,
-      "cacheParsedManifestList cache.entries.keys().next().value value",
-    );
-    const removed = requiredValue(
-      cache.entries.get(key),
-      "cacheParsedManifestList lookup result",
-    );
-    cache.entries.delete(key);
-    cache.bytes -= removed.weight;
-  }
+  cache.entries.set(key, {
+    manifests: cloneManifestList(manifests),
+    bytes: weight,
+  });
 }
 
 export async function loadSnapshotManifests(

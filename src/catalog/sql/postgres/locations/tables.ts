@@ -1,30 +1,18 @@
-import { readTableMetadata } from '../../../../table/local/metadata-cache.js';
-import { string } from '../../../../metadata/index.js';
 import type {
   CatalogTableLocation,
   ListTableLocationsOptions,
-  TableIdentifier,
 } from '../../../types.js';
+import {
+  resolveIndexedTableLocation,
+} from '../../locations/table-location.js';
+import type {
+  ResolvedTableLocation,
+  TableLocationCleanupEntry,
+  TableLocationIndexEntry,
+} from '../../locations/table-location.js';
 import { tableLocationPrefixHashes } from '../../locations/location.js';
 import { tableKey, transaction } from '../database.js';
 import { PostgreSQLCatalogCommitPointers } from '../pointers/commit.js';
-
-interface TableLocationIndexEntry {
-  identifier: TableIdentifier;
-  metadataLocation: string;
-  location: string;
-}
-
-interface TableLocationCleanupEntry {
-  identifier: TableIdentifier;
-  metadataLocation: string;
-}
-
-interface ResolvedTableLocation {
-  result: CatalogTableLocation;
-  toIndex?: TableLocationIndexEntry;
-  toClean?: TableLocationCleanupEntry;
-}
 
 export class PostgreSQLCatalogTableLocations
   extends PostgreSQLCatalogCommitPointers
@@ -54,6 +42,15 @@ export class PostgreSQLCatalogTableLocations
   private async tableLocationRows(
     options: ListTableLocationsOptions,
   ): Promise<Record<string, unknown>[]> {
+    const namespaceLocationSelect = options.includeNamespaceLocation
+      ? 'namespace_properties.property_value AS indexed_namespace_location, '
+      : '';
+    const namespaceLocationJoin = options.includeNamespaceLocation
+      ? ' LEFT JOIN iceberg_namespace_properties AS namespace_properties ' +
+        'ON namespace_properties.catalog_name = t.catalog_name AND ' +
+        'namespace_properties.namespace = t.table_namespace AND ' +
+        "namespace_properties.property_key = 'location'"
+      : '';
     const prefixes =
       options.overlappingLocation === undefined
         ? undefined
@@ -63,13 +60,15 @@ export class PostgreSQLCatalogTableLocations
     );
     let query =
       'SELECT t.table_namespace, t.table_name, t.metadata_location, ' +
+      namespaceLocationSelect +
       'locations.metadata_location AS indexed_metadata_location, ' +
       'locations.table_location AS indexed_table_location ' +
       'FROM iceberg_tables AS t LEFT JOIN ' +
       'iceberg_catalog_table_locations AS locations ON ' +
       'locations.catalog_name = t.catalog_name AND ' +
       'locations.table_namespace = t.table_namespace AND ' +
-      'locations.table_name = t.table_name WHERE t.catalog_name = $1';
+      'locations.table_name = t.table_name' + namespaceLocationJoin +
+      ' WHERE t.catalog_name = $1';
     const parameters: unknown[] = [this.name];
     if (prefixes && rootHashes?.length) {
       query =
@@ -96,7 +95,8 @@ export class PostgreSQLCatalogTableLocations
         'iceberg_catalog_table_locations AS locations ON ' +
         'locations.catalog_name = t.catalog_name AND ' +
         'locations.table_namespace = t.table_namespace AND ' +
-        'locations.table_name = t.table_name WHERE t.catalog_name = $1';
+        'locations.table_name = t.table_name' + namespaceLocationJoin +
+        ' WHERE t.catalog_name = $1';
       parameters.push(
         prefixes.map((prefix) => prefix.hash),
         rootHashes,
@@ -119,75 +119,11 @@ export class PostgreSQLCatalogTableLocations
     return rows;
   }
 
-  private async resolveTableLocation(
+  private resolveTableLocation(
     row: Record<string, unknown>,
     options: ListTableLocationsOptions,
   ): Promise<ResolvedTableLocation> {
-    options.signal?.throwIfAborted();
-    const identifier: TableIdentifier = {
-      namespace:
-        typeof row.table_namespace === 'string' && row.table_namespace
-          ? row.table_namespace.split('.')
-          : [],
-      name: string(row.table_name, 'table name'),
-    };
-    const metadataLocation =
-      typeof row.metadata_location === 'string'
-        ? row.metadata_location
-        : undefined;
-    if (!metadataLocation) {
-      return {
-        result: { identifier, metadataLocation, location: undefined },
-      };
-    }
-    const indexedMetadataLocation =
-      typeof row.indexed_metadata_location === 'string'
-        ? row.indexed_metadata_location
-        : undefined;
-    const indexedLocation =
-      typeof row.indexed_table_location === 'string'
-        ? row.indexed_table_location
-        : undefined;
-    let location =
-      indexedMetadataLocation === metadataLocation
-        ? indexedLocation
-        : undefined;
-    const toClean =
-      location !== undefined && options.overlappingLocation !== undefined
-        ? { identifier, metadataLocation }
-        : undefined;
-    let toIndex: TableLocationIndexEntry | undefined;
-    if (location === undefined) {
-      try {
-        const metadata = await readTableMetadata(this.io, metadataLocation);
-        if (
-          indexedLocation !== undefined &&
-          indexedMetadataLocation !== undefined &&
-          indexedMetadataLocation !== metadataLocation &&
-          metadata.location !== indexedLocation
-        ) {
-          return {
-            result: { identifier, metadataLocation, location: indexedLocation },
-          };
-        }
-        location =
-          typeof metadata.location === 'string' && metadata.location
-            ? metadata.location
-            : undefined;
-        if (location !== undefined) {
-          toIndex = { identifier, metadataLocation, location };
-        }
-      } catch (error) {
-        if (options.signal?.aborted) {
-          throw options.signal.reason ?? error;
-        }
-      }
-    }
-    return {
-      result: { identifier, metadataLocation, location },
-      ...(toIndex && { toIndex }),
-      ...(toClean && { toClean }),
-    };
+    return resolveIndexedTableLocation(this.io, row, options);
   }
 
   private async updateTableLocationIndex(

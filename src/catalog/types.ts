@@ -44,6 +44,7 @@ export interface CatalogTableLocation {
   readonly identifier: TableIdentifier;
   readonly metadataLocation: string | undefined;
   readonly location: string | undefined;
+  readonly namespaceLocation?: string | undefined;
 }
 
 export interface CatalogNamespaceLocation {
@@ -57,6 +58,9 @@ export interface ListTableLocationsOptions {
   signal?: AbortSignal | undefined;
   overlappingLocation?: string | undefined;
   identifier?: TableIdentifier | undefined;
+  includeNamespaceLocation?: boolean | undefined;
+  /** Return indexed paths without reading or repairing table metadata. */
+  metadataOnly?: boolean | undefined;
 }
 
 export interface NamespacePropertyUpdate {

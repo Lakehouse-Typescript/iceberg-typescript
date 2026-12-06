@@ -60,11 +60,15 @@ export async function listDeletedTabularsOverlappingLocations(
     'SELECT deleted.deleted_id, deleted.namespace_json, ' +
     'deleted.table_name, deleted.object_type, deleted.metadata_location, ' +
     'deleted.table_location, deleted.deleted_at_ms, ' +
-    'deleted.expires_at_ms FROM iceberg_catalog_deleted_tabulars AS deleted ' +
-    'JOIN candidate_keys AS candidates ON ' +
-    'candidates.catalog_name = deleted.catalog_name AND ' +
-    'candidates.table_namespace = deleted.table_namespace AND ' +
-    'candidates.table_name = deleted.table_name ' +
+    'deleted.expires_at_ms FROM candidate_keys AS candidates ' +
+    'CROSS JOIN LATERAL (SELECT deleted.deleted_id, ' +
+    'deleted.namespace_json, deleted.table_name, deleted.object_type, ' +
+    'deleted.metadata_location, deleted.table_location, ' +
+    'deleted.deleted_at_ms, deleted.expires_at_ms, deleted.catalog_name, ' +
+    'deleted.table_namespace FROM iceberg_catalog_deleted_tabulars AS ' +
+    'deleted WHERE deleted.catalog_name = candidates.catalog_name AND ' +
+    'deleted.table_namespace = candidates.table_namespace AND ' +
+    'deleted.table_name = candidates.table_name OFFSET 0) AS deleted ' +
     'WHERE deleted.catalog_name = $1 ORDER BY deleted.deleted_id ' +
     'LIMIT $4';
   const values = [catalogName, [...prefixes.keys()], rootHashes, 100_001];

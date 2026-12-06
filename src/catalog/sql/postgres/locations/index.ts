@@ -312,18 +312,28 @@ export class PostgreSQLCatalogLocationIndex
         : ' SELECT indexed_locations.* FROM indexed_locations';
       const { rows } = await client.query(
         'WITH ' + unverified + 'candidate_keys AS (' +
-          'SELECT catalog_name, table_namespace, table_name FROM ' +
-            'iceberg_catalog_table_location_prefixes WHERE ' +
-            'is_table_root = TRUE AND prefix_hash = ANY($1::text[]) UNION ' +
-          'SELECT catalog_name, table_namespace, table_name FROM ' +
-            'iceberg_catalog_table_location_prefixes WHERE ' +
-            'prefix_hash = ANY($2::text[])' +
+          'SELECT prefixes.catalog_name, prefixes.table_namespace, ' +
+            'prefixes.table_name FROM unnest($1::text[]) ' +
+            'AS lookup(prefix_hash) JOIN ' +
+            'iceberg_catalog_table_location_prefixes AS prefixes ON ' +
+            'prefixes.prefix_hash = lookup.prefix_hash AND ' +
+            'prefixes.is_table_root = TRUE UNION ' +
+          'SELECT prefixes.catalog_name, prefixes.table_namespace, ' +
+            'prefixes.table_name FROM unnest($2::text[]) ' +
+            'AS lookup(prefix_hash) JOIN ' +
+            'iceberg_catalog_table_location_prefixes AS prefixes ON ' +
+            'prefixes.prefix_hash = lookup.prefix_hash' +
         '), indexed_locations AS (SELECT locations.catalog_name, ' +
-          'locations.table_namespace, ' +
+          'locations.table_namespace, locations.table_name, ' +
+          'locations.metadata_location, locations.table_location ' +
+          'FROM candidate_keys AS candidates CROSS JOIN LATERAL (' +
+          'SELECT locations.catalog_name, locations.table_namespace, ' +
           'locations.table_name, locations.metadata_location, ' +
-          'locations.table_location FROM candidate_keys AS candidates ' +
-          'JOIN iceberg_catalog_table_locations AS locations USING ' +
-          '(catalog_name, table_namespace, table_name) WHERE NOT (' +
+          'locations.table_location FROM iceberg_catalog_table_locations ' +
+          'AS locations WHERE locations.catalog_name = ' +
+          'candidates.catalog_name AND locations.table_namespace = ' +
+          'candidates.table_namespace AND locations.table_name = ' +
+          'candidates.table_name OFFSET 0) AS locations WHERE NOT (' +
           'locations.catalog_name = $3 AND ' +
           'locations.table_namespace = $4 AND locations.table_name = $5))' +
           status,

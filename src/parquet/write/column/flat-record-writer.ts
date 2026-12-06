@@ -7,6 +7,9 @@ import { object } from '../../../metadata/schema/values.js';
 import type { Row } from '../../../rows/index.js';
 import { runtimeCodeGeneration } from '../../../runtime/codegen.js';
 import { normalizedValue, wellFormed } from '../flat-rows/shape-writer.js';
+import { isFlatParquetField } from './flat-field.js';
+
+export { isFlatParquetField as isDirectFlatField } from './flat-field.js';
 
 export type DirectColumn = { field: Field; data: unknown[] | Int32Array };
 
@@ -27,24 +30,6 @@ type CachedDirectRecordWriter = {
 
 const directRecordWriters = new WeakMap<Field[], CachedDirectRecordWriter>();
 
-export function isDirectFlatField(
-  field: Field,
-): field is Field & {
-  type: 'boolean' | 'int' | 'long' | 'float' | 'double' | 'string';
-} {
-  switch (field.type) {
-    case 'boolean':
-    case 'int':
-    case 'long':
-    case 'float':
-    case 'double':
-    case 'string':
-      return true;
-    default:
-      return false;
-  }
-}
-
 function directFlatRecordWriter(
   fields: Field[],
 ): DirectRecordWriter | undefined {
@@ -52,7 +37,7 @@ function directFlatRecordWriter(
     !runtimeCodeGeneration ||
     fields.length < 2 ||
     fields.length > 8 ||
-    !fields.every(isDirectFlatField)
+    !fields.every(isFlatParquetField)
   ) {
     return;
   }

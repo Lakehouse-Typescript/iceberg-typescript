@@ -1,7 +1,7 @@
 import { requiredValue } from '../../../required-value.js';
 import { IcebergError } from '../../../errors.js';
 import { types } from 'node:util';
-import type { Field, Schema } from '../../../metadata/index.js';
+import type { Schema } from '../../../metadata/index.js';
 import type { RewriteColumns } from '../../../rows/batches.js';
 import type { Row } from '../../../rows/index.js';
 import { copyWriteRow, copyWriteValue } from '../../../write/rows/copy.js';
@@ -11,6 +11,7 @@ import {
 import type {
   FlatArrayRun, FlatColumn, PackedColumns, ShapeWriter,
 } from '../flat-rows/types.js';
+import { isFlatParquetField } from './flat-field.js';
 
 export { reorderedInt32FieldSlots } from '../flat-rows/shape-writer.js';
 
@@ -18,20 +19,6 @@ type PhysicalColumn = {
   field: FlatColumn['field'];
   data: unknown[] | Int32Array;
 };
-
-function isFlatField(field: Field): field is FlatColumn['field'] {
-  switch (field.type) {
-    case 'boolean':
-    case 'int':
-    case 'long':
-    case 'float':
-    case 'double':
-    case 'string':
-      return true;
-    default:
-      return false;
-  }
-}
 
 function isPlainRecord(row: unknown): row is Row {
   if (row === null || typeof row !== 'object' || types.isProxy(row)) {
@@ -82,7 +69,8 @@ export class FlatParquetRows {
   }
 
   static supports(schema: Schema): boolean {
-    return schema.fields.length > 0 && schema.fields.every(isFlatField);
+    return schema.fields.length > 0 &&
+      schema.fields.every(isFlatParquetField);
   }
 
   static forSchema(
@@ -91,7 +79,7 @@ export class FlatParquetRows {
     sharePacked = false,
   ): FlatParquetRows | undefined {
     const { fields } = schema;
-    if (!fields.length || !fields.every(isFlatField)) {
+    if (!fields.length || !fields.every(isFlatParquetField)) {
       return;
     }
     const capacity = fields.length <= 8 ? expectedRows : 0;

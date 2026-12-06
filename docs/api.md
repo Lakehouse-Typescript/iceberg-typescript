@@ -463,8 +463,8 @@ callbacks see the result. See
 
 ## Write rows and files
 
-The package root and `iceberg-typescript/manifests` export
-`ContentFileDescriptor` for building data and delete file descriptors.
+Import `ContentFileDescriptor` from `iceberg-typescript/manifests` to build data
+and delete file descriptors.
 Manifest readers return `ContentFile`, a union of validated file types.
 Use `DataFile` for the data-file case. When registering existing data files
 with `appendFiles()`, import `DataFileDescriptor` from `iceberg-typescript`.
@@ -600,6 +600,14 @@ replacement set of rows with the table metadata. Call
 `tx.cherryPick(snapshotId, options)` to publish a staged snapshot within the
 transaction; append changes can be replayed on the transaction's current branch
 head.
+
+REST catalog implementations receive `MetastoreTableMetadataTransactionEntry`
+values in `commitTableMetadataTransaction()`. A change entry includes new table
+metadata. A check entry includes a table identifier and the metadata location
+observed while evaluating transaction requirements. Apply every entry in the
+same database transaction: check entries verify the observed metadata pointer
+without publishing new metadata, and metadata changes publish together. This
+keeps snapshot assertions valid across multi-table updates.
 
 Use `onProgress` to follow a long write and `signal` to cancel it. If you
 cancel before publication starts, the writer cleans up its staged files once
@@ -768,8 +776,8 @@ includes TypeScript types.
 - **`iceberg-typescript/orc`**. `decodeOrc`, `decodeOrcFile`,
   `encodeEncryptedOrc`
 - **`iceberg-typescript/avro`**. `decodeAvro`, `decodeAvroFile`, `decodeRows`,
-  `encodeRows`. Pass `{ maxCollectionItems }` as the fifth argument to
-  `encodeRows` to set the per-record collection budget.
+  `encodeRows`. Pass `{ maxCollectionItems }` in the options object to set the
+  per-record collection budget.
 
 Parquet, ORC, and Avro check projected column types before yielding rows.
 Iceberg promotions such as `int` to `long` work across all three formats.

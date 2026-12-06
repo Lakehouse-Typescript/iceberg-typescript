@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0 — 2026-12-06
+
+- Commit REST metadata changes and metadata-pointer checks atomically, so
+  snapshot assertions can guard multi-table updates.
+- Reuse table names after soft deletion while keeping previous metadata
+  available for restoration.
+- Reserve storage locations for unregistered tables and strengthen concurrent
+  table registration.
+- Add cancellation and sample-time options for task queue statistics.
+- Share catalog schema and validation helpers across SQLite and PostgreSQL.
+- Extend `commitTableMetadataTransaction()` with
+  `MetastoreTableMetadataTransactionEntry`; catalog adapters should evaluate
+  every check entry atomically with metadata changes.
+
 ## 0.4.0 — 2026-12-06
 
 - Expose a synchronous lookup for validated table metadata in the `FileIO`

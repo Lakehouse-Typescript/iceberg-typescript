@@ -203,7 +203,15 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
       this.typedRecords,
     );
     if (rows[0]?.unverified === true) {
-      throw new UnverifiedTableLocationsError();
+      const reserved = await this.otherTableLocations(key, tableUuid);
+      this.assertProbesDoNotOverlap(
+        probes,
+        reserved,
+        pathCache,
+        tableLocationProbe,
+        tableLocationOverlapCode,
+      );
+      return;
     }
     const reserved = new Map<string, string>();
     for (const row of rows) {

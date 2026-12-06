@@ -1,4 +1,3 @@
-import { parquetMagic } from '../format.js';
 import { IcebergError } from '../../errors.js';
 import {
   combineReadSignals,
@@ -24,6 +23,7 @@ import {
   parquetRangeBuffer,
 } from './scan/buffer.js';
 import {
+  checkParquetHeader,
   parquetFooterLength,
   parseParquetScanFooter,
   readParquetFooter,
@@ -81,12 +81,10 @@ export async function* decodeParquetBatches(
   options: ParquetReadProjection = {},
 ): AsyncGenerator<RowBatch, void, unknown> {
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (
-    buffer.length < 12 ||
-    buffer.subarray(0, 4).toString('ascii') !== parquetMagic
-  ) {
+  if (buffer.length < 12) {
     throw new IcebergError('CORRUPT_DATA', 'Invalid Parquet file header');
   }
+  checkParquetHeader(buffer);
   const footerLimit = parquetFooterLimit(
     options.readLimits?.parquetFooterBytes,
   );

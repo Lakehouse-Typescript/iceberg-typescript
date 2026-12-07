@@ -1,9 +1,9 @@
 import { catalogError } from '../../errors.js';
 
-export const restScanPlanTables = {
+export const restScanPlanTables = Object.freeze({
   plans: 'iceberg_rest_scan_plans',
   tasks: 'iceberg_rest_scan_plan_tasks',
-} as const;
+});
 
 export function validateRestScanPlan(
   planId: string,
@@ -18,7 +18,9 @@ export function validateRestScanPlan(
   }
 }
 
-export function validateRestScanTaskId(taskId: unknown): asserts taskId is string {
+export function validateRestScanTaskId(
+  taskId: unknown,
+): asserts taskId is string {
   if (typeof taskId !== 'string' || !taskId) {
     throw catalogError('INVALID_ARGUMENT', 'Invalid scan task ID');
   }

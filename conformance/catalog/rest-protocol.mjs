@@ -74,10 +74,12 @@ export function runRestCatalogProtocolCases({ createCatalog }) {
       const ns = namespace();
 
       await catalog.createNamespace(ns);
-      await assert.rejects(
-        catalog.rawCatalog.dropTable({ namespace: ns, name: 'missing' }),
-        hasStatus(404),
+      const response = await catalog.request(
+        `/v1/namespaces/${ns[0]}/tables/missing`,
+        { method: 'DELETE' },
       );
+      assert.equal(response.status, 404);
+      assert.equal((await response.json()).error.type, 'NoSuchTableException');
     });
   });
 }

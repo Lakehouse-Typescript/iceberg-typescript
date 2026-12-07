@@ -4,7 +4,8 @@ import { nullPrototypeRecord } from '../../../metadata/index.js';
 import type { RestCatalogOptions } from '../types.js';
 import type { S3FileIOOptions } from '../../../io/s3/types.js';
 import { loadSmithySigningDependencies } from '../../signing-dependencies.js';
-import { loadOptionalDependency } from '../../../runtime/optional-dependency.js';
+import { loadOptionalDependency } from
+  '../../../runtime/optional-dependency.js';
 
 export interface GlueCatalogOptions extends Omit<
   RestCatalogOptions,

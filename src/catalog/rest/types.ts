@@ -55,12 +55,12 @@ export interface RestTableLoadOptions extends RestLoadOptions {
 export interface RestSnapshotExpirationOptions
   extends SnapshotExpirationOptions, RestLoadOptions {
   /** File cleanup level; defaults to `all` for REST tables. */
-  cleanupLevel?: SnapshotCleanupLevel;
+  cleanupLevel?: SnapshotCleanupLevel | undefined;
   /**
    * Prune schema and partition spec definitions not referenced by retained
    * snapshots.
    */
-  cleanExpiredMetadata?: boolean;
+  cleanExpiredMetadata?: boolean | undefined;
   encryption?: EncryptionOptions;
 }
 export interface RestLocationUpdateOptions
@@ -102,6 +102,9 @@ export type RestConstraintUpdateAdapter = (
     lastConstraintId: number;
   }>,
 ) => readonly ({ action: string } & Record<string, unknown>)[];
+/** Resolve v4 table locations from catalog-specific response configuration.
+ * A top-level `table-location` and `config["table-location"]` take precedence.
+ */
 export type RestTableLocationResolver = (
   identifier: Readonly<TableIdentifier>,
   context: {
@@ -201,7 +204,7 @@ export interface RestRegisterTableOptions {
   overwrite?: boolean;
 }
 interface RestTableDefinition extends TableDefinitionOptions {
-  location?: string;
+  location?: string | undefined;
 }
 export interface RestCreateTable extends RestTableDefinition {
   schema: Schema;

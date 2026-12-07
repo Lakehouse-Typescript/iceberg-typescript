@@ -45,6 +45,29 @@ export interface SQLiteRestAuthorizationStoreOptions {
   busyTimeoutMs?: number;
 }
 
+export function moveSQLiteResourceGrants(
+  db: DatabaseSync,
+  catalogId: string,
+  fromKey: string,
+  toKey: string,
+): void {
+  db.prepare(
+    `DELETE FROM ${grantsTable} WHERE catalog_id = ? AND ` +
+      'resource_key = ?',
+  ).run(catalogId, toKey);
+  db.prepare(
+    `INSERT INTO ${grantsTable} ` +
+      '(catalog_id, subject_key, resource_key, action) ' +
+      `SELECT catalog_id, subject_key, ?, action FROM ${grantsTable} ` +
+      'WHERE catalog_id = ? AND resource_key = ? ' +
+      'ON CONFLICT DO NOTHING',
+  ).run(toKey, catalogId, fromKey);
+  db.prepare(
+    `DELETE FROM ${grantsTable} WHERE catalog_id = ? AND ` +
+      'resource_key = ?',
+  ).run(catalogId, fromKey);
+}
+
 export class SQLiteRestAuthorizationStore
   implements IcebergRestGrantManagementStore, IcebergRestCatalogRoleStore
 {
@@ -130,21 +153,7 @@ export class SQLiteRestAuthorizationStore
       return;
     }
     withSQLiteTransaction(this.db, () => {
-      this.db.prepare(
-        `DELETE FROM ${grantsTable} WHERE catalog_id = ? AND ` +
-          'resource_key = ?',
-      ).run(catalogId, toKey);
-      this.db.prepare(
-        `INSERT INTO ${grantsTable} ` +
-          '(catalog_id, subject_key, resource_key, action) ' +
-          `SELECT catalog_id, subject_key, ?, action FROM ${grantsTable} ` +
-          'WHERE catalog_id = ? AND resource_key = ? ' +
-          'ON CONFLICT DO NOTHING',
-      ).run(toKey, catalogId, fromKey);
-      this.db.prepare(
-        `DELETE FROM ${grantsTable} WHERE catalog_id = ? AND ` +
-          'resource_key = ?',
-      ).run(catalogId, fromKey);
+      moveSQLiteResourceGrants(this.db, catalogId, fromKey, toKey);
     });
   }
 

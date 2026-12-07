@@ -1,3 +1,9 @@
+import {
+  matchesApprovedTableStorage, tableStorageApprovals,
+} from '../../locations/approved-storage.js';
+import type {
+  TableIdentifier, TableStoragePlacement,
+} from '../../../types.js';
 import { catalogError } from '../../../errors.js';
 import { readTableMetadata } from '../../../../table/local/metadata-cache.js';
 import type { TableMetadata } from '../../../../metadata/index.js';
@@ -12,6 +18,7 @@ import {
   assertLocationStrictlyWithinRoot,
   assertLocationWithinRoot,
   createStorageLocationPathCache,
+  isLocationStrictlyWithinRoot,
   metastoreDirectory,
   metastoreLocation,
   tableLocationOverlapPrefixHashes,
@@ -20,11 +27,62 @@ import type { StorageLocationPathCache } from '../../locations/location.js';
 import {
   assertTableLocationDoesNotOverlapOtherNamespaces,
 } from '../../locations/namespace-boundary.js';
-import { assertProbesDoNotOverlap } from '../../locations/reservation-overlap.js';
+import { assertProbesDoNotOverlap, matchesTableReservation }
+  from '../../locations/reservation-overlap.js';
 import { addTableLocationIndexRow } from '../../locations/indexed-rows.js';
+import type { UnregisteredTableReservation } from
+  '../../locations/reservation-overlap.js';
 import type { EncryptionOptions } from '../../../../encryption/index.js';
 
 export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
+  protected crossNamespaceRegistration = false;
+
+  get allowsCrossNamespaceRegistration(): boolean {
+    return this.crossNamespaceRegistration;
+  }
+
+  hasApprovedTableStorage(
+    id: TableIdentifier,
+    metadata: TableStoragePlacement,
+  ): boolean {
+    return matchesApprovedTableStorage(
+      this.tableStorageApproval(this.objectKey(id)), metadata,
+    );
+  }
+
+  protected tableStorageApproval(key: CatalogObjectKey) {
+    return this.db.prepare(
+      'SELECT approved_storage_location, approved_storage_uuid ' +
+        `FROM ${tableStorageApprovals} WHERE catalog_name = ? AND ` +
+        'table_namespace = ? AND table_name = ?',
+    ).get(...key);
+  }
+
+  protected setTableStorageApproval(
+    key: CatalogObjectKey,
+    metadata?: TableStoragePlacement,
+  ): void {
+    if (!metadata) {
+      this.db.prepare(
+        `DELETE FROM ${tableStorageApprovals} WHERE catalog_name = ? AND ` +
+          'table_namespace = ? AND table_name = ?',
+      ).run(...key);
+      return;
+    }
+    this.db.prepare(
+      `INSERT INTO ${tableStorageApprovals} (` +
+        'catalog_name, table_namespace, table_name, ' +
+        'approved_storage_location, approved_storage_uuid) ' +
+        'VALUES (?, ?, ?, ?, ?) ' +
+        'ON CONFLICT (catalog_name, table_namespace, table_name) ' +
+        'DO UPDATE SET ' +
+        'approved_storage_location = excluded.approved_storage_location, ' +
+        'approved_storage_uuid = excluded.approved_storage_uuid',
+    ).run(
+      ...key, metadata.location, metadata['table-uuid']?.toLowerCase() ?? null,
+    );
+  }
+
   protected async validateTablePathsAgainstCatalog(
     metadata: TableMetadata,
     key: CatalogObjectKey,
@@ -35,6 +93,8 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
       encryption?: EncryptionOptions;
       allowEncryptedSnapshots?: boolean;
       includeSnapshotFiles?: boolean;
+      reclaimReservation?: UnregisteredTableReservation | undefined;
+      recoveringAcrossNamespaces?: boolean;
     } = {},
   ): Promise<ReadonlySet<string>> {
     const pathCache = options.pathCache ?? createStorageLocationPathCache();
@@ -48,18 +108,29 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
     assertLocationWithinRoot(
       this.warehouse, namespaceLocation, 'INVALID_METADATA', pathCache,
     );
-    assertLocationStrictlyWithinRoot(
-      namespaceLocation, metadata.location, 'INVALID_METADATA', pathCache,
+    const outsideNamespace = !isLocationStrictlyWithinRoot(
+      namespaceLocation, metadata.location, pathCache,
     );
-    assertTableLocationDoesNotOverlapOtherNamespaces(
-      metadata.location,
-      namespace,
-      this.listNamespaceLocations(),
-      this.warehouse,
-      this.storage !== undefined,
-      'INVALID_METADATA',
-      pathCache,
-    );
+    const approved = outsideNamespace && !options.recoveringAcrossNamespaces &&
+      this.hasApprovedTableStorage({ namespace, name: key[2] }, metadata);
+    if (options.recoveringAcrossNamespaces || approved) {
+      assertLocationStrictlyWithinRoot(
+        this.warehouse, metadata.location, 'INVALID_METADATA', pathCache,
+      );
+    } else {
+      assertLocationStrictlyWithinRoot(
+        namespaceLocation, metadata.location, 'INVALID_METADATA', pathCache,
+      );
+      assertTableLocationDoesNotOverlapOtherNamespaces(
+        metadata.location,
+        namespace,
+        this.listNamespaceLocations(),
+        this.warehouse,
+        this.storage !== undefined,
+        'INVALID_METADATA',
+        pathCache,
+      );
+    }
     const previousLocation = this.readPointer(key, 'table');
     let allowedSnapshotFiles: ReadonlySet<string> | undefined;
     if (
@@ -92,13 +163,15 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
       assertNoReservedLocationOverlap: (
         locations, cache, tableLocationProbe,
       ) => this.assertNoOverlappingReservedLocations(
-        key, locations, cache, tableLocationProbe,
+        key, locations, cache, tableLocationProbe, undefined,
+        options.reclaimReservation,
       ),
     });
   }
 
   protected async otherTableLocations(
     key: CatalogObjectKey,
+    reclaimReservation?: UnregisteredTableReservation,
   ): Promise<string[]> {
     const locations = new Map<string, string>();
     for (const row of this.db.prepare(
@@ -109,7 +182,8 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
     ).all(...key)) {
       addTableLocationIndexRow(row, locations);
     }
-    for (const [reservationKey, location] of this.reservedTableLocations(key)) {
+    for (const [reservationKey, location] of
+      this.reservedTableLocations(key, reclaimReservation)) {
       locations.set(reservationKey, location);
     }
 
@@ -192,15 +266,18 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
     tableLocationProbe = true,
     tableLocationOverlapCode: 'CATALOG_ALREADY_EXISTS' | 'INVALID_ARGUMENT' =
       'INVALID_ARGUMENT',
+    reclaimReservation?: UnregisteredTableReservation,
   ): Promise<void> {
     const probes = [...new Set(locations)];
-    const prefixes = probes.map((location) =>
-      tableLocationOverlapPrefixHashes(location, pathCache)
-    );
-    if (prefixes.some((prefix) => prefix === undefined)) {
+    const prefixes = reclaimReservation
+      ? undefined
+      : probes.map((location) =>
+        tableLocationOverlapPrefixHashes(location, pathCache)
+      );
+    if (!prefixes || prefixes.some((prefix) => prefix === undefined)) {
       assertProbesDoNotOverlap(
         probes,
-        await this.otherTableLocations(key),
+        await this.otherTableLocations(key, reclaimReservation),
         pathCache,
         tableLocationProbe,
         tableLocationOverlapCode,
@@ -352,6 +429,7 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
 
   private reservedTableLocations(
     key: CatalogObjectKey,
+    reclaimReservation?: UnregisteredTableReservation,
   ): [string, string][] {
     const result: [string, string][] = [];
     for (const row of this.db.prepare(
@@ -364,7 +442,8 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
         typeof row.catalog_name === 'string' &&
         typeof row.table_namespace === 'string' &&
         typeof row.table_name === 'string' &&
-        typeof row.table_location === 'string'
+        typeof row.table_location === 'string' &&
+        !matchesTableReservation(row, reclaimReservation)
       ) {
         result.push([
           `${row.catalog_name}\0${row.table_namespace}\0${row.table_name}` +

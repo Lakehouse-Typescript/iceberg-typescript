@@ -62,6 +62,11 @@ export async function initializeDeletedTabulars(
       await client.query(statement);
     }
     await client.query(
+      'ALTER TABLE iceberg_catalog_deleted_tabulars ' +
+        'ADD COLUMN IF NOT EXISTS approved_storage_location TEXT, ' +
+        'ADD COLUMN IF NOT EXISTS approved_storage_uuid TEXT',
+    );
+    await client.query(
       'DO $iceberg$ DECLARE unique_name_constraint text; BEGIN ' +
         'SELECT c.conname INTO unique_name_constraint ' +
         'FROM pg_constraint AS c WHERE c.conrelid = ' +

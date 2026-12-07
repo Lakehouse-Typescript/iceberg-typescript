@@ -1,6 +1,11 @@
+import type { TableStoragePlacement } from '../../../types.js';
 import { catalogCommitConflictError } from '../../../errors.js';
 import { initializeFunctionRelation } from '../../catalog/function.js';
 import { assertLocalMetadataPresent } from '../../maintenance/retention.js';
+import { unregisteredTableLocationReservationExpiresAtMs } from
+  '../../locations/base.js';
+import type { UnregisteredTableReservation } from
+  '../../locations/reservation-overlap.js';
 import { objectRelation } from '../database.js';
 import type { CatalogObjectKey, CatalogObjectKind } from '../database.js';
 import { SQLiteCatalogPathGuard } from '../security/path-guard.js';
@@ -45,9 +50,28 @@ export class SQLiteCatalogPointerInserts extends SQLiteCatalogPathGuard {
     previousMetadataLocation?: string,
     requireLocationReservation = false,
     overwrite = false,
+    reclaimReservation?: UnregisteredTableReservation,
+    approvedPlacement?: TableStoragePlacement,
   ): void {
     const insertObject = () => {
       this.assertInsertAllowed(key, kind, location, registering);
+      if (reclaimReservation) {
+        const deleted = this.db.prepare(
+          'DELETE FROM iceberg_catalog_table_location_reservations WHERE ' +
+            'catalog_name = ? AND table_namespace = ? AND table_name = ? AND ' +
+            'table_location = ? AND metadata_json = ? AND expires_at_ms = ?',
+        ).run(
+          ...reclaimReservation.key,
+          reclaimReservation.location,
+          reclaimReservation.metadataJson,
+          unregisteredTableLocationReservationExpiresAtMs,
+        );
+        if (!deleted.changes) {
+          throw catalogCommitConflictError(
+            'Table location reservation changed',
+          );
+        }
+      }
       if (overwrite && kind === 'table') {
         const changed = this.db
           .prepare(
@@ -58,6 +82,7 @@ export class SQLiteCatalogPointerInserts extends SQLiteCatalogPathGuard {
           )
           .run(location, ...key).changes;
         if (changed) {
+          this.setTableStorageApproval(key, approvedPlacement);
           if (tableLocation !== undefined) {
             this.writeTableLocation(
               key, location, tableLocation, false, false, true,
@@ -107,6 +132,9 @@ export class SQLiteCatalogPointerInserts extends SQLiteCatalogPathGuard {
             key.slice(1).join('.'),
           'CATALOG_ALREADY_EXISTS',
         );
+      }
+      if (approvedPlacement) {
+        this.setTableStorageApproval(key, approvedPlacement);
       }
       if (kind === 'table' && tableLocation !== undefined) {
         this.writeTableLocation(

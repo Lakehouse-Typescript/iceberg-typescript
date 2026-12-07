@@ -25,6 +25,7 @@ import type {
   NamespacePropertyResult,
   TableIdentifier,
   TableMetadataCommitResult,
+  TableRegistrationOptions,
 } from '../types.js';
 import type { RestLabels, StorageCredential } from '../rest/types.js';
 import type {
@@ -145,6 +146,7 @@ export interface IcebergRestServerCatalog extends
   registerTable(
     identifier: TableIdentifier,
     metadataLocation: string | URL,
+    options?: TableRegistrationOptions,
   ): Promise<LocalTable>;
   listViews(namespace: Namespace): Awaitable<TableIdentifier[]>;
   listViewsAcrossCatalog?(options?: {

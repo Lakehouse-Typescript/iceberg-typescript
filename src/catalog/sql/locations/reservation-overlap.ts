@@ -52,3 +52,20 @@ export function assertReservationLocationsDoNotOverlap(
     }
   }
 }
+
+export interface UnregisteredTableReservation {
+  key: readonly [string, string, string];
+  location: string;
+  metadataJson: string;
+}
+
+export function matchesTableReservation(
+  row: Record<string, unknown>,
+  reservation: UnregisteredTableReservation | undefined,
+): boolean {
+  return reservation !== undefined &&
+    row.catalog_name === reservation.key[0] &&
+    row.table_namespace === reservation.key[1] &&
+    row.table_name === reservation.key[2] &&
+    row.table_location === reservation.location;
+}

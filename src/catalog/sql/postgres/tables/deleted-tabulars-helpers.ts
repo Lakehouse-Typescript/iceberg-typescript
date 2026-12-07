@@ -3,7 +3,9 @@ import {
   deletedTabularRow,
 } from '../../catalog/deleted-tabulars.js';
 import { tableLocationPrefixHashes } from '../../locations/location.js';
-import { tableLocationPrefixCandidateQueries } from '../locations/prefix-candidates.js';
+import { tableLocationPrefixCandidateQueries } from
+  '../locations/prefix-candidates.js';
+import type { purgeMetadataReferences } from '../../maintenance/purge.js';
 import type { PostgreSQLQueries } from '../database.js';
 
 export async function listDeletedTabularsOverlappingLocations(
@@ -84,4 +86,78 @@ export async function cancelScheduledPurge(
       'AND task_status = \'queued\'',
     [now, catalogName, 'deleted-tabular-purge:' + deletedId],
   );
+}
+
+function purgeAliasCandidate(
+  column: 'metadata_location' | 'previous_metadata_location',
+): string {
+  // Cloud aliases preserve the literal object path. Local symlinks and hard
+  // links can have unrelated names, so only restrict their location syntax.
+  return `(
+    ($2::boolean AND (
+      lower(left(${column}, 5)) = 'file:' OR
+      left(${column}, 1) IN ('/', chr(92)) OR
+      substr(${column}, 2, 2) IN (':/', ':' || chr(92))
+    )) OR EXISTS (
+      SELECT 1 FROM unnest($1::text[]) AS candidate(path)
+      WHERE strpos(${column}, candidate.path) > 0
+    )
+  )`;
+}
+
+export async function hasSharedPurgeMetadata(
+  client: PostgreSQLQueries,
+  references: ReturnType<typeof purgeMetadataReferences>,
+  excludeDeletedId?: string,
+): Promise<boolean> {
+  const exactLocations = [
+    ...new Set([
+      ...references.locations,
+      ...(references.remoteAliases ?? []),
+    ]),
+  ];
+  const exact = await client.query(
+    'SELECT 1 FROM iceberg_tables WHERE metadata_location = ANY($1) ' +
+      'OR previous_metadata_location = ANY($1) UNION ALL ' +
+      'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
+      'deleted_id IS DISTINCT FROM $2 AND ' +
+      '(metadata_location = ANY($1) OR ' +
+      'previous_metadata_location = ANY($1)) LIMIT 1',
+    [exactLocations, excludeDeletedId ?? null],
+  );
+  if (exact.rows.length) {
+    return true;
+  }
+  if (!references.checkLocal && references.remoteAliasesComplete === true) {
+    return false;
+  }
+  if (!references.checkLocal && !references.remotePaths.length) {
+    return false;
+  }
+
+  await client.query(
+    'DECLARE iceberg_purge_pointers NO SCROLL CURSOR FOR ' +
+      'SELECT metadata_location, previous_metadata_location ' +
+      'FROM iceberg_tables WHERE ' + purgeAliasCandidate('metadata_location') +
+      ' OR ' + purgeAliasCandidate('previous_metadata_location') +
+      ' UNION ALL SELECT metadata_location, previous_metadata_location ' +
+      'FROM iceberg_catalog_deleted_tabulars WHERE ' +
+      '($3::text IS NULL OR deleted_id <> $3) AND (' +
+      purgeAliasCandidate('metadata_location') + ' OR ' +
+      purgeAliasCandidate('previous_metadata_location') + ')',
+    [references.remotePaths, references.checkLocal, excludeDeletedId ?? null],
+  );
+  let batchSize = 128;
+  for (;;) {
+    const { rows } = await client.query(
+      `FETCH FORWARD ${batchSize} FROM iceberg_purge_pointers`,
+    );
+    if (references.shares(rows)) {
+      return true;
+    }
+    if (rows.length < batchSize) {
+      return false;
+    }
+    batchSize = 2048;
+  }
 }

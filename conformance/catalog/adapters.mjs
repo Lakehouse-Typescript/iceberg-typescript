@@ -81,10 +81,11 @@ function storeAdapter(catalog) {
   };
 }
 
-export async function createSQLiteCatalog() {
+export async function createSQLiteCatalog(options = {}) {
   const root = await mkdtemp(join(tmpdir(), 'iceberg-conformance-sqlite-'));
   const catalog = await SQLiteCatalog.open(join(root, 'catalog.db'), {
     warehouse: join(root, 'warehouse'),
+    ...options,
   });
   return {
     ...storeAdapter(catalog),
@@ -97,7 +98,7 @@ export async function createSQLiteCatalog() {
   };
 }
 
-export async function createPostgreSQLCatalog(connectionString) {
+export async function createPostgreSQLCatalog(connectionString, options = {}) {
   const root = await mkdtemp(join(tmpdir(), 'iceberg-conformance-postgres-'));
   const warehouse = join(root, 'warehouse');
   const admin = new Pool({ connectionString });
@@ -108,7 +109,9 @@ export async function createPostgreSQLCatalog(connectionString) {
     options: '-c search_path=' + schema,
   });
   try {
-    const catalog = await PostgreSQLCatalog.open(pool, { warehouse });
+    const catalog = await PostgreSQLCatalog.open(pool, {
+      warehouse, ...options,
+    });
     return {
       ...storeAdapter(catalog),
       createTable: (identifier, schema, options = {}) =>
@@ -132,15 +135,17 @@ export async function createPostgreSQLCatalog(connectionString) {
   }
 }
 
-export async function createRestClientCatalog() {
+export async function createRestClientCatalog(options = {}) {
   const root = await mkdtemp(join(tmpdir(), 'iceberg-conformance-rest-'));
   const store = await SQLiteCatalog.open(join(root, 'catalog.db'), {
     warehouse: join(root, 'warehouse'),
+    ...options,
   });
   const handler = createIcebergRestHandler(store, {
     authorize: () => true,
   });
-  const catalog = await RestCatalog.connect('http://catalog.invalid', {
+  const baseUrl = 'http://catalog.invalid';
+  const catalog = await RestCatalog.connect(baseUrl, {
     warehouse: store.warehouse,
     allowLocalFileIO: true,
     fetch: (input, init) => handler(new Request(input, init)),
@@ -148,6 +153,7 @@ export async function createRestClientCatalog() {
 
   return {
     rawCatalog: catalog,
+    request: (path, init) => handler(new Request(new URL(path, baseUrl), init)),
     namespaceExists: (namespace) => catalog.namespaceExists(namespace),
     listNamespaces: (parent) => catalog.listNamespaces(parent),
     createNamespace: (namespace, properties) =>
@@ -171,18 +177,7 @@ export async function createRestClientCatalog() {
     listTables: (namespace) => catalog.listTables(namespace),
     tableExists: (identifier) => catalog.tableExists(identifier),
     loadTable: (identifier) => catalog.loadTable(identifier),
-    async dropTable(identifier) {
-      try {
-        await catalog.dropTable(identifier);
-        return true;
-      } catch (error) {
-        // Normalize REST's missing-table 404 to Catalog's false result.
-        if (error?.icebergCode === 'CATALOG_NOT_FOUND') {
-          return false;
-        }
-        throw error;
-      }
-    },
+    dropTable: (identifier) => catalog.dropTable(identifier),
     renameTable: (from, to) => catalog.renameTable(from, to),
     updateSchema: (identifier, edit) => catalog.updateSchema(identifier, edit),
     updateProperties: (identifier, updates, removals) =>

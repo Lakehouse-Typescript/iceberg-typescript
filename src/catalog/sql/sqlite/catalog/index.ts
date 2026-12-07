@@ -132,6 +132,8 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue
         timeout,
         options.fileIO,
       );
+      catalog.crossNamespaceRegistration =
+        options.allowCrossNamespaceRegistration === true;
       if (catalog.storageTransaction) {
         await catalog.storageTransaction.catch(() => {});
       }

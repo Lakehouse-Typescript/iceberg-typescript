@@ -1,3 +1,5 @@
+import { createTableStorageApprovals } from
+  '../../locations/approved-storage.js';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   catalogIdentifierVarcharLength,
@@ -26,6 +28,7 @@ export function initializeSQLiteCatalogSchema(
   hasRecordType: () => boolean,
 ): void {
   createCatalogTables(db);
+  db.exec(createTableStorageApprovals);
   createSQLiteCatalogChangeEventTable(db);
   createTableLocationReservations(db);
   upgradeDeletedTabulars(db);
@@ -103,6 +106,12 @@ function upgradeDeletedTabulars(db: DatabaseSync): void {
         'purge_started INTEGER NOT NULL DEFAULT 0',
     );
   }
+  for (const name of ['approved_storage_location', 'approved_storage_uuid']) {
+    if (!columns.has(name)) {
+      db.exec('ALTER TABLE iceberg_catalog_deleted_tabulars ' +
+        `ADD COLUMN ${name} TEXT`);
+    }
+  }
   rebuildDeletedTabularsWithoutNameUniqueIndex(db);
 }
 
@@ -141,6 +150,8 @@ function rebuildDeletedTabularsWithoutNameUniqueIndex(
     'metadata_location',
     'table_location',
     'previous_metadata_location',
+    'approved_storage_location',
+    'approved_storage_uuid',
     'deleted_at_ms',
     'expires_at_ms',
     'purge_started',

@@ -1,5 +1,6 @@
 import { catalogError } from '../../errors.js';
-import type { StorageLocationPathCache } from '../../../io/locations/storage-location.js';
+import type { StorageLocationPathCache } from
+  '../../../io/locations/storage-location.js';
 import { locationsOverlap } from './location.js';
 
 export function assertNoReservedPathOverlap(

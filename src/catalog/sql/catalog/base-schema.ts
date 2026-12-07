@@ -6,7 +6,7 @@ import {
   catalogPropertyValueVarcharLength,
 } from '../constants.js';
 
-export const catalogBaseSchemaStatements = [
+export const catalogBaseSchemaStatements: readonly string[] = [
   'CREATE TABLE IF NOT EXISTS iceberg_tables (' +
     (`catalog_name VARCHAR(${catalogIdentifierVarcharLength}) ` +
       'NOT NULL, table_namespace ' +
@@ -26,4 +26,4 @@ export const catalogBaseSchemaStatements = [
     (`property_key VARCHAR(${catalogPropertyKeyVarcharLength}), ` +
       `property_value VARCHAR(${catalogPropertyValueVarcharLength}), ` +
       'PRIMARY KEY (catalog_name, namespace, property_key))'),
-] as const;
+];

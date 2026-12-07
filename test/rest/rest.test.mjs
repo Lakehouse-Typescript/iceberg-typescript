@@ -2004,7 +2004,13 @@ test(
       headers: { 'Idempotency-Key': 'configured-static-key' },
       async fetch(url, request) {
         if (url.pathname === '/v1/config') {
-          return response({ 'idempotency-key-lifetime': 'PT30M' });
+          return response({
+            'idempotency-key-lifetime': 'PT30M',
+            endpoints: [
+              'POST /v1/{prefix}/namespaces/{namespace}/tables/{table}/' +
+                'unregister',
+            ],
+          });
         }
         assert.equal(url.pathname, tablePath + '/unregister');
         assert.equal(url.search, '');
@@ -2985,6 +2991,7 @@ test('REST populated v4 location changes require an atomic rebase guard',
         'first-row-id': 0n,
         'added-rows': 0n,
         'root-manifest': 'metadata/root.parquet',
+        'root-size-in-bytes': 1n,
         summary: { operation: 'append' },
       }],
     };

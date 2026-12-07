@@ -66,6 +66,8 @@ export function hasSnapshot(
         snapshot['snapshot-id'] === candidate['snapshot-id'] &&
         snapshot['manifest-list'] === candidate['manifest-list'] &&
         snapshot['root-manifest'] === candidate['root-manifest'] &&
+        snapshot['root-size-in-bytes'] ===
+          candidate['root-size-in-bytes'] &&
         (!verifyConstraintStatuses ||
           sameConstraintStatuses(
             snapshot['constraint-statuses'],

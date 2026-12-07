@@ -1,3 +1,7 @@
+import {
+  readTableStorageApproval, writeTableStorageApproval,
+} from '../locations/approved-storage.js';
+import { restoredStorageApproval } from '../../locations/approved-storage.js';
 import { randomUUID } from 'node:crypto';
 import { catalogCommitConflictError, catalogError } from '../../../errors.js';
 import { readTableMetadata } from '../../../../table/local/metadata-cache.js';
@@ -8,6 +12,7 @@ import type {
   DeletedCatalogTabularPage,
   DeletedCatalogTabularPurgeResult,
   TableIdentifier,
+  TableStoragePlacement,
 } from '../../../types.js';
 import {
   deletedTabularRecord,
@@ -22,14 +27,15 @@ import {
 import type {
   DeletedTabularPageOptions,
 } from '../../catalog/deleted-tabulars.js';
-import { tableLocationPrefixHashes } from '../../locations/location.js';
+import { isSameLocation, tableLocationPrefixHashes } from
+  '../../locations/location.js';
 import { purgeMetastoreTable } from '../../maintenance/purge.js';
 import { defaultTaskAttempts } from '../../tasks/index.js';
 import {
   cancelScheduledPurge,
+  hasSharedPurgeMetadata,
   listDeletedTabularsOverlappingLocations,
 } from './deleted-tabulars-helpers.js';
-import type { purgeMetadataReferences } from '../../maintenance/purge.js';
 import {
   tableKey,
   transaction,
@@ -39,81 +45,9 @@ import {
 import { PostgreSQLCatalogLocationReservations } from
   '../locations/reservations.js';
 
+export { hasSharedPurgeMetadata } from './deleted-tabulars-helpers.js';
+
 const purgeLeaseMs = 30 * 60 * 1000;
-
-function purgeAliasCandidate(
-  column: 'metadata_location' | 'previous_metadata_location',
-): string {
-  // Cloud aliases preserve the literal object path. Local symlinks and hard
-  // links can have unrelated names, so only restrict their location syntax.
-  return `(
-    ($2::boolean AND (
-      lower(left(${column}, 5)) = 'file:' OR
-      left(${column}, 1) IN ('/', chr(92)) OR
-      substr(${column}, 2, 2) IN (':/', ':' || chr(92))
-    )) OR EXISTS (
-      SELECT 1 FROM unnest($1::text[]) AS candidate(path)
-      WHERE strpos(${column}, candidate.path) > 0
-    )
-  )`;
-}
-
-export async function hasSharedPurgeMetadata(
-  client: PostgreSQLQueries,
-  references: ReturnType<typeof purgeMetadataReferences>,
-  excludeDeletedId?: string,
-): Promise<boolean> {
-  const exactLocations = [
-    ...new Set([
-      ...references.locations,
-      ...(references.remoteAliases ?? []),
-    ]),
-  ];
-  const exact = await client.query(
-    'SELECT 1 FROM iceberg_tables WHERE metadata_location = ANY($1) ' +
-      'OR previous_metadata_location = ANY($1) UNION ALL ' +
-      'SELECT 1 FROM iceberg_catalog_deleted_tabulars WHERE ' +
-      'deleted_id IS DISTINCT FROM $2 AND ' +
-      '(metadata_location = ANY($1) OR ' +
-      'previous_metadata_location = ANY($1)) LIMIT 1',
-    [exactLocations, excludeDeletedId ?? null],
-  );
-  if (exact.rows.length) {
-    return true;
-  }
-  if (!references.checkLocal && references.remoteAliasesComplete === true) {
-    return false;
-  }
-  if (!references.checkLocal && !references.remotePaths.length) {
-    return false;
-  }
-
-  await client.query(
-    'DECLARE iceberg_purge_pointers NO SCROLL CURSOR FOR ' +
-      'SELECT metadata_location, previous_metadata_location ' +
-      'FROM iceberg_tables WHERE ' + purgeAliasCandidate('metadata_location') +
-      ' OR ' + purgeAliasCandidate('previous_metadata_location') +
-      ' UNION ALL SELECT metadata_location, previous_metadata_location ' +
-      'FROM iceberg_catalog_deleted_tabulars WHERE ' +
-      '($3::text IS NULL OR deleted_id <> $3) AND (' +
-      purgeAliasCandidate('metadata_location') + ' OR ' +
-      purgeAliasCandidate('previous_metadata_location') + ')',
-    [references.remotePaths, references.checkLocal, excludeDeletedId ?? null],
-  );
-  let batchSize = 128;
-  for (;;) {
-    const { rows } = await client.query(
-      `FETCH FORWARD ${batchSize} FROM iceberg_purge_pointers`,
-    );
-    if (references.shares(rows)) {
-      return true;
-    }
-    if (rows.length < batchSize) {
-      return false;
-    }
-    batchSize = 2048;
-  }
-}
 
 export class PostgreSQLCatalogDeletedTabulars
   extends PostgreSQLCatalogLocationReservations
@@ -132,6 +66,10 @@ export class PostgreSQLCatalogDeletedTabulars
     const times = deletionTimes(expiresAt, deletedAt);
     const key = this.key(id);
     return this.changeNamespace([key[1]], async (client) => {
+      await client.query(
+        'SELECT 1 FROM iceberg_tables WHERE ' + tableKey + ' FOR UPDATE', key,
+      );
+      const approval = await readTableStorageApproval(client, key);
       const removed = await client.query(
         'DELETE FROM iceberg_tables WHERE ' +
           tableKey +
@@ -151,8 +89,9 @@ export class PostgreSQLCatalogDeletedTabulars
         'INSERT INTO iceberg_catalog_deleted_tabulars (' +
           'deleted_id, catalog_name, table_namespace, table_name, ' +
           'namespace_json, object_type, metadata_location, table_location, ' +
-          'previous_metadata_location, deleted_at_ms, expires_at_ms) ' +
-          'VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ' +
+          'previous_metadata_location, deleted_at_ms, expires_at_ms, ' +
+          'approved_storage_location, approved_storage_uuid) ' +
+          'VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) ' +
           'ON CONFLICT DO NOTHING',
         [
           deletedId,
@@ -164,6 +103,8 @@ export class PostgreSQLCatalogDeletedTabulars
           removed.rows[0]?.previous_metadata_location ?? null,
           times.deletedAt,
           times.expiresAt,
+          approval?.approved_storage_location ?? null,
+          approval?.approved_storage_uuid ?? null,
         ],
       );
       if (!inserted.rowCount) {
@@ -239,6 +180,23 @@ export class PostgreSQLCatalogDeletedTabulars
     );
   }
 
+  async hasApprovedDeletedTableStorage(
+    deletedId: string,
+    location: string,
+    metadataLocation: string,
+  ): Promise<boolean> {
+    const { rows: [approval] } = await this.pool.query(
+      'SELECT approved_storage_location ' +
+        'FROM iceberg_catalog_deleted_tabulars ' +
+        'WHERE catalog_name = $1 AND deleted_id = $2 ' +
+        "AND object_type = 'TABLE' " +
+        'AND metadata_location = $3',
+      [this.name, deletedId, metadataLocation],
+    );
+    return typeof approval?.approved_storage_location === 'string' &&
+      isSameLocation(approval.approved_storage_location, location);
+  }
+
   async restoreDeletedTabular(
     deletedId: string,
     now = Date.now(),
@@ -246,7 +204,8 @@ export class PostgreSQLCatalogDeletedTabulars
     const { rows } = await this.pool.query(
       'SELECT deleted_id, namespace_json, table_name, object_type, ' +
         'metadata_location, previous_metadata_location, ' +
-        'expires_at_ms, purge_started FROM ' +
+        'expires_at_ms, purge_started, approved_storage_location, ' +
+        'approved_storage_uuid FROM ' +
         'iceberg_catalog_deleted_tabulars WHERE catalog_name = $1 AND ' +
         'deleted_id = $2',
       [this.name, deletedId],
@@ -300,6 +259,7 @@ export class PostgreSQLCatalogDeletedTabulars
     const tableMetadata = type === 'table'
       ? await readTableMetadata(this.io, metadataLocation)
       : undefined;
+    const approval = restoredStorageApproval(row, tableMetadata);
     if (type === 'view') {
       await this.readViewMetadataForRestore(metadataLocation);
     }
@@ -333,6 +293,7 @@ export class PostgreSQLCatalogDeletedTabulars
         metadataLocation,
         previousMetadataLocation,
         tableMetadata?.location,
+        approval,
       );
       return true;
     });
@@ -346,6 +307,7 @@ export class PostgreSQLCatalogDeletedTabulars
     metadataLocation: string,
     previousMetadataLocation: unknown,
     tableLocation?: string,
+    approval?: TableStoragePlacement,
   ): Promise<void> {
     await client.query(
       'DELETE FROM iceberg_catalog_deleted_tabulars ' +
@@ -375,6 +337,9 @@ export class PostgreSQLCatalogDeletedTabulars
         'A table or view already uses ' + key.slice(1).join('.'),
         'CATALOG_ALREADY_EXISTS',
       );
+    }
+    if (approval) {
+      await writeTableStorageApproval(client, key, approval);
     }
     await cancelScheduledPurge(client, this.name, deletedId, Date.now());
     if (type === 'table' && tableLocation) {

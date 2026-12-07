@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildInitialMetadata } from '../../dist/metadata/index.js';
 import { stringifyIcebergJson } from '../../dist/index.js';
-import { locationIdentity } from '../../dist/catalog/sql/locations/location.js';
+import { createStorageLocationPathCache, locationIdentity }
+  from '../../dist/catalog/sql/locations/location.js';
+import { assertProbesDoNotOverlap } from
+  '../../dist/catalog/sql/locations/reservation-overlap.js';
 import { allowedTableSnapshotFiles } from
   '../../dist/catalog/sql/locations/table-paths.js';
 import { PostgreSQLCatalogPathGuard } from
@@ -113,10 +116,6 @@ class TestPathGuard extends PostgreSQLCatalogPathGuard {
       reservedLocations,
       options,
     );
-  }
-
-  probeOverlap(probes, reserved) {
-    return this.assertProbesDoNotOverlap(probes, reserved);
   }
 }
 
@@ -394,23 +393,25 @@ test('checks prefix-indexed overlaps and falls back for unsupported paths',
   });
 
 test('classifies table-root and referenced-path overlaps separately', () => {
-  const { guard } = makeGuard();
+  const probeOverlap = (probes, reserved) => assertProbesDoNotOverlap(
+    probes, reserved, createStorageLocationPathCache(),
+  );
 
   assert.throws(
-    () => guard.probeOverlap(
+    () => probeOverlap(
       ['s3://warehouse/db/owner/', 's3://warehouse/db/table/data/file'],
       ['s3://warehouse/db/owner/data/'],
     ),
     { icebergCode: 'INVALID_ARGUMENT' },
   );
   assert.throws(
-    () => guard.probeOverlap(
+    () => probeOverlap(
       ['s3://warehouse/db/table/', 's3://warehouse/db/owner/data/file'],
       ['s3://warehouse/db/owner/'],
     ),
     { icebergCode: 'INVALID_METADATA' },
   );
-  assert.doesNotThrow(() => guard.probeOverlap(
+  assert.doesNotThrow(() => probeOverlap(
     ['s3://warehouse/db/table/', 's3://warehouse/db/table/data/file'],
     ['s3://warehouse/db/owner/'],
   ));

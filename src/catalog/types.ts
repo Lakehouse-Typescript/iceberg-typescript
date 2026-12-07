@@ -8,6 +8,35 @@ export interface CatalogOperationOptions {
   signal?: AbortSignal | undefined;
 }
 
+export interface CatalogRegisterTableOptions extends CatalogOperationOptions {
+  overwrite?: boolean | undefined;
+}
+
+export interface CatalogUnregisterTableResult {
+  metadata: import('../metadata/types.js').TableMetadata;
+  metadataLocation: string;
+}
+
+export interface TableStoragePlacement {
+  readonly location: string;
+  readonly 'table-uuid'?: string | undefined;
+}
+
+export interface TableRenameOptions extends CatalogOperationOptions {
+  expectedMetadataLocation?: string | undefined;
+  moveTableGrants?: boolean | undefined;
+}
+
+export interface TableRegistrationOptions extends CatalogOperationOptions {
+  overwrite?: boolean;
+  validate?: (
+    metadata: import('../metadata/types.js').TableMetadata,
+    metadataLocation: string,
+  ) => Promise<void>;
+  /** Authorize the original identifier during cross-namespace recovery. */
+  authorizeRecovery?: (source: TableIdentifier) => Promise<void>;
+}
+
 /** Options for a catalog listing. */
 export interface CatalogListOptions extends CatalogOperationOptions {
   /** Maximum number of results to return. Zero returns no results. */

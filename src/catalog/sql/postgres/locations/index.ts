@@ -12,6 +12,10 @@ import { tableKey } from '../database.js';
 import type { TableKey, PostgreSQLQueries } from '../database.js';
 import { PostgreSQLCatalogObjectListings } from '../catalog/object-listings.js';
 import { indexedTableLocationSelect } from './indexed-select.js';
+import { unregisteredTableLocationReservationExpiresAtMs } from
+  '../../locations/base.js';
+import type { UnregisteredTableReservation } from
+  '../../locations/reservation-overlap.js';
 
 export class PostgreSQLCatalogLocationIndex
   extends PostgreSQLCatalogObjectListings
@@ -27,6 +31,7 @@ export class PostgreSQLCatalogLocationIndex
     allowedDirtyKeys: readonly TableKey[] = [],
     tableUuid?: string,
     allowStableTableLocation = false,
+    reclaimReservation?: UnregisteredTableReservation,
   ): Promise<void> {
     assertLocationWithinRoot(this.warehouse, tableLocation);
     assertLocationWithinRoot(
@@ -60,6 +65,22 @@ export class PostgreSQLCatalogLocationIndex
         ? [tableLocation]
         : [tableLocation, metadataLocation],
     );
+    if (reclaimReservation) {
+      const deleted = await client.query(
+        'DELETE FROM iceberg_catalog_table_location_reservations WHERE ' +
+          tableKey + ' AND table_location = $4 AND metadata_json = $5 ' +
+          'AND expires_at_ms = $6',
+        [
+          ...reclaimReservation.key,
+          reclaimReservation.location,
+          reclaimReservation.metadataJson,
+          unregisteredTableLocationReservationExpiresAtMs,
+        ],
+      );
+      if (!deleted.rowCount) {
+        throw catalogCommitConflictError('Table location reservation changed');
+      }
+    }
     const allowPrefixLookup =
       !allowDirty && allowedDirtyKeys.length === 0;
     const checkDirtyWithPrefixLookup =

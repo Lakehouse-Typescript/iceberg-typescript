@@ -20,7 +20,8 @@ import type {
   TransactionPointerUpdate,
   TransactionTable,
 } from '../../transactions/transaction.js';
-import { validateTransactionTablePaths } from '../../transactions/path-validation.js';
+import { validateTransactionTablePaths } from
+  '../../transactions/path-validation.js';
 import type {
   MetastoreTableMetadataTransactionEntry,
 } from '../../types.js';

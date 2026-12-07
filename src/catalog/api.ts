@@ -10,6 +10,8 @@ import type {
 import type {
   CatalogListOptions,
   CatalogOperationOptions,
+  CatalogRegisterTableOptions,
+  CatalogUnregisterTableResult,
   Namespace,
   NamespacePropertyResult,
   NamespacePropertyUpdate,
@@ -43,9 +45,10 @@ import type {
 import type { ViewDefinition, ViewMetadata } from './view.js';
 import type { TableDefinitionOptions } from '../metadata/initial-metadata.js';
 import type { ColumnScanOptions } from '../scan/planning/options.js';
+import type { ColumnBatch } from '../scan/output/index.js';
 import type { Row, RowStream } from '../rows/index.js';
 
-/** The metadata and schema shared by every catalog-backed table handle. */
+/** Shared metadata, scans, and writes for catalog-backed tables. */
 export interface CatalogTable extends TableWrites<CatalogTable> {
   readonly metadata: DeepReadonly<ValidatedTableMetadata>;
   readonly schema: DeepReadonly<Schema>;
@@ -60,6 +63,9 @@ export interface CatalogTable extends TableWrites<CatalogTable> {
   scan<TRow extends object = Row>(
     options?: CatalogScanOptions<TRow>,
   ): CatalogScan<TRow>;
+  scanColumns<TRow extends object = Row>(
+    options?: CatalogScanOptions<TRow>,
+  ): AsyncIterable<ColumnBatch, unknown, unknown>;
 }
 
 /** Scan options supported by both local and REST catalog table handles. */
@@ -156,7 +162,7 @@ export interface SupportsNamespaces {
 
 export interface CatalogCreateTableOptions
   extends TableDefinitionOptions, CatalogOperationOptions {
-  location?: string;
+  location?: string | undefined;
 }
 
 export interface TableCatalog<TTable extends CatalogTable = CatalogTable> {
@@ -184,13 +190,18 @@ export interface TableCatalog<TTable extends CatalogTable = CatalogTable> {
   registerTable(
     identifier: TableIdentifier,
     metadataLocation: string | URL,
-    options?: CatalogOperationOptions,
+    options?: CatalogRegisterTableOptions,
   ): Promise<TTable>;
+  unregisterTable?(
+    identifier: TableIdentifier,
+    options?: CatalogOperationOptions,
+  ): Promise<CatalogUnregisterTableResult>;
   renameTable(
     from: TableIdentifier,
     to: TableIdentifier,
     options?: CatalogOperationOptions,
   ): Promise<void>;
+  /** Returns true when the table is dropped and false when it is absent. */
   dropTable(
     identifier: TableIdentifier,
     options?: DropTableOptions,
@@ -246,5 +257,5 @@ export interface Catalog<TTable extends CatalogTable = CatalogTable>
   extends TableCatalog<TTable> {}
 
 export interface DropTableOptions extends CatalogOperationOptions {
-  purge?: boolean;
+  purge?: boolean | undefined;
 }

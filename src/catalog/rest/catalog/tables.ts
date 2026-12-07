@@ -45,6 +45,7 @@ import {
 } from '../scan/planning-mode.js';
 import type { RestTableScan } from '../scan/table-scan.js';
 import { restPathSegment } from '../transport/transport.js';
+import { dropTableIfPresent } from './drop-table.js';
 import type {
   RestChangelogScanOptions,
   RestLoadCredentialsOptions,
@@ -101,6 +102,8 @@ export abstract class CatalogTables extends CatalogConnection {
     id: TableIdentifier, metadataLocation: string | URL,
     options: RestRegisterTableOptions = {},
   ): Promise<RestTableResponse> {
+    this.requireEndpoint('POST', '/namespaces/{namespace}/register', true,
+      'table registration');
     restPathSegment(id.name);
     const location = String(metadataLocation);
     return this.tables.parse(
@@ -492,31 +495,25 @@ export abstract class CatalogTables extends CatalogConnection {
 
   async dropTable(
     id: TableIdentifier,
-    options: DropTableOptions = {},
+    { purge, signal }: DropTableOptions = {},
   ): Promise<boolean> {
-    await this.transport.request(
-      'DELETE',
-      this.table(id),
-      { purgeRequested: String(options.purge ?? false) },
-      undefined,
-      {
-        errorOperation: 'catalog', signal: options.signal, commit: true,
-      },
-    );
-    return true;
+    return dropTableIfPresent(() => this.transport.request(
+      'DELETE', this.table(id), { purgeRequested: String(purge ?? false) },
+      undefined, { errorOperation: 'catalog', signal, commit: true },
+    ));
   }
 
   async unregisterTable(
     id: TableIdentifier,
     { signal }: RestLoadOptions = {},
   ): Promise<RestUnregisterTableResult> {
+    this.requireEndpoint('POST',
+      '/namespaces/{namespace}/tables/{table}/unregister', false,
+      'table unregistration');
     const result = this.tables.parse(
       id,
       await this.transport.request(
-        'POST',
-        this.table(id) + '/unregister',
-        {},
-        undefined,
+        'POST', this.table(id) + '/unregister', {}, undefined,
         { errorOperation: 'catalog', signal, commit: true },
       ),
     );

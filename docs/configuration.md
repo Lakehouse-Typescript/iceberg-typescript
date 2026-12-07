@@ -133,6 +133,17 @@ Run the command again to process newly eligible files or resume interrupted
 work. Retired paths stay reserved during cleanup. This lets each catalog
 pointer keep referring to an immutable file.
 
+### Recover a table in another namespace
+
+Set `allowCrossNamespaceRegistration: true` when opening a SQLite or
+PostgreSQL catalog for a shared warehouse. Call `unregisterTable()` on the
+source table and pass its returned `metadataLocation` to `registerTable()`
+with the destination identifier. The catalog uses the unregistration record
+to verify the source table and preserves its metadata pointer and data files.
+The catalog saves the approved storage placement for later reads and writes.
+With the option enabled, `renameTable()` also moves an active table to a new
+namespace in the same warehouse while preserving its metadata pointer.
+
 ## REST catalog
 
 Connect with `RestCatalog.connect(endpoint, options)`. Use HTTPS for bearer

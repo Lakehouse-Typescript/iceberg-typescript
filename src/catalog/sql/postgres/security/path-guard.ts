@@ -1,3 +1,9 @@
+import {
+  matchesApprovedTableStorage,
+} from '../../locations/approved-storage.js';
+import type {
+  TableIdentifier, TableStoragePlacement,
+} from '../../../types.js';
 import { readTableMetadata } from '../../../../table/local/metadata-cache.js';
 import type { TableMetadata } from '../../../../metadata/index.js';
 import {
@@ -6,12 +12,14 @@ import {
   validateTablePaths,
 } from '../../locations/table-paths.js';
 import type { TableKey } from '../database.js';
+import { readTableStorageApproval } from '../locations/approved-storage.js';
 import { tableKey, transaction } from '../database.js';
 import { PostgreSQLCatalogPointers } from '../pointers/pointers.js';
 import {
   assertLocationStrictlyWithinRoot,
   assertLocationWithinRoot,
   createStorageLocationPathCache,
+  isLocationStrictlyWithinRoot,
   metastoreDirectory,
   metastoreLocation,
   tableLocationOverlapPrefixHashes,
@@ -21,8 +29,11 @@ import {
 import {
   assertTableLocationDoesNotOverlapOtherNamespaces,
 } from '../../locations/namespace-boundary.js';
-import { assertProbesDoNotOverlap } from '../../locations/reservation-overlap.js';
+import { assertProbesDoNotOverlap, matchesTableReservation }
+  from '../../locations/reservation-overlap.js';
 import { addTableLocationIndexRow } from '../../locations/indexed-rows.js';
+import type { UnregisteredTableReservation } from
+  '../../locations/reservation-overlap.js';
 import type { EncryptionOptions } from '../../../../encryption/index.js';
 import { UnverifiedTableLocationsError } from '../../locations/errors.js';
 import {
@@ -31,6 +42,21 @@ import {
 import { sameTableOwnedPaths } from './same-table-paths.js';
 
 export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
+  protected crossNamespaceRegistration = false;
+
+  get allowsCrossNamespaceRegistration(): boolean {
+    return this.crossNamespaceRegistration;
+  }
+
+  async hasApprovedTableStorage(
+    id: TableIdentifier,
+    metadata: TableStoragePlacement,
+  ): Promise<boolean> {
+    return matchesApprovedTableStorage(
+      await readTableStorageApproval(this.pool, this.key(id)), metadata,
+    );
+  }
+
   protected async validateTablePathsAgainstCatalog(
     metadata: TableMetadata,
     key: TableKey,
@@ -41,6 +67,8 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
       encryption?: EncryptionOptions;
       allowEncryptedSnapshots?: boolean;
       includeSnapshotFiles?: boolean;
+      reclaimReservation?: UnregisteredTableReservation | undefined;
+      recoveringAcrossNamespaces?: boolean;
     } = {},
   ): Promise<ReadonlySet<string>> {
     const pathCache = options.pathCache ?? createStorageLocationPathCache();
@@ -69,23 +97,31 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
         metastoreLocation(this.warehouse, ...namespace),
       this.storage !== undefined,
     );
-    assertLocationWithinRoot(
-      this.warehouse, namespaceLocation, 'INVALID_METADATA', pathCache,
-    );
-    assertLocationStrictlyWithinRoot(
-      namespaceLocation, metadata.location, 'INVALID_METADATA', pathCache,
-    );
-    assertTableLocationDoesNotOverlapOtherNamespaces(
-      metadata.location,
-      namespace,
-      await this.listNamespaceLocations({
-        overlapLocation: metadata.location,
-      }),
-      this.warehouse,
-      this.storage !== undefined,
-      'INVALID_METADATA',
-      pathCache,
-    );
+    assertLocationWithinRoot(this.warehouse, namespaceLocation,
+      'INVALID_METADATA', pathCache);
+    if (options.recoveringAcrossNamespaces || (
+      !isLocationStrictlyWithinRoot(namespaceLocation, metadata.location) &&
+      await this.hasApprovedTableStorage({ namespace, name: key[2] }, metadata)
+    )) {
+      assertLocationStrictlyWithinRoot(
+        this.warehouse, metadata.location, 'INVALID_METADATA', pathCache,
+      );
+    } else {
+      assertLocationStrictlyWithinRoot(
+        namespaceLocation, metadata.location, 'INVALID_METADATA', pathCache,
+      );
+      assertTableLocationDoesNotOverlapOtherNamespaces(
+        metadata.location,
+        namespace,
+        await this.listNamespaceLocations({
+          overlapLocation: metadata.location,
+        }),
+        this.warehouse,
+        this.storage !== undefined,
+        'INVALID_METADATA',
+        pathCache,
+      );
+    }
     const previousLocation = await this.pointer(key, 'table');
     let allowedSnapshotFiles: ReadonlySet<string> | undefined;
     if (
@@ -134,6 +170,8 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
           locations,
           cache,
           tableLocationProbe,
+          undefined,
+          options.reclaimReservation,
         ),
       }),
     });
@@ -142,10 +180,13 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
   protected async otherTableLocations(
     key: TableKey,
     tableUuid?: string,
+    reclaimReservation?: UnregisteredTableReservation,
   ): Promise<string[]> {
     const locations = new Map<string, string>();
     await this.addIndexedTableLocations(key, tableUuid, locations);
-    const reservations = await this.reservedTableLocations(key);
+    const reservations = await this.reservedTableLocations(
+      key, reclaimReservation,
+    );
     for (const [reservationKey, location] of reservations) {
       locations.set(reservationKey, location);
     }
@@ -162,15 +203,18 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
     tableLocationProbe = true,
     tableLocationOverlapCode: 'CATALOG_ALREADY_EXISTS' | 'INVALID_ARGUMENT' =
       'INVALID_ARGUMENT',
+    reclaimReservation?: UnregisteredTableReservation,
   ): Promise<void> {
     const probes = [...new Set(locations)];
-    const prefixes = probes.length <= 4_096
+    const prefixes = !reclaimReservation && probes.length <= 4_096
       ? probes.map((location) =>
         tableLocationOverlapPrefixHashes(location, pathCache)
       )
       : undefined;
     if (!prefixes) {
-      const reserved = await this.otherTableLocations(key, tableUuid);
+      const reserved = await this.otherTableLocations(
+        key, tableUuid, reclaimReservation,
+      );
       assertProbesDoNotOverlap(
         probes,
         reserved,
@@ -405,6 +449,7 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
 
   private async reservedTableLocations(
     key: TableKey,
+    reclaimReservation?: UnregisteredTableReservation,
   ): Promise<[string, string][]> {
     const result: [string, string][] = [];
     const reservations = await this.pool.query(
@@ -419,7 +464,8 @@ export class PostgreSQLCatalogPathGuard extends PostgreSQLCatalogPointers {
         typeof row.catalog_name === 'string' &&
         typeof row.table_namespace === 'string' &&
         typeof row.table_name === 'string' &&
-        typeof row.table_location === 'string'
+        typeof row.table_location === 'string' &&
+        !matchesTableReservation(row, reclaimReservation)
       ) {
         result.push([
           `${row.catalog_name}\0${row.table_namespace}\0${row.table_name}` +

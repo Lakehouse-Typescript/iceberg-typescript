@@ -55,6 +55,8 @@ export class PostgreSQLCatalog extends PostgreSQLCatalogTaskQueue
       schema.typedRecords,
       options.fileIO,
     );
+    catalog.crossNamespaceRegistration =
+      options.allowCrossNamespaceRegistration === true;
     catalog.managesMetadataCleanup = schema.managesMetadataCleanup;
     catalog.automaticallyDrainsMetadataCleanup =
       schema.automaticallyDrainsMetadataCleanup;

@@ -41,6 +41,7 @@ import { listIcebergResources } from './listings.js';
 import { issueOAuthToken } from '../../oauth-tokens.js';
 import { createStagedTable } from '../table/staged-create.js';
 import { routeSqlIfMatched } from './sql-route.js';
+import { registerTable } from './registration.js';
 
 interface NamespaceAccess {
   namespace?: Namespace;
@@ -413,42 +414,6 @@ async function createTable(
       ...created.options,
       signal: request.signal,
     });
-    return tableJsonResponse(
-      context,
-      request,
-      actionState,
-      id,
-      table.metadata,
-      table.metadataLocation,
-      credentialAccess,
-    );
-  });
-}
-
-async function registerTable(
-  context: RestServerContext,
-  request: Request,
-  target: Namespace,
-  actionState: RestActionState,
-): Promise<Response> {
-  const input = await requestBody(context, request);
-  const id = {
-    namespace: target,
-    name: string(input.name, 'table name'),
-  };
-  await authorize(context, request, actionState, 'table.create', {
-    namespace: target,
-    identifier: id,
-  });
-  const credentialAccess = await authorizeVendedCredentialAccess(
-    context, request, actionState, id,
-  );
-  return runIdempotentMutation(context, actionState, async () => {
-    const metadataLocation = string(
-      input['metadata-location'], 'metadata location',
-    );
-    await context.catalog.loadNamespace(target);
-    const table = await context.catalog.registerTable(id, metadataLocation);
     return tableJsonResponse(
       context,
       request,

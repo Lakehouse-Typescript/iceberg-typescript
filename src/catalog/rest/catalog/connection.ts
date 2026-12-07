@@ -61,6 +61,7 @@ export abstract class CatalogConnection {
   readonly #tables: RestTableAccess;
   readonly #metrics: RestMetricsReporter;
   readonly #supportsMultiTableCommit: boolean;
+  readonly #hasExplicitEndpoints: boolean;
   readonly #metadataLocationGuard: RestMetadataLocationGuard | undefined;
   readonly #constraintUpdates: RestConstraintUpdateAdapter | undefined;
 
@@ -78,6 +79,25 @@ export abstract class CatalogConnection {
 
   protected get supportsMultiTableCommit() {
     return this.#supportsMultiTableCommit;
+  }
+
+  protected requireEndpoint(
+    method: 'POST',
+    pathSuffix: string,
+    defaultSupported: boolean,
+    operation: string,
+  ): void {
+    const supported = this.#hasExplicitEndpoints
+      ? this.endpoints.some((endpoint) =>
+        endpoint.startsWith(method + ' ') && endpoint.endsWith(pathSuffix)
+      )
+      : defaultSupported;
+    if (!supported) {
+      throw catalogError(
+        'UNSUPPORTED_FEATURE',
+        `REST catalog does not advertise ${operation}`,
+      );
+    }
   }
 
   /** Whether the catalog can atomically guard snapshot expiration. */
@@ -122,8 +142,9 @@ export abstract class CatalogConnection {
         string(item, 'endpoint'),
       ),
     );
+    this.#hasExplicitEndpoints = config.endpoints !== undefined;
     this.#supportsMultiTableCommit =
-      config.endpoints == null ||
+      !this.#hasExplicitEndpoints ||
       this.endpoints.some(
         (endpoint) =>
           endpoint.startsWith('POST ') &&
@@ -132,7 +153,7 @@ export abstract class CatalogConnection {
     const automaticMetrics =
       options.properties?.[metricsProperty] === 'true' &&
       properties[metricsProperty] === 'true' &&
-      (config.endpoints == null ||
+      (!this.#hasExplicitEndpoints ||
         advertisesTableEndpoint(this.endpoints, 'POST', 'metrics'));
     const endpoint = properties.uri ? restEndpoint(properties.uri) : base;
     if (endpoint.origin !== base.origin) {

@@ -197,8 +197,9 @@ directory. If input metadata omits the location, local commits keep the
 location separate from metadata. Data rewrites preserve relative `file` URIs
 so they still resolve under the table location after a move.
 
-For REST, the catalog can return a `table-location` extension. If the catalog
-stores the location separately, provide
+REST catalog integrations can provide the base location through the
+`table-location` response field or `config["table-location"]`; these are
+client-supported conventions. For other catalog configuration keys, provide
 `resolveTableLocation(identifier, { metadataLocation, config })` when
 connecting. When a local or SQL catalog changes a table's location, it
 rewrites affected manifests to keep existing data-file paths valid. It also

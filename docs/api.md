@@ -165,6 +165,9 @@ Use `table.append(rows)` and the table handle's other write methods to commit
 changes. Use `createTableResponse(id, options)` when you need the raw REST
 response.
 
+`dropTable(id, options)` returns whether the catalog dropped the table. Pass
+`{ purge: true }` to request deletion of the table's files as well.
+
 ## Read rows
 
 ### Choose columns and filters
@@ -387,8 +390,10 @@ evaluate this predicate in the client.
 
 ### Read column batches
 
-Use `scanColumns()` to work with whole columns at a time. Try this loop in
-the quickstart in place of the `scan()` loop. It prints a batch for each ID.
+Use `scanColumns()` to work with whole columns at a time. The shared
+`CatalogTable` interface exposes it for tables loaded from any catalog.
+Try this loop in the quickstart in place of the `scan()` loop.
+It prints a batch for each ID.
 [Quickstart]
 
 ```js

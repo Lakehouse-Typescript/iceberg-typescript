@@ -14,6 +14,10 @@ import {
 } from '../../locations/namespace-boundary.js';
 import { createTableLocation } from '../../locations/create-table-location.js';
 import { SQLiteCatalogDeletedTabulars } from '../tables/deleted-tabulars.js';
+import { matchesTableReservation } from
+  '../../locations/reservation-overlap.js';
+import type { UnregisteredTableReservation } from
+  '../../locations/reservation-overlap.js';
 
 export class SQLiteCatalogTableLocationValidation
   extends SQLiteCatalogDeletedTabulars
@@ -26,28 +30,32 @@ export class SQLiteCatalogTableLocationValidation
       checkEmpty?: boolean;
       overlapCode?: 'CATALOG_ALREADY_EXISTS' | 'INVALID_ARGUMENT';
       signal?: AbortSignal | undefined;
+      reclaimReservation?: UnregisteredTableReservation | undefined;
+      recoveringAcrossNamespaces?: boolean;
     } = {},
   ): Promise<void> {
     const pathCache = createStorageLocationPathCache();
     assertLocationWithinRoot(
       this.warehouse, location, 'INVALID_ARGUMENT', pathCache,
     );
-    const namespaceLocation = options.namespaceLocation ??
-      await this.resolveNamespaceLocation(id);
-    assertLocationStrictlyWithinRoot(
-      namespaceLocation, location, 'INVALID_ARGUMENT', pathCache,
-    );
-    assertTableLocationDoesNotOverlapOtherNamespaces(
-      location,
-      id.namespace,
-      await this.listNamespaceLocations(
-        options.signal ? { signal: options.signal } : {},
-      ),
-      this.warehouse,
-      this.storage !== undefined,
-      'INVALID_ARGUMENT',
-      pathCache,
-    );
+    if (!options.recoveringAcrossNamespaces) {
+      const namespaceLocation = options.namespaceLocation ??
+        await this.resolveNamespaceLocation(id);
+      assertLocationStrictlyWithinRoot(
+        namespaceLocation, location, 'INVALID_ARGUMENT', pathCache,
+      );
+      assertTableLocationDoesNotOverlapOtherNamespaces(
+        location,
+        id.namespace,
+        await this.listNamespaceLocations(
+          options.signal ? { signal: options.signal } : {},
+        ),
+        this.warehouse,
+        this.storage !== undefined,
+        'INVALID_ARGUMENT',
+        pathCache,
+      );
+    }
     await this.listTableLocationsWithPathCache(
       {
         signal: options.signal,
@@ -62,14 +70,18 @@ export class SQLiteCatalogTableLocationValidation
       pathCache,
       true,
       options.overlapCode ?? 'CATALOG_ALREADY_EXISTS',
+      options.reclaimReservation,
     );
     const ownReservations = this.db.prepare(
-      'SELECT table_location FROM ' +
+      'SELECT catalog_name, table_namespace, table_name, table_location FROM ' +
         'iceberg_catalog_table_location_reservations WHERE ' +
         'catalog_name = ? AND table_namespace = ? AND table_name = ? ' +
         'AND expires_at_ms > ?',
     ).all(...this.objectKey(id), Date.now());
     for (const row of ownReservations) {
+      if (matchesTableReservation(row, options.reclaimReservation)) {
+        continue;
+      }
       if (
         typeof row.table_location !== 'string' ||
         locationsOverlap(location, row.table_location, pathCache)

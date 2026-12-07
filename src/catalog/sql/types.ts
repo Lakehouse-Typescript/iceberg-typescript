@@ -23,7 +23,7 @@ export type MetastoreTableMetadataTransactionEntry =
   | MetastoreTableMetadataCheck;
 
 export interface MetastoreCreateTableOptions extends CreateMetadataOptions {
-  location?: string | URL;
+  location?: string | URL | undefined;
 }
 
 export interface MetastoreViewResponse {

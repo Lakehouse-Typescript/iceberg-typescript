@@ -46,6 +46,9 @@ export type {
   NamespacePropertyResult,
   NamespacePropertyUpdate,
   TableIdentifier,
+  TableRegistrationOptions,
+  TableRenameOptions,
+  TableStoragePlacement,
   TableMetadataCommitOptions,
   TableMetadataCommitResult,
 } from '../catalog/types.js';

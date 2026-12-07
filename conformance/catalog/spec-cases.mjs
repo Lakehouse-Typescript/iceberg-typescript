@@ -547,6 +547,41 @@ export function runCatalogSpecCases({
     );
 
     test(
+      'RegisterTable reclaims earlier metadata under a new name after conflict',
+      { skip: !supportsRegister || !supportsUnregister },
+      async (t) => {
+        const { catalog, createNamespace, createTable, trackTable } =
+          await fixture(t, createCatalog);
+        const ns = namespace();
+        const source = identifier(ns, 'source');
+        const occupied = identifier(ns, 'occupied');
+        const renamed = identifier(ns, 'renamed');
+        await createNamespace(ns);
+        const original = await createTable(source, {
+          properties: { owner: 'original' },
+        });
+        const other = await createTable(occupied);
+        await catalog.updateProperties(source, { owner: 'updated' }, []);
+        const removed = await catalog.unregisterTable(source);
+        assert.notEqual(removed.metadataLocation, original.metadataLocation);
+
+        await assert.rejects(
+          catalog.registerTable(occupied, original.metadataLocation),
+          isAlreadyExists,
+        );
+        trackTable(renamed);
+        await catalog.registerTable(renamed, original.metadataLocation);
+        const restored = await catalog.loadTable(renamed);
+        assert.equal(restored.metadataLocation, original.metadataLocation);
+        assert.equal(restored.metadata['table-uuid'],
+          original.metadata['table-uuid']);
+        assert.equal(restored.metadata.properties.owner, 'original');
+        assert.equal((await catalog.loadTable(occupied)).metadataLocation,
+          other.metadataLocation);
+      },
+    );
+
+    test(
       'CreateTransaction publishes table and metadata changes together',
       async (t) => {
         const { catalog, createNamespace, trackTable } =

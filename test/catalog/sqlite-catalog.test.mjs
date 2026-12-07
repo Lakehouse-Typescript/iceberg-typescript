@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import {
   mkdtemp,
   readFile,
@@ -60,9 +61,26 @@ test('unregister keeps the table storage path reserved until it is reused',
       (await catalog.loadStagedTableMetadata(id)).location,
       table.metadata.location,
     );
-    await assert.rejects(
-      catalog.reserveTableLocation(otherId, table.metadata),
+    assert.throws(
+      () => catalog.reserveTableLocation(otherId, table.metadata),
       (error) => error.icebergCode === 'CATALOG_ALREADY_EXISTS',
+    );
+    const unrelated = new URL(
+      'unrelated.metadata.json',
+      table.metadataLocation.startsWith('file:')
+        ? table.metadataLocation : pathToFileURL(table.metadataLocation),
+    );
+    await writeFile(unrelated, stringifyIcebergJson({
+      ...table.metadata,
+      'table-uuid': randomUUID(),
+    }));
+    await assert.rejects(
+      catalog.registerTable(otherId, unrelated),
+      { icebergCode: 'INVALID_ARGUMENT' },
+    );
+    assert.equal(
+      (await catalog.loadStagedTableMetadata(id))['table-uuid'],
+      table.metadata['table-uuid'],
     );
 
     await catalog.releaseTableLocationReservation(id, table.metadata.location);

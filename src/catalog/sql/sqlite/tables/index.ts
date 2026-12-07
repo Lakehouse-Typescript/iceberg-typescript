@@ -10,18 +10,23 @@ import {
   loadMetastoreTable,
   metastoreMetadataVersion as metadataVersion,
 } from '../../catalog/metadata.js';
+import { unregisterTableAtHead } from '../../catalog/unregister.js';
 import { canCleanRemoteMetadata } from '../../maintenance/retention.js';
 import type {
   CatalogOperationOptions,
   TableIdentifier,
   TableMetadataCommitResult,
+  TableRegistrationOptions,
+  TableRenameOptions,
 } from '../../../types.js';
 import type {
   MetastoreTableTransactionMode,
 } from '../../transactions/transaction.js';
 import {
   isRemoteMetastorePath,
+  assertLocationStrictlyWithinRoot,
   assertLocationWithinRoot,
+  isLocationStrictlyWithinRoot,
   isSameLocation,
   metastoreLocation,
   metastoreObjectLocation,
@@ -235,12 +240,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
   async registerTable(
     id: TableIdentifier,
     metadataLocation: string | URL,
-    options: {
-      signal?: AbortSignal;
-      overwrite?: boolean;
-      validate?: (metadata: TableMetadata, metadataLocation: string) =>
-        Promise<void>;
-    } = {},
+    options: TableRegistrationOptions = {},
   ): Promise<LocalTable> {
     options.signal?.throwIfAborted();
     const key = this.objectKey(id);
@@ -252,6 +252,38 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
     );
     const read = async () => {
       const state = await readTableMetadata(this.io, location);
+      const { reclaimableTableReservation, registrationRecoverySource } =
+        await import('../../locations/unregistered-reservation.js');
+      const reclaimReservation = await reclaimableTableReservation(
+        this.db.prepare(
+          'SELECT catalog_name, table_namespace, table_name, table_location ' +
+            'FROM iceberg_catalog_table_location_reservations ' +
+            'WHERE catalog_name = ? AND expires_at_ms = ?',
+        ).all(key[0], unregisteredTableLocationReservationExpiresAtMs),
+        state,
+        location,
+        (key, tableLocation) => this.db.prepare(
+          'SELECT metadata_json FROM ' +
+            'iceberg_catalog_table_location_reservations WHERE ' +
+            'catalog_name = ? AND table_namespace = ? AND table_name = ? AND ' +
+            'table_location = ? AND expires_at_ms = ?',
+        ).get(
+          ...key,
+          tableLocation,
+          unregisteredTableLocationReservationExpiresAtMs,
+        )?.metadata_json,
+      );
+      const source = this.crossNamespaceRegistration
+        ? registrationRecoverySource(reclaimReservation, state, location)
+        : undefined;
+      const recoveringAcrossNamespaces = source !== undefined &&
+        (reclaimReservation?.key[1] !== key[1] ||
+          !isLocationStrictlyWithinRoot(
+            await this.resolveNamespaceLocation(id), state.location,
+          ));
+      if (recoveringAcrossNamespaces) {
+        await options.authorizeRecovery?.(source);
+      }
       assertLocationWithinRoot(
         this.warehouse, state.location, 'INVALID_METADATA',
       );
@@ -263,37 +295,51 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
       await this.assertTableLocationAvailable(id, state.location, {
         overlapCode: 'INVALID_ARGUMENT',
         checkEmpty: false,
+        reclaimReservation,
+        recoveringAcrossNamespaces,
       });
       await this.validateTablePathsAgainstCatalog(state, key, {
         metadataLocation: location,
+        reclaimReservation,
+        recoveringAcrossNamespaces,
       });
       options.signal?.throwIfAborted();
       await options.validate?.(state, location);
       options.signal?.throwIfAborted();
-      return state;
+      const approvedPlacement = recoveringAcrossNamespaces || (
+        options.overwrite && this.hasApprovedTableStorage(id, state)
+      ) ? state : undefined;
+      return {
+        state,
+        reclaimReservation,
+        recoveringAcrossNamespaces,
+        approvedPlacement,
+      };
     };
+    const publish = (
+      registration: Awaited<ReturnType<typeof read>>,
+      transaction: boolean,
+    ) => this.insertObject(
+      key, 'table', location, true, transaction, registration.state.location,
+      undefined, false, options.overwrite, registration.reclaimReservation,
+      registration.approvedPlacement,
+    );
     let state: Awaited<ReturnType<typeof read>>;
     if (this.managesMetadataCleanup) {
       state = await read();
       this.withTransaction(() => {
-        this.assertCleanupReferences([location], state);
-        this.insertObject(
-          key, 'table', location, true, false, state.location,
-          undefined, false, options.overwrite,
-        );
+        this.assertCleanupReferences([location], state.state);
+        publish(state, false);
       });
     } else if (
       isRemoteMetastorePath(location) && canCleanRemoteMetadata(this.io)
     ) {
       state = await this.withStorageTransaction(
         read,
-        (state) => {
-          this.assertCleanupReferences([location], state);
-          this.insertObject(
-            key, 'table', location, true, false, state.location,
-            undefined, false, options.overwrite,
-          );
-          return state;
+        (registration) => {
+          this.assertCleanupReferences([location], registration.state);
+          publish(registration, false);
+          return registration;
         },
       );
     } else {
@@ -301,83 +347,99 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
       if (this.storageTransaction) {
         await this.storageTransaction.catch(() => {});
       }
-      this.insertObject(
-        key, 'table', location, true, true, state.location,
-        undefined, false, options.overwrite,
-      );
+      publish(state, true);
     }
     const { openStoredLocalTable } =
       await import('../../../../table/local-table.js');
     return openStoredLocalTable(store, {
       location,
-      state,
+      state: state.state,
       version: metadataVersion(location),
     });
   }
 
   async unregisterTable(
     id: TableIdentifier,
+    { signal }: CatalogOperationOptions = {},
   ): Promise<TableMetadataCommitResult> {
     const key = this.objectKey(id);
-    const result = await this.readMetadata(key, 'table', readTableMetadata);
-    this.withTransaction(() => {
-      const now = Date.now();
-      const reservation = this.db.prepare(
-        'SELECT 1 FROM iceberg_catalog_table_location_reservations WHERE ' +
-          'catalog_name = ? AND table_namespace = ? AND table_name = ? ' +
-          'AND expires_at_ms > ?',
-      ).get(...key, now);
-      if (reservation) {
-        throw catalogCommitConflictError(
-          'A staged table creation is already active',
-          'CATALOG_ALREADY_EXISTS',
-        );
-      }
-      const changed = this.db
-        .prepare(
-          'DELETE FROM iceberg_tables WHERE catalog_name = ? AND ' +
-            'table_namespace = ? AND table_name = ?' +
-            ' AND metadata_location = ?' +
-            this.objectFilter('table'),
-        )
-        .run(...key, result.metadataLocation).changes;
-      if (changed !== 1) {
-        throw catalogCommitConflictError(
-          'Table metadata changed before unregister',
-        );
-      }
-      this.deleteTableLocation(key);
-      this.db.prepare(
-        'DELETE FROM iceberg_catalog_table_location_reservations WHERE ' +
-          'catalog_name = ? AND table_namespace = ? AND table_name = ? ' +
-          'AND expires_at_ms <= ?',
-      ).run(...key, now);
-      const inserted = this.db.prepare(
-        'INSERT INTO iceberg_catalog_table_location_reservations (' +
-          'catalog_name, table_namespace, table_name, table_location, ' +
-          'metadata_json, expires_at_ms) VALUES (?, ?, ?, ?, ?, ?)',
-      ).run(
-        ...key,
-        result.metadata.location,
-        stringifyIcebergJson(result.metadata),
-        unregisteredTableLocationReservationExpiresAtMs,
-      ).changes;
-      if (inserted !== 1) {
-        throw catalogCommitConflictError(
-          'Could not reserve unregistered table storage',
-        );
-      }
-    });
-    return result;
+    return unregisterTableAtHead(
+      () => this.readMetadata(key, 'table', readTableMetadata),
+      (result) => this.withTransaction(() => {
+        const now = Date.now();
+        const reservation = this.db.prepare(
+          'SELECT 1 FROM iceberg_catalog_table_location_reservations WHERE ' +
+            'catalog_name = ? AND table_namespace = ? AND table_name = ? ' +
+            'AND expires_at_ms > ?',
+        ).get(...key, now);
+        if (reservation) {
+          throw catalogCommitConflictError(
+            'A staged table creation is already active',
+            'CATALOG_ALREADY_EXISTS',
+          );
+        }
+        const changed = this.db
+          .prepare(
+            'DELETE FROM iceberg_tables WHERE catalog_name = ? AND ' +
+              'table_namespace = ? AND table_name = ?' +
+              ' AND metadata_location = ?' +
+              this.objectFilter('table'),
+          )
+          .run(...key, result.metadataLocation).changes;
+        if (changed !== 1) {
+          return false;
+        }
+        this.deleteTableLocation(key);
+        this.db.prepare(
+          'DELETE FROM iceberg_catalog_table_location_reservations WHERE ' +
+            'catalog_name = ? AND table_namespace = ? AND table_name = ? ' +
+            'AND expires_at_ms <= ?',
+        ).run(...key, now);
+        const inserted = this.db.prepare(
+          'INSERT INTO iceberg_catalog_table_location_reservations (' +
+            'catalog_name, table_namespace, table_name, table_location, ' +
+            'metadata_json, expires_at_ms) VALUES (?, ?, ?, ?, ?, ?)',
+        ).run(
+          ...key,
+          result.metadata.location,
+          stringifyIcebergJson(result.metadata),
+          unregisteredTableLocationReservationExpiresAtMs,
+        ).changes;
+        if (inserted !== 1) {
+          throw catalogCommitConflictError(
+            'Could not reserve unregistered table storage',
+          );
+        }
+        return true;
+      }),
+      signal,
+    );
   }
 
   async renameTable(
     from: TableIdentifier,
     to: TableIdentifier,
-    { signal }: CatalogOperationOptions = {},
+    options: TableRenameOptions = {},
   ): Promise<void> {
+    const { signal, expectedMetadataLocation, moveTableGrants } = options;
     signal?.throwIfAborted();
-    this.renameObject(from, to, 'table');
+    const crossNamespace = this.objectKey(from)[1] !== this.objectKey(to)[1];
+    if (!crossNamespace || !this.crossNamespaceRegistration) {
+      this.renameObject(from, to, 'table');
+      return;
+    }
+    const head = await this.readMetadata(
+      this.objectKey(from), 'table', readTableMetadata,
+    );
+    if (expectedMetadataLocation !== undefined &&
+        expectedMetadataLocation !== head.metadataLocation) {
+      throw catalogCommitConflictError('Table metadata changed before rename');
+    }
+    assertLocationStrictlyWithinRoot(
+      this.warehouse, head.metadata.location, 'INVALID_METADATA',
+    );
+    signal?.throwIfAborted();
+    this.renameObject(from, to, 'table', head, moveTableGrants);
   }
 
   async dropTable(

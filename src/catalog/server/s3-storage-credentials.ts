@@ -1,7 +1,8 @@
 import { catalogError, IcebergError } from '../errors.js';
 import { s3Prefix } from '../../io/s3/location.js';
 import type { StorageCredential } from '../rest/types.js';
-import { createOptionalDependencyLoader } from '../../runtime/optional-dependency.js';
+import { createOptionalDependencyLoader } from
+  '../../runtime/optional-dependency.js';
 import {
   isStringArray,
   resolveCredentialSetting,

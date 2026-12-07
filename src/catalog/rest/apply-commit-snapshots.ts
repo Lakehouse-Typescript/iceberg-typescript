@@ -1,6 +1,10 @@
 import { catalogError } from '../errors.js';
 import { asLong, mainBranch } from '../../metadata/index.js';
-import type { Snapshot, TableMetadata } from '../../metadata/index.js';
+import type {
+  LongLike,
+  Snapshot,
+  TableMetadata,
+} from '../../metadata/index.js';
 import { isArray, isRecord } from '../../metadata/schema/values.js';
 import type { TableUpdate } from './commit-types.js';
 import { conflict } from './commit-validation.js';
@@ -74,38 +78,65 @@ function assertSequenceAdvances(
   }
 }
 
+function normalizedSnapshot(input: Snapshot<LongLike>): Snapshot {
+  const {
+    'snapshot-id': id,
+    'timestamp-ms': timestamp,
+    'parent-snapshot-id': parent,
+    'sequence-number': sequence,
+    'first-row-id': first,
+    'added-rows': added,
+    'root-manifest': rootManifest,
+    'root-size-in-bytes': rootSize,
+    'manifest-list': manifestList,
+    manifests,
+    ...supplied
+  } = structuredClone(input);
+  const fields = {
+    ...supplied,
+    'snapshot-id': asLong(id, 'snapshot ID'),
+    'timestamp-ms': asLong(timestamp, 'timestamp-ms'),
+    ...(parent !== undefined && {
+      'parent-snapshot-id': asLong(parent, 'parent snapshot ID'),
+    }),
+    ...(sequence !== undefined && {
+      'sequence-number': asLong(sequence, 'sequence number'),
+    }),
+    ...(first !== undefined && {
+      'first-row-id': asLong(first, 'first row ID'),
+    }),
+    ...(added !== undefined && {
+      'added-rows': asLong(added, 'added rows'),
+    }),
+  };
+  if (rootManifest !== undefined) {
+    return {
+      ...fields,
+      'root-manifest': rootManifest,
+      'root-size-in-bytes': asLong(rootSize, 'root-size-in-bytes'),
+    };
+  }
+  if (rootSize !== undefined) {
+    throw catalogError(
+      'INVALID_METADATA', 'root-size-in-bytes requires root-manifest',
+    );
+  }
+  if (manifestList !== undefined) {
+    return { ...fields, 'manifest-list': manifestList };
+  }
+  if (manifests !== undefined) {
+    return { ...fields, manifests };
+  }
+  throw catalogError('INVALID_METADATA', 'Snapshot has no manifest reference');
+}
+
 export function applySnapshots(
   metadata: TableMetadata,
   update: TableUpdate,
 ): TableMetadata | undefined {
   switch (update.action) {
     case 'add-snapshot': {
-      const {
-        'snapshot-id': id,
-        'timestamp-ms': timestamp,
-        'parent-snapshot-id': parent,
-        'sequence-number': sequence,
-        'first-row-id': first,
-        'added-rows': added,
-        ...supplied
-      } = structuredClone(update.snapshot);
-      const snapshot: Snapshot = {
-        ...supplied,
-        'snapshot-id': asLong(id, 'snapshot ID'),
-        'timestamp-ms': asLong(timestamp, 'timestamp-ms'),
-        ...(parent !== undefined && {
-          'parent-snapshot-id': asLong(parent, 'parent snapshot ID'),
-        }),
-        ...(sequence !== undefined && {
-          'sequence-number': asLong(sequence, 'sequence number'),
-        }),
-        ...(first !== undefined && {
-          'first-row-id': asLong(first, 'first row ID'),
-        }),
-        ...(added !== undefined && {
-          'added-rows': asLong(added, 'added rows'),
-        }),
-      };
+      const snapshot = normalizedSnapshot(update.snapshot);
       const snapshotId = snapshot['snapshot-id'];
       if (metadata.snapshots?.some(
         (snapshot) => snapshot['snapshot-id'] === snapshotId,

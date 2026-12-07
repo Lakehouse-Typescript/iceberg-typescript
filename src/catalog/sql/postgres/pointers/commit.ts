@@ -1,4 +1,10 @@
 import {
+  writeTableStorageApproval,
+} from '../locations/approved-storage.js';
+import { movePostgreSQLResourceGrants } from
+  '../authorization/authorization.js';
+import { authorizationResourceKey } from '../../../server/authorization.js';
+import {
   catalogCommitConflictError,
   catalogLocalCommitUnknownError,
   catalogError,
@@ -26,9 +32,6 @@ import {
   retainedMetadataPaths,
 } from '../../maintenance/retention.js';
 import type { MetadataHistoryChange } from '../../maintenance/retention.js';
-import {
-  commitTableMetadata as commitMetadata,
-} from '../../transactions/commit-metadata.js';
 import type {
   TableIdentifier,
   TableMetadataCommitOptions,
@@ -52,13 +55,15 @@ import { validateTablePaths } from '../../locations/table-paths.js';
 export class PostgreSQLCatalogCommitPointers
   extends PostgreSQLCatalogPointerInserts
 {
-  commitTableMetadata(
+  async commitTableMetadata(
     id: TableIdentifier,
     expectedMetadataLocation: string,
     metadata: TableMetadata,
     options?: TableMetadataCommitOptions,
   ): Promise<TableMetadataCommitResult> {
     const key = this.key(id);
+    const { commitTableMetadata: commitMetadata } =
+      await import('../../transactions/commit-metadata.js');
     return commitMetadata(
       this.store(key),
       expectedMetadataLocation,
@@ -212,7 +217,20 @@ export class PostgreSQLCatalogCommitPointers
     client: PostgreSQLClient,
     source: TableKey,
     destination: TableKey,
+    approved?: TableMetadataCommitResult,
   ): Promise<boolean> {
+    if (approved) {
+      const { rows: [head] } = await client.query(
+        'SELECT metadata_location FROM iceberg_tables WHERE ' +
+          tableKey + this.objectFilter('table') + ' FOR UPDATE',
+        [...source],
+      );
+      if (head?.metadata_location !== approved.metadataLocation) {
+        throw catalogCommitConflictError(
+          'Table metadata changed before rename',
+        );
+      }
+    }
     await this.deleteTableLocation(client, destination);
     const { rows } = await client.query(
       'WITH moved AS (' +
@@ -268,6 +286,8 @@ export class PostgreSQLCatalogCommitPointers
     to: TableIdentifier,
     kind: CatalogObjectKind,
     signal?: AbortSignal,
+    approved?: TableMetadataCommitResult,
+    moveTableGrants = false,
   ): Promise<void> {
     signal?.throwIfAborted();
     const source = this.key(from);
@@ -276,35 +296,42 @@ export class PostgreSQLCatalogCommitPointers
       [source[1], destination[1]],
       async (client) => {
         if (
-          this.strictNamespaces &&
+          (this.strictNamespaces || approved) &&
           source[1] !== destination[1]
         ) {
           await this.requireNamespace(client, destination[1]);
         }
         try {
-          let moved: boolean;
-          if (kind === 'table') {
-            moved = await this.renameTablePointer(
-              client, source, destination,
-            );
-            if (moved) {
-              // The update trigger writes the dirty marker in this statement.
-              // Clear it in a following statement within the same transaction.
-              await client.query(
-                'DELETE FROM iceberg_catalog_table_location_dirty WHERE ' +
-                  tableKey,
-                destination,
-              );
-            }
-          } else {
-            moved = await this.renameOtherPointer(
-              client, source, destination, kind,
-            );
-          }
+          const moved = kind === 'table'
+            ? await this.renameTablePointer(
+              client, source, destination, approved,
+            )
+            : await this.renameOtherPointer(client, source, destination, kind);
           if (!moved) {
             throw catalogError(
               'CATALOG_NOT_FOUND',
               'No such PostgreSQL ' + kind + ' ' + source.slice(1).join('.'),
+            );
+          }
+          if (approved) {
+            await writeTableStorageApproval(
+              client, destination, approved.metadata,
+            );
+          }
+          if (approved && moveTableGrants) {
+            await movePostgreSQLResourceGrants(
+              client,
+              this.name,
+              authorizationResourceKey({ type: 'table', identifier: from }),
+              authorizationResourceKey({ type: 'table', identifier: to }),
+            );
+          }
+          if (kind === 'table') {
+            // Clear the dirty marker written by the table-location trigger.
+            await client.query(
+              'DELETE FROM iceberg_catalog_table_location_dirty WHERE ' +
+                tableKey,
+              destination,
             );
           }
         } catch (error) {

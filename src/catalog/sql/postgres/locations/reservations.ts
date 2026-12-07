@@ -6,12 +6,22 @@ import {
 import type { TableMetadata } from '../../../../metadata/types.js';
 import type { TableIdentifier } from '../../../types.js';
 import {
+  assertLocationStrictlyWithinRoot,
   assertLocationWithinRoot,
+  assertTableLocationEmpty,
+  locationsOverlap,
+  metastoreDirectory,
+  metastoreLocation,
   stagedTableLocationReservationLifetimeMs,
 } from '../../locations/location.js';
 import {
   assertReservationLocationsDoNotOverlap,
+  matchesTableReservation,
 } from '../../locations/reservation-overlap.js';
+import { assertTableLocationDoesNotOverlapOtherNamespaces }
+  from '../../locations/namespace-boundary.js';
+import type { UnregisteredTableReservation }
+  from '../../locations/reservation-overlap.js';
 import { tableKey, transaction } from '../database.js';
 import type { PostgreSQLQueries, TableKey } from '../database.js';
 import { PostgreSQLCatalogTableTransactions } from '../tables/transactions.js';
@@ -87,6 +97,114 @@ export class PostgreSQLCatalogLocationReservations
       );
     }
     return parseMetadata(metadataJson);
+  }
+
+  protected async assertTableLocationAvailable(
+    id: TableIdentifier,
+    location: string,
+    options: {
+      namespaceLocation?: string;
+      checkEmpty?: boolean;
+      overlapCode?: 'CATALOG_ALREADY_EXISTS' | 'INVALID_ARGUMENT';
+      signal?: AbortSignal | undefined;
+      tableUuid?: string;
+      ignoreOwnReservation?: boolean;
+      reclaimReservation?: UnregisteredTableReservation | undefined;
+      recoveringAcrossNamespaces?: boolean;
+    } = {},
+  ): Promise<void> {
+    assertLocationWithinRoot(this.warehouse, location);
+    if (!options.recoveringAcrossNamespaces) {
+      const namespaceLocation = options.namespaceLocation ??
+        await this.resolveNamespaceLocation(id);
+      assertLocationStrictlyWithinRoot(namespaceLocation, location);
+      assertTableLocationDoesNotOverlapOtherNamespaces(
+        location,
+        id.namespace,
+        await this.listNamespaceLocations({
+          ...(options.signal ? { signal: options.signal } : {}),
+          overlapLocation: location,
+        }),
+        this.warehouse,
+        this.storage !== undefined,
+        'INVALID_ARGUMENT',
+      );
+    }
+    const entries = await this.listTableLocations({
+      signal: options.signal,
+      overlappingLocation: location,
+    });
+    for (const entry of entries) {
+      if (
+        entry.identifier.name === id.name &&
+        entry.identifier.namespace.length === id.namespace.length &&
+        entry.identifier.namespace.every((part, index) =>
+          part === id.namespace[index]
+        )
+      ) {
+        continue;
+      }
+      if (!entry.location) {
+        if (entry.metadataLocation) {
+          throw catalogError(
+            'INVALID_OPERATION',
+            'Could not verify existing table locations',
+          );
+        }
+        continue;
+      }
+      if (locationsOverlap(location, entry.location)) {
+        throw catalogError(
+          options.overlapCode ?? 'CATALOG_ALREADY_EXISTS',
+          'Table locations must not overlap',
+        );
+      }
+    }
+    const key = this.key(id);
+    await this.assertNoUnverifiedTableLocations(key);
+    const reservationExclusion = options.ignoreOwnReservation
+      ? ' AND NOT (catalog_name = $2 AND table_namespace = $3 AND ' +
+        'table_name = $4)'
+      : '';
+    const reservations = await this.pool.query(
+      'SELECT catalog_name, table_namespace, table_name, table_location ' +
+        'FROM iceberg_catalog_table_location_reservations WHERE ' +
+        'expires_at_ms > $1' + reservationExclusion,
+      options.ignoreOwnReservation ? [Date.now(), ...key] : [Date.now()],
+    );
+    for (const row of reservations.rows) {
+      if (matchesTableReservation(row, options.reclaimReservation)) {
+        continue;
+      }
+      const sameKey = row.catalog_name === key[0] &&
+        row.table_namespace === key[1] && row.table_name === key[2];
+      if (
+        typeof row.table_location !== 'string' ||
+        locationsOverlap(location, row.table_location)
+      ) {
+        throw catalogError(
+          sameKey
+            ? 'CATALOG_ALREADY_EXISTS'
+            : options.overlapCode ?? 'CATALOG_ALREADY_EXISTS',
+          'Table locations must not overlap',
+        );
+      }
+    }
+    if (options.checkEmpty) {
+      await assertTableLocationEmpty(this.io, location, options.signal);
+    }
+  }
+
+  protected async resolveNamespaceLocation(
+    id: TableIdentifier,
+  ): Promise<string> {
+    const properties = await this.namespacePropertiesForTable(id.namespace);
+    const location = properties.location ?? metastoreLocation(
+      this.warehouse, ...id.namespace,
+    );
+    const resolved = metastoreDirectory(location, this.storage !== undefined);
+    assertLocationWithinRoot(this.warehouse, resolved);
+    return resolved;
   }
 
   private async assertReservationKeyAvailable(

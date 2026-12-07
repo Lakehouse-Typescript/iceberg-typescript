@@ -85,13 +85,12 @@ function parseRestTable(
       : string(body['metadata-location'], 'metadata location');
   let tableLocation: string | undefined;
   if (metadata['format-version'] === 4 && metadata.location === undefined) {
-    tableLocation =
-      body['table-location'] == null
-        ? resolveLocation?.(identifier, {
-            metadataLocation,
-            config,
-          })?.toString()
-        : string(body['table-location'], 'table base location');
+    if (body['table-location'] != null) {
+      tableLocation = string(body['table-location'], 'table base location');
+    } else {
+      tableLocation = config['table-location'] ??
+        resolveLocation?.(identifier, { metadataLocation, config })?.toString();
+    }
   }
   const result: RestTableResponse = {
     metadata: parseMetadataObject(

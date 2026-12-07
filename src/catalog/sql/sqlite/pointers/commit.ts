@@ -1,3 +1,5 @@
+import { moveSQLiteResourceGrants } from '../authorization/authorization.js';
+import { authorizationResourceKey } from '../../../server/authorization.js';
 import {
   catalogLocalCommitUnknownError,
   catalogCommitConflictError,
@@ -23,9 +25,6 @@ import {
 } from '../../maintenance/retention.js';
 import type { MetadataHistoryChange } from '../../maintenance/retention.js';
 import { type metastoreMetadataRoot } from '../../locations/location.js';
-import {
-  commitTableMetadata as commitMetadata,
-} from '../../transactions/commit-metadata.js';
 import type {
   TableIdentifier,
   TableMetadataCommitOptions,
@@ -44,13 +43,15 @@ import { SQLiteCatalogPointerInserts } from './inserts.js';
 import { validateTablePaths } from '../../locations/table-paths.js';
 
 export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
-  commitTableMetadata(
+  async commitTableMetadata(
     id: TableIdentifier,
     expectedMetadataLocation: string,
     metadata: TableMetadata,
     options?: TableMetadataCommitOptions,
   ): Promise<TableMetadataCommitResult> {
     const key = this.objectKey(id);
+    const { commitTableMetadata: commitMetadata } =
+      await import('../../transactions/commit-metadata.js');
     return commitMetadata(
       this.store(key),
       expectedMetadataLocation,
@@ -111,6 +112,8 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
     from: TableIdentifier,
     to: TableIdentifier,
     kind: CatalogObjectKind,
+    approved?: TableMetadataCommitResult,
+    moveTableGrants = false,
   ): void {
     const source = this.objectKey(from);
     const destination = this.objectKey(to);
@@ -121,10 +124,16 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
           'No such SQLite catalog namespace ' + destination[1],
         );
       }
-      if (!this.readPointer(source, kind)) {
+      const current = this.readPointer(source, kind);
+      if (!current) {
         throw catalogError(
           'CATALOG_NOT_FOUND',
           'No such SQLite catalog ' + kind + ' ' + source.slice(1).join('.'),
+        );
+      }
+      if (approved && current !== approved.metadataLocation) {
+        throw catalogCommitConflictError(
+          'Table metadata changed before rename',
         );
       }
       if (source[1] === destination[1] && source[2] === destination[2]) {
@@ -153,6 +162,17 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
         )
         .run(destination[1], destination[2], ...source);
       if (kind === 'table') {
+        if (approved) {
+          this.setTableStorageApproval(destination, approved.metadata);
+          if (moveTableGrants) {
+            moveSQLiteResourceGrants(
+              this.db,
+              this.name,
+              authorizationResourceKey({ type: 'table', identifier: from }),
+              authorizationResourceKey({ type: 'table', identifier: to }),
+            );
+          }
+        }
         const locationIndex = 'iceberg_catalog_table_locations';
         this.db
           .prepare(

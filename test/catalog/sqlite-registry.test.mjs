@@ -6,6 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { SQLiteCatalogRegistry } from '../../dist/entrypoints/sql.js';
+import { withSQLiteTransaction } from
+  '../../dist/catalog/sql/sqlite/transaction.js';
 import {
   assertWarehouseRootIsAvailable,
   createProjectRecord,
@@ -562,11 +564,16 @@ test('SQLite registry leaves non-unique statement errors unchanged', async (t) =
     registry.createProject({ id: projectId, name: 'Data' }),
     /forced registry error/,
   );
-  assert.throws(
-    () => registry.withTransaction(() => {
-      registry.db.exec('ROLLBACK');
-      throw new Error('transaction work failed');
-    }),
-    /transaction work failed/,
-  );
+  const transactionDb = new DatabaseSync(database);
+  try {
+    assert.throws(
+      () => withSQLiteTransaction(transactionDb, () => {
+        transactionDb.exec('ROLLBACK');
+        throw new Error('transaction work failed');
+      }),
+      /transaction work failed/,
+    );
+  } finally {
+    transactionDb.close();
+  }
 });

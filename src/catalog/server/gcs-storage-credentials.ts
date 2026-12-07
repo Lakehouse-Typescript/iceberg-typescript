@@ -1,7 +1,8 @@
 import { catalogError, IcebergError } from '../errors.js';
 import { gcsLocation } from '../../io/gcs/location.js';
 import type { StorageCredential } from '../rest/types.js';
-import { createOptionalDependencyLoader } from '../../runtime/optional-dependency.js';
+import { createOptionalDependencyLoader } from
+  '../../runtime/optional-dependency.js';
 import {
   resolveCredentialSetting,
   resolveStorageCredentialAccess,

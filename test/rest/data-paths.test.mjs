@@ -36,6 +36,7 @@ test(
           'first-row-id': 0n,
           'added-rows': 2n,
           'root-manifest': 'metadata/root.parquet',
+          'root-size-in-bytes': 1n,
           summary: { operation: 'append' },
         },
       ],

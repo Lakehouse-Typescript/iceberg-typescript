@@ -7,15 +7,18 @@ export function addTableLocationIndexRow(
   if (!isRecord(row)) {
     return;
   }
-  const { catalog_name, table_namespace, table_name } = row;
+  const {
+    catalog_name: catalogName, table_namespace: tableNamespace,
+    table_name: tableName,
+  } = row;
   if (
-    typeof catalog_name !== 'string' ||
-    typeof table_namespace !== 'string' ||
-    typeof table_name !== 'string'
+    typeof catalogName !== 'string' ||
+    typeof tableNamespace !== 'string' ||
+    typeof tableName !== 'string'
   ) {
     return;
   }
-  const key = `${catalog_name}\0${table_namespace}\0${table_name}`;
+  const key = `${catalogName}\0${tableNamespace}\0${tableName}`;
   if (typeof row.table_location === 'string') {
     locations.set(key, row.table_location);
   }

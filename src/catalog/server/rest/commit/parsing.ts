@@ -291,6 +291,14 @@ function parseConstraintStatuses(value: unknown): ConstraintStatuses {
 
 function parseSnapshot(value: unknown): Snapshot<LongLike> {
   const source = record(value, 'snapshot');
+  if (
+    source['root-size-in-bytes'] !== undefined &&
+    source['root-manifest'] === undefined
+  ) {
+    throw catalogError(
+      'INVALID_ARGUMENT', 'Root size in bytes requires a root manifest',
+    );
+  }
   const base = {
     'snapshot-id': asLong(source['snapshot-id'], 'snapshot ID'),
     'timestamp-ms': asLong(source['timestamp-ms'], 'snapshot timestamp'),
@@ -334,9 +342,19 @@ function parseSnapshot(value: unknown): Snapshot<LongLike> {
     );
   }
   if (source['root-manifest'] !== undefined) {
+    const rootSize = asLong(
+      source['root-size-in-bytes'],
+      'root size in bytes',
+    );
+    if (rootSize < 0n) {
+      throw catalogError(
+        'INVALID_ARGUMENT', 'Root size in bytes cannot be negative',
+      );
+    }
     return {
       ...base,
       'root-manifest': string(source['root-manifest'], 'root manifest'),
+      'root-size-in-bytes': rootSize,
     };
   }
   if (source['manifest-list'] !== undefined) {

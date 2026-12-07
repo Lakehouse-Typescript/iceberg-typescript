@@ -49,6 +49,8 @@ export type {
 export type {
   CatalogListOptions,
   CatalogOperationOptions,
+  CatalogRegisterTableOptions,
+  CatalogUnregisterTableResult,
   ListTablesOptions,
   Namespace,
   TableIdentifier,

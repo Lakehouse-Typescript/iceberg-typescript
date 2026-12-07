@@ -1,3 +1,5 @@
+import { createTableStorageApprovals } from
+  '../../locations/approved-storage.js';
 import { catalogError } from '../../../errors.js';
 import {
   catalogIdentifierVarcharLength,
@@ -171,6 +173,7 @@ async function initializeLocationIndex(
       "SELECT pg_advisory_xact_lock(hashtext('Iceberg catalog location " +
         "index'), hashtext(current_schema()))",
     );
+    await client.query(createTableStorageApprovals);
     await createLocationIndexTables(client);
     const { rows } = await client.query(
       'SELECT version FROM ' +

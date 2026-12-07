@@ -220,6 +220,7 @@ function buildProjection(
   rules: ReadonlyMap<number, Action>,
 ): Mask | undefined {
   let salt: Uint8Array | undefined;
+  const fieldIds = new Set<number>();
   const querySalt = (): Uint8Array => (salt ??= randomBytes(16));
   const visit = (
     type: IcebergType,
@@ -228,6 +229,9 @@ function buildProjection(
     insideKey: boolean,
     ancestorMasked: boolean,
   ): Mask | undefined => {
+    if (id !== undefined) {
+      fieldIds.add(id);
+    }
     const action = id === undefined ? undefined : rules.get(id);
     if (action && insideKey) {
       throw catalogError(
@@ -320,7 +324,15 @@ function buildProjection(
     }
     return action ? compileMask(action, type, required, querySalt) : nested;
   };
-  return visit(schema, undefined, true, false, false);
+  const projection = visit(schema, undefined, true, false, false);
+  for (const id of rules.keys()) {
+    if (!fieldIds.has(id)) {
+      throw catalogError(
+        'INVALID_RESPONSE', `Unknown restricted field ID ${id}`,
+      );
+    }
+  }
+  return projection;
 }
 
 export function bindReadRestrictions(

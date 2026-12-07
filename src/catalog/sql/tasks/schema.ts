@@ -1,6 +1,6 @@
 import { catalogIdentifierVarcharLength } from '../constants.js';
 
-export const catalogTaskSchemaStatements = [
+export const catalogTaskSchemaStatements: readonly string[] = [
   'CREATE TABLE IF NOT EXISTS iceberg_catalog_tasks (' +
     'task_id VARCHAR(36) NOT NULL PRIMARY KEY, ' +
     `catalog_name VARCHAR(${catalogIdentifierVarcharLength}) NOT NULL, ` +
@@ -35,4 +35,4 @@ export const catalogTaskSchemaStatements = [
     'UNIQUE (catalog_name, policy_type, scope_key))',
   'CREATE INDEX IF NOT EXISTS iceberg_catalog_maintenance_policies_page ' +
     'ON iceberg_catalog_maintenance_policies (catalog_name, policy_id)',
-] as const;
+];

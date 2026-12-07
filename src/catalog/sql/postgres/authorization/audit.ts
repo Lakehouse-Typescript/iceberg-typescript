@@ -108,7 +108,9 @@ export class PostgreSQLRestAuthorizationAuditStore
         ' ORDER BY occurred_at_ms DESC, event_id DESC LIMIT $' + values.length,
       values,
     );
-    const events = rows.map((row) => readAuthorizationAuditRow(row, 'postgres'));
+    const events = rows.map((row) =>
+      readAuthorizationAuditRow(row, 'postgres')
+    );
     const page = authorizationAuditPage(events, query, scope);
     return { events: page.values, nextPageToken: page.nextPageToken };
   }

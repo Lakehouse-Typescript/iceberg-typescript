@@ -36,6 +36,7 @@ export interface SQLiteCatalogOptions {
   name?: string;
   busyTimeoutMs?: number;
   strictNamespaces?: boolean;
+  allowCrossNamespaceRegistration?: boolean;
   remoteMetadataCleanup?: 'managed';
 }
 

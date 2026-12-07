@@ -61,6 +61,7 @@ export interface PostgreSQLCatalogOptions {
   fileIO?: WritableFileIO;
   name?: string;
   strictNamespaces?: boolean;
+  allowCrossNamespaceRegistration?: boolean;
   remoteMetadataCleanup?: 'managed';
   initialize?: boolean;
 }

@@ -337,7 +337,7 @@ export class SQLiteCatalogNamespaces {
   async createNamespace(
     namespace: Namespace,
     properties: Readonly<Record<string, string>> = {},
-    { signal }: { signal?: AbortSignal } = {},
+    { signal }: CatalogOperationOptions = {},
   ): Promise<void> {
     signal?.throwIfAborted();
     const key = namespaceName(namespace);

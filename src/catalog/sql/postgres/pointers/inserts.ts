@@ -1,3 +1,7 @@
+import {
+  writeTableStorageApproval,
+} from '../locations/approved-storage.js';
+import type { TableStoragePlacement } from '../../../types.js';
 import { catalogCommitConflictError } from '../../../errors.js';
 import { readTableMetadata } from '../../../../table/local/metadata-cache.js';
 import type { CommitStatusPolicy } from '../../../../commit/status.js';
@@ -11,6 +15,8 @@ import {
   canCleanRemoteMetadata,
 } from '../../maintenance/retention.js';
 import { isRemoteMetastorePath } from '../../locations/location.js';
+import type { UnregisteredTableReservation } from
+  '../../locations/reservation-overlap.js';
 import {
   objectRelation,
   postgresCleanupExists,
@@ -35,6 +41,8 @@ export class PostgreSQLCatalogPointerInserts
     state?: TableMetadata,
     overwrite = false,
     signal?: AbortSignal,
+    reclaimReservation?: UnregisteredTableReservation,
+    approvedPlacement?: TableStoragePlacement,
   ): Promise<void> {
     signal?.throwIfAborted();
     let createdFunctionRelation = false;
@@ -44,6 +52,14 @@ export class PostgreSQLCatalogPointerInserts
         createdFunctionRelation = await this.prepareInsert(
           client, key, kind, location, registering, state,
         );
+        const writeLocation = async () => {
+          if (kind === 'table' && state?.location) {
+            await this.writeTableLocation(
+              client, key, location, state.location, false, false, true, [],
+              state['table-uuid'], false, reclaimReservation,
+            );
+          }
+        };
         if (overwrite && kind === 'table') {
           const { rowCount } = await client.query(
             'UPDATE iceberg_tables SET metadata_location = $4, ' +
@@ -52,19 +68,8 @@ export class PostgreSQLCatalogPointerInserts
             [...key, location],
           );
           if (rowCount) {
-            if (state?.location) {
-              await this.writeTableLocation(
-                client,
-                key,
-                location,
-                state.location,
-                false,
-                false,
-                true,
-                [],
-                state['table-uuid'],
-              );
-            }
+            await writeTableStorageApproval(client, key, approvedPlacement);
+            await writeLocation();
             return;
           }
         }
@@ -89,19 +94,10 @@ export class PostgreSQLCatalogPointerInserts
             'CATALOG_ALREADY_EXISTS',
           );
         }
-        if (kind === 'table' && state?.location) {
-          await this.writeTableLocation(
-            client,
-            key,
-            location,
-            state.location,
-            false,
-            false,
-            true,
-            [],
-            state['table-uuid'],
-          );
+        if (approvedPlacement) {
+          await writeTableStorageApproval(client, key, approvedPlacement);
         }
+        await writeLocation();
       }, {
         metadataLocation: location,
         lockMode: kind === 'table' ? 'shared' : 'exclusive',

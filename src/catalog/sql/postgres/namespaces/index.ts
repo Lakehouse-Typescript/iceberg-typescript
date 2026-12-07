@@ -248,7 +248,7 @@ export class PostgreSQLCatalogNamespaces {
   async createNamespace(
     namespace: Namespace,
     properties: Readonly<Record<string, string>> = {},
-    { signal }: { signal?: AbortSignal } = {},
+    { signal }: CatalogOperationOptions = {},
   ): Promise<void> {
     signal?.throwIfAborted();
     const name = namespaceName(namespace);

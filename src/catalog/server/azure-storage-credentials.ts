@@ -21,7 +21,8 @@ import type {
   StorageCredentialSetting,
 } from './storage-credentials.js';
 import type { IcebergRestStorageCredentialContext } from './types.js';
-import { createOptionalDependencyLoader } from '../../runtime/optional-dependency.js';
+import { createOptionalDependencyLoader } from
+  '../../runtime/optional-dependency.js';
 
 export type AzureStorageCredentialAccess = StorageCredentialAccess;
 

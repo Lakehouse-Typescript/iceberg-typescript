@@ -322,13 +322,37 @@ export function resolveApplicablePolicies(
   return [...resolved.values()];
 }
 
+const policyConfigKeys: Readonly<
+  Record<CatalogMaintenancePolicyType, readonly string[]>
+> = {
+  'system.snapshot-expiry': [
+    'max-snapshot-age-ms', 'min-snapshots-to-keep', 'disable-min-age-check',
+    'clean-expired-metadata', 'cleanup-level',
+  ],
+  'system.orphan-file-removal': [
+    'older-than-ms', 'dry-run', 'disable-min-age-check',
+  ],
+  'system.data-compaction': [
+    'target-file-size-bytes', 'min-input-files', 'max-files-to-rewrite',
+  ],
+  'system.manifest-rewrite': [
+    'target-size-bytes', 'content', 'refresh-statistics',
+  ],
+  'system.position-delete-rewrite': [
+    'min-input-files', 'max-files-to-rewrite', 'rewrite-all',
+    'rewrite-job-order',
+  ],
+  'system.equality-delete-conversion': [],
+  'system.dangling-delete-removal': [],
+};
+
 function validateConfig(
   type: CatalogMaintenancePolicyType,
   config: Record<string, unknown>,
 ): void {
-  const keys = allowedConfigKeys(type);
+  const keys = policyConfigKeys[type];
   for (const [key, value] of Object.entries(config)) {
-    if (!keys.has(key)) {
+    if (key !== 'interval-ms' && !keys.includes(key)) {
       throw catalogError(
         'INVALID_ARGUMENT', 'Unknown maintenance policy setting ' + key,
       );
@@ -410,54 +434,6 @@ function invalidSetting(key: string): Error {
   return catalogError(
     'INVALID_ARGUMENT', 'Invalid maintenance policy setting ' + key,
   );
-}
-
-function allowedConfigKeys(
-  type: CatalogMaintenancePolicyType,
-): ReadonlySet<string> {
-  switch (type) {
-    case 'system.snapshot-expiry':
-      return new Set([
-        'interval-ms',
-        'max-snapshot-age-ms',
-        'min-snapshots-to-keep',
-        'disable-min-age-check',
-        'clean-expired-metadata',
-        'cleanup-level',
-      ]);
-    case 'system.orphan-file-removal':
-      return new Set([
-        'interval-ms',
-        'older-than-ms',
-        'dry-run',
-        'disable-min-age-check',
-      ]);
-    case 'system.data-compaction':
-      return new Set([
-        'interval-ms',
-        'target-file-size-bytes',
-        'min-input-files',
-        'max-files-to-rewrite',
-      ]);
-    case 'system.manifest-rewrite':
-      return new Set([
-        'interval-ms',
-        'target-size-bytes',
-        'content',
-        'refresh-statistics',
-      ]);
-    case 'system.position-delete-rewrite':
-      return new Set([
-        'interval-ms',
-        'min-input-files',
-        'max-files-to-rewrite',
-        'rewrite-all',
-        'rewrite-job-order',
-      ]);
-    case 'system.equality-delete-conversion':
-    case 'system.dangling-delete-removal':
-      return new Set(['interval-ms']);
-  }
 }
 
 function parseStoredScope(value: unknown): CatalogMaintenancePolicyScope {

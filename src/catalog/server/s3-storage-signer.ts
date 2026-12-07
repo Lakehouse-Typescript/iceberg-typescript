@@ -260,7 +260,8 @@ export function createS3StorageRequestSigner(
         'UNSUPPORTED_FEATURE', 'Unsupported S3 signing method',
       );
     }
-    const region = await resolveSetting(options.region, context) ?? input.region;
+    const region =
+      await resolveSetting(options.region, context) ?? input.region;
     if (!region || region !== input.region) {
       throw catalogError(
         'INVALID_ARGUMENT', 'S3 signing region does not match the request',

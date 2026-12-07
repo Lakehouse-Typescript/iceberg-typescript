@@ -1,3 +1,4 @@
+import { restoredStorageApproval } from '../../locations/approved-storage.js';
 import { randomUUID } from 'node:crypto';
 import { catalogCommitConflictError, catalogError } from '../../../errors.js';
 import { readTableMetadata } from '../../../../table/local/metadata-cache.js';
@@ -24,6 +25,7 @@ import type {
 } from '../../catalog/deleted-tabulars.js';
 import { readMetastoreViewMetadata } from '../../catalog/metadata.js';
 import { purgeMetastoreTable } from '../../maintenance/purge.js';
+import { isSameLocation } from '../../locations/location.js';
 import { defaultTaskAttempts } from '../../tasks/index.js';
 import { SQLiteCatalogLocationReservations } from
   '../locations/reservations.js';
@@ -73,14 +75,16 @@ export class SQLiteCatalogDeletedTabulars
           'Invalid previous SQLite catalog metadata pointer',
         );
       }
+      const approval = this.tableStorageApproval(key);
       const deletedId = randomUUID();
       const inserted = this.db
         .prepare(
           'INSERT INTO iceberg_catalog_deleted_tabulars (' +
             'deleted_id, catalog_name, table_namespace, table_name, ' +
             'namespace_json, object_type, metadata_location, table_location, ' +
-            'previous_metadata_location, deleted_at_ms, expires_at_ms) ' +
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
+            'previous_metadata_location, deleted_at_ms, expires_at_ms, ' +
+            'approved_storage_location, approved_storage_uuid) ' +
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
             'ON CONFLICT DO NOTHING',
         )
         .run(
@@ -93,6 +97,8 @@ export class SQLiteCatalogDeletedTabulars
           previousMetadataLocation ?? null,
           times.deletedAt,
           times.expiresAt,
+          approval?.approved_storage_location ?? null,
+          approval?.approved_storage_uuid ?? null,
         ).changes;
       if (inserted !== 1) {
         throw catalogCommitConflictError(
@@ -290,6 +296,21 @@ export class SQLiteCatalogDeletedTabulars
     });
   }
 
+  hasApprovedDeletedTableStorage(
+    deletedId: string,
+    location: string,
+    metadataLocation: string,
+  ): boolean {
+    const approval = this.db.prepare(
+      'SELECT approved_storage_location ' +
+        'FROM iceberg_catalog_deleted_tabulars ' +
+        "WHERE catalog_name = ? AND deleted_id = ? AND object_type = 'TABLE' " +
+        'AND metadata_location = ?',
+    ).get(this.name, deletedId, metadataLocation);
+    return typeof approval?.approved_storage_location === 'string' &&
+      isSameLocation(approval.approved_storage_location, location);
+  }
+
   async restoreDeletedTabular(
     deletedId: string,
     now = Date.now(),
@@ -298,7 +319,8 @@ export class SQLiteCatalogDeletedTabulars
       .prepare(
         'SELECT deleted_id, namespace_json, table_name, object_type, ' +
           'metadata_location, previous_metadata_location, ' +
-          'expires_at_ms, purge_started FROM ' +
+          'expires_at_ms, purge_started, approved_storage_location, ' +
+          'approved_storage_uuid FROM ' +
           'iceberg_catalog_deleted_tabulars WHERE catalog_name = ? AND ' +
           'deleted_id = ?',
       )
@@ -347,6 +369,7 @@ export class SQLiteCatalogDeletedTabulars
     const tableMetadata = type === 'table'
       ? await readTableMetadata(this.io, metadataLocation)
       : undefined;
+    const approval = restoredStorageApproval(row, tableMetadata);
     if (type === 'view') {
       await readMetastoreViewMetadata(
         this.io, metadataLocation, this.warehouse,
@@ -392,6 +415,7 @@ export class SQLiteCatalogDeletedTabulars
         false,
         tableMetadata?.location,
         previousMetadataLocation ?? undefined,
+        false, false, undefined, approval,
       );
       this.db.prepare(
         'UPDATE iceberg_catalog_tasks SET task_status = \'cancelled\', ' +

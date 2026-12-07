@@ -23,6 +23,7 @@ export function deletedTabularSchemaStatements(
         `table_location VARCHAR(${catalogMetadataLocationVarcharLength}), ` +
         'previous_metadata_location ' +
         `VARCHAR(${catalogMetadataLocationVarcharLength}), `) +
+      'approved_storage_location TEXT, approved_storage_uuid TEXT, ' +
       'deleted_at_ms BIGINT NOT NULL, expires_at_ms BIGINT NOT NULL, ' +
       purgeStartedColumn +
       'purge_started_at_ms BIGINT)',

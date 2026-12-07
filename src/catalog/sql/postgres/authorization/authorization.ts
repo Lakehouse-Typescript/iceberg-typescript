@@ -28,13 +28,43 @@ import {
   authorizationGrantsTable,
 } from '../../authorization/schema.js';
 import { transaction } from '../database.js';
-import type { PostgreSQLPool } from '../database.js';
+import type { PostgreSQLPool, PostgreSQLQueries } from '../database.js';
 import {
   initializePostgreSQLCatalogRoles,
   PostgreSQLCatalogRoleStore,
 } from './catalog-roles.js';
 
 const grantsTable = authorizationGrantsTable;
+
+export async function movePostgreSQLResourceGrants(
+  client: PostgreSQLQueries,
+  catalogId: string,
+  fromKey: string,
+  toKey: string,
+): Promise<void> {
+  await client.query(
+    `WITH source_grants AS MATERIALIZED (` +
+      `SELECT subject_key, action FROM ${grantsTable} ` +
+      'WHERE catalog_id = $1 AND resource_key = $2), ' +
+      `deleted_destination AS (DELETE FROM ${grantsTable} AS destination ` +
+        'WHERE destination.catalog_id = $1 AND ' +
+        'destination.resource_key = $3 AND NOT EXISTS (' +
+        'SELECT 1 FROM source_grants AS source WHERE ' +
+        'source.subject_key = destination.subject_key AND ' +
+        'source.action = destination.action) RETURNING 1), ' +
+      `inserted_destination AS (INSERT INTO ${grantsTable} ` +
+        '(catalog_id, subject_key, resource_key, action) ' +
+        'SELECT $1, source.subject_key, $3, source.action ' +
+        'FROM source_grants AS source ON CONFLICT DO NOTHING ' +
+        'RETURNING 1), ' +
+      `deleted_source AS (DELETE FROM ${grantsTable} WHERE ` +
+        'catalog_id = $1 AND resource_key = $2 RETURNING 1) ' +
+      'SELECT (SELECT count(*) FROM deleted_destination) AS removed, ' +
+      '(SELECT count(*) FROM inserted_destination) AS inserted, ' +
+      '(SELECT count(*) FROM deleted_source) AS moved',
+    [catalogId, fromKey, toKey],
+  );
+}
 
 export class PostgreSQLRestAuthorizationStore
   implements IcebergRestGrantManagementStore, IcebergRestCatalogRoleStore
@@ -124,28 +154,7 @@ export class PostgreSQLRestAuthorizationStore
     if (fromKey === toKey) {
       return;
     }
-    await this.pool.query(
-      `WITH source_grants AS MATERIALIZED (` +
-        `SELECT subject_key, action FROM ${grantsTable} ` +
-        'WHERE catalog_id = $1 AND resource_key = $2), ' +
-        `deleted_destination AS (DELETE FROM ${grantsTable} AS destination ` +
-          'WHERE destination.catalog_id = $1 AND ' +
-          'destination.resource_key = $3 AND NOT EXISTS (' +
-          'SELECT 1 FROM source_grants AS source WHERE ' +
-          'source.subject_key = destination.subject_key AND ' +
-          'source.action = destination.action) RETURNING 1), ' +
-        `inserted_destination AS (INSERT INTO ${grantsTable} ` +
-          '(catalog_id, subject_key, resource_key, action) ' +
-          'SELECT $1, source.subject_key, $3, source.action ' +
-          'FROM source_grants AS source ON CONFLICT DO NOTHING ' +
-          'RETURNING 1), ' +
-        `deleted_source AS (DELETE FROM ${grantsTable} WHERE ` +
-          'catalog_id = $1 AND resource_key = $2 RETURNING 1) ' +
-        'SELECT (SELECT count(*) FROM deleted_destination) AS removed, ' +
-        '(SELECT count(*) FROM inserted_destination) AS inserted, ' +
-        '(SELECT count(*) FROM deleted_source) AS moved',
-      [catalogId, fromKey, toKey],
-    );
+    await movePostgreSQLResourceGrants(this.pool, catalogId, fromKey, toKey);
   }
 
   async removeResourceGrants(

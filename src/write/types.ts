@@ -66,7 +66,7 @@ export type { WriteFormat } from '../io/files/formats.js';
 export interface ReplacePartitionsOptions extends AppendOptions {
   conflict?: 'fail' | 'replace-latest';
   /** Replace rows matching this filter, including when the input is empty. */
-  overwriteByRowFilter?: Predicate | true;
+  overwriteByRowFilter?: Predicate | true | undefined;
 }
 
 export interface PreparedAppend {

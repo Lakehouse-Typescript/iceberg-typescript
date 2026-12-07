@@ -1,7 +1,8 @@
 import { mayHaveAddedOrExistingFiles } from '../../manifests/model.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
-import { requireManifestPartitionSpec } from '../../manifests/partition-spec.js';
+import { requireManifestPartitionSpec } from
+  '../../manifests/partition-spec.js';
 import type { SnapshotCleanupLevel } from './files.js';
 import type { FileIO } from '../../io/files/file-io.js';
 import {
@@ -37,8 +38,8 @@ export type {
 export interface LocalSnapshotExpirationOptions
   extends SnapshotExpirationOptions {
   signal?: AbortSignal | undefined;
-  cleanExpiredMetadata?: boolean;
-  cleanupLevel?: SnapshotCleanupLevel;
+  cleanExpiredMetadata?: boolean | undefined;
+  cleanupLevel?: SnapshotCleanupLevel | undefined;
   encryption?: EncryptionOptions;
 }
 

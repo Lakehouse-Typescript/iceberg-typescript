@@ -18,7 +18,8 @@ import {
   parseNameMapping,
 } from '../../metadata/name-mapping.js';
 import { IcebergError } from '../../errors.js';
-import { requireManifestPartitionSpec } from '../../manifests/partition-spec.js';
+import { requireManifestPartitionSpec } from
+  '../../manifests/partition-spec.js';
 import type { ContentGroup } from '../index.js';
 import { assertExternalDataFilesAllowed } from '../../orc/table-encryption.js';
 import { stagedWriteSummary, appendSummary } from '../index.js';

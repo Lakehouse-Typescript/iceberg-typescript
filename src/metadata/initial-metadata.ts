@@ -22,15 +22,15 @@ import type {
 } from './types.js';
 
 export interface TableDefinitionOptions {
-  formatVersion?: FormatVersion;
+  formatVersion?: FormatVersion | undefined;
   partitionSpec?: PartitionSpec;
   sortOrder?: SortOrder;
-  properties?: Record<string, string>;
+  properties?: Record<string, string> | undefined;
   transformResolver?: TransformResolver;
 }
 
 export interface CreateMetadataOptions extends TableDefinitionOptions {
-  constraints?: readonly ConstraintInput[];
+  constraints?: readonly ConstraintInput[] | undefined;
   statsFields?: readonly StatsOnlyFieldInput[];
   now?: LongLike;
 }

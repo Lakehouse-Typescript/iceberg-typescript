@@ -279,7 +279,11 @@ export async function relocateV4Snapshots(
       files,
       `relocated-snap-${snapshot['snapshot-id']}`,
     );
-    const relocated = { ...snapshot, 'root-manifest': copied.location };
+    const relocated = {
+      ...snapshot,
+      'root-manifest': copied.location,
+      'root-size-in-bytes': copied.fileSize,
+    };
     if (writer && copied.keyMetadata) {
       const keys = await wrapSnapshotKey(metadata, copied.keyMetadata, writer);
       metadata = {

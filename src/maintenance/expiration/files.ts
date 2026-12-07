@@ -1,5 +1,6 @@
 import { IcebergError } from '../../errors.js';
-import { requireManifestPartitionSpec } from '../../manifests/partition-spec.js';
+import { requireManifestPartitionSpec } from
+  '../../manifests/partition-spec.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
 import type { FileIO } from '../../io/files/file-io.js';
 import { isMissingFile } from '../../io/files/file-error.js';

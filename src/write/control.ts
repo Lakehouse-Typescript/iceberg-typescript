@@ -27,7 +27,7 @@ export interface WriteOptions {
 }
 
 export interface BranchCommitOptions {
-  branch?: string;
+  branch?: string | undefined;
   /** Number of retries after a known commit conflict. */
   retries?: number;
 }

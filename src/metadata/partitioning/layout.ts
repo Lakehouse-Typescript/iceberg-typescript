@@ -1,6 +1,6 @@
 import { IcebergError, invalidMetadata } from '../../errors.js';
 import { legacyPartitionFieldIdStart } from '../../partition/field-ids.js';
-import { fieldPath, schemaMembers } from '../schema/fields.js';
+import { fieldPath, partitionColumnNames } from '../schema/fields.js';
 import {
   isKnownTransform, maxIntTruncateWidthWithoutOverflow,
   partitionParameter,
@@ -12,7 +12,6 @@ import type {
   PartitionSpec,
   SortField,
   SortOrder,
-  IcebergType,
   Primitive,
   Schema,
   TableMetadata,
@@ -480,36 +479,6 @@ function rejectWideIntTruncate(version: FormatVersion, layout: string): never {
     `Iceberg v${version} ${layout} requires an int truncate width of at most ` +
       `${maxIntTruncateWidthWithoutOverflow} for Java compatibility.`,
   );
-}
-
-function partitionColumnNames(schema: Schema) {
-  const names = new Map<string, number>();
-  const aliases = new Map<string, number>();
-  const ids = new Set<number>();
-  const visit = (
-    type: IcebergType, prefix: string, shortPrefix: string,
-  ): void => {
-    if (typeof type === 'string') {
-      return;
-    }
-    for (const field of schemaMembers(type)) {
-      const name = prefix + field.name;
-      const alias = shortPrefix + field.name;
-      // Java resolves items.code alongside items.element.code.
-      const short = typeof field.type !== 'string' &&
-        field.type.type === 'struct' &&
-        (type.type === 'list' ||
-          (type.type === 'map' && field.name === 'value'));
-      visit(field.type, name + '.', short ? shortPrefix : alias + '.');
-      names.set(name, field.id);
-      if (!aliases.has(alias)) {
-        aliases.set(alias, field.id);
-      }
-      ids.add(field.id);
-    }
-  };
-  visit(schema, '', '');
-  return { names, aliases, ids };
 }
 
 export function validatePartitionNames(

@@ -1,6 +1,6 @@
 import { IcebergError } from '../../errors.js';
 import { isRecord } from './values.js';
-import type { Field, IcebergType } from '../types.js';
+import type { Field, IcebergType, Schema } from '../types.js';
 
 export type ColumnReference = string | readonly string[];
 
@@ -21,6 +21,36 @@ export function schemaMembers(
         { id: type['value-id'], name: 'value', type: type.value },
       ];
   }
+}
+
+export function partitionColumnNames(schema: Schema) {
+  const names = new Map<string, number>();
+  const aliases = new Map<string, number>();
+  const ids = new Set<number>();
+  const visit = (
+    type: IcebergType, prefix: string, shortPrefix: string,
+  ): void => {
+    if (typeof type === 'string') {
+      return;
+    }
+    for (const field of schemaMembers(type)) {
+      const name = prefix + field.name;
+      const alias = shortPrefix + field.name;
+      // Java resolves items.code alongside items.element.code.
+      const short = typeof field.type !== 'string' &&
+        field.type.type === 'struct' &&
+        (type.type === 'list' ||
+          (type.type === 'map' && field.name === 'value'));
+      visit(field.type, name + '.', short ? shortPrefix : alias + '.');
+      names.set(name, field.id);
+      if (!aliases.has(alias)) {
+        aliases.set(alias, field.id);
+      }
+      ids.add(field.id);
+    }
+  };
+  visit(schema, '', '');
+  return { names, aliases, ids };
 }
 
 export function namedField(

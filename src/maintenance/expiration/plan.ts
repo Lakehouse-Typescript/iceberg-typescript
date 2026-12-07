@@ -19,8 +19,8 @@ import {
 import { millisecondsPerDayBigInt } from '../../units/time.js';
 
 export interface SnapshotExpirationOptions {
-  olderThan?: LongLike | Date;
-  retainLast?: number;
+  olderThan?: LongLike | Date | undefined;
+  retainLast?: number | undefined;
   now?: LongLike | Date;
 }
 export interface SnapshotExpirationPlan {

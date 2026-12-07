@@ -67,9 +67,9 @@ export interface MergeOptions extends Omit<
         source: Readonly<Row>,
       ) => Readonly<Row> | undefined | Promise<Readonly<Row> | undefined>)
     | null;
-  whenNotMatchedBySource?: (
-    target: Readonly<Row>,
-  ) => MergeResult | Promise<MergeResult>;
+  whenNotMatchedBySource?:
+    | ((target: Readonly<Row>) => MergeResult | Promise<MergeResult>)
+    | undefined;
   orc?: OrcKeyOptions;
 }
 

@@ -8,7 +8,8 @@ import type { TableMetadata, PartitionSpec, Snapshot }
 import type { ContentFileDescriptor, ManifestFile }
   from '../../manifests/index.js';
 import { IcebergError } from '../../errors.js';
-import { requireManifestPartitionSpec } from '../../manifests/partition-spec.js';
+import { requireManifestPartitionSpec } from
+  '../../manifests/partition-spec.js';
 import {
   loadManifest,
   EntryStatus,

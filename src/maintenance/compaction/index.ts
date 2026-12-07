@@ -71,7 +71,7 @@ interface CompactionLayoutOptions {
 }
 
 export interface CompactionPlanOptions extends CompactionLayoutOptions {
-  branch?: string;
+  branch?: string | undefined;
   paths?: readonly string[];
   selection?: CompactionSelection;
   encryption?: EncryptionOptions;

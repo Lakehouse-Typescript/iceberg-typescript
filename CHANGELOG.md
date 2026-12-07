@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0 — 2026-12-07
+
+- Add columnar scans and registration options to catalog table APIs.
+- Write and validate v4 root manifest sizes in table snapshots.
+- Strengthen table registration, location reservations, and recovery across
+  catalog adapters.
+- Improve Arrow dictionary projection, metadata caching, and shared validation
+  across Parquet, Avro, and ORC.
+- Record known v4 constraint violations as `invalid` in snapshot status.
+- Expand catalog registration and v4 metadata conformance coverage.
+
 ## 0.5.0 — 2026-12-06
 
 - Commit REST metadata changes and metadata-pointer checks atomically, so

@@ -103,14 +103,21 @@ interface SnapshotFields<Long extends LongLike> {
 }
 export type Snapshot<Long extends LongLike = bigint> = SnapshotFields<Long> &
   (
-    | { 'root-manifest': string; 'manifest-list'?: never; manifests?: never }
+    | {
+        'root-manifest': string;
+        'root-size-in-bytes': Long;
+        'manifest-list'?: never;
+        manifests?: never;
+      }
     | {
         'root-manifest'?: never;
+        'root-size-in-bytes'?: never;
         'manifest-list': string;
         manifests?: never;
       }
     | {
         'root-manifest'?: never;
+        'root-size-in-bytes'?: never;
         'manifest-list'?: never;
         manifests: readonly string[];
       }

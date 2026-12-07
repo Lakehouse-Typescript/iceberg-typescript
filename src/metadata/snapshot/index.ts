@@ -60,6 +60,7 @@ export function checkSnapshots(
       'sequence-number',
       'first-row-id',
       'added-rows',
+      'root-size-in-bytes',
     ]);
     const id = asLong(snapshot['snapshot-id'], 'snapshot-id');
     if (snapshotIds.has(id)) {
@@ -156,6 +157,14 @@ function checkSnapshotManifests(
   const rootManifestLocation = optionalMetadataValue(snapshot, 'root-manifest');
   const manifestListLocation = optionalMetadataValue(snapshot, 'manifest-list');
   const manifests = optionalMetadataValue(snapshot, 'manifests');
+  if (
+    rootManifestLocation === undefined &&
+    snapshot['root-size-in-bytes'] !== undefined
+  ) {
+    invalidMetadata(
+      `Snapshot ${id} has root-size-in-bytes without root-manifest`,
+    );
+  }
   if (rootManifestLocation !== undefined) {
     if (
       version !== 4 ||
@@ -168,6 +177,13 @@ function checkSnapshotManifests(
     asLong(snapshot['sequence-number'], 'snapshot sequence-number');
     asLong(snapshot['first-row-id'], 'snapshot first-row-id');
     asLong(snapshot['added-rows'], 'snapshot added-rows');
+    const rootSize = asLong(
+      snapshot['root-size-in-bytes'],
+      'snapshot root-size-in-bytes',
+    );
+    if (rootSize < 0n) {
+      invalidMetadata(`Invalid negative root-size-in-bytes for snapshot ${id}`);
+    }
     const { operation } = object(snapshot.summary, 'snapshot summary');
     validateSnapshotOperation(operation, id);
     return true;

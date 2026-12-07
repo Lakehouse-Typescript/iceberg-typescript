@@ -43,6 +43,7 @@ test('validates duplicate snapshots, v4 manifests, timestamps, and ancestry', ()
     'first-row-id': BigInt(id - 1),
     'added-rows': 1n,
     'root-manifest': `memory://root-${id}`,
+    'root-size-in-bytes': 1n,
     summary: { operation: 'append' },
     ...extra,
   });

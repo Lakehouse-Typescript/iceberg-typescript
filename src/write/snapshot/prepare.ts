@@ -247,6 +247,11 @@ async function prepareRootManifestCommit(
       files,
       transformResolver,
     });
+  const rootManifestBytes = staged.find(({ path }) =>
+    path === rootManifestLocation)?.bytes;
+  if (rootManifestBytes === undefined) {
+    throw new IcebergError('INTERNAL_ERROR', 'Missing staged v4 root manifest');
+  }
   const firstRowId = table['next-row-id'];
   if (firstRowId === undefined) {
     throw new IcebergError('INVALID_METADATA', 'Missing v4 next-row-id');
@@ -277,6 +282,7 @@ async function prepareRootManifestCommit(
     'timestamp-ms': time,
     'sequence-number': sequence,
     'root-manifest': rootManifestLocation,
+    'root-size-in-bytes': BigInt(rootManifestBytes.byteLength),
     'schema-id': schemaId,
     'first-row-id': firstRowId,
     'added-rows': nextRowId - firstRowId,

@@ -154,6 +154,7 @@ test('normalizes v4 metadata relative paths using a catalog location', () => {
       'first-row-id': 0n,
       'added-rows': 0n,
       'root-manifest': 'metadata/root.parquet',
+      'root-size-in-bytes': 1n,
       summary: { operation: 'append' },
     },
   ];

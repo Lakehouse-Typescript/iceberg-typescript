@@ -293,7 +293,7 @@ test(
     assert.deepEqual(
       rewritten.metadata.snapshots.at(-1)['constraint-statuses'],
       {
-        unvalidated: [1],
+        invalid: [1],
         validated: [2],
       },
     );

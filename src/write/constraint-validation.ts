@@ -81,10 +81,17 @@ function checkConstraint(
         );
       },
     );
+    let invalid = false;
     return {
       fieldIds: bound.fieldIds,
-      invalid: false,
-      violates: (row, changed) => changed && bound.evaluate(row) !== true,
+      get invalid() {
+        return invalid;
+      },
+      violates(row, changed) {
+        const violation = bound.evaluate(row) !== true;
+        invalid ||= violation;
+        return changed && violation;
+      },
     };
   }
   const paths = definition['field-ids'].map((id) => {

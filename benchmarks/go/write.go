@@ -224,7 +224,7 @@ func verifyWrite(
 	defer scan.Close()
 	require(len(must(scan.PlanFiles(ctx))) == j.ExpectedFiles,
 		"wrong number of output data files")
-	return scanRows(ctx, scan, j.Projection, true)
+	return scanRows(ctx, scan, j.Projection, true, nil)
 }
 
 func benchmarkWrite(ctx context.Context, j job, samples, warmups int,

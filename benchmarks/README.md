@@ -32,7 +32,7 @@ npm run bench:go -- --fixtures "$bench_dir/go-cases" \
   --output "$bench_dir/go-results.json"
 ```
 
-The Go runner is pinned to [Iceberg Go at 0cbb5af].
+The Go runner is pinned to [Iceberg Go v0.8.0].
 
 ### Workloads
 
@@ -70,8 +70,24 @@ block medians. The latency threshold is 1.05 times Go's median.
 - **`--go-binary "$bench_dir/go-cases/iceberg-go"`**. Reuse the pinned Go build
   from a previous run.
 
-[Iceberg Go at 0cbb5af]:
-https://github.com/apache/iceberg-go/tree/0cbb5affc36f
+### First scans
+
+```sh
+npm run bench:go -- --cold-scans --fixtures "$bench_dir/go-cases" \
+  --cases scan-two-int-columns,scan-selective-range \
+  --output "$bench_dir/go-cold-scans.json"
+```
+
+Each sample starts a fresh process, opens the table, and consumes a single scan
+with zero warmups. The scan and first-batch timers start after table open. The
+first-batch timer stops when the first nonempty Arrow batch arrives. The
+process timer includes startup, imports, opening the table, and consuming all
+batches. Both runners check row counts on the timed scan and verify values in
+a separate pass. Omit `--cases` to include every scan workload. Pass
+`--ts-entry` with the installed package's `dist/index.js` to measure a
+published or packed build.
+
+[Iceberg Go v0.8.0]: https://github.com/apache/iceberg-go/tree/v0.8.0
 
 ## Iceberg Rust comparison
 

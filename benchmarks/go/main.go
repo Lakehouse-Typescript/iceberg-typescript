@@ -86,6 +86,7 @@ const batchSize = 8192
 const concurrency = 1
 
 var standardColumns = []string{"id", "amount"}
+var coldScan = os.Getenv("ICEBERG_BENCH_COLD_SCAN") == "1"
 
 func scanOptions(j job) []table.ScanOption {
 	fields := j.Projection
@@ -147,7 +148,7 @@ func textHash(value string) uint32 {
 }
 
 func scanRows(ctx context.Context, scan *table.Scan, fields []string,
-	verify bool) []int64 {
+	verify bool, onFirstBatch func()) []int64 {
 	result := make([]int64, 3)
 	schema, records, err := scan.ToArrowRecords(ctx)
 	check(err)
@@ -161,6 +162,10 @@ func scanRows(ctx context.Context, scan *table.Scan, fields []string,
 	}
 	for record, err := range records {
 		check(err)
+		if onFirstBatch != nil && record.NumRows() > 0 {
+			onFirstBatch()
+			onFirstBatch = nil
+		}
 		result[0] += record.NumRows()
 		if verify && record.NumRows() != 0 {
 			func() {
@@ -235,6 +240,7 @@ func executeRead(
 	reader *table.Table,
 	options []table.ScanOption,
 	verify bool,
+	onFirstBatch func(),
 ) any {
 	if reader == nil {
 		reader = openTable(ctx, j.Metadata)
@@ -259,9 +265,9 @@ func executeRead(
 		if j.MetadataCount {
 			return []int64{countFromManifests(ctx, reader, scan)}
 		}
-		return scanRows(ctx, scan, nil, false)[:1]
+		return scanRows(ctx, scan, nil, false, nil)[:1]
 	}
-	return scanRows(ctx, scan, j.Projection, verify)
+	return scanRows(ctx, scan, j.Projection, verify, onFirstBatch)
 }
 
 func benchmarkRead(ctx context.Context, j job, samples, warmups int) ([]float64,
@@ -272,12 +278,19 @@ func benchmarkRead(ctx context.Context, j job, samples, warmups int) ([]float64,
 		reader = openTable(ctx, j.Metadata)
 	}
 	times := make([]float64, 0, samples)
+	var firstBatchMs float64
 	repetitions := max(j.Repetitions, 1)
 	for trial := -warmups; trial < samples; trial++ {
 		var result any
 		start := time.Now()
+		var onFirstBatch func()
+		if coldScan && firstBatchMs == 0 {
+			onFirstBatch = func() {
+				firstBatchMs = float64(time.Since(start).Nanoseconds()) / 1e6
+			}
+		}
 		for range repetitions {
-			result = executeRead(ctx, j, reader, options, false)
+			result = executeRead(ctx, j, reader, options, false, onFirstBatch)
 		}
 		elapsed := float64(time.Since(start).Nanoseconds()) / 1e6 / float64(
 			repetitions)
@@ -294,7 +307,14 @@ func benchmarkRead(ctx context.Context, j job, samples, warmups int) ([]float64,
 			times = append(times, elapsed)
 		}
 	}
-	result := executeRead(ctx, j, reader, options, true)
+	if coldScan {
+		check(json.NewEncoder(os.Stdout).Encode(struct {
+			ID           string  `json:"id"`
+			ScanFinished bool    `json:"scanFinished"`
+			FirstBatchMs float64 `json:"firstBatchMs,omitempty"`
+		}{j.ID, true, firstBatchMs}))
+	}
+	result := executeRead(ctx, j, reader, options, true, nil)
 	if j.Type == "plan" {
 		tasks := result.([]table.FileScanTask)
 		plan := make([][]string, 0, len(tasks))

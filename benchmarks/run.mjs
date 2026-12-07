@@ -22,13 +22,15 @@ const { values } = parseArgs({
     'go-binary': { type: 'string' },
     'ts-entry': { type: 'string' },
     cases: { type: 'string' },
+    'cold-scans': { type: 'boolean' },
     durability: { type: 'string', default: 'sync' },
     blocks: { type: 'string', default: '5' },
-    samples: { type: 'string', default: '7' },
-    warmups: { type: 'string', default: '3' },
+    samples: { type: 'string' },
+    warmups: { type: 'string' },
   },
 });
 const { fixtures, output, durability } = values;
+const coldScans = values['cold-scans'] === true;
 assert(
   durability === 'sync' || durability === 'buffered',
   '--durability must be sync or buffered',
@@ -43,8 +45,12 @@ function number(value, min, name) {
   return parsed;
 }
 const blocks = number(values.blocks, 1, 'blocks');
-const samples = number(values.samples, 1, 'samples');
-const warmups = number(values.warmups, 0, 'warmups');
+const samples = number(values.samples ?? (coldScans ? '1' : '7'), 1, 'samples');
+const warmups = number(values.warmups ?? (coldScans ? '0' : '3'), 0, 'warmups');
+assert(
+  !coldScans || (samples === 1 && warmups === 0),
+  '--cold-scans requires one sample per process and zero warmups',
+);
 const fixturesPath = resolve(fixtures);
 await mkdir(fixturesPath, { recursive: true });
 const outputPath = resolve(output);
@@ -58,7 +64,7 @@ const tsEntry = pathToFileURL(
 ).href;
 const tsRoot = dirname(dirname(fileURLToPath(tsEntry)));
 const casesFile = join(fixturesPath, 'cases.json');
-const goVersion = 'v0.8.0-rc0.0.20261125160541-0cbb5affc36f';
+const goVersion = 'v0.8.0';
 const tolerance = 1.05;
 const gobinary = values['go-binary']
   ? resolve(values['go-binary'])
@@ -101,6 +107,19 @@ if (values.cases) {
     'Unknown workload',
   );
 }
+if (coldScans) {
+  if (values.cases) {
+    assert(
+      cases.every(({ type }) => type === 'scan'),
+      '--cold-scans only accepts scan workloads',
+    );
+  }
+  cases = cases.filter(({ type }) => type === 'scan').map((job) => ({
+    ...job,
+    warmHandle: true,
+    repetitions: 1,
+  }));
+}
 
 async function packageFingerprint(root) {
   const dist = join(root, 'dist');
@@ -122,6 +141,7 @@ const report = {
     blocks,
     samples,
     warmups,
+    coldScans,
     tolerance,
     durability,
     node: process.version,
@@ -158,6 +178,11 @@ function percentile95(values) {
   return values.toSorted((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1];
 }
 
+function firstBatchMedian(rows) {
+  const times = rows.map(({ firstBatchMs }) => firstBatchMs);
+  return times.every(Number.isFinite) ? median(times) : undefined;
+}
+
 function summarize() {
   return cases.map((job) => {
     const pairs = report.blocks.map(({ go, ts }) => [go[job.id], ts[job.id]]);
@@ -187,6 +212,12 @@ function summarize() {
       goP95Ms: percentile95(pairs.flatMap(([row]) => row.times)),
       tsP95Ms: percentile95(pairs.flatMap(([, row]) => row.times)),
       blockRatios: ts.map((duration, i) => duration / go[i]),
+      ...(coldScans && {
+        goFirstBatchMedianMs: firstBatchMedian(pairs.map(([row]) => row)),
+        tsFirstBatchMedianMs: firstBatchMedian(pairs.map(([, row]) => row)),
+        goProcessMedianMs: median(pairs.map(([row]) => row.processMs)),
+        tsProcessMedianMs: median(pairs.map(([, row]) => row.processMs)),
+      }),
     };
   });
 }
@@ -198,20 +229,43 @@ async function measure(client, selected, file, temp) {
       ? [...nodeFlags, join(import.meta.dirname, 'typescript.mjs')]
       : [];
   args.push(file, String(samples), String(warmups), temp);
-  const { stdout } = await run(interpreter, args, {
+  const start = performance.now();
+  const child = run(interpreter, args, {
     env: {
       ...process.env,
       GOMAXPROCS: report.configuration.goMaxProcs,
       ICEBERG_BENCH_TS_ENTRY: tsEntry,
       ICEBERG_BENCH_DURABILITY: durability,
+      ICEBERG_BENCH_COLD_SCAN: coldScans ? '1' : '0',
     },
     maxBuffer: 16 << 20,
     timeout: 300_000,
   });
+  let processMs;
+  if (coldScans) {
+    child.child.stdout.once('data', () => {
+      processMs = performance.now() - start;
+    });
+  }
+  const { stdout } = await child;
   const rows = stdout
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line));
+  if (coldScans && rows[0]?.scanFinished === true) {
+    const marker = rows.shift();
+    assert.equal(marker.id, selected[0].id);
+    assert(Number.isFinite(processMs) && processMs > 0);
+    rows[0].processMs = processMs;
+    if (marker.firstBatchMs !== undefined) {
+      assert(
+        Number.isFinite(marker.firstBatchMs) && marker.firstBatchMs > 0 &&
+          marker.firstBatchMs <= rows[0].times[0],
+        `${marker.id} returned an invalid first-batch time`,
+      );
+      rows[0].firstBatchMs = marker.firstBatchMs;
+    }
+  }
   assert.deepEqual(
     rows.map((row) => row.id),
     selected.map((job) => job.id),
@@ -221,6 +275,10 @@ async function measure(client, selected, file, temp) {
     if (row.error) {
       continue;
     }
+    assert(
+      !coldScans || row.processMs !== undefined,
+      'Missing cold scan marker',
+    );
     assert.deepEqual(row.result, selected[index].expected, row.id);
     assert.equal(row.times.length, samples);
     assert(
@@ -238,13 +296,21 @@ try {
     const selected = shuffle(cases, 0x189701 + block);
     const order = block % 2 === 0 ? ['go', 'ts'] : ['ts', 'go'];
     const measured = { order };
-    await writeFile(blockCases, JSON.stringify(selected));
-    for (const client of order) {
-      console.error(
-        `Block ${block + 1}/${blocks} · ${client === 'go' ? 'Go' : 'TypeScript'
-          } · ${selected.length} workloads`,
-      );
-      measured[client] = await measure(client, selected, blockCases, temp);
+    const label = `Block ${block + 1}/${blocks}`;
+    if (coldScans) {
+      console.error(`${label} · ${selected.length} cold scans`);
+    }
+    const groups = coldScans ? selected.map((job) => [job]) : [selected];
+    for (const group of groups) {
+      await writeFile(blockCases, JSON.stringify(group));
+      for (const client of order) {
+        if (!coldScans) {
+          const engine = client === 'go' ? 'Go' : 'TypeScript';
+          console.error(`${label} · ${engine} · ${group.length} workloads`);
+        }
+        const results = await measure(client, group, blockCases, temp);
+        Object.assign(measured[client] ??= {}, results);
+      }
     }
     for (const job of selected) {
       const go = measured.go[job.id];

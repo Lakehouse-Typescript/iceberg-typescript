@@ -44,6 +44,7 @@ const durability =
   process.env.ICEBERG_BENCH_DURABILITY === 'buffered'
     ? { durability: 'buffered' }
     : {};
+const coldScan = process.env.ICEBERG_BENCH_COLD_SCAN === '1';
 const jobs = JSON.parse(await readFile(casesPath, 'utf8'));
 const { batchSize } = layout;
 const concurrency = Number(
@@ -59,7 +60,7 @@ const scanOptions = (job) => ({
   rowGroupConcurrency: 1,
 });
 
-async function scan(table, options, verify, checksumState) {
+async function scan(table, options, verify, checksumState, onFirstBatch) {
   const result = [0, 0, 0];
   const idIndex = options.columns.indexOf('id');
   const hashes =
@@ -71,6 +72,10 @@ async function scan(table, options, verify, checksumState) {
     : (await (arrow ??= import(new URL('entrypoints/arrow.js', entryUrl))))
       .scanArrow(table, options);
   for await (const batch of batches) {
+    if (onFirstBatch && batch.numRows > 0) {
+      onFirstBatch();
+      onFirstBatch = undefined;
+    }
     if (checksumState) {
       checksumArrowBatch(
         result,
@@ -115,13 +120,14 @@ async function executeRead(
   reader,
   verify = false,
   checksumState,
+  onFirstBatch,
 ) {
   const table = reader ?? (await IcebergTable.fromMetadata(job.metadata));
   if (job.type === 'open') {
     return verify ? openResult(table) : table;
   }
   if (job.type === 'scan') {
-    return scan(table, options, verify, checksumState);
+    return scan(table, options, verify, checksumState, onFirstBatch);
   }
   if (job.type === 'count') {
     return [
@@ -158,12 +164,18 @@ async function benchmarkRead(job) {
     job.warmHandle && (await IcebergTable.fromMetadata(job.metadata));
   const handle = reader || undefined;
   const times = [];
+  let firstBatchMs;
   const repetitions = job.repetitions ?? 1;
   for (let trial = -warmups; trial < samples; trial++) {
     let result;
     const start = performance.now();
+    const onFirstBatch = coldScan
+      ? () => { firstBatchMs ??= performance.now() - start; }
+      : undefined;
     for (let n = 0; n < repetitions; n++) {
-      result = await executeRead(job, options, handle, false, checksumState);
+      result = await executeRead(
+        job, options, handle, false, checksumState, onFirstBatch,
+      );
     }
     const elapsed = (performance.now() - start) / repetitions;
     if (checksumState) {
@@ -177,6 +189,11 @@ async function benchmarkRead(job) {
     if (trial >= 0) {
       times.push(elapsed);
     }
+  }
+  if (coldScan) {
+    console.log(JSON.stringify({
+      id: job.id, scanFinished: true, firstBatchMs,
+    }));
   }
   const result = await executeRead(job, options, handle, true);
   if (job.type === 'plan') {

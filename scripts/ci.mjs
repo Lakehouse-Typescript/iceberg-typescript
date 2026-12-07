@@ -77,7 +77,11 @@ function nodeTests(shard = '1/1') {
     '--shard=' + shard,
     '--concurrency=' + concurrency,
   ]);
-  return shard.startsWith('1/') ? parallel(script('test:types'), unit) : unit;
+  return shard.startsWith('1/')
+    ? parallel(
+      script('test:types'), tests('conformance/catalog/*.test.mjs'), unit,
+    )
+    : unit;
 }
 
 function requireEnv(...names) {
@@ -106,7 +110,7 @@ async function isolatedNode(job = 'fast', ...args) {
   const dir = await mkdtemp(join(cache, 'iceberg-ci-'));
   const inputs = [
     '.github', '.gitignore', '.oxlintrc.json', 'LICENSE', 'README.md',
-    'THIRD_PARTY_NOTICES', 'benchmarks', 'docs', 'interop',
+    'THIRD_PARTY_NOTICES', 'benchmarks', 'conformance', 'docs', 'interop',
     'package-lock.json', 'package.json', 'scripts', 'src', 'test',
     'tsconfig.json',
   ];

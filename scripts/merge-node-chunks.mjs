@@ -20,6 +20,21 @@ function staticModules(entries, getModuleInfo) {
   return modules;
 }
 
+function startupUses(dist, entries, getModuleInfo) {
+  const uses = new Map();
+  for (const [index, entry] of entries.entries()) {
+    const path = relative(dist, entry);
+    if (path !== 'index.js' && path !== 'cli.js' &&
+        dirname(path) !== 'entrypoints') {
+      continue;
+    }
+    for (const module of staticModules([entry], getModuleInfo)) {
+      uses.set(module, `${uses.get(module) ?? ''}-${index}`);
+    }
+  }
+  return uses;
+}
+
 function readPathChunks(dist, chunkDirectory, getModuleInfo) {
   const tableEntry = staticModules([
     join(dist, 'entrypoints/table.js'),
@@ -38,6 +53,8 @@ function readPathChunks(dist, chunkDirectory, getModuleInfo) {
   ], getModuleInfo);
   const plain = staticModules([
     join(dist, 'parquet/read/plaintext.js'),
+    join(dist, 'parquet/read/scan/batches.js'),
+    join(dist, 'parquet/read/scan/selective-read.js'),
   ], getModuleInfo);
   const captured = staticModules([
     join(dist, 'parquet/read/scan/captured-flat.js'),
@@ -50,17 +67,16 @@ function readPathChunks(dist, chunkDirectory, getModuleInfo) {
   ].map((entry) => join(dist, 'entrypoints', entry + '.js')), getModuleInfo);
   const chunkPrefix = join(dist, chunkDirectory) + sep;
   const chunks = new Map();
-  const maintenance = staticModules([
-    join(dist, 'entrypoints/maintenance.js'),
-  ], getModuleInfo);
-  for (const path of maintenance) {
-    if (path.startsWith(chunkPrefix)) {
-      chunks.set(path, 'maintenance');
-    }
-  }
   for (const path of tableEntry) {
     if (path.startsWith(chunkPrefix) && !standalone.has(path)) {
       chunks.set(path, 'table');
+    }
+  }
+  const root = staticModules([join(dist, 'index.js')], getModuleInfo);
+  for (const path of root) {
+    if (path.startsWith(chunkPrefix) && !table.has(path) &&
+        !standalone.has(path)) {
+      chunks.set(path, 'root');
     }
   }
   for (const path of plan) {
@@ -88,8 +104,8 @@ function readPathChunks(dist, chunkDirectory, getModuleInfo) {
   // Keep the optional Arrow peer out of bundles for unrelated entry points.
   chunks.set(join(dist, 'entrypoints/arrow.js'), 'arrow-entry');
   const columnScan = staticModules([
-    join(dist, 'scan/column-output.js'),
-    join(dist, 'scan/task-read-planner.js'),
+    join(dist, 'scan/output/columns.js'),
+    join(dist, 'scan/tasks/read-planner.js'),
     join(dist, 'predicate/expression/binder.js'),
   ], getModuleInfo);
   for (const path of columnScan) {
@@ -133,6 +149,7 @@ export async function mergeNodeChunks(
   });
   try {
     let readChunks;
+    let startup;
     const { output } = await bundle.generate({
       dir: dist,
       format: 'esm',
@@ -140,15 +157,14 @@ export async function mergeNodeChunks(
       chunkFileNames: `${chunkDirectory}/part-[hash].js`,
       hashCharacters: 'hex',
       hoistTransitiveImports: false,
-      experimentalMinChunkSize: 16_000,
-      // Larger merges pull unrelated initialization into small entry points.
       manualChunks(id, { getModuleInfo }) {
         readChunks ??= readPathChunks(dist, chunkDirectory, getModuleInfo);
         const chunk = readChunks.get(id);
-        // Standalone APIs share code with table scans, including lazy imports.
-        // Keep unrelated code out of those shared chunks.
-        if (chunk === 'maintenance' || !standaloneDependencies.has(id)) {
-          return chunk;
+        if (chunk && (chunk.startsWith('parquet-') ||
+            !standaloneDependencies.has(id))) {
+          // Merge only modules used by the same public startup paths.
+          startup ??= startupUses(dist, entries, getModuleInfo);
+          return chunk + (startup.get(id) ?? '');
         }
       },
       onlyExplicitManualChunks: true,

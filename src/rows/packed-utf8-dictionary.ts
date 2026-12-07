@@ -1,5 +1,7 @@
 import { withIcebergErrorCode, IcebergError } from '../errors.js';
-import { copyNullBits, countByteBits, validBitmap } from './validity-bitmap.js';
+import {
+  copyNullBits, validBitmap, validRowsBefore,
+} from './validity-bitmap.js';
 import { requiredIndexedValue, requiredValue } from '../required-value.js';
 import type { PackedUtf8 } from './packed-utf8.js';
 
@@ -134,6 +136,26 @@ function copyDictionaryBytes(
   return data;
 }
 
+export function copyUtf8DictionaryEntries(
+  dictionary: PackedUtf8,
+  entries: Uint32Array,
+): PackedUtf8 {
+  const { length } = entries;
+  const valueOffsets = new Int32Array(length + 1);
+  const offsets = dictionary.valueOffsets;
+  let size = 0;
+  for (let index = 0; index < length; index++) {
+    const entry = utf8ValueAt(entries, index, 'selected dictionary entry');
+    size += utf8ValueAt(offsets, entry + 1, 'dictionary end offset') -
+      utf8ValueAt(offsets, entry, 'dictionary start offset');
+    valueOffsets[index + 1] = size;
+  }
+  return {
+    length, valueOffsets, nullCount: 0,
+    data: copyDictionaryBytes(dictionary, entries, size),
+  };
+}
+
 function copyDictionaryBytesTo(
   dictionary: PackedUtf8,
   indexes: PackedDictionaryIndexes,
@@ -257,18 +279,6 @@ export interface Utf8Span {
   packed: PackedUtf8;
   start: number;
   end: number;
-}
-
-function validRowsBefore(bitmap: Uint8Array, row: number): number {
-  const end = row >>> 3;
-  const tail = (bitmap[end] ?? 0) & ((1 << (row & 7)) - 1);
-  let count = countByteBits(tail);
-  for (let byte = 0; byte < end; byte++) {
-    count += countByteBits(
-      utf8ValueAt(bitmap, byte, 'validity bitmap byte'),
-    );
-  }
-  return count;
 }
 
 function copyDeferredDictionarySpan(

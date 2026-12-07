@@ -1,6 +1,7 @@
 import { v4VectorDataLocations } from '../../manifests/v4/types.js';
 import { ManifestContent } from '../../manifests/wire.js';
-import { requireManifestPartitionSpec } from '../../manifests/partition-spec.js';
+import { requireManifestPartitionSpec } from
+  '../../manifests/partition-spec.js';
 import { IcebergError } from '../../errors.js';
 import {
   fileReadSignal,

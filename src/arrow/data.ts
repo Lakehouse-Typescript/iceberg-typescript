@@ -13,8 +13,11 @@ import {
   packUtf8,
   validity,
 } from '../rows/packed-utf8.js';
-import { clearBit, validBitmap } from '../rows/validity-bitmap.js';
+import {
+  clearBit, copyNullBits, validBitmap, validRowsBefore,
+} from '../rows/validity-bitmap.js';
 import type { Utf8Span } from '../rows/packed-utf8.js';
+import { copyUtf8DictionaryEntries } from '../rows/packed-utf8-dictionary.js';
 import type {
   NativeColumnPart,
   NullableInt32Slice,
@@ -99,7 +102,7 @@ function dictionaryData(
   nullBitmap?: Uint8Array,
 ): Data<ArrowValueType> {
   const values = new Vector([
-    makeData({ type: new Utf8(), ...copyPackedUtf8(dictionary) }),
+    makeData({ type: new Utf8(), ...dictionary }),
   ]);
   return new Data<ArrowValueType>(
     type,
@@ -160,11 +163,14 @@ function arrowUtf8Dictionary(
 ): Data<ArrowValueType> {
   const span = spans.length === 1 ? spans[0] : undefined;
   if (
-    span && span.start === 0 && span.end === length &&
-    span.packed.length === length
+    span && span.start >= 0 && span.end <= span.packed.length &&
+    span.end - span.start === length
   ) {
     const backing = deferredUtf8Backing(span.packed);
     if (backing) {
+      if (length < span.packed.length) {
+        return slicedUtf8Dictionary(type, span, length, backing);
+      }
       const { packed } = span;
       const indexes = new Uint32Array(length);
       if (packed.nullBitmap) {
@@ -180,7 +186,7 @@ function arrowUtf8Dictionary(
       }
       return dictionaryData(
         type,
-        backing.dictionary,
+        copyPackedUtf8(backing.dictionary),
         indexes,
         packed.nullCount,
         packed.nullBitmap && new Uint8Array(packed.nullBitmap),
@@ -188,6 +194,52 @@ function arrowUtf8Dictionary(
     }
   }
   return encodePackedUtf8Dictionary(type, copyUtf8Spans(spans, length));
+}
+
+function slicedUtf8Dictionary(
+  type: Dictionary,
+  { packed, start, end }: Utf8Span,
+  length: number,
+  backing: NonNullable<ReturnType<typeof deferredUtf8Backing>>,
+): Data<ArrowValueType> {
+  const { dictionary } = backing;
+  const bitmap = packed.nullBitmap;
+  const nullBitmap = bitmap && validBitmap(length);
+  const nullCount = bitmap && nullBitmap
+    ? copyNullBits(bitmap, start, end, nullBitmap, 0) : 0;
+  const indexes = new Uint32Array(length);
+  const dictionaryLength = dictionary.length;
+  // Keep the lookup proportional to the slice for large dictionaries.
+  const lookup = dictionaryLength <= length * 2
+    ? new Uint32Array(dictionaryLength) : undefined;
+  const sparseLookup = lookup ? undefined : new Map<number, number>();
+  const entries = new Uint32Array(Math.min(length, dictionaryLength));
+  let used = 0;
+  let source = bitmap ? validRowsBefore(bitmap, start) : start;
+  // One-based lookup values reserve zero for entries outside the slice.
+  for (let row = 0; row < length; row++) {
+    if (nullBitmap && !((nullBitmap[row >>> 3] ?? 0) & (1 << (row & 7)))) {
+      continue;
+    }
+    const entry = requiredValue(
+      backing.indexes[source++], 'dictionary index',
+    );
+    let index = lookup?.[entry] ?? sparseLookup?.get(entry) ?? 0;
+    if (!index) {
+      entries[used++] = entry;
+      index = used;
+      if (lookup) {
+        lookup[entry] = index;
+      } else {
+        sparseLookup?.set(entry, index);
+      }
+    }
+    indexes[row] = index - 1;
+  }
+  return dictionaryData(
+    type, copyUtf8DictionaryEntries(dictionary, entries.subarray(0, used)),
+    indexes, nullCount, nullBitmap,
+  );
 }
 
 function arrowLongParts(

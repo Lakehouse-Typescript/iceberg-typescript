@@ -12,7 +12,6 @@ export { validatePositionDeletePartition } from './delete-index.js';
 export {
   scanSchema,
   changedSourceTypes,
-  bindLocalScanRange,
   dataPruning,
 } from './manifest-pruning.js';
 export {

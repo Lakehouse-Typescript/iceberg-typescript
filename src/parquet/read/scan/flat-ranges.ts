@@ -1,10 +1,10 @@
 import type { Field } from '../../../metadata/index.js';
-import type { FileMetaData, RowGroup } from '../../types.js';
+import type { RowGroup, SchemaElement } from '../../types.js';
 import type { FlatParquetRange } from '../pages/index.js';
 import { simpleParquetField } from './simple-field.js';
 
 export function smallFlatRanges(
-  metadata: FileMetaData,
+  stored: readonly (SchemaElement | undefined)[],
   fields: readonly (Field | undefined)[],
   group: RowGroup,
   count: number,
@@ -17,7 +17,7 @@ export function smallFlatRanges(
     if (!field) {
       continue;
     }
-    const element = metadata.schema[index + 1];
+    const element = stored[index];
     const chunk = group.columns[index];
     const column = chunk?.meta_data;
     if (!element || element.num_children || element.field_id !== field.id ||

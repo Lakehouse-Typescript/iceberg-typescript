@@ -1,8 +1,9 @@
 import type { ArrowBatch } from 'iceberg-typescript/arrow';
 import { defineSchema, optional, required } from 'iceberg-typescript';
 import type {
-  IcebergTable, Row, Schema, SchemaRow,
+  Catalog, IcebergTable, Row, Schema, SchemaRow, TableIdentifier,
 } from 'iceberg-typescript';
+import type { ColumnBatch } from 'iceberg-typescript/scan';
 import type { RangeFile } from 'iceberg-typescript/storage';
 import { decodeAvro, decodeAvroFile } from 'iceberg-typescript/avro';
 import { decodeOrcFile } from 'iceberg-typescript/orc';
@@ -22,6 +23,14 @@ export type ScanCompletionIsUnknown = Expect<
 
 type TypedRow = { id: number; name?: string | null };
 declare const typedTable: IcebergTable;
+
+export async function catalogColumnBatches(
+  catalog: Catalog,
+  id: TableIdentifier,
+): Promise<AsyncIterable<ColumnBatch, unknown, unknown>> {
+  const table = await catalog.loadTable(id);
+  return table.scanColumns({ columns: ['id'], signal: undefined });
+}
 
 export function typedScanFilters() {
   return [

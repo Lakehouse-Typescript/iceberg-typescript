@@ -6,6 +6,12 @@ import { readAheadDemand } from '../../io/read/ahead-budget.js';
 import type { FileMetaData } from '../types.js';
 import { hasParquetPageLimits } from '../../io/read/limits.js';
 
+export function canReadFlatCaptureLayout(metadata: FileMetaData): boolean {
+  return metadata.num_rows > 0n && metadata.num_rows <= 65_536n &&
+    metadata.row_groups.length === 1 &&
+    metadata.row_groups[0]?.num_rows === metadata.num_rows;
+}
+
 export function readsWholeFile(
   metadata: FileMetaData,
   options: ParquetReadProjection,

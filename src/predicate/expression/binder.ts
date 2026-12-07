@@ -43,7 +43,7 @@ function bindDirectComparison(
   );
 }
 
-function directComparison(
+export function bindDirectPlanningPredicate(
   schema: Schema, predicate: Predicate, caseSensitive: boolean,
 ): BoundPredicate | undefined {
   if (integerComparison(predicate)) {
@@ -74,7 +74,7 @@ export async function bindPlanningPredicate(
   caseSensitive: boolean | undefined,
   functions: WriteDefaultFunctionResolver | undefined,
 ): Promise<BoundPredicate> {
-  const direct = !functions && directComparison(
+  const direct = !functions && bindDirectPlanningPredicate(
     schema, predicate, caseSensitive ?? true,
   );
   if (direct) {
@@ -92,7 +92,7 @@ export function residualPlanningBinder(
       ownPredicateValue(predicate, 'op') === 'and' &&
       directTerms(ownPredicateValue(predicate, 'predicates'))))) {
     return (schema, term, _restResidual, caseSensitive = true) => {
-      const bound = directComparison(schema, term, caseSensitive);
+      const bound = bindDirectPlanningPredicate(schema, term, caseSensitive);
       if (!bound) {
         throw new IcebergError('INVALID_ARGUMENT', 'Invalid comparison');
       }

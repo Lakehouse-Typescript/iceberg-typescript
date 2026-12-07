@@ -2,8 +2,9 @@ import type { ScanSourceTask } from './planning/index.js';
 import type { FileIO } from '../io/files/file-io.js';
 import type { Schema, TableMetadata } from '../metadata/index.js';
 import { specsFor } from '../metadata/index.js';
-import { isBuiltInLocalRangeRead, isLocalFileIO }
-  from '../io/local/file-io.js';
+import {
+  isBuiltInLocalRangeRead, isBuiltInLocalRead, isLocalFileIO,
+} from '../io/local/file-io.js';
 import type { Predicate } from '../predicate/index.js';
 import type { ScanOptions } from './planning/options.js';
 import type { ScanOutput, ScanOutputInput } from './output/index.js';
@@ -20,13 +21,12 @@ import { projectedFields } from './projection.js';
 import { planIdentityRange } from './planning/identity-range.js';
 import { openingRemoteManifestList } from './planning/manifest-list-cache.js';
 import { sourceTypeChangesForPlan } from './planning/scan-schema.js';
+import { TaskReadPlanner } from './tasks/read-planner.js';
 import type {
   ScanSource,
   ScanReadRestrictions,
   ScanContext,
 } from './tasks/types.js';
-let taskReadPlanner:
-  typeof import('./tasks/read-planner.js').TaskReadPlanner | undefined;
 
 function localParquetReadAhead(
   io: FileIO, options: ScanOptions<object>, tasks: readonly ScanSourceTask[],
@@ -44,11 +44,6 @@ function localParquetReadAhead(
   ) {
     return 4;
   }
-}
-
-async function loadTaskReadPlanner() {
-  const { TaskReadPlanner } = await import('./tasks/read-planner.js');
-  return (taskReadPlanner = TaskReadPlanner);
 }
 
 function configureRowBatches<T, Task extends ScanSourceTask>(
@@ -156,24 +151,22 @@ async function readPlanWithOutput<T, Task extends ScanSourceTask>(
   io: FileIO,
   plan: ScanSource<Task>['plan'],
   output: () => Promise<ScanOutput<T, Task>>,
-  loadReaders: () => ReturnType<typeof loadTaskReadPlanner> |
-    NonNullable<typeof taskReadPlanner>,
 ) {
   const controller = new AbortController();
   try {
     const planningIO = withReadSignal(io, controller.signal);
     const tasks = plan(planningIO);
     if (openingRemoteManifestList(io)) {
-      const [ready, readers] = await Promise.all([tasks, loadReaders()]);
+      const ready = await tasks;
       const signal = combineReadSignals(fileReadSignal(io), controller.signal)
         ?? controller.signal;
       const primed = Symbol.asyncIterator in ready
         ? startFileTasks(ready, signal) : ready;
       // Start the first data-manifest read before loading the Arrow writer.
-      return await Promise.all([primed, yieldToIO().then(output), readers]);
+      return await Promise.all([primed, yieldToIO().then(output)]);
     }
     // Let Node flush the metadata request before loading the Arrow writer.
-    return await Promise.all([tasks, yieldToIO().then(output), loadReaders()]);
+    return await Promise.all([tasks, yieldToIO().then(output)]);
   } catch (error) {
     controller.abort(error);
     throw error;
@@ -204,10 +197,10 @@ async function bindUserPredicate(
   io: FileIO, metadata: TableMetadata, schema: Schema,
   options: ScanOptions<object>, where: Predicate, localRange: boolean,
 ) {
-  if (localRange) {
+  if (localRange && isBuiltInLocalRead(io, io.read)) {
     const { bindLocalScanRange } =
-      await import('./planning/manifest-pruning.js');
-    const bound = bindLocalScanRange(io, metadata, schema, options);
+      await import('./planning/manifest-filters.js');
+    const bound = bindLocalScanRange(metadata, schema, where, options);
     if (bound) {
       return bound;
     }
@@ -254,12 +247,9 @@ async function planScanInputs<T, Task extends ScanSourceTask>(
   const projection = metadataColumns
     ? outputProjection.filter((field) => !metadataColumns.ids.has(field.id))
     : outputProjection;
-  // Start reading manifests before loading per-file readers on a cold scan.
-  const loadReaders = () => taskReadPlanner ??
-    yieldToIO().then(loadTaskReadPlanner);
-  const [tasks, output, TaskReadPlanner] = typeof outputInput === 'function'
-    ? await readPlanWithOutput(planningIO, plan, outputInput, loadReaders)
-    : await Promise.all([plan(planningIO), outputInput, loadReaders()]);
+  const [tasks, output] = typeof outputInput === 'function'
+    ? await readPlanWithOutput(planningIO, plan, outputInput)
+    : [await plan(planningIO), outputInput];
   const streaming = Symbol.asyncIterator in tasks;
   const materialized = streaming ? [] : tasks;
   if (identity && options.where &&
@@ -270,7 +260,7 @@ async function planScanInputs<T, Task extends ScanSourceTask>(
   }
   return {
     metadataColumns, predicate, outputProjection, projection,
-    tasks, output, TaskReadPlanner, streaming, materialized,
+    tasks, output, streaming, materialized,
   };
 }
 
@@ -304,7 +294,7 @@ export async function openScan<T, Task extends ScanSourceTask>(
   const planningIO = withReadSignal(fileIO, options.signal);
   const {
     metadataColumns, predicate, outputProjection, projection,
-    tasks, output, TaskReadPlanner, streaming, materialized,
+    tasks, output, streaming, materialized,
   } = await planScanInputs(
     fileIO, planningIO, metadata, options, outputInput, source,
     restrictions, limited,

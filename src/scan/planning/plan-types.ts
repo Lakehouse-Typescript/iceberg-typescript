@@ -71,7 +71,7 @@ export interface PlanOptions extends SnapshotSelection {
   useSnapshotSchema?: boolean;
   /** Verify v3 row ID allocations or native v4 leaf counts before pruning. */
   verifyManifests?: boolean;
-  where?: Predicate;
+  where?: Predicate | undefined;
   /** Omit file residuals while still using the predicate to prune files. */
   ignoreResiduals?: boolean;
   /**

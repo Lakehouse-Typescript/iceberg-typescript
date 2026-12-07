@@ -20,7 +20,7 @@ export interface PlanTasksOptions extends PlanOptions {
   targetSize?: LongLike;
   lookback?: number;
   openFileCost?: LongLike;
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 function readSplitSetting(

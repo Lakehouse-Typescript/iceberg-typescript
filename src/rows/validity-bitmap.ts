@@ -1,3 +1,5 @@
+import { requiredIndexedValue } from '../required-value.js';
+
 export function validBitmap(length: number): Uint8Array {
   const bitmap = new Uint8Array(Math.ceil(length / 8)).fill(0xff);
   if (length % 8) {
@@ -10,6 +12,18 @@ export function countByteBits(value: number): number {
   value -= (value >>> 1) & 0x55;
   value = (value & 0x33) + ((value >>> 2) & 0x33);
   return (value + (value >>> 4)) & 0x0f;
+}
+
+export function validRowsBefore(bitmap: Uint8Array, row: number): number {
+  const end = row >>> 3;
+  const tail = (bitmap[end] ?? 0) & ((1 << (row & 7)) - 1);
+  let count = countByteBits(tail);
+  for (let byte = 0; byte < end; byte++) {
+    count += countByteBits(
+      requiredIndexedValue(bitmap, byte, 'validity byte'),
+    );
+  }
+  return count;
 }
 
 const nullsPerByte = Uint8Array.from(

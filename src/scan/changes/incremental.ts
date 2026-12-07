@@ -2,7 +2,8 @@ import {
   hasLegacySpecs, recoverLegacySpecs,
 } from '../../manifests/legacy-specs.js';
 import { mainBranch } from '../../metadata/schema/values.js';
-import { requireManifestPartitionSpec } from '../../manifests/partition-spec.js';
+import { requireManifestPartitionSpec } from
+  '../../manifests/partition-spec.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import { IcebergError } from '../../errors.js';
 import type { FileIO } from '../../io/files/file-io.js';

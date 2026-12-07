@@ -44,6 +44,7 @@ import { parquetFooterOpening } from './file/opening-range.js';
 import {
   canDecodeReadAheadCapture,
   canReadFlatCapture,
+  canReadFlatCaptureLayout,
   readsWholeFile,
 } from './plaintext-capture.js';
 import { bytesPerKibibyte } from '../../units/bytes.js';
@@ -293,6 +294,9 @@ export async function readFlatCapture(
   signal: AbortSignal | undefined,
 ): Promise<RowBatch | undefined> {
   signal?.throwIfAborted();
+  if (!canReadFlatCaptureLayout(metadata)) {
+    return;
+  }
   const read = readCapturedFlat ??=
     (await import('./scan/captured-flat.js')).readCapturedFlatParquet;
   signal?.throwIfAborted();

@@ -2,7 +2,8 @@ import {
   hasLegacySpecs, recoverLegacySpecs,
 } from '../../manifests/legacy-specs.js';
 import { IcebergError } from '../../errors.js';
-import { requireManifestPartitionSpec } from '../../manifests/partition-spec.js';
+import { requireManifestPartitionSpec } from
+  '../../manifests/partition-spec.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { EncryptionOptions } from '../../encryption/index.js';
 import { withReadSignal } from '../../io/files/file-io.js';

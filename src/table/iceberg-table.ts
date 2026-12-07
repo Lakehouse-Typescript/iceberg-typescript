@@ -357,6 +357,10 @@ export class IcebergTable<Location extends string | undefined = string> {
         typeof output !== 'function' && tasks === undefined
         ? openRemoteManifestList(this.io, this.state, settings)
         : undefined;
+      // The local scan module and output codec can load together.
+      const outputLoading = typeof output !== 'function' &&
+        isBuiltInLocalRead(this.io, this.io.read) ? output.load() : undefined;
+      void outputLoading?.catch(() => {});
       try {
         if (opening) {
           await yieldToIO();
@@ -364,7 +368,8 @@ export class IcebergTable<Location extends string | undefined = string> {
         const { scanWithColumnOutput } =
           await import('../scan/output/columns.js');
         const scan = scanWithColumnOutput(
-          opening?.io ?? this.io, this.state, settings, output, tasks,
+          opening?.io ?? this.io, this.state, settings,
+          outputLoading ? { load: () => outputLoading } : output, tasks,
         );
         if (opening) {
           return (async function* () {

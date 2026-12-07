@@ -1,17 +1,113 @@
+import { types } from 'node:util';
 import { requiredValue } from '../../required-value.js';
 import { partitionTypeChange } from '../../table-evolution/partition-type.js';
 import type { ContentFileDescriptor, ManifestFile }
   from '../../manifests/index.js';
 import type { Field, PartitionSpec, Schema, TableMetadata }
   from '../../metadata/index.js';
-import { bindPlanningPredicate } from '../../predicate/expression/binder.js';
-import type { BoundPredicate, IntegerRange, PredicateMetrics }
+import { bindDirectPlanningPredicate, bindPlanningPredicate }
+  from '../../predicate/expression/binder.js';
+import { isPlainPredicate, ownPredicateValue }
+  from '../../predicate/expression/plain-predicate.js';
+import type { BoundPredicate, IntegerRange, Predicate, PredicateMetrics }
   from '../../predicate/expression/types.js';
 import type { statsFieldsForPruning }
   from '../../derived-file-metrics/pruning.js';
 import { allowsPrimitivePromotion } from '../../values/index.js';
 import { historicalSourceFields } from './scan-schema.js';
 import type { PlanOptions } from './plan-types.js';
+
+// One bound range per open table. The table owns its schemas, and each scan
+// reads the current filter values.
+const boundRanges = new WeakMap<
+  TableMetadata,
+  { schema: Schema; key: string; predicate: BoundPredicate }
+>();
+const arrayMap = Array.prototype.map;
+
+function rangeKeyTerm(
+  term: unknown,
+): readonly [string, string, number] | undefined {
+  if (!isPlainPredicate(term) || 'transform' in term) {
+    return;
+  }
+  const op = ownPredicateValue(term, 'op');
+  if (
+    op !== 'eq' &&
+    op !== 'gt' &&
+    op !== 'gte' &&
+    op !== 'lt' &&
+    op !== 'lte'
+  ) {
+    return;
+  }
+  const column = ownPredicateValue(term, 'column');
+  const value = ownPredicateValue(term, 'value');
+  if (
+    typeof column === 'string' &&
+    typeof value === 'number' &&
+    Number.isSafeInteger(value)
+  ) {
+    return [op, column, value];
+  }
+}
+
+function scanRangeCacheKey(
+  where: Predicate,
+  { caseSensitive = true, functions, metricsReporter }: PlanOptions,
+): string | undefined {
+  if (typeof caseSensitive !== 'boolean' || functions || metricsReporter ||
+      !isPlainPredicate(where)) {
+    return;
+  }
+  if (ownPredicateValue(where, 'op') === 'and') {
+    const terms = ownPredicateValue(where, 'predicates');
+    if (
+      types.isProxy(terms) ||
+      !Array.isArray(terms) ||
+      terms.length !== 2 ||
+      Object.getPrototypeOf(terms) !== Array.prototype ||
+      Object.hasOwn(terms, 'map') ||
+      Object.hasOwn(terms, 'constructor') ||
+      Array.prototype.map !== arrayMap
+    ) {
+      return;
+    }
+    const lower = rangeKeyTerm(ownPredicateValue(terms, '0'));
+    const upper = rangeKeyTerm(ownPredicateValue(terms, '1'));
+    if (lower && upper) {
+      return JSON.stringify([caseSensitive, lower, upper]);
+    }
+    return;
+  }
+  const term = rangeKeyTerm(where);
+  if (term) {
+    return JSON.stringify([caseSensitive, term]);
+  }
+}
+
+export function bindLocalScanRange(
+  metadata: TableMetadata,
+  schema: Schema,
+  where: NonNullable<PlanOptions['where']>,
+  options: PlanOptions,
+): BoundPredicate | undefined {
+  const key = scanRangeCacheKey(where, options);
+  if (key === undefined) {
+    return;
+  }
+  const cached = boundRanges.get(metadata);
+  if (cached?.schema === schema && cached.key === key) {
+    return cached.predicate;
+  }
+  const predicate = bindDirectPlanningPredicate(
+    schema, where, options.caseSensitive ?? true,
+  );
+  if (predicate?.integerRange) {
+    boundRanges.set(metadata, { schema, key, predicate });
+  }
+  return predicate;
+}
 
 function partitionPromotionCheck(metadata: TableMetadata, schema: Schema) {
   let historical: Map<number, Field[]> | undefined;
@@ -104,9 +200,13 @@ export async function filtersForPlanningPredicate(
   options: PlanOptions,
   sourceTypeChanges: () => ReadonlySet<number>,
 ): Promise<ReturnType<typeof manifestFilters>> {
-  const predicate = await bindPlanningPredicate(
-    schema, where, options.caseSensitive, options.functions,
-  );
+  const cached = boundRanges.get(metadata);
+  const predicate = cached?.schema === schema &&
+      cached.key === scanRangeCacheKey(where, options)
+    ? cached.predicate
+    : await bindPlanningPredicate(
+        schema, where, options.caseSensitive, options.functions,
+      );
   const changed = sourceTypeChanges();
   const stats = metadata['stats-fields']?.length
     ? (await import('../../derived-file-metrics/pruning.js'))

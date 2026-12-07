@@ -9,7 +9,7 @@ import type { PlanOptions } from './index.js';
 import type { Row } from '../../rows/index.js';
 
 export interface ScanScheduling {
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   /**
    * Maximum number of Parquet scan tasks reading ahead, including the active
    * task. Defaults to 8 for checked remote ranges when the scan is unbounded

@@ -239,6 +239,81 @@ test(
 );
 
 test(
+  'Arrow slices nullable Parquet dictionaries at unaligned batch boundaries',
+  async (t) => {
+    const batchSize = 4_097;
+    const labels = ['', '雪', '🙂', 'a\0b'];
+    const rows = Array.from({ length: 16_384 }, (_, id) => {
+      const batch = Math.floor(id / batchSize);
+      return {
+        id,
+        text: batch === 3 || id % 5 === 0
+          ? null : `${batch}:${labels[id % labels.length]}`,
+      };
+    });
+    const table = await (await local(
+      t,
+      [field(1, 'id', 'int', true), field(2, 'text', 'string')],
+      { 'write.parquet.page-row-limit': '16384' },
+    )).append(rows);
+    const expected = rows.map(({ text }) => text);
+    const options = { batchSize, columns: ['text'] };
+    const batches = await Array.fromAsync(scanArrow(table, options));
+    assert.equal(batches.length, 4);
+    for (const [index, batch] of batches.entries()) {
+      const values = expected.slice(index * batchSize, (index + 1) * batchSize);
+      const vector = batch.getChild('text');
+      assert.deepEqual([...vector], values);
+      assert.deepEqual(
+        [...vector.data[0].dictionary],
+        [...new Set(values.filter((value) => value !== null))],
+      );
+    }
+    batches[0].getChild('text').data[0].dictionary.data[0].values.fill(0);
+    assert.deepEqual(
+      [...batches[1].getChild('text')],
+      expected.slice(batchSize, 2 * batchSize),
+    );
+    const ipc = await tableFromIPC(scanArrowIPC(table, options));
+    assert.deepEqual([...ipc.getChild('text')], expected);
+  },
+);
+
+test(
+  'Arrow projects flat columns on both sides of an unselected Parquet struct',
+  async (t) => {
+    const table = await local(t, [
+      field(1, 'id', 'int', true),
+      field(2, 'detail', {
+        type: 'struct',
+        fields: [field(3, 'score', 'int', true), field(4, 'text', 'string')],
+      }),
+      field(5, 'label', 'string'),
+    ]);
+    const rows = Array.from({ length: 8_193 }, (_, id) => ({
+      id,
+      detail: id % 3 ? { score: id, text: String(id) } : null,
+      label: id % 5 ? ['雪', '🙂', 'a\0b'][id % 3] : null,
+    }));
+    const written = await table.append(rows);
+    const batches = await Array.fromAsync(scanArrow(written, {
+      columns: ['label', 'id'],
+      batchSize: 1_025,
+      fileConcurrency: 1,
+      rowGroupConcurrency: 1,
+    }));
+    assert.deepEqual(
+      batches.flatMap((batch) => [...batch.getChild('id')]),
+      rows.map(({ id }) => id),
+    );
+    assert.deepEqual(
+      batches.flatMap((batch) => [...batch.getChild('label')]),
+      rows.map(({ label }) => label),
+    );
+  },
+);
+
+test(
   'ORC Arrow scans keep nullable struct buffers private and apply integer ranges before projecting',
   async (t) => {
     const shape = [

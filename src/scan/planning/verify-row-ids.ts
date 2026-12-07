@@ -1,5 +1,6 @@
 import { IcebergError } from '../../errors.js';
-import { requireManifestPartitionSpec } from '../../manifests/partition-spec.js';
+import { requireManifestPartitionSpec } from
+  '../../manifests/partition-spec.js';
 import { fileReadSignal, type FileIO } from '../../io/files/file-io.js';
 import type { ReadLimits } from '../../io/read/limits.js';
 import { EntryStatus, ManifestContent } from '../../manifests/model.js';

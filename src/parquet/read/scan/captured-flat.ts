@@ -11,7 +11,10 @@ import { parquetNativeColumns } from '../../../metadata/name-mapping.js';
 import type { ParquetReadProjection } from '../../../io/read/projection.js';
 import type { RowBatch } from '../../../rows/batches.js';
 import { rowTemplate } from '../../../rows/wide-row-factory.js';
-import type { ColumnData, FileMetaData, SchemaElement } from '../../types.js';
+import { parquetSchema } from '../../schema.js';
+import type {
+  ColumnData, FileMetaData, SchemaElement, SchemaTree,
+} from '../../types.js';
 import { parquetChunkRows } from '../file/chunk-rows.js';
 import { parquetChunkColumn } from '../columns/page-values.js';
 import { decodeFlatParquetRun } from '../pages/index.js';
@@ -21,15 +24,52 @@ import {
   coalesceParquetPageReads, readParquetRanges,
 } from '../file/ranges.js';
 import { parquetCompressors, parquetPrimitiveReader } from '../values/index.js';
+import { canReadFlatCaptureLayout } from '../plaintext-capture.js';
 import { smallFlatRanges } from './flat-ranges.js';
 import { bytesPerMebibyteBigInt } from '../../../units/bytes.js';
 
+function flatLeavesByColumn(
+  metadata: FileMetaData,
+): (SchemaElement | undefined)[] | undefined {
+  const [root, ...stored] = metadata.schema;
+  if (root?.num_children === stored.length) {
+    return new Set(stored.map(({ name }) => name)).size === stored.length
+      ? stored : undefined;
+  }
+  const tree = parquetSchema(metadata);
+  const names = new Set<string>();
+  const ids = new Set<number>();
+  for (const { element: { name, field_id: id } } of tree.children) {
+    if (names.has(name) || (id !== undefined && ids.has(id))) {
+      return;
+    }
+    names.add(name);
+    if (id !== undefined) {
+      ids.add(id);
+    }
+  }
+  const leaves: (SchemaElement | undefined)[] = [];
+  function visit(node: SchemaTree): void {
+    if (!node.children.length) {
+      // Nested leaves still occupy physical column ordinals.
+      leaves.push(node.path.length === 1 ? node.element : undefined);
+      return;
+    }
+    node.children.forEach(visit);
+  }
+  tree.children.forEach(visit);
+  return leaves;
+}
+
 function projectedFlatFields(
-  stored: readonly SchemaElement[],
+  stored: readonly (SchemaElement | undefined)[],
   fields: readonly Field[],
 ): (Field | undefined)[] | undefined {
   const ids = new Map<number, number>();
   for (const [index, element] of stored.entries()) {
+    if (!element) {
+      continue;
+    }
     const id = element.field_id;
     if (id === undefined || ids.has(id) || !element.type ||
         element.num_children || element.repetition_type === 'REPEATED') {
@@ -62,18 +102,17 @@ function flatReadPlan(
   metadata: FileMetaData, schema: Schema, footerOffset: number,
 ): FlatReadPlan | undefined {
   const [group] = metadata.row_groups;
-  const [root, ...stored] = metadata.schema;
-  const count = Number(metadata.num_rows);
-  if (metadata.row_groups.length !== 1 ||
-      group?.num_rows !== metadata.num_rows ||
-      count <= 0 || count > 65_536 || root?.num_children !== stored.length ||
-      stored.length !== group.columns.length ||
-      new Set(stored.map(({ name }) => name)).size !== stored.length) {
+  if (!group || !canReadFlatCaptureLayout(metadata)) {
+    return;
+  }
+  const stored = flatLeavesByColumn(metadata);
+  if (!stored || stored.length !== group.columns.length) {
     return;
   }
   const fields = projectedFlatFields(stored, schema.fields);
+  const count = Number(group.num_rows);
   const ranges = fields && smallFlatRanges(
-    metadata, fields, group, count, footerOffset,
+    stored, fields, group, count, footerOffset,
   );
   if (!ranges?.length) {
     return;

@@ -1175,6 +1175,32 @@ test(
 );
 
 test(
+  'uses the current integer range when a local scan predicate changes',
+  async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'iceberg-local-range-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const created = await LocalTable.create(directory, {
+      type: 'struct',
+      'schema-id': 0,
+      fields: [{ id: 1, name: 'id', type: 'int', required: true }],
+    });
+    const first = await created.append([{ id: 1 }, { id: 2 }]);
+    const written = await first.append([{ id: 9 }, { id: 10 }]);
+    const table = await IcebergTable.fromMetadata(written.metadataLocation);
+    const where = { op: 'gte', column: 'id', value: 9 };
+    const ids = async () => (await Array.fromAsync(
+      table.scan({ where }), ({ id }) => id,
+    )).sort((left, right) => left - right);
+
+    assert.deepEqual(await ids(), [9, 10]);
+    where.value = 2;
+    assert.deepEqual(await ids(), [2, 9, 10]);
+    Object.defineProperty(where, 'value', { get: () => 1 });
+    assert.deepEqual(await ids(), [1, 2, 9, 10]);
+  },
+);
+
+test(
   'reuses local scan manifests without sharing mutable plans between callers',
   async (t) => {
     const directory = await mkdtemp(join(tmpdir(), 'iceberg-manifest-cache-'));

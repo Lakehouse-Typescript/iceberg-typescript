@@ -45,7 +45,9 @@ export function readSmallFlatParquet(
     new Set(fields.map(({ id }) => id)).size !== fields.length) {
     return;
   }
-  const ranges = smallFlatRanges(metadata, fields, group, count, bytes.length);
+  const ranges = smallFlatRanges(
+    metadata.schema.slice(1), fields, group, count, bytes.length,
+  );
   if (!ranges) {
     return;
   }

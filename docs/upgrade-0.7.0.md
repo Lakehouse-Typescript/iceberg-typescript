@@ -35,6 +35,12 @@ REST, SQLite, and PostgreSQL table handles support `updateSchema()`,
 handle at the updated metadata state; keep that returned handle for subsequent
 operations.
 
+## Keep MERGE validation enabled
+
+Remove `whenMatchedIsUnconditionalDelete` from `MergeOptions`. It was an
+internal planner hint; the merge operation now checks source keys before it
+applies matched actions.
+
 ## Write precise timestamps
 
 Provide a timestamp as an ISO string, a `Date`, or a `bigint` expressed in the

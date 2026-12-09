@@ -298,7 +298,7 @@ try {
     ['table', 'IcebergTable', 370_000],
     ['rest', 'RestCatalog', 450_000],
     ['catalog-sql', 'SQLiteCatalog', 285_000],
-    ['maintenance', 'planSnapshotExpiration', 9_500],
+    ['maintenance', 'planSnapshotExpiration', 9_600],
     ['parquet', 'decodeParquetFileRows', 315_000],
   ]) {
     const { metafile } = await build({

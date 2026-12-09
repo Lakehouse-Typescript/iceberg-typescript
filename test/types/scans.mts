@@ -1,7 +1,9 @@
 import type { ArrowBatch } from 'iceberg-typescript/arrow';
 import { defineSchema, optional, required } from 'iceberg-typescript';
+import { LocalTable } from 'iceberg-typescript/table';
 import type {
-  Catalog, IcebergTable, Row, Schema, SchemaRow, TableIdentifier,
+  Catalog, DeepReadonly, IcebergTable, Row, Schema, SchemaRow,
+  TableIdentifier,
 } from 'iceberg-typescript';
 import type { ColumnBatch } from 'iceberg-typescript/scan';
 import type { RangeFile } from 'iceberg-typescript/storage';
@@ -23,6 +25,11 @@ export type ScanCompletionIsUnknown = Expect<
 
 type TypedRow = { id: number; name?: string | null };
 declare const typedTable: IcebergTable;
+declare const readOnlySchema: DeepReadonly<Schema>;
+
+export function createLocalTableFromReadOnlySchema(location: string) {
+  return LocalTable.create(location, readOnlySchema);
+}
 
 export async function catalogColumnBatches(
   catalog: Catalog,

@@ -11,6 +11,7 @@ import type { LocalTableCommit } from './local/transaction.js';
 import { propertyInt, serializeTableMetadata } from '../metadata/index.js';
 import type {
   CreateMetadataOptions,
+  DeepReadonly,
   Schema,
   TableMetadata,
 } from '../metadata/index.js';
@@ -80,7 +81,7 @@ export function metadataHistory(
 
 export function prepareLocalTableMetadata(
   location: string,
-  schema: Schema,
+  schema: Schema | DeepReadonly<Schema>,
   options: CreateMetadataOptions,
   legacyDefaults = false,
 ) {

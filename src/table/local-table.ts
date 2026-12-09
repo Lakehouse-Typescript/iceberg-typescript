@@ -7,7 +7,8 @@ import {
 import type { LocalTransactionState } from './local/transaction.js';
 import {
   assertTableUuid,
-  type CreateMetadataOptions, type Schema, type TableMetadata,
+  type CreateMetadataOptions, type DeepReadonly, type Schema,
+  type TableMetadata,
 } from '../metadata/index.js';
 import { freezeOwnedSnapshot } from '../metadata/snapshot/frozen.js';
 import { localFileLocation } from '../metadata/location.js';
@@ -88,7 +89,7 @@ type LocalTableCapabilities =
 export class LocalTable extends LocalTableStorage {
   static async create(
     location: string | URL,
-    schema: Schema,
+    schema: Schema | DeepReadonly<Schema>,
     options: CreateMetadataOptions & LocalTableOptions & {
       signal?: AbortSignal | undefined;
     } = {},

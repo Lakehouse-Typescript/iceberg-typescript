@@ -68,7 +68,7 @@ test(
       io,
     );
     const scan = reopened.scan();
-    assert.equal(scan[Symbol.asyncIterator](), scan);
+    assert.notEqual(scan[Symbol.asyncIterator](), scan);
     const pending = [
       scan.next(),
       scan.next(),

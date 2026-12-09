@@ -158,6 +158,43 @@ export function indexSchema(
   return indexedSchema(value, allowReserved).fields;
 }
 
+function cloneField(field: DeepReadonly<Field>): Field {
+  return { ...field, type: cloneIcebergType(field.type) };
+}
+
+function cloneIcebergType(type: DeepReadonly<IcebergType>): IcebergType {
+  if (typeof type === 'string') {
+    return type;
+  }
+  switch (type.type) {
+    case 'struct':
+      return { ...type, fields: type.fields.map(cloneField) };
+    case 'list':
+      return { ...type, element: cloneIcebergType(type.element) };
+    case 'map':
+      return {
+        ...type,
+        key: cloneIcebergType(type.key),
+        value: cloneIcebergType(type.value),
+      };
+    default:
+      throw new IcebergError('INVALID_METADATA', 'Unknown Iceberg schema type');
+  }
+}
+
+/** Copies a schema into mutable input form while preserving nested types. */
+export function cloneSchema(schema: DeepReadonly<Schema>): Schema {
+  const copy = structuredClone(schema);
+  return {
+    type: 'struct',
+    'schema-id': copy['schema-id'],
+    fields: copy.fields.map(cloneField),
+    ...(copy['identifier-field-ids'] !== undefined
+      ? { 'identifier-field-ids': Array.from(copy['identifier-field-ids']) }
+      : {}),
+  };
+}
+
 export interface IndexedSchema {
   schema: Schema;
   fields: Map<number, Field>;

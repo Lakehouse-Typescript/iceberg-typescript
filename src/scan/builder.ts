@@ -261,11 +261,7 @@ export class TableScan<
   }
 
   [Symbol.asyncIterator](): AsyncIterator<TOutput, unknown, unknown> {
-    if (this.iteratorFinished) {
-      this.iterator = undefined;
-      this.iteratorFinished = false;
-    }
-    return this;
+    return this.rows()[Symbol.asyncIterator]();
   }
 
   /** Plan data and delete files for an Iceberg table scan. */

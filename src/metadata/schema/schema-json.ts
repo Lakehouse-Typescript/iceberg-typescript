@@ -1,5 +1,6 @@
 import { requiredValue } from '../../required-value.js';
 import { validateSchemaVersion, validateWriteTypes } from './field-values.js';
+import { cloneSchema, schemaFor } from './schema.js';
 import { fieldPath } from './fields.js';
 import {
   externalTableLocation, relativizeMetadataPath,
@@ -19,9 +20,8 @@ import {
   validateSortOrderWrite,
 } from '../partitioning/layout.js';
 import { serializeTableMetadata } from '../table-metadata.js';
-import { schemaFor } from './schema.js';
 import type {
-  PartitionSpec, Schema, Snapshot, SortOrder, TableMetadata,
+  DeepReadonly, PartitionSpec, Schema, Snapshot, SortOrder, TableMetadata,
 } from '../types.js';
 import { wireSchema } from './wire-schema.js';
 import { IcebergError } from '../../errors.js';
@@ -155,7 +155,7 @@ export function wireSnapshot(
 
 export function createMetadata(
   location: string,
-  inputSchema: Schema,
+  inputSchema: Schema | DeepReadonly<Schema>,
   options: CreateMetadataOptions = {},
 ): TableMetadata {
   return prepareInitialMetadata(location, inputSchema, options).state;
@@ -163,19 +163,20 @@ export function createMetadata(
 
 export function prepareInitialMetadata(
   location: string,
-  inputSchema: Schema,
+  inputSchema: Schema | DeepReadonly<Schema>,
   options: CreateMetadataOptions,
   indent?: number,
   legacyDefaults = false,
 ) {
+  const schema = cloneSchema(inputSchema);
   const { metadata, fields } = buildInitialMetadata(
     location,
-    inputSchema,
+    schema,
     options,
   );
-  validateWriteTypes(inputSchema, metadata['format-version'], fields.values());
+  validateWriteTypes(schema, metadata['format-version'], fields.values());
   const validate = () => validateSchemaVersion(
-    inputSchema,
+    schema,
     metadata['format-version'],
     fields.values(),
   );
@@ -192,12 +193,12 @@ export function prepareInitialMetadata(
   const version = state['format-version'];
   if (version === 1 || version === 2) {
     validateLegacyTableLayout(
-      inputSchema, version, specsFor(state)[0], state['sort-orders']?.[0],
+      schema, version, specsFor(state)[0], state['sort-orders']?.[0],
       requiresJavaCompatibleTruncate(state),
     );
   } else {
     validateSpec(
-      inputSchema, defaultPartitionSpec(state), version, false,
+      schema, defaultPartitionSpec(state), version, false,
       options.transformResolver, requiresJavaCompatibleTruncate(state),
     );
     const order = requiredValue(
@@ -207,8 +208,8 @@ export function prepareInitialMetadata(
       )[0],
       'default Iceberg sort order',
     );
-    validateSortOrderWrite(inputSchema, order, version);
-    rowOrdering(inputSchema, order, options.transformResolver);
+    validateSortOrderWrite(schema, order, version);
+    rowOrdering(schema, order, options.transformResolver);
   }
   return prepared;
 }

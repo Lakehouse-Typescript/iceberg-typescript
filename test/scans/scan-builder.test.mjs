@@ -25,23 +25,33 @@ test('a table scan gets a fresh row stream for each async iteration', async () =
   const expected = [{ id: 1 }, { id: 2 }];
   const { scan, rowStreamCount } = createScan(expected);
 
-  assert.equal(scan[Symbol.asyncIterator](), scan);
+  const firstIteration = scan[Symbol.asyncIterator]();
+  assert.notEqual(firstIteration, scan);
+  assert.deepEqual(await Array.fromAsync(firstIteration), expected);
   assert.deepEqual(await Array.fromAsync(scan), expected);
-  assert.deepEqual(await Array.fromAsync(scan), expected);
+  const [left, right] = await Promise.all([
+    Array.fromAsync(scan), Array.fromAsync(scan),
+  ]);
+  assert.deepEqual(left, expected);
+  assert.deepEqual(right, expected);
 
   for await (const row of scan) {
     assert.deepEqual(row, expected[0]);
     break;
   }
   assert.deepEqual(await Array.fromAsync(scan), expected);
-  assert.equal(rowStreamCount(), 4);
+  assert.equal(rowStreamCount(), 6);
 
   const mixed = createScan(expected).scan;
   assert.deepEqual(await mixed.next(), {
     value: expected[0],
     done: false,
   });
-  assert.deepEqual(await Array.fromAsync(mixed), [expected[1]]);
+  assert.deepEqual(await Array.fromAsync(mixed), expected);
+  assert.deepEqual(await mixed.next(), {
+    value: expected[1],
+    done: false,
+  });
 });
 
 test('scan builders copy options and resolve mutually exclusive selections',

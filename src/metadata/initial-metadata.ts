@@ -11,13 +11,14 @@ import {
   appendStatsOnlyFields,
   type StatsOnlyFieldInput,
 } from './metrics/fields.js';
-import { indexSchema } from './schema/schema.js';
+import { cloneSchema, indexSchema } from './schema/schema.js';
 import {
   defaultFormatVersion, formatVersionProperty, metadataTimestamp,
   tableCreationVersion,
 } from './schema/values.js';
 import type {
-  Field, FormatVersion, LongLike, PartitionSpec, Schema, SortOrder,
+  DeepReadonly, Field, FormatVersion, LongLike, PartitionSpec, Schema,
+  SortOrder,
   TableMetadata,
 } from './types.js';
 
@@ -37,14 +38,14 @@ export interface CreateMetadataOptions extends TableDefinitionOptions {
 
 export function buildInitialMetadata(
   location: string,
-  inputSchema: Schema,
+  inputSchema: Schema | DeepReadonly<Schema>,
   options: CreateMetadataOptions,
 ): { metadata: TableMetadata; fields: ReadonlyMap<number, Field> } {
   const { [formatVersionProperty]: requestedVersion, ...properties } =
     options.properties ?? {};
   const version = tableCreationVersion(options.formatVersion, requestedVersion)
     ?? defaultFormatVersion;
-  const schema = structuredClone(inputSchema);
+  const schema = cloneSchema(inputSchema);
   const fields = indexSchema(schema);
   const partitionSpec = options.partitionSpec;
   const spec =

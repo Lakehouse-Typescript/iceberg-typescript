@@ -227,15 +227,16 @@ for (const encrypted of [false, true]) {
       const scan = opened.scan({
         ...options, readLimits: { readAheadBufferBytes: 32_768 },
       }, tasks);
+      const iterator = scan[Symbol.asyncIterator]();
       try {
-        const first = await scan.next();
+        const first = await iterator.next();
         assert.equal(first.done, false);
         assert.deepEqual([...largeReads.keys()], [tasks[0].file.path]);
-        const rest = await Array.fromAsync(scan);
+        const rest = await Array.fromAsync(iterator);
         assert.deepEqual([first.value, ...rest], expected);
         assert.deepEqual([...largeReads.keys()], [...paths]);
       } finally {
-        await scan.return();
+        await iterator.return();
       }
     });
 }

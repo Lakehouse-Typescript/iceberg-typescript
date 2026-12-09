@@ -403,14 +403,16 @@ test('Parquet range scans defer a group whose input cannot fit', async () => {
       parquetSerialDecode: true,
       readLimits: { readAheadBufferBytes },
     });
+    const iterator = scan[Symbol.asyncIterator]();
     try {
-      const firstRow = await scan.next();
+      const firstRow = await iterator.next();
       assert.deepEqual(firstRow.value, rows[0]);
       assert.equal(reads, hasCapacity ? 1 : 0);
-      assert.deepEqual([firstRow.value, ...await Array.fromAsync(scan)], rows);
+      const remainingRows = await Array.fromAsync(iterator);
+      assert.deepEqual([firstRow.value, ...remainingRows], rows);
       assert.equal(reads, 1);
     } finally {
-      await scan.return();
+      await iterator.return();
     }
   }
 });
@@ -441,16 +443,17 @@ test('whole-file reads wait for the active Parquet task', async (t) => {
     fileConcurrency: 2,
     readLimits: { readAheadBufferBytes: 1 },
   }, tasks);
+  const iterator = scan[Symbol.asyncIterator]();
   try {
-    const first = await scan.next();
+    const first = await iterator.next();
     assert.equal(first.done, false);
     await nextTick();
     assert.deepEqual(reads, paths.slice(0, 1));
-    const rest = await Array.fromAsync(scan);
+    const rest = await Array.fromAsync(iterator);
     const ids = [first.value.id, ...rest.map(({ id }) => id)];
     assert.deepEqual(ids.sort(), [1, 2]);
     assert.deepEqual(reads, paths);
   } finally {
-    await scan.return();
+    await iterator.return();
   }
 });

@@ -306,7 +306,9 @@ export async function loadVendedCredentials(
   if (!refreshRequest && (!delegation.vended || delegation.none)) {
     return [];
   }
-  assertNoRestrictedReadStorageAccess(readRestrictions);
+  if (!emptyReadRestrictions(readRestrictions)) {
+    return [];
+  }
 
   const remoteSigningFallback =
     !refreshRequest && delegation.remoteSigning &&

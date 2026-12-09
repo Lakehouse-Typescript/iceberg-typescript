@@ -22,7 +22,6 @@ import {
   string as readString,
 } from '../transport/protocol.js';
 import {
-  assertNoRestrictedReadStorageAccess,
   loadTableReadRestrictions,
   loadVendedCredentials,
 } from '../table/response.js';
@@ -138,7 +137,6 @@ async function withCredentials(
   const readRestrictions = await loadTableReadRestrictions(
     context, request, identifier, metadata,
   );
-  assertNoRestrictedReadStorageAccess(readRestrictions);
   const credentials = await loadVendedCredentials(
     context, request, actionState, identifier, metadata, planId,
     authorizedAccess, readRestrictions,

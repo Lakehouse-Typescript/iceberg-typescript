@@ -8,15 +8,25 @@ import {
 import { type PartitionWriterOptions } from 'iceberg-typescript/table';
 import { type SQLiteCatalog } from 'iceberg-typescript/catalog-sql';
 import {
+  type Namespace,
   type RestTableResponse,
   type TableCommit,
   type TableUpdate,
 } from 'iceberg-typescript/rest';
 import { type Snapshot } from 'iceberg-typescript/metadata';
+import type { IcebergRestServerCatalog } from 'iceberg-typescript/server';
 
 type ExpectFalse<T extends false> = T;
 type Assignable<From, To> = From extends To ? true : false;
 type AddSnapshot = Extract<TableUpdate, { action: 'add-snapshot' }>;
+
+const namespaces: readonly Namespace[] = [['analytics'], ['finance']];
+export const readonlyNamespaceCatalog: Pick<
+  IcebergRestServerCatalog,
+  'listNamespaces'
+> = {
+  listNamespaces: async () => namespaces,
+};
 
 type OAuth = {
   tokenUrl: string;

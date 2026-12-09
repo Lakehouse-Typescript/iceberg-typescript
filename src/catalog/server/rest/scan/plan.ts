@@ -6,6 +6,7 @@ import { parseRestPredicate } from '../../../../expression-json/decode.js';
 import {
   asLong,
   array,
+  isRecord,
   schemaFor,
   selectSnapshot,
   string,
@@ -20,7 +21,8 @@ import { selectedStats } from '../../../../scan/output/plan.js';
 import { assertScanPredicateDepth } from '../../../../scan/predicate-depth.js';
 import type { FileScanTask } from '../../../../scan/planning/index.js';
 import { scanSchema } from '../../../../scan/planning/scan-schema.js';
-import { bindScanPredicate } from '../../../../predicate/index.js';
+import { and, bindScanPredicate } from '../../../../predicate/index.js';
+import type { Predicate } from '../../../../predicate/index.js';
 import type { TableIdentifier } from '../../../types.js';
 import type {
   IcebergRestTableAccessTable,
@@ -33,13 +35,13 @@ import {
   readJson,
 } from '../transport/protocol.js';
 import {
-  assertNoRestrictedReadStorageAccess,
   loadTableReadRestrictions,
   loadVendedCredentials,
 } from '../table/response.js';
 import { authorizeStorageAccess } from '../storage/access.js';
 import { projectTaskStats, wireTasks } from './serialization.js';
 import { requireStore } from './handler.js';
+import { bindReadRestrictions } from '../../../rest/restrictions.js';
 
 export interface StoredScanPlan {
   planId: string;
@@ -54,10 +56,13 @@ function parseScanPredicate(
   schema: Schema,
   value: unknown,
   caseSensitive: boolean,
+  requireFieldIds = false,
 ): ReturnType<typeof parseRestPredicate> {
   assertScanPredicateDepth(value);
   try {
-    return parseRestPredicate(schema, value, false, false, caseSensitive);
+    return parseRestPredicate(
+      schema, value, requireFieldIds, false, caseSensitive,
+    );
   } catch (error) {
     if (getIcebergErrorCode(error) === 'INVALID_RESPONSE') {
       throw catalogError('INVALID_ARGUMENT', 'Invalid scan filter', {
@@ -131,6 +136,7 @@ function readScanRequest(
   body: Record<string, unknown>,
   metadata: DeepReadonly<TableMetadata>,
   startInclusive: boolean,
+  readRestrictions: unknown,
 ) {
   const snapshotId = requestLong(body, 'snapshot-id');
   const startSnapshotId = requestLong(body, 'start-snapshot-id');
@@ -160,6 +166,7 @@ function readScanRequest(
     ? schemaFor(metadata)
     : requestScanSchema(metadata, snapshotId, useSnapshotSchema);
   validateSchema(schema);
+  bindReadRestrictions(schema, readRestrictions);
   const select = requestArray(body, 'select');
   for (const field of select ?? []) {
     if (!projectionPath(schema.fields, field, caseSensitive)) {
@@ -178,9 +185,20 @@ function readScanRequest(
       'INVALID_ARGUMENT', 'Invalid minimum requested row count',
     );
   }
-  const where = body.filter === undefined
+  const requestWhere = body.filter === undefined
     ? undefined
     : parseScanPredicate(schema, body.filter, caseSensitive);
+  const restrictions = isRecord(readRestrictions)
+    ? readRestrictions
+    : undefined;
+  const rawPolicyFilter = restrictions?.['required-row-filter'];
+  const policyWhere = rawPolicyFilter === undefined ||
+      rawPolicyFilter === null || rawPolicyFilter === true
+    ? undefined
+    : parseScanPredicate(schema, rawPolicyFilter, true, true);
+  const where: Predicate | undefined = requestWhere && policyWhere
+    ? and(requestWhere, policyWhere)
+    : requestWhere ?? policyWhere;
   if (where) {
     bindScanPredicate(schema, where, false, caseSensitive);
   }
@@ -313,10 +331,11 @@ export async function planTableScan(
   const readRestrictions = await loadTableReadRestrictions(
     context, request, identifier, metadata,
   );
-  assertNoRestrictedReadStorageAccess(readRestrictions);
   const inclusive =
     context.defaults['rest-scan-planning.start-snapshot-inclusive'] === 'true';
-  const selection = readScanRequest(body, metadata, inclusive);
+  const selection = readScanRequest(
+    body, metadata, inclusive, readRestrictions,
+  );
   const tasks = await planScanFiles(table, selection);
   request.signal.throwIfAborted();
   const snapshot = scanSnapshot(metadata, selection);

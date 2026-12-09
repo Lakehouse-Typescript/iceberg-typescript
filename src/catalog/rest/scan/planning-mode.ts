@@ -9,6 +9,7 @@ import type {
 } from '../../../metadata/index.js';
 import type { RestScanOptions } from './types.js';
 import { hasVerifiableManifests } from './selection.js';
+import { assertNoReadRestrictions } from '../catalog/restriction-shape.js';
 
 export function planningMode(
   table: RestTableResponse,
@@ -50,12 +51,7 @@ export function assertServerPlan(
   table: RestTableResponse,
   options: RestScanOptions,
 ): void {
-  if (table.readRestrictions !== undefined) {
-    throw catalogError(
-      'INVALID_OPERATION',
-      'The table requires server-defined read restrictions',
-    );
-  }
+  assertNoReadRestrictions(table);
   if (planningMode(table) === 'client' || options.planning === 'client') {
     throw catalogError(
       'UNSUPPORTED_FEATURE',

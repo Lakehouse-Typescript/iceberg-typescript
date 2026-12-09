@@ -13,6 +13,7 @@ export { applyTableCreateCommit }
   from '../catalog/rest/apply-create-commit.js';
 export { RestOAuth2Error } from '../catalog/rest/oauth2-session.js';
 export { TableScan } from '../scan/builder.js';
+export { catalogErrorResponseDetails } from '../catalog/errors.js';
 export type { RestOAuth2Options } from '../catalog/rest/oauth2-session.js';
 export type {
   CatalogListOptions,

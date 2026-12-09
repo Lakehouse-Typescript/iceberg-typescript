@@ -73,7 +73,7 @@ export interface IcebergRestServerCatalog extends
   listNamespaces(
     parent?: Namespace,
     options?: { signal?: AbortSignal },
-  ): Awaitable<string[][]>;
+  ): Awaitable<readonly Namespace[]>;
   listNamespacesPage?(
     parent: Namespace,
     options: IcebergRestPageRequest,

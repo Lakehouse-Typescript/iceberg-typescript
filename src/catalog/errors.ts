@@ -131,9 +131,10 @@ interface HttpFailure {
 }
 
 const errorResponses: Partial<Record<IcebergErrorCode, HttpFailure>> = {
-  ACCESS_DENIED: { status: 403, type: 'NotAuthorizedException' },
+  ACCESS_DENIED: { status: 403, type: 'ForbiddenException' },
   AUTHENTICATION_FAILED: { status: 401, type: 'NotAuthorizedException' },
   CATALOG_ALREADY_EXISTS: { status: 409, type: 'AlreadyExistsException' },
+  FILE_NOT_FOUND: { status: 404, type: 'NotFoundException' },
   COMMIT_BASE_REPLACED: { status: 409, type: 'CommitFailedException' },
   COMMIT_CONFLICT: { status: 409, type: 'CommitFailedException' },
   DATA_SIZE_LIMIT: { status: 413, type: 'RequestEntityTooLargeException' },
@@ -146,10 +147,13 @@ const errorResponses: Partial<Record<IcebergErrorCode, HttpFailure>> = {
   SCAN_PLAN_NOT_FOUND: { status: 404, type: 'NoSuchPlanIdException' },
   THROTTLED: { status: 429, type: 'TooManyRequestsException' },
   TIMEOUT: { status: 504, type: 'GatewayTimeoutException' },
-  UNSUPPORTED_FEATURE: { status: 501, type: 'UnsupportedOperationException' },
+  UNSUPPORTED_FEATURE: { status: 406, type: 'UnsupportedOperationException' },
 };
 
-function statusFor(error: unknown, action: string): HttpFailure {
+export function catalogErrorResponseDetails(
+  error: unknown,
+  action: string,
+): Readonly<HttpFailure> {
   const code = getIcebergErrorCode(error);
   if (code === 'CATALOG_NOT_FOUND') {
     if (action === 'catalog.read') {
@@ -196,7 +200,7 @@ function jsonErrorResponse(
 }
 
 export function errorResponse(error: unknown, action: string): Response {
-  const failure = statusFor(error, action);
+  const failure = catalogErrorResponseDetails(error, action);
   return jsonErrorResponse(
     errorMessage(error),
     failure.type,

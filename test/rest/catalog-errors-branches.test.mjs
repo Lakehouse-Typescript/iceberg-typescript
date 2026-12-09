@@ -100,13 +100,34 @@ test('maps management not-found actions to their resource types', async () => {
   );
 });
 
+test('matches Iceberg REST error status and exception types', async () => {
+  const cases = [
+    ['ACCESS_DENIED', 403, 'ForbiddenException'],
+    ['DATA_SIZE_LIMIT', 413, 'RequestEntityTooLargeException'],
+    ['FILE_NOT_FOUND', 404, 'NotFoundException'],
+    ['SCAN_PLAN_NOT_FOUND', 404, 'NoSuchPlanIdException'],
+    ['SERVICE_UNAVAILABLE', 503, 'ServiceUnavailableException'],
+    ['THROTTLED', 429, 'TooManyRequestsException'],
+    ['TIMEOUT', 504, 'GatewayTimeoutException'],
+    ['UNSUPPORTED_FEATURE', 406, 'UnsupportedOperationException'],
+  ];
+  for (const [code, status, type] of cases) {
+    const { response, body } = await responseBody(
+      new IcebergError(code, 'request failed'),
+      'table.read',
+    );
+    assert.equal(response.status, status, code);
+    assert.equal(body.error.type, type, code);
+  }
+});
+
 test('maps REST status, operation, and exception types to Iceberg codes', () => {
   const cases = [
     [400, 'NamespaceNotEmptyException', undefined, 'NAMESPACE_NOT_EMPTY'],
     [400, 'BadRequestException', undefined, 'INVALID_ARGUMENT'],
     [401, 'NotAuthorizedException', undefined, 'AUTHENTICATION_FAILED'],
     [419, 'NotAuthorizedException', undefined, 'AUTHENTICATION_FAILED'],
-    [403, 'NotAuthorizedException', undefined, 'ACCESS_DENIED'],
+    [403, 'ForbiddenException', undefined, 'ACCESS_DENIED'],
     [404, 'NoSuchTableException', undefined, 'CATALOG_NOT_FOUND'],
     [404, 'NotFoundException', 'catalog', 'CATALOG_NOT_FOUND'],
     [404, 'NotFoundException', undefined, 'REST_FAILURE'],

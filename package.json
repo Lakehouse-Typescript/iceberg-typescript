@@ -1,6 +1,6 @@
 {
   "name": "iceberg-typescript",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Read, write, and manage Apache Iceberg tables in TypeScript.",
   "repository": {
     "type": "git",
@@ -116,7 +116,7 @@
       "browser": null,
       "default": "./dist/entrypoints/server.js"
     },
-    "./sql": {
+    "./catalog-sql": {
       "types": "./dist/entrypoints/sql.d.ts",
       "default": "./dist/entrypoints/sql.js"
     },

@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- Write timestamps using an ISO string, a `Date`, or an exact `bigint`.
+- Preserve runtime predicate callbacks when copying scan expressions.
+- Import SQLite and PostgreSQL catalogs from `iceberg-typescript/catalog-sql`
+  in place of `iceberg-typescript/sql`.
+- Use `scan().where(expression)` for Iceberg predicates and
+  `scan().filter(callback)` for JavaScript row callbacks.
+- Update the schema, properties, and partition spec on catalog table handles.
+- Bind REST table-handle writes to the loaded table UUID across retries.
+- Advertise OpenAPI endpoint templates and accept both the configured and
+  standard namespace separators.
+- Route HTTP SQL through the `iceberg-catalog` SQL service. Send SQL as
+  `query` and select `mode: "execute"` for writes.
+- Convert GeoJSON geometries to and from WKB.
+- Classify local storage read failures with `FILE_NOT_FOUND` or `IO_FAILURE`
+  while preserving the native filesystem code and original error as `cause`.
+
 ## 0.6.0 — 2026-12-07
 
 - Add columnar scans and registration options to catalog table APIs.

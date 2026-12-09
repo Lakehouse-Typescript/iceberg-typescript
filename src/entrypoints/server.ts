@@ -3,6 +3,7 @@
 export {
   createIcebergRestRBACAuthorizer,
   createIcebergRestHandler,
+  createIcebergRestTableAccessHandler,
   createIcebergRestWarehouseHandler,
   createIcebergRestManagementHandler,
   createS3StorageRequestSigner,
@@ -13,6 +14,10 @@ export {
   createIcebergRestOidcPrincipalResolver,
 } from '../catalog/server/rest/transport/handler.js';
 export { decodePathPart } from '../catalog/server/rest/transport/protocol.js';
+export { icebergRestEndpointList } from
+  '../catalog/server/rest/transport/endpoints.js';
+export type { IcebergRestEndpointCapabilities } from
+  '../catalog/server/rest/transport/endpoints.js';
 export {
   tableResponse,
 } from '../catalog/server/rest/transport/response-shapes.js';
@@ -66,6 +71,7 @@ export type {
   IcebergRestGrantSubject,
   IcebergRestIdempotencyStore,
   IcebergRestMetricsContext,
+  IcebergRestErrorContext,
   IcebergRestOAuthTokenFailure,
   IcebergRestOAuthTokenContext,
   IcebergRestOAuthTokenGrant,
@@ -73,9 +79,9 @@ export type {
   IcebergRestPageRequest,
   IcebergRestServerCatalog,
   IcebergRestServerOptions,
-  IcebergRestSqlExecutionContext,
-  IcebergRestSqlReadRestrictionContext,
   IcebergRestScanPlanStore,
+  IcebergRestTableAccessCatalog,
+  IcebergRestTableAccessTable,
   IcebergRestStorageSignContext,
   IcebergRestStorageAccess,
   IcebergRestStorageCredentialContext,

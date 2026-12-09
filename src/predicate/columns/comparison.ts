@@ -8,6 +8,7 @@ import {
 import {
   decimalValue, denseIntegerLookup, primitiveValue,
 } from '../../values/index.js';
+import { parseTimestampFilterValue } from '../../values/temporal.js';
 import type { BoundColumn } from './index.js';
 import {
   bindIn, boundsMightMatch, complement, equalityTest, ownedLiteral,
@@ -55,7 +56,9 @@ function bindColumnLiterals(
     if (primitive === 'float' && isOutsideFiniteFloatRange(value)) {
       return value;
     }
-    const literal = primitiveValue(primitive, value);
+    const literal = primitive.startsWith('timestamp')
+      ? parseTimestampFilterValue(primitive, value)
+      : primitiveValue(primitive, value);
     if (!restResidual && Number.isNaN(literal)) {
       throw new IcebergError(
         'INVALID_ARGUMENT',

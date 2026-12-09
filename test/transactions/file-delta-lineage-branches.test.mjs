@@ -30,6 +30,12 @@ test('rewrite lineage validation rejects malformed files', async (t) => {
   });
   table = await table.append([{ id: 1 }, { id: 2 }], { format: 'avro' });
   const [task] = await table.planFiles();
+  const liveFile = (file) => ({
+    file,
+    specId: 0,
+    sequence: 0n,
+    snapshotId: table.metadata['current-snapshot-id'],
+  });
   const [first, second] = await Array.fromAsync(
     table.scan({ lineage: true }),
   );
@@ -61,7 +67,8 @@ test('rewrite lineage validation rejects malformed files', async (t) => {
   await assert.rejects(
     validateRewrittenLineage(
       localFileIO,
-      [{ file: duplicate, sequence: 0n }],
+      table.metadata,
+      [liveFile(duplicate)],
       [],
       {},
     ),
@@ -73,7 +80,7 @@ test('rewrite lineage validation rejects malformed files', async (t) => {
   );
   await assert.rejects(
     validateRewrittenLineage(
-      localFileIO, [{ file: shortInput, sequence: 0n }], [], {},
+      localFileIO, table.metadata, [liveFile(shortInput)], [], {},
     ),
     { icebergCode: 'CORRUPT_DATA' },
   );
@@ -85,7 +92,7 @@ test('rewrite lineage validation rejects malformed files', async (t) => {
   ]);
   await assert.rejects(
     validateRewrittenLineage(
-      localFileIO, [{ file: original, sequence: 0n }], [wrongId], {},
+      localFileIO, table.metadata, [liveFile(original)], [wrongId], {},
     ),
     { icebergCode: 'INVALID_ARGUMENT' },
   );
@@ -95,7 +102,7 @@ test('rewrite lineage validation rejects malformed files', async (t) => {
   );
   await assert.rejects(
     validateRewrittenLineage(
-      localFileIO, [{ file: original, sequence: 0n }], [longOutput], {},
+      localFileIO, table.metadata, [liveFile(original)], [longOutput], {},
     ),
     { icebergCode: 'CORRUPT_DATA' },
   );
@@ -112,7 +119,13 @@ test('rewrite lineage validation assigns untracked legacy rows', async (t) => {
 
   await validateRewrittenLineage(
     localFileIO,
-    [{ file: task.file, sequence: 0n }],
+    table.metadata,
+    [{
+      file: task.file,
+      specId: 0,
+      sequence: 0n,
+      snapshotId: table.metadata['current-snapshot-id'],
+    }],
     [task.file],
     {},
   );

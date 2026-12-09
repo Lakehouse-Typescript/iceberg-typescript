@@ -159,7 +159,7 @@ test('drops or purges tables only after the matching authorization', async () =>
   assert.equal(normal.status, 204);
   assert.deepEqual(calls, [
     ['authorize', 'table.drop'],
-    ['drop', identifier, { purge: false }],
+    ['drop', identifier, { purge: false, removeResourceGrants: false }],
   ]);
 
   calls.length = 0;
@@ -176,7 +176,7 @@ test('drops or purges tables only after the matching authorization', async () =>
   assert.deepEqual(calls, [
     ['authorize', 'table.drop'],
     ['authorize', 'table.purge'],
-    ['drop', identifier, { purge: true }],
+    ['drop', identifier, { purge: true, removeResourceGrants: false }],
   ]);
 });
 

@@ -3,7 +3,7 @@ import type { TableIdentifier } from '../../../types.js';
 import type {
   IcebergRestStorageAccess,
   RestActionState,
-  RestServerContext,
+  RestTableAccessContext,
 } from '../../types.js';
 import {
   authorizeRestRequest,
@@ -11,7 +11,7 @@ import {
 } from '../transport/protocol.js';
 
 export async function authorizeStorageAccess(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   actionState: RestActionState,
   identifier: TableIdentifier,
@@ -34,7 +34,7 @@ export async function authorizeStorageAccess(
 }
 
 export async function authorizeStorageWrite(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   actionState: RestActionState,
   identifier: TableIdentifier,

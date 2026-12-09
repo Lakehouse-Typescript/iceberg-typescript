@@ -23,7 +23,7 @@ import type {
   RestMultiTableTransaction,
   RestTransaction,
 } from './index.js';
-import type { RestTableResponse } from '../types.js';
+import type { RestTableLoadOptions, RestTableResponse } from '../types.js';
 import { awaitWithSignal } from '../../../runtime/abort.js';
 import type { WriteControl } from '../../../write/control.js';
 
@@ -134,10 +134,16 @@ export class RestTransactionPublisher {
     work: (transaction: RestTransaction<undefined>) => void,
     retryPolicy?: (metadata: TableMetadata) => WaitForCommitRetry,
     control?: WriteControl,
-    needsSpecs = true,
+    options: Pick<RestTableLoadOptions, 'expectedUuid'> & {
+      needsSpecs?: boolean;
+    } = {},
   ): Promise<RestTableResponse> {
     const identifier = { namespace: [...id.namespace], name: id.name };
-    const scope = { signal: control?.signal };
+    const { expectedUuid, needsSpecs = true } = options;
+    const scope = {
+      signal: control?.signal,
+      ...(expectedUuid !== undefined && { expectedUuid }),
+    };
     const load = async (): Promise<RestTableResponse> => {
       const table = await this.catalog.loadTableMetadata(identifier, scope);
       return needsSpecs

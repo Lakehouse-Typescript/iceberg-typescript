@@ -30,8 +30,10 @@ export type {
   CatalogView,
   CatalogTable,
   DropTableOptions,
+  PartitionSpecUpdateOptions,
   SupportsNamespaces,
   TableCatalog,
+  TableMetadataUpdates,
   TableWrites,
   ViewCatalog,
 } from '../catalog/api.js';

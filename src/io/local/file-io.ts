@@ -18,6 +18,7 @@ import {
   scanRangeOpeners,
   readWholeFile,
 } from '../files/file-io.js';
+import { normalizeFileError } from '../files/file-error.js';
 import type {
   CoreWritableFileIO,
   FileIO,
@@ -44,24 +45,28 @@ async function readLocalRange(
   signal?: AbortSignal,
 ): Promise<Buffer> {
   const bytes = Buffer.allocUnsafe(length);
-  for (let filled = 0; filled < length;) {
-    signal?.throwIfAborted();
-    const { bytesRead } = await input.read(
-      bytes,
-      filled,
-      length - filled,
-      offset + BigInt(filled),
-    );
-    if (!bytesRead) {
-      throw new IcebergError(
-        'CORRUPT_DATA',
-        `Unexpected end of file in ${location}`,
+  try {
+    for (let filled = 0; filled < length;) {
+      signal?.throwIfAborted();
+      const { bytesRead } = await input.read(
+        bytes,
+        filled,
+        length - filled,
+        offset + BigInt(filled),
       );
+      if (!bytesRead) {
+        throw new IcebergError(
+          'CORRUPT_DATA',
+          `Unexpected end of file in ${location}`,
+        );
+      }
+      filled += bytesRead;
     }
-    filled += bytesRead;
+    signal?.throwIfAborted();
+    return bytes;
+  } catch (error) {
+    throw normalizeFileError(error);
   }
-  signal?.throwIfAborted();
-  return bytes;
 }
 
 async function readWholeLocalRange(
@@ -71,7 +76,12 @@ async function readWholeLocalRange(
   signal?: AbortSignal,
 ): Promise<Buffer> {
   signal?.throwIfAborted();
-  const bytes = await input.readFile(signal ? { signal } : undefined);
+  let bytes: Buffer;
+  try {
+    bytes = await input.readFile(signal ? { signal } : undefined);
+  } catch (error) {
+    throw normalizeFileError(error);
+  }
   signal?.throwIfAborted();
   if (bytes.byteLength !== size) {
     throw new IcebergError(

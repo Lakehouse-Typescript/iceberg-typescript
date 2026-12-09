@@ -8,7 +8,7 @@ import type { ColumnOutput, LazyColumnOutput }
   from '../../../scan/output/table.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { TableIdentifier } from '../../types.js';
-import type { DropTableOptions, TableWrites } from '../../api.js';
+import type { DropTableOptions } from '../../api.js';
 import type { ChangelogEntry } from '../../../scan/changes/changelog.js';
 import type {
   MetadataScanOptions,
@@ -38,6 +38,7 @@ import type {
   RestStorageSignResult,
 } from '../signing.js';
 import { RestTable, RestTableReader } from '../table.js';
+import type { RestTableWrites } from '../table.js';
 import {
   assertClientPlanning,
   planningMode,
@@ -72,8 +73,9 @@ export abstract class CatalogTables extends CatalogConnection {
 
   protected abstract bindTableWrites(
     id: TableIdentifier,
+    uuid: string | undefined,
     tableHandle: (response: RestTableResponse) => RestTable,
-  ): TableWrites<RestTable>;
+  ): RestTableWrites;
 
   private scans(): Promise<RestTableScan> {
     return (this.#scans ??= import('../scan/table-scan.js').then(
@@ -146,7 +148,7 @@ export abstract class CatalogTables extends CatalogConnection {
   }
 
   protected tableHandle(
-    id: TableIdentifier,
+    identifier: TableIdentifier,
     table: RestTableResponse,
     { referencedBy, snapshots }: RestTableLoadOptions = {},
   ): RestTable {
@@ -156,7 +158,9 @@ export abstract class CatalogTables extends CatalogConnection {
         'Missing committed metadata location',
       );
     }
-    const writes = this.bindTableWrites(id, (response) =>
+    const id = structuredClone(identifier);
+    const uuid = table.metadata['table-uuid'];
+    const writes = this.bindTableWrites(id, uuid, (response) =>
       this.tableHandle(id, response, {
         ...(referencedBy && { referencedBy }),
         ...(snapshots !== undefined && { snapshots }),
@@ -184,9 +188,7 @@ export abstract class CatalogTables extends CatalogConnection {
       table.metadataLocation,
       (signal) =>
         this.loadTable(id, {
-          ...(table.metadata['table-uuid'] && {
-            expectedUuid: table.metadata['table-uuid'],
-          }),
+          ...(uuid && { expectedUuid: uuid }),
           ...(referencedBy && { referencedBy }),
           ...(snapshots && { snapshots }),
           signal,

@@ -19,6 +19,7 @@ export interface SQLiteRestScanPlanStoreOptions {
   busyTimeoutMs?: number;
 }
 
+/** Persists deferred REST scan plans and task tokens in SQLite. */
 export class SQLiteRestScanPlanStore implements IcebergRestScanPlanStore {
   private constructor(private readonly db: DatabaseSync) {}
 

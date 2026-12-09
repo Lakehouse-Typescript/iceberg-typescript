@@ -80,5 +80,6 @@ export interface LiveFile {
   file: ContentFileDescriptor;
   specId: number;
   sequence: bigint;
+  snapshotId?: bigint | null;
   historicalLayout?: HistoricalPartitionLayout;
 }

@@ -4,7 +4,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { SQLiteCatalog } from '../../dist/entrypoints/sql.js';
+import {
+  SQLiteCatalog,
+  SQLiteRestAuthorizationStore,
+} from '../../dist/entrypoints/sql.js';
 
 const tableSchema = {
   type: 'struct',
@@ -73,6 +76,35 @@ test('covers empty namespace listings, limits, and abort checkpoints', async (t)
   assert.deepEqual(catalog.listNamespaceLocationProperties(), [
     { namespace: ['alpha'], location: '/warehouse/alpha' },
   ]);
+});
+
+test('removes namespace and descendant grants during namespace drop', async (t) => {
+  const { catalog, database } = await openCatalog(t);
+  const authorization = await SQLiteRestAuthorizationStore.open(database);
+  t.after(() => authorization.close());
+  const namespace = ['events'];
+  await catalog.createNamespace(namespace);
+  const subject = { type: 'role', id: 'readers' };
+  for (const resource of [
+    { type: 'namespace', namespace },
+    { type: 'namespace', namespace: ['events', 'archive'] },
+    {
+      type: 'table',
+      identifier: { namespace, name: 'orders' },
+    },
+  ]) {
+    await authorization.grant({
+      catalogId: 'namespace-coverage',
+      subject,
+      resource,
+      action: 'table.read',
+    });
+  }
+
+  assert.equal(await catalog.dropNamespace(namespace, {
+    removeResourceGrants: true,
+  }), true);
+  assert.deepEqual(await authorization.list('namespace-coverage'), []);
 });
 
 test('covers namespace mutation and drop edge cases', async (t) => {

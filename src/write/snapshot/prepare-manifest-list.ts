@@ -13,8 +13,6 @@ import type { EncryptionOptions, EncryptionWriter }
 import type { FileIO } from '../../io/files/file-io.js';
 import { fileReadSignal, readSignalSource } from '../../io/files/file-io.js';
 import { ByteBudgetCache } from '../../io/read/byte-budget-cache.js';
-import { checkUnassignedFileLineage }
-  from '../../io/checks/data-file-lineage.js';
 import { manifestTargetSize } from '../../maintenance/manifests/merge.js';
 import {
   EntryStatus, loadManifest, manifestKey,
@@ -41,6 +39,8 @@ import { mergeSmallManifests } from './manifests/merge.js';
 import { ManifestStager } from './manifests/stager.js';
 import { fileIdentity } from '../index.js';
 import type { ContentGroup } from '../index.js';
+
+export { finalizeManifestListEntries } from './finalize-manifest-list.js';
 
 interface ManifestFileChanges {
   groups: ContentGroup[];
@@ -421,95 +421,4 @@ export async function checkRowIdAllocation(
       checked.add(key);
     }
   }
-}
-
-export async function finalizeManifestListEntries(
-  io: FileIO,
-  table: TableMetadata,
-  snapshotId: bigint,
-  manifests: ManifestFile[],
-  encryption: EncryptionOptions | undefined,
-): Promise<{ manifests: ManifestFile[]; nextRowId: bigint | undefined }> {
-  if (table['format-version'] === 1) {
-    return { manifests, nextRowId: undefined };
-  }
-  const specs = partitionSpecsById(table);
-  let nextRowId = table['next-row-id'];
-  let finished: ManifestFile[] | undefined;
-  for (const [index, original] of manifests.entries()) {
-    const advertised = [
-      original.existingFilesCount,
-      original.addedFilesCount,
-      original.deletedFilesCount,
-      original.existingRowsCount,
-      original.addedRowsCount,
-      original.deletedRowsCount,
-    ];
-    const assignRowId =
-      nextRowId !== undefined &&
-      original.content === ManifestContent.Data &&
-      original.firstRowId === null;
-    // Verify retained legacy files before allocating their first row IDs.
-    const adopting =
-      assignRowId && original.snapshotId !== snapshotId;
-    const completeCounts = adopting || advertised.includes(null);
-    if (!assignRowId && !completeCounts) {
-      continue;
-    }
-    // A rebased row change can reuse these manifests on its next attempt.
-    const manifest = { ...original };
-    (finished ??= manifests.slice())[index] = manifest;
-    if (completeCounts) {
-      const spec = requirePartitionSpec(specs, manifest.partitionSpecId);
-      const counts: [number, number, number] = [0, 0, 0];
-      const rows: [bigint, bigint, bigint] = [0n, 0n, 0n];
-      for (const { file, status } of (await loadManifest(io, manifest, spec))
-        .entries) {
-        if (
-          adopting && status !== EntryStatus.Deleted && file.firstRowId == null
-        ) {
-          await checkUnassignedFileLineage(io, file, encryption);
-        }
-        counts[status]++;
-        rows[status] += file.recordCount;
-      }
-      const observed = [...counts, ...rows];
-      if (
-        adopting &&
-        advertised.some((value, i) => value !== null && value !== observed[i])
-      ) {
-        throw new IcebergError(
-          'INVALID_METADATA',
-          `Manifest counts do not match entries for row ID allocation: ${
-            manifest.path}`,
-        );
-      }
-      [
-        manifest.existingFilesCount,
-        manifest.addedFilesCount,
-        manifest.deletedFilesCount,
-      ] = counts;
-      [
-        manifest.existingRowsCount,
-        manifest.addedRowsCount,
-        manifest.deletedRowsCount,
-      ] = rows;
-    }
-    if (assignRowId && nextRowId !== undefined) {
-      if (
-        manifest.addedRowsCount == null || manifest.existingRowsCount == null
-      ) {
-        throw new IcebergError(
-          'INVALID_METADATA',
-          `Missing row counts in manifest ${manifest.path}`,
-        );
-      }
-      manifest.firstRowId = nextRowId;
-      nextRowId = asLong(
-        nextRowId + manifest.addedRowsCount + manifest.existingRowsCount,
-        'next row ID',
-      );
-    }
-  }
-  return { manifests: finished ?? manifests, nextRowId };
 }

@@ -107,7 +107,9 @@ export async function prepareFileDelta(
       )
     : undefined;
   if (rewrite && table['format-version'] >= 3 && additions) {
-    await validateRewrittenLineage(io, rewrites, additions.additions, options);
+    await validateRewrittenLineage(
+      io, table, rewrites, additions.additions, options,
+    );
   }
   const groups: ContentGroup[] = additions?.groups ?? [];
   const newFiles = registerAddedDataFiles(table, groups, data, sequence);

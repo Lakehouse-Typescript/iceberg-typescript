@@ -68,6 +68,46 @@ export function moveSQLiteResourceGrants(
   ).run(catalogId, fromKey);
 }
 
+export function removeSQLiteResourceGrants(
+  db: DatabaseSync,
+  catalogId: string,
+  resourceKey: string,
+): void {
+  db.prepare(
+    `DELETE FROM ${grantsTable} WHERE catalog_id = ? AND ` +
+      'resource_key = ?',
+  ).run(catalogId, resourceKey);
+}
+
+export function removeSQLiteNamespaceGrants(
+  db: DatabaseSync,
+  catalogId: string,
+  namespace: readonly string[],
+): void {
+  const namespaceKey = 'namespace:' + JSON.stringify(namespace);
+  const prefix = JSON.stringify(namespace).slice(0, -1) + ',';
+  const resourcePrefixes = [
+    'namespace:', 'table:', 'view:', 'function:',
+  ].map((type) =>
+    type + prefix
+  );
+  const conditions = [
+    'resource_key = ?',
+    ...resourcePrefixes.map(() =>
+      'substr(resource_key, 1, length(?)) = ?'
+    ),
+  ];
+  const values = resourcePrefixes.flatMap((resourcePrefix) => [
+    resourcePrefix,
+    resourcePrefix,
+  ]);
+  db.prepare(
+    `DELETE FROM ${grantsTable} WHERE catalog_id = ? AND (` +
+      conditions.join(' OR ') + ')',
+  ).run(catalogId, namespaceKey, ...values);
+}
+
+/** Stores REST catalog grants and authorization checks in SQLite. */
 export class SQLiteRestAuthorizationStore
   implements IcebergRestGrantManagementStore, IcebergRestCatalogRoleStore
 {

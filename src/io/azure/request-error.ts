@@ -1,6 +1,7 @@
 import { IcebergError } from '../../errors.js';
 import { storageHttpErrorCode } from '../files/file-io.js';
 
+/** HTTP error returned by Azure Blob Storage. */
 export class AzureFileIOError extends IcebergError {
   constructor(
     readonly status: number,

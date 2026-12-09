@@ -20,10 +20,11 @@ import { metadataPointerPaths } from './retention.js';
 import type { MetadataPointerRow } from './retention.js';
 import { validateTablePaths } from '../locations/table-paths.js';
 import type { DropTableOptions } from '../../api.js';
+import type { CatalogOperationOptions } from '../../types.js';
 
 export { TablePurgeError } from '../../errors.js';
 
-export interface TablePurgeOptions {
+export interface TablePurgeOptions extends CatalogOperationOptions {
   purge: true;
   /** @internal Pointer precondition supplied by a scoped catalog purge. */
   expectedMetadataLocation?: string;
@@ -32,7 +33,6 @@ export interface TablePurgeOptions {
   fileIO?: WritableFileIO;
   /** Check planned paths before removing the catalog entry. */
   validateFiles?: (files: readonly string[]) => void | Promise<void>;
-  signal?: AbortSignal;
 }
 
 export type TableDropOptions = DropTableOptions | TablePurgeOptions;

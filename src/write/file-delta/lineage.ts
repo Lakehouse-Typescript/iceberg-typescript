@@ -12,6 +12,7 @@ import {
 import type {
   IcebergType, Snapshot, TableMetadata,
 } from '../../metadata/index.js';
+import { snapshotHasAssignedRowIds } from '../../metadata/snapshot/lineage.js';
 import type { OrcKeyOptions } from '../../orc/read/encryption.js';
 import { readRows } from '../../io/read/data-file.js';
 import { IcebergError } from '../../errors.js';
@@ -27,6 +28,7 @@ import type { LiveFile, RowDeltaOptions } from './types.js';
 
 export async function validateRewrittenLineage(
   io: FileIO,
+  table: TableMetadata,
   originals: readonly LiveFile[],
   outputs: readonly ContentFileDescriptor[],
   options: RowDeltaOptions,
@@ -47,6 +49,19 @@ export async function validateRewrittenLineage(
     const first = original.file.firstRowId;
     if (first == null) {
       unassigned += original.file.recordCount;
+      continue;
+    }
+    if (!snapshotHasAssignedRowIds(table, original.snapshotId)) {
+      for (
+        let position = 0n;
+        position < original.file.recordCount;
+        position++
+      ) {
+        preserved.set(
+          first + position,
+          original.sequence,
+        );
+      }
       continue;
     }
     let pos = 0n;

@@ -28,6 +28,18 @@ interface DeleteSequenceRange {
 
 type FileWithSpec = Pick<PlannedFile, 'file' | 'specId'>;
 
+function positionDeleteAppliesToPartition(
+  data: PlannedFile,
+  deletion: PlannedFile<ContentFile>,
+  dataPartition: string,
+): boolean {
+  if (deletion.file.format === 'PUFFIN') {
+    return positionDeletePartitionMatches(data, deletion, dataPartition);
+  }
+  validatePositionDeletePartition(data, deletion, dataPartition);
+  return true;
+}
+
 export function validatePositionDeletePartition(
   data: FileWithSpec,
   deletion: FileWithSpec,
@@ -51,10 +63,17 @@ export function validatePositionDeletePartition(
   }
 }
 
+export function positionDeletePartitionMatches(
+  data: FileWithSpec,
+  deletion: FileWithSpec,
+  dataPartition = partitionKey(data.file.partition),
+): boolean {
+  return deletePartitionMismatch(data, deletion, dataPartition) === undefined;
+}
+
 export class ScanDeleteIndex {
   private readonly global: IndexedDelete[] = [];
   private readonly byPath = new Map<string, IndexedDelete[]>();
-  private readonly vectorSequences = new Map<string, bigint>();
   private readonly bySpec = new Map<number, Map<string, IndexedDelete[]>>();
   private readonly ranges = new WeakMap<IndexedDelete[], DeleteSequenceRange>();
   private hasEquality = false;
@@ -111,12 +130,6 @@ export class ScanDeleteIndex {
     }
     const reference = referencedPositionDeletePath(file, false);
     if (reference != null) {
-      if (file.format === 'PUFFIN') {
-        const sequence = this.vectorSequences.get(reference);
-        if (sequence === undefined || deletion.dataSequenceNumber < sequence) {
-          this.vectorSequences.set(reference, deletion.dataSequenceNumber);
-        }
-      }
       const specific = this.byPath.get(reference) ?? [];
       specific.push(indexed);
       this.byPath.set(reference, specific);
@@ -183,15 +196,53 @@ export class ScanDeleteIndex {
     return sorted.slice(low).sort((a, b) => a.order - b.order);
   }
 
+  private appliesToData(
+    data: PlannedFile,
+    entry: IndexedDelete,
+    sequence: bigint,
+    dataPartition: string,
+    specific: IndexedDelete | undefined,
+  ): boolean {
+    const { deletion } = entry;
+    const file = deletion.file;
+    if (sequence > entry.applicableThrough) {
+      return false;
+    }
+    const equality = file.content === FileContent.EqualityDeletes;
+    if (equality && !this.matchesEquality(data.file, file)) {
+      return false;
+    }
+    if (
+      !equality && data.file.deletionVector && file.format !== 'PUFFIN'
+    ) {
+      return false;
+    }
+    return entry !== specific || positionDeleteAppliesToPartition(
+      data, deletion, dataPartition,
+    );
+  }
+
+  private validateVectorSequence(
+    data: PlannedFile,
+    entries: readonly IndexedDelete[] | undefined,
+    dataPartition: string,
+  ): void {
+    for (const { deletion } of entries ?? []) {
+      if (
+        deletion.file.format === 'PUFFIN' &&
+        deletion.dataSequenceNumber < data.dataSequenceNumber &&
+        positionDeletePartitionMatches(data, deletion, dataPartition)
+      ) {
+        throw new IcebergError(
+          'INVALID_METADATA',
+          `Deletion vector predates data file ${data.file.path}`,
+        );
+      }
+    }
+  }
+
   forData(data: PlannedFile): PlannedFile[] {
     const sequence = data.dataSequenceNumber;
-    const vectorSequence = this.vectorSequences.get(data.file.path);
-    if (vectorSequence !== undefined && vectorSequence < sequence) {
-      throw new IcebergError(
-        'INVALID_METADATA',
-        `Deletion vector predates data file ${data.file.path}`,
-      );
-    }
     const result: PlannedFile[] = [];
     const global = this.candidates(this.global, sequence);
     if (global) {
@@ -206,11 +257,13 @@ export class ScanDeleteIndex {
       }
     }
     const partitions = this.bySpec.get(data.specId);
-    const specific = this.candidates(this.byPath.get(data.file.path), sequence);
-    if (!partitions && !specific) {
+    const specificEntries = this.byPath.get(data.file.path);
+    if (!partitions && !specificEntries) {
       return result;
     }
     const key = partitionKey(data.file.partition);
+    this.validateVectorSequence(data, specificEntries, key);
+    const specific = this.candidates(specificEntries, sequence);
     const shared = this.candidates(partitions?.get(key), sequence);
     let sharedIndex = 0;
     let specificIndex = 0;
@@ -231,25 +284,12 @@ export class ScanDeleteIndex {
       } else {
         break;
       }
-      const { deletion } = entry;
-      const file = deletion.file;
-      const equality = file.content === FileContent.EqualityDeletes;
-      if (sequence <= entry.applicableThrough) {
-        if (equality && !this.matchesEquality(data.file, file)) {
-          continue;
-        }
-        if (
-          !equality &&
-          data.file.deletionVector &&
-          file.format !== 'PUFFIN'
-        ) {
-          continue;
-        }
-        if (entry === nextSpecific) {
-          validatePositionDeletePartition(data, deletion, key);
-        }
-        result.push(deletion);
+      if (!this.appliesToData(
+        data, entry, sequence, key, nextSpecific,
+      )) {
+        continue;
       }
+      result.push(entry.deletion);
     }
     return result;
   }

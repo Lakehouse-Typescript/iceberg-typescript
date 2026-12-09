@@ -51,19 +51,21 @@ export class PostgreSQLCatalogObjects extends PostgreSQLCatalogTables {
   async renameView(
     from: TableIdentifier,
     to: TableIdentifier,
-    { signal }: CatalogOperationOptions = {},
+    { signal, moveResourceGrants }: CatalogOperationOptions = {},
   ): Promise<void> {
     signal?.throwIfAborted();
     await this.requireViewSupport();
-    return this.renameObject(from, to, 'view', signal);
+    return this.renameObject(
+      from, to, 'view', signal, undefined, moveResourceGrants,
+    );
   }
   async dropView(
     id: TableIdentifier,
-    { signal }: CatalogOperationOptions = {},
+    { signal, removeResourceGrants }: CatalogOperationOptions = {},
   ): Promise<boolean> {
     signal?.throwIfAborted();
     await this.requireViewSupport();
-    return this.dropObject(id, 'view', signal);
+    return this.dropObject(id, 'view', signal, removeResourceGrants);
   }
   async loadView(
     id: TableIdentifier,

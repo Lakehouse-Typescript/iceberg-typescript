@@ -17,7 +17,7 @@ import type {
   IcebergRestStorageAccess,
   IcebergRestStorageCredentialContext,
   RestActionState,
-  RestServerContext,
+  RestTableAccessContext,
 } from '../../types.js';
 import { isCredentialRefreshRequest } from '../../storage-credentials.js';
 import { authorizeStorageAccess } from '../storage/access.js';
@@ -96,7 +96,7 @@ export function matchesIfNoneMatch(
 }
 
 export async function tableJsonResponse(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   actionState: RestActionState,
   identifier: TableIdentifier,
@@ -267,7 +267,7 @@ export async function loadTableStorageCredentials(
 }
 
 function credentialsRefreshEndpoint(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   identifier: TableIdentifier,
 ): string {
   return storageCredentialRefreshEndpoint(identifier, {
@@ -278,7 +278,7 @@ function credentialsRefreshEndpoint(
 }
 
 function withCredentialsRefreshEndpoint(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   identifier: TableIdentifier,
   credentials: readonly StorageCredential[],
   enrichment: IcebergRestTableEnrichment,
@@ -292,7 +292,7 @@ function withCredentialsRefreshEndpoint(
 }
 
 export async function loadVendedCredentials(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   actionState: RestActionState,
   identifier: TableIdentifier,
@@ -335,7 +335,7 @@ export async function loadVendedCredentials(
 }
 
 export async function loadTableReadRestrictions(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   identifier: TableIdentifier,
   metadata: DeepReadonly<TableMetadata>,
@@ -360,7 +360,7 @@ export function assertNoRestrictedReadStorageAccess(
 }
 
 export async function authorizeVendedCredentialAccess(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   actionState: RestActionState,
   identifier: TableIdentifier,

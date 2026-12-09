@@ -3,9 +3,10 @@ import { IcebergError } from '../../errors.js';
 import { OrcKind, Stream } from '../schema.js';
 import { orcSignedVarints, orcWriteBits, orcWriteIntegers } from './wire.js';
 import {
-  binary, decimalValue, parseTimestamp, primitiveValue, uuidBytes,
+  binary, decimalValue, primitiveValue, uuidBytes,
 } from '../../values/index.js';
 import { primitiveValueForWrite } from '../../values/primitive.js';
+import { parseTimestampForWrite } from '../../values/temporal.js';
 import type { OrcWriteColumn } from './schema.js';
 import { checkOrcWriteBytes } from './limits.js';
 import { integerBounds, type OrcIntegerBounds } from './statistics.js';
@@ -83,7 +84,7 @@ function writeTimestampStreams(
   }
   const multiplier = type.endsWith('_ns') ? 1n : nanosecondsPerMicrosecond;
   const nanos = nonnull.map(
-    (value) => parseTimestamp(type, value) * multiplier,
+    (value) => parseTimestampForWrite(type, value) * multiplier,
   );
   if (kind === OrcKind.Timestamp) {
     localTimestamps.push({ column: column.column, values: nanos });

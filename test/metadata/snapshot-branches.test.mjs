@@ -61,6 +61,24 @@ test('validates duplicate snapshots, v4 manifests, timestamps, and ancestry', ()
   }, 1), /Cycle in snapshot ancestry/);
 });
 
+test('allows duplicate sequence numbers on parentless snapshots', () => {
+  const first = snapshot(1, { 'sequence-number': 1n });
+  const second = snapshot(2, { 'sequence-number': 1n });
+  assert.doesNotThrow(() => checkSnapshots({
+    snapshots: [first, second],
+  }, 2));
+
+  assert.throws(() => checkSnapshots({
+    snapshots: [
+      first,
+      snapshot(2, {
+        'sequence-number': 1n,
+        'parent-snapshot-id': 1n,
+      }),
+    ],
+  }, 2), /Duplicate snapshot sequence-number 1/);
+});
+
 test('validates snapshot log order and reference targets', () => {
   assert.throws(() => checkSnapshotLog({
     'snapshot-log': [

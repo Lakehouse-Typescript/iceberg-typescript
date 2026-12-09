@@ -49,9 +49,21 @@ export function shouldIssueStorageCredentials(request: Request): boolean {
 }
 
 export function isCredentialRefreshRequest(request: Request): boolean {
-  return new URL(request.url).pathname.replace(/\/+$/u, '').endsWith(
-    '/credentials',
-  );
+  if (request.method !== 'GET') {
+    return false;
+  }
+  const pathname = new URL(request.url).pathname.replace(/\/+$/u, '');
+  let parts: string[];
+  try {
+    parts = pathname.split('/').slice(1).map((part) =>
+      decodeURIComponent(part.replaceAll('+', '%20'))
+    );
+  } catch {
+    return false;
+  }
+  return parts.length >= 6 && parts.at(-5) === 'namespaces' &&
+    !!parts.at(-4) && parts.at(-3) === 'tables' && !!parts.at(-2) &&
+    parts.at(-1) === 'credentials';
 }
 
 export async function resolveStorageCredentialAccess(

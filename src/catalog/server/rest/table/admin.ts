@@ -6,6 +6,7 @@ import {
   readJson,
 } from '../transport/protocol.js';
 import { runIdempotentMutation } from '../transport/idempotency.js';
+import { catalogHandlesGrantMutations } from '../transport/grants.js';
 
 export async function renameTable(
   context: RestServerContext,
@@ -32,11 +33,16 @@ export async function renameTable(
     );
   }
   return runIdempotentMutation(context, actionState, async () => {
-    await context.catalog.renameTable(from, to);
-    await context.options.authorize?.renameResourceGrants?.(
-      { type: 'table', identifier: from },
-      { type: 'table', identifier: to },
-    );
+    const grantsHandledByCatalog = catalogHandlesGrantMutations(context);
+    await context.catalog.renameTable(from, to, {
+      moveResourceGrants: grantsHandledByCatalog,
+    });
+    if (!grantsHandledByCatalog) {
+      await context.options.authorize?.renameResourceGrants?.(
+        { type: 'table', identifier: from },
+        { type: 'table', identifier: to },
+      );
+    }
     return noContent();
   });
 }

@@ -7,6 +7,8 @@ import {
 } from '../metadata/schema/values.js';
 import { ENCRYPTION_KEY_ID } from './properties.js';
 import { IcebergError } from '../errors.js';
+import type { PartitionSpecUpdateOptions } from '../catalog/api.js';
+import type { CatalogOperationOptions } from '../catalog/types.js';
 import {
   commitRetryPolicy,
   noCommitRetry,
@@ -21,6 +23,7 @@ import type { EncryptionWriteOptions } from '../encryption/index.js';
 import { defaultPartitionSpec } from '../partition/spec.js';
 import { metadataState } from './iceberg-table.js';
 import type { FileIO } from '../io/files/file-io.js';
+import { withReadSignal } from '../io/files/file-io.js';
 import { writeMetadataArtifact } from '../io/local/file-io.js';
 import { localFileLocation } from '../metadata/location.js';
 import { CommitConflictError } from './local/metadata.js';
@@ -67,7 +70,10 @@ export abstract class LocalTableEvolution extends LocalTableStorage {
   async updateProperties(
     updates: Record<string, string>,
     removals: readonly string[] = [],
+    options: CatalogOperationOptions = {},
   ): Promise<LocalTable> {
+    const control = options.signal && new WriteControl(options);
+    control?.signal?.throwIfAborted();
     const self = this.localTableHandle();
     const entries = Object.entries(updates);
     const removed = [...removals];
@@ -99,7 +105,11 @@ export abstract class LocalTableEvolution extends LocalTableStorage {
         layout !== base.properties?.[v4ManifestLayoutProperty];
       validateV4LayoutChange(
         base, layout,
-        checkPreview ? await retainsPreviewManifests(self.io, base) : undefined,
+        checkPreview
+          ? await retainsPreviewManifests(
+            withReadSignal(self.io, control?.signal), base,
+          )
+          : undefined,
       );
       if (
         properties.get(ENCRYPTION_KEY_ID) !==
@@ -111,7 +121,7 @@ export abstract class LocalTableEvolution extends LocalTableStorage {
         );
       }
       return { ...base, properties: Object.fromEntries(properties) };
-    });
+    }, control);
   }
 
   async updateSortOrder(
@@ -335,12 +345,17 @@ export abstract class LocalTableEvolution extends LocalTableStorage {
 
   async updatePartitionSpec(
     fields: readonly PartitionFieldInput[],
-    settings: Pick<SnapshotWriteOptions, 'transformResolver' | 'signal'> = {},
+    settings: PartitionSpecUpdateOptions = {},
   ): Promise<LocalTable> {
     const control = new WriteControl(settings);
     control.signal?.throwIfAborted();
     const self = this.localTableHandle();
     const base = await self.writeBase(control.signal);
+    const currentSpecId = defaultPartitionSpec(base)['spec-id'];
+    if (settings.expectedSpecId !== undefined &&
+        settings.expectedSpecId !== currentSpecId) {
+      throw new CommitConflictError('The current partition spec changed');
+    }
     const { planPartitionSpecChange } =
       await import('../table-evolution/index.js');
     const { spec, added, highest } = planPartitionSpecChange(
@@ -348,8 +363,8 @@ export abstract class LocalTableEvolution extends LocalTableStorage {
       fields,
       settings.transformResolver,
     );
-    if (spec['spec-id'] === defaultPartitionSpec(base)['spec-id']) {
-      const latest = await self.refresh();
+    if (spec['spec-id'] === currentSpecId) {
+      const latest = await self.refresh({ signal: control.signal });
       control.signal?.throwIfAborted();
       if (
         self.stagedTransaction

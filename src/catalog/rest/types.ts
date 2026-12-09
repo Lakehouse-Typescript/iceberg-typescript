@@ -50,8 +50,11 @@ export interface RestTableLoadOptions extends RestLoadOptions {
    * Reject returned metadata for a different table UUID. On a 304, the caller
    * retains its cached metadata.
    */
-  expectedUuid?: string;
+  expectedUuid?: string | undefined;
 }
+export type RestTableWriteOptions<Options> =
+  Options & Pick<RestTableLoadOptions, 'expectedUuid'>;
+
 export interface RestSnapshotExpirationOptions
   extends SnapshotExpirationOptions, RestLoadOptions {
   /** File cleanup level; defaults to `all` for REST tables. */

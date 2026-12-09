@@ -17,6 +17,61 @@ import { encodeRows } from 'iceberg-typescript/avro';
 import { localFileIO } from 'iceberg-typescript/storage';
 import { scanTaskReader } from '../../dist/catalog/rest/scan/index.js';
 
+test('REST scan skips a deletion vector from another partition', () => {
+  const schema = {
+    type: 'struct',
+    'schema-id': 0,
+    fields: [
+      { id: 1, name: 'id', type: 'long', required: true },
+      { id: 2, name: 'p', type: 'int', required: true },
+    ],
+  };
+  const partitionSpec = {
+    'spec-id': 0,
+    fields: [{
+      'source-id': 2,
+      'field-id': 1000,
+      name: 'p',
+      transform: 'identity',
+    }],
+  };
+  const metadata = createMetadata('memory://historic/table', schema, {
+    formatVersion: 3,
+    partitionSpec,
+  });
+  const dataPath = 'memory://historic/table/data.parquet';
+  const dataFile = {
+    'file-path': dataPath,
+    'file-format': 'parquet',
+    content: 'data',
+    'record-count': 1,
+    'file-size-in-bytes': 64,
+    'spec-id': 0,
+    partition: [1],
+    'data-sequence-number': 3,
+  };
+  const vector = {
+    ...dataFile,
+    'file-path': 'memory://historic/table/deletes.puffin',
+    'file-format': 'puffin',
+    content: 'position-deletes',
+    'record-count': 1,
+    'referenced-data-file': dataPath,
+    'content-offset': 4,
+    'content-size-in-bytes': 32,
+    partition: [2],
+    'data-sequence-number': 2,
+  };
+  const [task] = scanTaskReader(metadata, schema)({
+    'delete-files': [vector],
+    'file-scan-tasks': [{
+      'data-file': dataFile,
+      'delete-file-references': [0],
+    }],
+  });
+  assert.deepEqual(task.deletes, []);
+});
+
 test(
   'REST _partition scans recover types from retained manifest layouts with table credentials',
   async (t) => {

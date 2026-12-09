@@ -78,13 +78,19 @@ test('scan builders copy options and resolve mutually exclusive selections',
       filter: (row) => row.id > 0,
     };
     const scan = new IcebergTableScan(executor, input);
+    const expression = { op: 'eq', column: 'id', value: 1 };
+    assert.throws(() => scan.filter(expression), {
+      name: 'TypeError',
+      message: /Use where\(\) for Iceberg expressions/u,
+    });
     input.columns.push('mutated');
     input.statsFields.push('mutated');
     input.where.op = 'false';
 
+    const runtime = { op: 'runtime', evaluate: (row) => row.id === 1 };
     const configured = scan
       .select(['id'])
-      .where({ op: 'false' })
+      .where({ op: 'and', predicates: [{ op: 'false' }, runtime] })
       .filter((row) => row.enabled)
       .limit(20n)
       .minRowsRequested(10n)
@@ -97,6 +103,9 @@ test('scan builders copy options and resolve mutually exclusive selections',
     assert.deepEqual(options.statsFields, ['id']);
     assert.equal(options.where.op, 'and');
     assert.equal(options.where.predicates.length, 2);
+    const copied = options.where.predicates[1].predicates[1];
+    assert.notEqual(copied, runtime);
+    assert.equal(copied.evaluate({ id: 1 }), true);
     assert.equal(options.snapshotId, 8n);
     assert.equal(options.ref, undefined);
     assert.equal(options.asOf, undefined);

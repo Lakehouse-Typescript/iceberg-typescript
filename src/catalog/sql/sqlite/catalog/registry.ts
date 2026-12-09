@@ -36,6 +36,7 @@ export interface SQLiteCatalogRegistryOptions {
   busyTimeoutMs?: number;
 }
 
+/** Stores project and warehouse registrations in SQLite. */
 export class SQLiteCatalogRegistry implements IcebergCatalogRegistry {
   private constructor(private readonly db: DatabaseSync) {}
 

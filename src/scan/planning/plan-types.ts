@@ -48,6 +48,7 @@ export interface FileScanTask extends PlannedFile {
 export interface ScanSourceTask {
   file: ContentFileDescriptor;
   specId: number;
+  snapshotId?: bigint | null;
   deletes: readonly { file: ContentFileDescriptor }[];
   dataSequenceNumber?: bigint;
   residual?: Predicate;

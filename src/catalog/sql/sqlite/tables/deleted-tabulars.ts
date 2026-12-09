@@ -29,6 +29,8 @@ import { isSameLocation } from '../../locations/location.js';
 import { defaultTaskAttempts } from '../../tasks/index.js';
 import { SQLiteCatalogLocationReservations } from
   '../locations/reservations.js';
+import { removeSQLiteResourceGrants } from '../authorization/authorization.js';
+import { authorizationResourceKey } from '../../../server/authorization.js';
 
 const purgeLeaseMs = 30 * 60 * 1000;
 
@@ -41,6 +43,7 @@ export class SQLiteCatalogDeletedTabulars
     expiresAt: number,
     deletedAt = Date.now(),
     location?: string,
+    options: import('../../../types.js').CatalogOperationOptions = {},
   ): DeletedCatalogTabular | undefined {
     const normalizedType = tabularType(type);
     const times = deletionTimes(expiresAt, deletedAt);
@@ -133,6 +136,13 @@ export class SQLiteCatalogDeletedTabulars
       if (removed !== 1) {
         throw catalogCommitConflictError(
           'Catalog object changed during deletion',
+        );
+      }
+      if (options.removeResourceGrants) {
+        removeSQLiteResourceGrants(
+          this.db,
+          this.name,
+          authorizationResourceKey({ type: normalizedType, identifier: id }),
         );
       }
       return deletedTabularRecord({

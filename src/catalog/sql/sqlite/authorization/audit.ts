@@ -31,6 +31,7 @@ export interface SQLiteRestAuthorizationAuditStoreOptions {
   busyTimeoutMs?: number;
 }
 
+/** Stores REST catalog authorization audit events in SQLite. */
 export class SQLiteRestAuthorizationAuditStore
   implements IcebergRestAuthorizationAuditStore
 {

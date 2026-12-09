@@ -4,7 +4,7 @@ import {
   parseStorageSignResult,
 } from '../../../rest/signing.js';
 import type { TableIdentifier } from '../../../types.js';
-import type { RestActionState, RestServerContext } from '../../types.js';
+import type { RestActionState, RestTableAccessContext } from '../../types.js';
 import {
   authorizeRestRequest,
   jsonResponse,
@@ -20,7 +20,7 @@ import {
 } from '../table/response.js';
 
 export async function signTableRequest(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   identifier: TableIdentifier,
   actionState: RestActionState,
@@ -58,7 +58,7 @@ export async function signTableRequest(
     request,
     identifier,
     metadata: table.metadata,
-    tableLocation: table.directory,
+    tableLocation: table.directory ?? table.metadata.location,
     signingRequest,
   });
   const signed = parseStorageSignResult(result);

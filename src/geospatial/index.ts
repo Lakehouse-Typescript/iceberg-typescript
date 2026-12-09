@@ -2,6 +2,15 @@ import type { BoundingBox } from '../parquet/types.js';
 import { IcebergError } from '../errors.js';
 import { stringValues } from '../metadata/schema/values.js';
 
+export {
+  geoJSONToWkb,
+  wkbToGeoJSON,
+} from './geojson.js';
+export type {
+  GeoJSONGeometry,
+  GeoJSONPosition,
+} from './geojson.js';
+
 export const geographyAlgorithms = stringValues(
   'SPHERICAL', 'VINCENTY', 'THOMAS', 'ANDOYER', 'KARNEY',
 );

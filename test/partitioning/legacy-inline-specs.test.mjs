@@ -300,7 +300,11 @@ test('v1 head scans skip historical lists and upgrades verify retained history',
     await rm(new URL(history));
     const opened = await LocalTable.open(dir);
     assert.equal((await Array.fromAsync(opened.scan())).length, 2);
-    await assert.rejects(opened.upgrade(2), /ENOENT/);
+    await assert.rejects(opened.upgrade(2), (error) => {
+      assert.equal(error.icebergCode, 'FILE_NOT_FOUND');
+      assert.equal(error.cause.code, 'ENOENT');
+      return true;
+    });
     assert.equal(
       (await opened.refresh()).metadataLocation, table.metadataLocation,
     );

@@ -28,6 +28,7 @@ import {
   stringMap,
 } from '../transport/protocol.js';
 import { runIdempotentMutation } from '../transport/idempotency.js';
+import { catalogHandlesGrantMutations } from '../transport/grants.js';
 import { listIcebergResources } from '../transport/listings.js';
 
 interface ViewResource {
@@ -304,6 +305,7 @@ async function dropView(
     identifier: id,
   });
   return runIdempotentMutation(context, actionState, async () => {
+    const grantsHandledByCatalog = catalogHandlesGrantMutations(context);
     if (context.options.softDelete) {
       const softDelete = context.catalog.softDeleteTabular;
       if (!softDelete) {
@@ -324,22 +326,29 @@ async function dropView(
         expiresAt,
         undefined,
         view.metadata.location,
+        { removeResourceGrants: grantsHandledByCatalog },
       ))) {
         throw catalogError('CATALOG_NOT_FOUND', 'No such catalog view');
       }
+      if (!grantsHandledByCatalog) {
+        await context.options.authorize?.removeResourceGrants?.({
+          type: 'view',
+          identifier: id,
+        });
+      }
+      return noContent();
+    }
+    if (!(await context.catalog.dropView(id, {
+      removeResourceGrants: grantsHandledByCatalog,
+    }))) {
+      throw catalogError('CATALOG_NOT_FOUND', 'No such catalog view');
+    }
+    if (!grantsHandledByCatalog) {
       await context.options.authorize?.removeResourceGrants?.({
         type: 'view',
         identifier: id,
       });
-      return noContent();
     }
-    if (!(await context.catalog.dropView(id))) {
-      throw catalogError('CATALOG_NOT_FOUND', 'No such catalog view');
-    }
-    await context.options.authorize?.removeResourceGrants?.({
-      type: 'view',
-      identifier: id,
-    });
     return noContent();
   });
 }
@@ -388,11 +397,16 @@ export async function renameView(
     });
   }
   return runIdempotentMutation(context, actionState, async () => {
-    await context.catalog.renameView(from, to);
-    await context.options.authorize?.renameResourceGrants?.(
-      { type: 'view', identifier: from },
-      { type: 'view', identifier: to },
-    );
+    const grantsHandledByCatalog = catalogHandlesGrantMutations(context);
+    await context.catalog.renameView(from, to, {
+      moveResourceGrants: grantsHandledByCatalog,
+    });
+    if (!grantsHandledByCatalog) {
+      await context.options.authorize?.renameResourceGrants?.(
+        { type: 'view', identifier: from },
+        { type: 'view', identifier: to },
+      );
+    }
     return noContent();
   });
 }

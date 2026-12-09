@@ -12,7 +12,7 @@ import type { Snapshot, TableMetadata } from '../../../metadata/index.js';
 import type { SnapshotChanges } from '../transaction/stage-snapshot.js';
 import { RestCommitUnknownError } from '../errors.js';
 import { assertClientPlanning } from '../scan/planning-mode.js';
-import type { RestTableResponse } from '../types.js';
+import type { RestTableResponse, RestTableWriteOptions } from '../types.js';
 import type { RowWriteOperation } from '../../../write/rows/plan.js';
 import type { WritableFileIO } from '../../../io/files/file-io.js';
 import { cleanupFiles } from '../../../io/files/file-io.js';
@@ -32,7 +32,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
   async append(
     id: TableIdentifier,
     rows: Rows,
-    options: AppendOptions = {},
+    options: RestTableWriteOptions<AppendOptions> = {},
   ): Promise<RestTableResponse> {
     return this.writeRows(id, rows, options, 'append');
   }
@@ -41,7 +41,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
   async appendFiles(
     id: TableIdentifier,
     data: DataFiles,
-    options: AppendFilesOptions = {},
+    options: RestTableWriteOptions<AppendFilesOptions> = {},
   ): Promise<RestTableResponse> {
     const { collectDataFiles, prepareFileAppend } =
       await import('../../../write/append/file-import.js');
@@ -61,7 +61,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
   async appendManifests(
     id: TableIdentifier,
     data: ManifestPaths,
-    options: AppendFilesOptions = {},
+    options: RestTableWriteOptions<AppendFilesOptions> = {},
   ): Promise<RestTableResponse> {
     const { collectManifestPaths, prepareManifestAppend } =
       await import('../../../write/append/manifest-import.js');
@@ -75,7 +75,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
 
   private async appendExternalFiles<Input>(
     id: TableIdentifier,
-    options: AppendFilesOptions,
+    options: RestTableWriteOptions<AppendFilesOptions>,
     collect: (table: TableMetadata, signal?: AbortSignal) => Promise<Input[]>,
     prepare: (
       io: WritableFileIO,
@@ -87,7 +87,10 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
   ): Promise<RestTableResponse> {
     const settings = { ...options };
     const control = new WriteControl(settings);
-    const table = await this.loadTableForWrite(id, { signal: control.signal });
+    const table = await this.loadTableForWrite(id, {
+      signal: control.signal,
+      expectedUuid: settings.expectedUuid,
+    });
     const uuid = table.metadata['table-uuid'];
     const files = await collect(table.metadata, control.signal);
     if (!files.length) {
@@ -139,7 +142,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
         ),
       control,
       (prepared) => stageOnly && !prepared.parent,
-      { resolveSpecs: true },
+      { resolveSpecs: true, expectedUuid: settings.expectedUuid },
     );
   }
 
@@ -147,14 +150,14 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
   async replacePartitions(
     id: TableIdentifier,
     rows: Rows,
-    options: ReplacePartitionsOptions = {},
+    options: RestTableWriteOptions<ReplacePartitionsOptions> = {},
   ): Promise<RestTableResponse> {
     return this.writeRows(id, rows, options, 'partition replacement');
   }
 
   protected async applyRowChange(
     id: TableIdentifier,
-    options: DeleteOptions,
+    options: RestTableWriteOptions<DeleteOptions>,
     prepare: (
       io: WritableFileIO,
       table: TableMetadata,
@@ -164,7 +167,10 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
     rebasePreparedChange = false,
   ): Promise<RestTableResponse> {
     const control = new WriteControl(options);
-    const table = await this.loadTableForWrite(id, { signal: control.signal });
+    const table = await this.loadTableForWrite(id, {
+      signal: control.signal,
+      expectedUuid: options.expectedUuid,
+    });
     const branch = options.branch ?? mainBranch;
     const initial = table.metadata;
     const rebase = retry === 'rebase' || rebasePreparedChange;
@@ -250,7 +256,11 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
         },
         control,
         undefined,
-        { allSnapshots: rebase, resolveSpecs: true },
+        {
+          allSnapshots: rebase,
+          resolveSpecs: true,
+          expectedUuid: options.expectedUuid,
+        },
       );
     } catch (error) {
       if (
@@ -267,12 +277,15 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
   private async writeRows(
     id: TableIdentifier,
     rows: Rows,
-    options: ReplacePartitionsOptions,
+    options: RestTableWriteOptions<ReplacePartitionsOptions>,
     operation: RowWriteOperation,
   ): Promise<RestTableResponse> {
     options = { ...options };
     const control = new WriteControl(options);
-    const table = await this.loadTableForWrite(id, { signal: control.signal });
+    const table = await this.loadTableForWrite(id, {
+      signal: control.signal,
+      expectedUuid: options.expectedUuid,
+    });
     const branch = options.branch ?? mainBranch;
     const kms = options.encryption;
     const initialAttempt = snapshotWriteAttempt(
@@ -369,7 +382,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
           : Promise.resolve(current),
         control,
         (prepared) => stageOnly && !!prepared && !prepared.parent,
-        { resolveSpecs: true },
+        { resolveSpecs: true, expectedUuid: options.expectedUuid },
       );
     } catch (error) {
       // A catalog or network failure can occur after the snapshot has been

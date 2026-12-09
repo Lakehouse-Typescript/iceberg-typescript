@@ -35,6 +35,7 @@ export function catalogLocalCommitUnknownError(
   return new LocalCommitUnknownError(...args);
 }
 
+/** Error raised when a PostgreSQL transaction result cannot be confirmed. */
 export class PostgreSQLTransactionUnknownError
   extends IcebergError<'COMMIT_STATE_UNKNOWN'>
 {
@@ -55,6 +56,7 @@ export function postgresqlTransactionUnknownError(
   return new PostgreSQLTransactionUnknownError(metadataLocations, cause);
 }
 
+/** Error raised when a SQLite transaction result cannot be confirmed. */
 export class SQLiteTransactionUnknownError
   extends IcebergError<'COMMIT_STATE_UNKNOWN'>
 {
@@ -75,6 +77,7 @@ export function sqliteTransactionUnknownError(
   return new SQLiteTransactionUnknownError(metadataLocations, cause);
 }
 
+/** Error describing a dropped table whose files remain to be purged. */
 export class TablePurgeError extends AggregateError {
   readonly icebergCode = 'PURGE_INCOMPLETE';
 
@@ -300,6 +303,7 @@ function restErrorCode(
   return 'REST_FAILURE';
 }
 
+/** Error returned by an Iceberg REST catalog. */
 export class RestCatalogError extends IcebergError {
   constructor(
     readonly status: number,
@@ -328,6 +332,7 @@ export function isRestCommitConflict(
     error.icebergCode === 'COMMIT_CONFLICT';
 }
 
+/** Error raised when a REST commit result cannot be confirmed. */
 export class RestCommitUnknownError
   extends IcebergError<'COMMIT_STATE_UNKNOWN'>
 {
@@ -360,6 +365,7 @@ export function restInvalidJsonError(cause: unknown): RestInvalidJsonError {
   return new RestInvalidJsonError(cause);
 }
 
+/** Error returned by an OAuth2 token request to a REST catalog. */
 export class RestOAuth2Error
   extends IcebergError<'AUTHENTICATION_FAILED' | 'TIMEOUT'>
 {

@@ -9,7 +9,12 @@ export { LocalTable } from '../table/local-table-entry.js';
 export type { LocalTable as LocalTableInstance, LocalTableOptions }
   from '../table/local-table.js';
 export type { FileIO, WritableFileIO } from '../io/files/file-io.js';
-export type { CatalogTable, TableWrites } from '../catalog/api.js';
+export type {
+  CatalogTable,
+  PartitionSpecUpdateOptions,
+  TableMetadataUpdates,
+  TableWrites,
+} from '../catalog/api.js';
 export type { SchemaRow } from '../metadata/schema/define-schema.js';
 export type {
   ReadonlyRow,

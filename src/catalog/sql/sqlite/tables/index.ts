@@ -11,6 +11,7 @@ import {
   metastoreMetadataVersion as metadataVersion,
 } from '../../catalog/metadata.js';
 import { unregisterTableAtHead } from '../../catalog/unregister.js';
+import { removeSQLiteTableResourceGrants } from './resource-grants.js';
 import { canCleanRemoteMetadata } from '../../maintenance/retention.js';
 import type {
   CatalogOperationOptions,
@@ -34,18 +35,17 @@ import {
 import {
   unregisteredTableLocationReservationExpiresAtMs,
 } from '../../locations/base.js';
-import { isTablePurge, purgeMetastoreTable } from '../../maintenance/purge.js';
+import { isTablePurge } from '../../maintenance/purge.js';
 import { validateTablePaths } from '../../locations/table-paths.js';
 import type {
   TableDropOptions,
-  TablePurgeOptions,
 } from '../../maintenance/purge.js';
 import type { LocalTable } from '../../../../table/local-table.js';
 import type { WriteOptions } from '../../../../write/control.js';
 import type { SQLiteCreateTableOptions } from '../database.js';
-import { SQLiteCatalogTransactions } from './transactions.js';
+import { SQLiteCatalogTablePurging } from './purge.js';
 
-export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
+export class SQLiteCatalogTables extends SQLiteCatalogTablePurging {
   loadTable(
     id: TableIdentifier,
     options: Pick<WriteOptions, 'signal'> = {},
@@ -360,7 +360,10 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
 
   async unregisterTable(
     id: TableIdentifier,
-    { signal }: CatalogOperationOptions = {},
+    {
+      signal,
+      removeResourceGrants: removeGrants,
+    }: CatalogOperationOptions = {},
   ): Promise<TableMetadataCommitResult> {
     const key = this.objectKey(id);
     return unregisterTableAtHead(
@@ -389,6 +392,9 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
         if (changed !== 1) {
           return false;
         }
+        removeSQLiteTableResourceGrants(
+          this.db, this.name, id, removeGrants,
+        );
         this.deleteTableLocation(key);
         this.db.prepare(
           'DELETE FROM iceberg_catalog_table_location_reservations WHERE ' +
@@ -421,11 +427,15 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
     to: TableIdentifier,
     options: TableRenameOptions = {},
   ): Promise<void> {
-    const { signal, expectedMetadataLocation, moveTableGrants } = options;
+    const {
+      signal,
+      expectedMetadataLocation,
+      moveResourceGrants,
+    } = options;
     signal?.throwIfAborted();
     const crossNamespace = this.objectKey(from)[1] !== this.objectKey(to)[1];
     if (!crossNamespace || !this.crossNamespaceRegistration) {
-      this.renameObject(from, to, 'table');
+      this.renameObject(from, to, 'table', undefined, moveResourceGrants);
       return;
     }
     const head = await this.readMetadata(
@@ -439,7 +449,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
       this.warehouse, head.metadata.location, 'INVALID_METADATA',
     );
     signal?.throwIfAborted();
-    this.renameObject(from, to, 'table', head, moveTableGrants);
+    this.renameObject(from, to, 'table', head, moveResourceGrants);
   }
 
   async dropTable(
@@ -449,64 +459,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTransactions {
     options.signal?.throwIfAborted();
     return isTablePurge(options)
       ? this.purgeTable(id, options)
-      : this.dropObject(id, 'table');
+      : this.dropObject(id, 'table', options.removeResourceGrants);
   }
 
-  private async purgeTable(
-    id: TableIdentifier,
-    options: true | TablePurgeOptions,
-  ): Promise<boolean> {
-    const key = this.objectKey(id);
-    const location = this.readPointer(key, 'table');
-    if (!location) {
-      return false;
-    }
-    if (
-      typeof options === 'object' &&
-      options.expectedMetadataLocation !== undefined &&
-      options.expectedMetadataLocation !== location
-    ) {
-      throw catalogCommitConflictError(
-        'Table metadata changed before purge',
-      );
-    }
-    return purgeMetastoreTable(this.io, location, options, (references) =>
-      this.withTransaction(() => {
-        const changed = this.db
-          .prepare(
-            'DELETE FROM iceberg_tables WHERE catalog_name = ? AND ' +
-              'table_namespace = ? AND table_name = ?' +
-              ' AND metadata_location = ?' +
-              this.objectFilter('table'),
-          )
-          .run(...key, location).changes;
-        if (!changed) {
-          throw catalogCommitConflictError(
-            'Table metadata changed before purge',
-          );
-        }
-        if (!references) {
-          return false;
-        }
-        const metadata = references();
-        const pointers = this.db
-          .prepare(
-            'SELECT metadata_location, previous_metadata_location FROM ' +
-              'iceberg_tables',
-          )
-          .all();
-        return metadata.shares(pointers);
-      }),
-      {
-        warehouse: this.warehouse,
-        finish: (filesRemoved) => {
-          if (filesRemoved) {
-            this.withTransaction(() => this.deleteTableLocation(key));
-          }
-        },
-        assertNoReservedLocationOverlap: (locations) =>
-          this.assertNoOverlappingReservedLocations(key, locations),
-      },
-    );
-  }
 }

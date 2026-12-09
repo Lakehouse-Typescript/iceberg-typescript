@@ -44,6 +44,10 @@ import {
 } from '../database.js';
 import { PostgreSQLCatalogLocationReservations } from
   '../locations/reservations.js';
+import {
+  removePostgreSQLResourceGrants,
+} from '../authorization/authorization.js';
+import { authorizationResourceKey } from '../../../server/authorization.js';
 
 export { hasSharedPurgeMetadata } from './deleted-tabulars-helpers.js';
 
@@ -58,6 +62,7 @@ export class PostgreSQLCatalogDeletedTabulars
     expiresAt: number,
     deletedAt = Date.now(),
     location?: string,
+    options: import('../../../types.js').CatalogOperationOptions = {},
   ): Promise<DeletedCatalogTabular | undefined> {
     const normalizedType = tabularType(type);
     if (normalizedType === 'view') {
@@ -79,6 +84,13 @@ export class PostgreSQLCatalogDeletedTabulars
       );
       if (!removed.rowCount) {
         return;
+      }
+      if (options.removeResourceGrants) {
+        await removePostgreSQLResourceGrants(
+          client,
+          this.name,
+          authorizationResourceKey({ type: normalizedType, identifier: id }),
+        );
       }
       const metadataLocation = string(
         removed.rows[0]?.metadata_location,

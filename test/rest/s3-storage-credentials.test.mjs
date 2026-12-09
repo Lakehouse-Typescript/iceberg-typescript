@@ -168,7 +168,8 @@ test('S3 credential vending scopes AWS role sessions to table locations',
     assert.deepEqual(await vendor(context({ delegation: false })), []);
     const refreshed = await vendor(context({
       delegation: false,
-      url: 'https://catalog.invalid/v1/tables/events/credentials',
+      url: 'https://catalog.invalid/v1/namespaces/analytics/tables/' +
+        'events/credentials',
     }));
     assert.equal(refreshed[0].config['s3.access-key-id'], 'VendedAccessKey');
     assert.equal(requests.length, 2);

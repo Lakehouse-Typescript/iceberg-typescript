@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { catalogError } from '../../../errors.js';
-import type { RestActionState, RestServerContext } from '../../types.js';
+import type { RestActionState, RestTableAccessContext } from '../../types.js';
 import { errorResponse } from './protocol.js';
 
 const uuidV7Pattern =
@@ -12,7 +12,7 @@ export interface PreparedIdempotencyRequest {
 }
 
 export function prepareIdempotency(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   principalId: string,
 ): PreparedIdempotencyRequest | Promise<PreparedIdempotencyRequest> {
@@ -49,7 +49,7 @@ export function prepareIdempotency(
 }
 
 export async function runIdempotentMutation(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   actionState: RestActionState,
   execute: () => Promise<Response>,
 ): Promise<Response> {

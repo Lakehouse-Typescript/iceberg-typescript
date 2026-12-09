@@ -16,8 +16,8 @@ import {
 } from 'apache-arrow/type';
 import { asLong } from '../metadata/schema/values.js';
 import type { validity } from '../rows/packed-utf8.js';
-import { parseDate, parseTime, parseTimestamp, primitiveValue }
-  from '../values/index.js';
+import { parseDate, parseTime, primitiveValue } from '../values/index.js';
+import { parseTimestampForWrite } from '../values/temporal.js';
 import { setBit } from '../rows/validity-bitmap.js';
 import type { ArrowValueType } from './schema.js';
 
@@ -94,7 +94,7 @@ export function arrowScalarData(
       'Iceberg timestamp type metadata for field ' + field.name,
     );
     const data = BigInt64Array.from(values, (value) =>
-      value == null ? 0n : parseTimestamp(icebergType, value),
+      value == null ? 0n : parseTimestampForWrite(icebergType, value),
     );
     return makeData({ type, ...shape, data });
   }

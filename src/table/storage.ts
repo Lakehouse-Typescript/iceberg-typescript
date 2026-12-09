@@ -305,13 +305,15 @@ export abstract class LocalTableStorage extends IcebergTable {
     this: LocalTableInternal,
     plan: (base: TableMetadata) =>
       TableMetadata | undefined | Promise<TableMetadata | undefined>,
+    control?: WriteControl,
   ): Promise<LocalTableInternal> {
     return this.retryMetadataCommit(
       (table) => plan(table[metadataState]),
       (table, prepared) =>
         prepared
-          ? table.save(table.nextMetadata(prepared))
+          ? table.save(table.nextMetadata(prepared), undefined, control)
           : Promise.resolve(table),
+      control,
     );
   }
 }

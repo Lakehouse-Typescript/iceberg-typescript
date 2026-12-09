@@ -40,6 +40,7 @@ function isKnownErrorCode(value: unknown): value is IcebergErrorCode {
   return typeof value === 'string' && Object.hasOwn(codes, value);
 }
 
+/** Error carrying a typed Iceberg error code. */
 export class IcebergError<
   Code extends IcebergErrorCode = IcebergErrorCode,
 > extends Error {

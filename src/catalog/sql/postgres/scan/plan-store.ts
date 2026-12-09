@@ -10,6 +10,7 @@ import type { PostgreSQLPool, PostgreSQLQueries } from '../database.js';
 
 const { plans: plansTable, tasks: tasksTable } = restScanPlanTables;
 
+/** Persists deferred REST scan plans and task tokens in PostgreSQL. */
 export class PostgreSQLRestScanPlanStore implements IcebergRestScanPlanStore {
   private constructor(private readonly pool: PostgreSQLPool) {}
 

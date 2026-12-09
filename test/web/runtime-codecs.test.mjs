@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   brotliCompressSync as nodeBrotliCompressSync,
+  crc32 as nodeCrc32,
 } from 'node:zlib';
 import { test } from 'node:test';
 import {
@@ -12,6 +13,7 @@ import {
 import {
   brotliCompressSync,
   brotliDecompressSync,
+  crc32,
   deflateRawSync,
   gunzipSync,
   gzipSync,
@@ -31,6 +33,18 @@ import {
 } from '../../dist/web/runtime/node-api.js';
 
 const input = Buffer.from('Iceberg metadata codec round trip '.repeat(80));
+
+test('computes CRC-32 across aligned blocks, tails, offsets, and seeds', () => {
+  const backing = Uint8Array.from(
+    { length: 100 },
+    (_, index) => (index * 31) % 256,
+  );
+  const bytes = backing.subarray(3, 70);
+
+  assert.equal(crc32(bytes), nodeCrc32(bytes));
+  assert.equal(crc32(bytes, 0x1234_5678), nodeCrc32(bytes, 0x1234_5678));
+  assert.equal(crc32(bytes.subarray(0, 17)), nodeCrc32(bytes.subarray(0, 17)));
+});
 
 test('covers web-compatible Node API shims', () => {
   assert.ok(['LE', 'BE'].includes(endianness()));

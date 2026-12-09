@@ -85,7 +85,10 @@ export function checkSnapshots(
     }
     const sequence = snapshot['sequence-number'];
     if (sequences && typeof sequence === 'bigint') {
-      if (sequence > 0n && assignedSequences?.has(sequence)) {
+      if (
+        sequence > 0n && snapshot['parent-snapshot-id'] !== undefined &&
+        assignedSequences?.has(sequence)
+      ) {
         invalidMetadata(`Duplicate snapshot sequence-number ${sequence}`);
       }
       if (sequence > 0n) {

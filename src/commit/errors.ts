@@ -10,6 +10,7 @@ type CommitConflictCode =
   | 'CATALOG_NOT_FOUND'
   | 'UNSUPPORTED_FEATURE';
 
+/** Error raised when a commit cannot apply to the current table state. */
 export class CommitConflictError extends IcebergError<CommitConflictCode> {
   constructor(
     message = 'Table metadata changed during the commit',
@@ -28,6 +29,7 @@ export class MetadataReplacementError extends CommitConflictError {
   }
 }
 
+/** Error raised when local metadata publication cannot be confirmed. */
 export class LocalCommitUnknownError
   extends IcebergError<'COMMIT_STATE_UNKNOWN'>
 {
@@ -48,6 +50,7 @@ export interface CompactionState {
   readonly metadata: DeepReadonly<TableMetadata>;
 }
 
+/** Error describing a compaction that committed some batches. */
 export class PartialCompactionError<
   Table extends CompactionState = CompactionState,
 > extends IcebergError<'PARTIAL_COMPACTION'> {
@@ -67,6 +70,7 @@ export class PartialCompactionError<
   }
 }
 
+/** Error describing snapshot expiration with files pending cleanup. */
 export class LocalSnapshotCleanupError extends AggregateError {
   readonly icebergCode = 'SNAPSHOT_CLEANUP_INCOMPLETE';
 
@@ -84,6 +88,7 @@ export class LocalSnapshotCleanupError extends AggregateError {
   }
 }
 
+/** Error raised when orphan cleanup leaves candidates unprocessed. */
 export class OrphanFileCleanupError
   extends IcebergError<'ORPHAN_CLEANUP_INCOMPLETE'>
 {

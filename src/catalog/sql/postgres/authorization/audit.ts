@@ -22,6 +22,7 @@ import {
 
 const eventsTable = authorizationAuditTable;
 
+/** Stores REST catalog authorization audit events in PostgreSQL. */
 export class PostgreSQLRestAuthorizationAuditStore
   implements IcebergRestAuthorizationAuditStore
 {

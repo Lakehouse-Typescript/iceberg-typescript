@@ -1012,6 +1012,7 @@ test(
       assert.equal(parseTimestamp(type, value), expected);
       assert.equal(canonicalTemporalLiteral(type, value), value);
     }
+    assert.equal(parseTimestamp('timestamptz', new Date(-1)), -1_000n);
     assert.equal(parseTimestamp('timestamptz', -1), -1_000n);
     assert.equal(parseTimestamp('timestamptz', 1n), 1n);
     assert.equal(parseTimestamp('timestamp', -1), -1n);
@@ -1135,6 +1136,15 @@ test(
       /Incompatible change/,
     );
     table = await table.updateSchema(evolved);
+    for (const format of ['parquet', 'avro', 'orc']) {
+      await assert.rejects(
+        table.append([{ ...row(2), instant: Date.now() }], { format }),
+        { icebergCode: 'INVALID_ARGUMENT', message: /Use an ISO timestamp/ },
+      );
+    }
+    await assert.rejects(table.append([{ ...row(2), history: [Date.now()] }]), {
+      icebergCode: 'INVALID_ARGUMENT',
+    });
     table = await table.append([row(2)]);
     const [manifest] = await loadSnapshotManifests(
       localFileIO,

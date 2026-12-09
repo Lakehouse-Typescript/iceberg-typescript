@@ -100,7 +100,10 @@ export abstract class CatalogPublication extends CatalogTables {
     ) => Promise<RestTableResponse>,
     control?: WriteControl,
     stagedRoot?: (prepared: Prepared) => boolean,
-    refresh: { allSnapshots?: boolean; resolveSpecs?: boolean } = {},
+    refresh: Pick<RestTableLoadOptions, 'expectedUuid'> & {
+      allSnapshots?: boolean;
+      resolveSpecs?: boolean;
+    } = {},
   ): Promise<RestTableResponse> {
     return retryCommit(table, waitForRetry, prepare, publish, {
       canRetry: (error, current, prepared) =>
@@ -118,6 +121,7 @@ export abstract class CatalogPublication extends CatalogTables {
       refresh: async (error, current) => {
         const scope: RestTableLoadOptions = {
           signal: control?.signal,
+          expectedUuid: refresh.expectedUuid,
           ...(refresh.allSnapshots && { snapshots: 'all' }),
         };
         const refreshed = refresh.resolveSpecs

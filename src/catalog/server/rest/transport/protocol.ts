@@ -17,7 +17,8 @@ import {
 } from '../../../../metadata/partitioning/layout.js';
 import { validateSpec } from '../../../../partition/spec.js';
 import type {
-  IcebergRestServerCatalog,
+  IcebergRestTableAccessCatalog,
+  RestTableAccessContext,
   IcebergRestServerOptions,
   RestActionState,
   RestServerContext,
@@ -25,7 +26,7 @@ import type {
 import type { MetastoreCreateTableOptions } from '../../../sql/types.js';
 import type { Namespace, TableIdentifier } from '../../../types.js';
 import { createIdempotencyContext } from './idempotency-config.js';
-import { endpointList } from './endpoints.js';
+import { icebergRestEndpointList } from './endpoints.js';
 import {
   parsePartitionSpec,
   parseSortOrder,
@@ -46,7 +47,7 @@ type AuthorizationResource = Pick<
 >;
 
 export async function checkRestAuthorization(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   actionState: RestActionState,
   action: string,
@@ -73,7 +74,7 @@ export async function checkRestAuthorization(
 }
 
 export async function authorizeRestRequest(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   actionState: { value: string },
   action: string,
@@ -125,7 +126,9 @@ export function namespace(value: unknown, separator: string): Namespace {
   const parts = stringArray(value, 'namespace');
   if (
     parts.length === 0 ||
-    parts.some((part) => !part || part.includes(separator))
+    parts.some((part) =>
+      !part || part.includes(separator) || part.includes('\x1f')
+    )
   ) {
     throw catalogError(
       'INVALID_ARGUMENT', 'Expected a non-empty namespace',
@@ -181,7 +184,6 @@ function configuredFormatVersion(
 
 function catalogDefaults(
   options: IcebergRestServerOptions,
-  prefix: string,
   pageSize: number,
   separator: string,
   startSnapshotInclusive: string,
@@ -193,11 +195,7 @@ function catalogDefaults(
       !isStorageSecret(key) && !sensitiveProperty.test(key),
     ),
   );
-  if (prefix) {
-    defaults.prefix = prefix;
-  } else {
-    delete defaults.prefix;
-  }
+  delete defaults.prefix;
   defaults['namespace-separator'] = encodeURIComponent(separator);
   if (
     options.defaultFormatVersion !== undefined ||
@@ -319,10 +317,12 @@ function validatePrincipalResolverSetting(
   }
 }
 
-export function createRestServerContext(
-  catalog: IcebergRestServerCatalog,
+export function createRestServerContext<
+  Catalog extends IcebergRestTableAccessCatalog,
+>(
+  catalog: Catalog,
   options: IcebergRestServerOptions,
-): RestServerContext {
+): RestServerContext<Catalog> {
   const basePath = normalizedBasePath(options.basePath);
   const { prefix, prefixSegments } = configuredPrefixSegments(options);
   const separator = configuredNamespaceSeparator(options);
@@ -336,13 +336,8 @@ export function createRestServerContext(
     catalog.warehouse,
     options.idempotency,
   );
-  const prefixPath = prefixSegments.length
-    ? '/' + prefixSegments.map(encodeURIComponent).join('/')
-    : '';
-  const routeRoot = basePath + prefixPath;
   const defaults = catalogDefaults(
     options,
-    prefix,
     pageSize,
     separator,
     scanPlan.startSnapshotInclusive,
@@ -358,18 +353,24 @@ export function createRestServerContext(
     scanPlanBatchSize: scanPlan.batchSize,
     scanPlanLifetimeMs: scanPlan.lifetimeMs,
     defaults,
-    overrides: { warehouse: catalog.warehouse },
-    advertised: endpointList(
-      routeRoot,
-      options.signStorageRequest !== undefined,
-      options.scanPlanStore !== undefined,
-      options.reportMetrics !== undefined,
-      options.issueOAuthToken !== undefined,
-      basePath,
-      options.executeSql !== undefined &&
-        (options.loadTableEnrichment === undefined ||
-          options.executeSqlEnforcesReadRestrictions === true),
-    ),
+    overrides: {
+      warehouse: catalog.warehouse,
+      ...(prefix && { prefix }),
+    },
+    advertised: icebergRestEndpointList({
+      createTable: true,
+      registerTable: true,
+      unregisterTable: true,
+      views: true,
+      functions: true,
+      multiTableCommit: true,
+      scanPlanning: true,
+      deferredScanPlanning: options.scanPlanStore !== undefined,
+      remoteSigning: options.signStorageRequest !== undefined,
+      credentialVending: options.loadStorageCredentials !== undefined,
+      metricsReporting: options.reportMetrics !== undefined,
+      oauthTokenExchange: options.issueOAuthToken !== undefined,
+    }),
     ...(idempotency && { idempotency }),
   };
 }
@@ -384,7 +385,7 @@ function enableRemoteSigningDefault(
 }
 
 export function parseRequestPath(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
 ): { url: URL; method: string; parts: string[] } {
   const url = new URL(request.url);
@@ -406,10 +407,8 @@ export function parseRequestPath(
   const oauthTokenRoute =
     pathParts.length === 2 && pathParts[0] === 'oauth' &&
     pathParts[1] === 'tokens';
-  const sqlRoute =
-    pathParts.length === 1 && pathParts[0] === 'sql' && method === 'POST';
   if (
-    !configRoute && !oauthTokenRoute && !sqlRoute &&
+    !configRoute && !oauthTokenRoute &&
     context.prefixSegments.some((part, index) => pathParts[index] !== part)
   ) {
     throw catalogError('CATALOG_NOT_FOUND', 'No REST endpoint');
@@ -417,7 +416,7 @@ export function parseRequestPath(
   return {
     url,
     method,
-    parts: configRoute || oauthTokenRoute || sqlRoute
+    parts: configRoute || oauthTokenRoute
       ? pathParts
       : pathParts.slice(context.prefixSegments.length),
   };
@@ -466,7 +465,7 @@ export function noContent(): Response {
 
 export function createOptions(
   input: Record<string, unknown>,
-  context: RestServerContext,
+  context: RestTableAccessContext,
 ): { schema: Schema; options: MetastoreCreateTableOptions } {
   validateSchema(input.schema);
   const schema = input.schema;
@@ -505,7 +504,7 @@ export function createOptions(
 }
 
 export function readNamespacePath(value: string, separator: string): Namespace {
-  const parts = value.split(separator);
+  const parts = value.replaceAll('\x1f', separator).split(separator);
   if (parts.some((part) => !part)) {
     throw catalogError('INVALID_ARGUMENT', 'Invalid REST namespace path');
   }

@@ -2905,6 +2905,43 @@ test('REST table-property updates retry conflicts by default', async () => {
   }
 });
 
+test('REST table handle edits reject a replacement before and during retry',
+  async () => {
+    const original = createMetadata(location, schema, {
+      properties: {
+        'commit.retry.min-wait-ms': '0',
+        'commit.retry.max-wait-ms': '0',
+      },
+    });
+    const replacement = createMetadata(location, schema);
+    let current = original;
+    let commits = 0;
+    const catalog = await RestCatalog.connect('https://catalog.invalid', {
+      async fetch(url, request) {
+        if (url.pathname === '/v1/config') {
+          return response({});
+        }
+        assert.equal(url.pathname, tablePath);
+        if (request.method === 'POST') {
+          commits++;
+          assert.deepEqual(parseIcebergJson(request.body).requirements, [
+            { type: 'assert-table-uuid', uuid: original['table-uuid'] },
+          ]);
+          current = replacement;
+          return new Response(null, { status: 409 });
+        }
+        return response({ ...envelope, metadata: current });
+      },
+    });
+    const table = await catalog.loadTable(identifier);
+    const replaced = { icebergCode: 'COMMIT_BASE_REPLACED' };
+    await assert.rejects(table.updateProperties({ owner: 'new' }), replaced);
+    await assert.rejects(table.updateProperties({ owner: 'other' }), replaced);
+    await assert.rejects(table.updateSchema(schema), replaced);
+    await assert.rejects(table.updatePartitionSpec([]), replaced);
+    assert.equal(commits, 1);
+  });
+
 test('REST metadata edits validate and publish table locations and specs',
   async () => {
     let current = createMetadata('s3://warehouse/ns/table', schema, {

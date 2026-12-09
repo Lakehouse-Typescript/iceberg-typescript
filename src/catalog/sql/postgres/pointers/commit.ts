@@ -1,7 +1,10 @@
 import {
   writeTableStorageApproval,
 } from '../locations/approved-storage.js';
-import { movePostgreSQLResourceGrants } from
+import {
+  movePostgreSQLResourceGrants,
+  removePostgreSQLResourceGrants,
+} from
   '../authorization/authorization.js';
 import { authorizationResourceKey } from '../../../server/authorization.js';
 import {
@@ -287,7 +290,7 @@ export class PostgreSQLCatalogCommitPointers
     kind: CatalogObjectKind,
     signal?: AbortSignal,
     approved?: TableMetadataCommitResult,
-    moveTableGrants = false,
+    moveResourceGrants = false,
   ): Promise<void> {
     signal?.throwIfAborted();
     const source = this.key(from);
@@ -318,12 +321,12 @@ export class PostgreSQLCatalogCommitPointers
               client, destination, approved.metadata,
             );
           }
-          if (approved && moveTableGrants) {
+          if (moveResourceGrants) {
             await movePostgreSQLResourceGrants(
               client,
               this.name,
-              authorizationResourceKey({ type: 'table', identifier: from }),
-              authorizationResourceKey({ type: 'table', identifier: to }),
+              authorizationResourceKey({ type: kind, identifier: from }),
+              authorizationResourceKey({ type: kind, identifier: to }),
             );
           }
           if (kind === 'table') {
@@ -355,6 +358,7 @@ export class PostgreSQLCatalogCommitPointers
     id: TableIdentifier,
     kind: CatalogObjectKind,
     signal?: AbortSignal,
+    removeResourceGrants = false,
   ): Promise<boolean> {
     signal?.throwIfAborted();
     const key = this.key(id);
@@ -367,6 +371,13 @@ export class PostgreSQLCatalogCommitPointers
       );
       if (rowCount && kind === 'table') {
         await this.deleteTableLocation(client, key);
+      }
+      if (rowCount && removeResourceGrants) {
+        await removePostgreSQLResourceGrants(
+          client,
+          this.name,
+          authorizationResourceKey({ type: kind, identifier: id }),
+        );
       }
       return !!rowCount;
     }, undefined, signal);

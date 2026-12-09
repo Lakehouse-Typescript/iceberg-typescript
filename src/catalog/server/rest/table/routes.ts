@@ -1,5 +1,9 @@
 import type { Namespace, TableIdentifier } from '../../../types.js';
-import type { RestActionState, RestServerContext } from '../../types.js';
+import type {
+  RestActionState,
+  RestServerContext,
+  RestTableAccessContext,
+} from '../../types.js';
 import {
   cancelScanPlan,
   fetchScanTasks,
@@ -31,11 +35,6 @@ export function routeTableSubresource(
   actionState: RestActionState,
   authorize: Authorize,
 ): Promise<Response> | undefined {
-  if (
-    parts.length === 5 && parts[4] === 'credentials' && method === 'GET'
-  ) {
-    return loadCredentials(context, request, url, id, actionState);
-  }
   if (parts.length === 5 && parts[4] === 'unregister' && method === 'POST') {
     return unregisterTable(context, request, id, actionState, authorize);
   }
@@ -44,6 +43,25 @@ export function routeTableSubresource(
     context.options.reportMetrics
   ) {
     return handleMetricsReport(context, request, id, actionState, authorize);
+  }
+  return routeTableAccess(
+    context, request, url, method, id, parts, actionState,
+  );
+}
+
+export function routeTableAccess(
+  context: RestTableAccessContext,
+  request: Request,
+  url: URL,
+  method: string,
+  id: TableIdentifier,
+  parts: string[],
+  actionState: RestActionState,
+): Promise<Response> | undefined {
+  if (
+    parts.length === 5 && parts[4] === 'credentials' && method === 'GET'
+  ) {
+    return loadCredentials(context, request, url, id, actionState);
   }
   if (parts.length === 5 && parts[4] === 'sign' && method === 'POST') {
     return signTableRequest(context, request, id, actionState);

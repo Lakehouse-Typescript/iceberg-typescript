@@ -94,6 +94,7 @@ import type {
 
 export const metadataState = Symbol('metadataState');
 
+/** Immutable view of an Iceberg table and its current metadata. */
 export class IcebergTable<Location extends string | undefined = string> {
   /** @internal */
   readonly exactColumnPredicates = true;

@@ -43,6 +43,8 @@ import {
   sqliteNamespacesPage,
 } from './page.js';
 import { withSQLiteTransaction } from '../transaction.js';
+import { removeSQLiteNamespaceGrants } from
+  '../authorization/authorization.js';
 
 export class SQLiteCatalogNamespaces {
   protected closed = false;
@@ -451,7 +453,10 @@ export class SQLiteCatalogNamespaces {
 
   async dropNamespace(
     namespace: Namespace,
-    { signal }: CatalogOperationOptions = {},
+    {
+      signal,
+      removeResourceGrants,
+    }: CatalogOperationOptions = {},
   ): Promise<boolean> {
     signal?.throwIfAborted();
     const key = namespaceName(namespace);
@@ -486,7 +491,7 @@ export class SQLiteCatalogNamespaces {
           'SQLite catalog namespace is not empty ' + key,
         );
       }
-      return (
+      const dropped = (
         this.db
           .prepare(
             'DELETE FROM iceberg_namespace_properties WHERE catalog_name ' +
@@ -494,6 +499,10 @@ export class SQLiteCatalogNamespaces {
           )
           .run(this.name, key).changes !== 0
       );
+      if (dropped && removeResourceGrants) {
+        removeSQLiteNamespaceGrants(this.db, this.name, namespace);
+      }
+      return dropped;
     });
   }
 

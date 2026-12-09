@@ -22,6 +22,7 @@ export type {
   PostgreSQLTransaction,
 } from '../database.js';
 
+/** Iceberg catalog backed by PostgreSQL. */
 export class PostgreSQLCatalog extends PostgreSQLCatalogTaskQueue
   implements
     Catalog<LocalTable>,
@@ -29,6 +30,8 @@ export class PostgreSQLCatalog extends PostgreSQLCatalogTaskQueue
     ViewCatalog,
     CatalogMaintenanceWorkerCatalog
 {
+  readonly supportsAtomicResourceGrantMutations = true;
+
   static async open(
     pool: PostgreSQLPool,
     options: PostgreSQLCatalogOptions,

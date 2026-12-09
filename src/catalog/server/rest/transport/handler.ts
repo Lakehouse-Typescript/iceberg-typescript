@@ -2,6 +2,8 @@ import type {
   IcebergRestAuthorizationPrincipal,
   IcebergRestServerCatalog,
   IcebergRestServerOptions,
+  IcebergRestTableAccessCatalog,
+  RestServerContext,
   RestActionState,
 } from '../../types.js';
 import { catalogError } from '../../../errors.js';
@@ -9,7 +11,10 @@ import {
   createRestServerContext,
   errorResponse,
   parseRequestPath,
+  readNamespacePath,
 } from './protocol.js';
+import { loadTable } from '../table/actions.js';
+import { routeTableAccess } from '../table/routes.js';
 import { dispatchRestRequest } from './routes.js';
 import { prepareIdempotency } from './idempotency.js';
 import type { PreparedIdempotencyRequest } from './idempotency.js';
@@ -95,13 +100,14 @@ export type {
   IcebergRestOAuthTokenFailure,
   IcebergRestOAuthTokenContext,
   IcebergRestOAuthTokenGrant,
+  IcebergRestErrorContext,
   IcebergRestPage,
   IcebergRestPageRequest,
   IcebergRestServerCatalog,
   IcebergRestServerOptions,
-  IcebergRestSqlExecutionContext,
-  IcebergRestSqlReadRestrictionContext,
   IcebergRestScanPlanStore,
+  IcebergRestTableAccessCatalog,
+  IcebergRestTableAccessTable,
   IcebergRestStorageSignContext,
   IcebergRestStorageAccess,
   IcebergRestStorageCredentialContext,
@@ -145,7 +151,52 @@ export function createIcebergRestHandler(
   catalog: IcebergRestServerCatalog,
   options: IcebergRestServerOptions = {},
 ): (request: Request) => Promise<Response> {
-  const context = createRestServerContext(catalog, options);
+  return serveRestRequests(
+    createRestServerContext(catalog, options),
+    dispatchRestRequest,
+  );
+}
+
+/** Serve scan planning and storage access using the catalog's table loader. */
+export function createIcebergRestTableAccessHandler(
+  catalog: IcebergRestTableAccessCatalog,
+  options: IcebergRestServerOptions,
+): (request: Request) => Promise<Response> {
+  return serveRestRequests(
+    createRestServerContext(catalog, options),
+    async (context, request, url, method, parts, actionState) => {
+      if (parts[0] === 'namespaces' && parts[1] &&
+        parts[2] === 'tables' && parts[3]) {
+        const identifier = {
+          namespace: readNamespacePath(parts[1], context.separator),
+          name: parts[3],
+        };
+        if (parts.length === 4 && method === 'GET') {
+          return await loadTable(context, request, identifier, actionState);
+        }
+        const response = routeTableAccess(
+          context, request, url, method, identifier, parts, actionState,
+        );
+        if (response) {
+          return await response;
+        }
+      }
+      throw catalogError('CATALOG_NOT_FOUND', 'No REST endpoint');
+    },
+  );
+}
+
+function serveRestRequests<Catalog extends IcebergRestTableAccessCatalog>(
+  context: RestServerContext<Catalog>,
+  dispatch: (
+    context: RestServerContext<Catalog>,
+    request: Request,
+    url: URL,
+    method: string,
+    parts: string[],
+    actionState: RestActionState,
+  ) => Promise<Response>,
+): (request: Request) => Promise<Response> {
   return async (request) => {
     const actionState: RestActionState = { value: 'catalog.read' };
     try {
@@ -154,7 +205,7 @@ export function createIcebergRestHandler(
         route.parts[0] === 'oauth' && route.parts[1] === 'tokens' &&
         route.method === 'POST';
       const authentication = authenticateRestRequest(
-        request, tokenEndpoint, options, actionState,
+        request, tokenEndpoint, context.options, actionState,
       );
       if (authentication) {
         await authentication;
@@ -175,7 +226,7 @@ export function createIcebergRestHandler(
       if (prepared.idempotency) {
         actionState.idempotency = prepared.idempotency;
       }
-      return await dispatchRestRequest(
+      return await dispatch(
         context,
         prepared.request,
         route.url,
@@ -184,6 +235,14 @@ export function createIcebergRestHandler(
         actionState,
       );
     } catch (error) {
+      try {
+        await context.options.onError?.(error, {
+          request,
+          action: actionState.value,
+        });
+      } catch {
+        // Error reporting does not replace the request's Iceberg response.
+      }
       return errorResponse(error, actionState.value);
     }
   };

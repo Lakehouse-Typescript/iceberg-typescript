@@ -30,6 +30,7 @@ const compactFieldNames = Array.from({ length: 64 },
   (_, id): keyof WireStruct => `field_${id}`);
 
 const maximumNesting = 256;
+const maximumListLength = 1_000_000;
 
 export function wireList(value: unknown): unknown[] | undefined {
   return Array.isArray(value) ? value : undefined;
@@ -201,6 +202,12 @@ function readCompactValue(
       const element = start & 0x0f;
       const size = start >>> 4;
       const length = size === 15 ? readVarInt(reader) : size;
+      if (length > maximumListLength) {
+        throw new IcebergError(
+          'DATA_SIZE_LIMIT',
+          'Parquet Thrift list is too large',
+        );
+      }
       if (length > reader.view.byteLength - reader.offset) {
         throw new IcebergError(
           'CORRUPT_DATA',

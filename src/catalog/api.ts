@@ -1,6 +1,7 @@
 import type {
   DeepReadonly,
   LongLike,
+  PartitionFieldInput,
   PartitionSpec,
   Schema,
   Snapshot,
@@ -47,9 +48,12 @@ import type { TableDefinitionOptions } from '../metadata/initial-metadata.js';
 import type { ColumnScanOptions } from '../scan/planning/options.js';
 import type { ColumnBatch } from '../scan/output/index.js';
 import type { Row, RowStream } from '../rows/index.js';
+import type { SchemaEdit } from '../schema-update/index.js';
+import type { TransformResolver } from '../partition/runtime-transform.js';
 
 /** Shared metadata, scans, and writes for catalog-backed tables. */
-export interface CatalogTable extends TableWrites<CatalogTable> {
+export interface CatalogTable
+  extends TableWrites<CatalogTable>, TableMetadataUpdates<CatalogTable> {
   readonly metadata: DeepReadonly<ValidatedTableMetadata>;
   readonly schema: DeepReadonly<Schema>;
   readonly metadataLocation: string | undefined;
@@ -68,6 +72,28 @@ export interface CatalogTable extends TableWrites<CatalogTable> {
   ): AsyncIterable<ColumnBatch, unknown, unknown>;
 }
 
+export interface PartitionSpecUpdateOptions extends CatalogOperationOptions {
+  expectedSpecId?: number | undefined;
+  transformResolver?: TransformResolver | undefined;
+}
+
+/** Metadata changes that return the table at its updated state. */
+export interface TableMetadataUpdates<TTable = CatalogTable> {
+  updateSchema(
+    schema: Schema | SchemaEdit,
+    options?: CatalogOperationOptions,
+  ): Promise<TTable>;
+  updateProperties(
+    updates: Record<string, string>,
+    removals?: readonly string[],
+    options?: CatalogOperationOptions,
+  ): Promise<TTable>;
+  updatePartitionSpec(
+    fields: readonly PartitionFieldInput[],
+    options?: PartitionSpecUpdateOptions,
+  ): Promise<TTable>;
+}
+
 /** Scan options supported by both local and REST catalog table handles. */
 export type CatalogScanOptions<TRow extends object = Row> = Omit<
   ColumnScanOptions<TRow>,
@@ -79,7 +105,7 @@ export interface CatalogScan<TRow extends object = Row>
   extends AsyncIterable<TRow, unknown, unknown> {
   rows(): RowStream<TRow>;
   where(predicate: Predicate): CatalogScan<TRow>;
-  filter(predicate: Predicate): CatalogScan<TRow>;
+  filter(predicate: (row: TRow) => boolean): CatalogScan<TRow>;
   limit(limit: LongLike): CatalogScan<TRow>;
 }
 

@@ -29,6 +29,7 @@ import {
   authorizeVendedCredentialAccess,
 } from '../table/response.js';
 import { runIdempotentMutation } from './idempotency.js';
+import { catalogHandlesGrantMutations } from './grants.js';
 import { routeFunctions } from './functions.js';
 import {
   dropTable,
@@ -40,7 +41,6 @@ import { routeTableSubresource } from '../table/routes.js';
 import { listIcebergResources } from './listings.js';
 import { issueOAuthToken } from '../../oauth-tokens.js';
 import { createStagedTable } from '../table/staged-create.js';
-import { routeSqlIfMatched } from './sql-route.js';
 import { registerTable } from './registration.js';
 
 interface NamespaceAccess {
@@ -73,15 +73,6 @@ export async function dispatchRestRequest(
   parts: string[],
   actionState: RestActionState,
 ): Promise<Response> {
-  const sqlRoute = routeSqlIfMatched(
-    context, request, parts, method, actionState,
-  );
-  if (sqlRoute) {
-    const response = await sqlRoute;
-    if (response) {
-      return response;
-    }
-  }
   if (parts.length === 1 && parts[0] === 'config' && method === 'GET') {
     await authorize(context, request, actionState, 'catalog.read');
     return simpleJsonResponse({
@@ -212,10 +203,9 @@ async function namespaceCollection(
 ): Promise<Response> {
   if (method === 'GET') {
     const parentValue = url.searchParams.get('parent');
-    const parent = parentValue ? parentValue.split(context.separator) : [];
-    if (parent.some((part) => !part)) {
-      throw catalogError('INVALID_ARGUMENT', 'Invalid parent namespace');
-    }
+    const parent = parentValue
+      ? readNamespacePath(parentValue, context.separator)
+      : [];
     const listNamespacesPage = context.catalog.listNamespacesPage?.bind(
       context.catalog,
     );
@@ -293,10 +283,19 @@ async function namespaceResource(
       namespace: target,
     });
     return runIdempotentMutation(context, actionState, async () => {
-      if (!(await context.catalog.dropNamespace(target))) {
+      const grantsHandledByCatalog = catalogHandlesGrantMutations(context);
+      if (!(await context.catalog.dropNamespace(target, {
+        removeResourceGrants: grantsHandledByCatalog,
+      }))) {
         throw catalogError(
           'CATALOG_NOT_FOUND', 'No such catalog namespace',
         );
+      }
+      if (!grantsHandledByCatalog) {
+        await context.options.authorize?.removeResourceGrants?.({
+          type: 'namespace',
+          namespace: target,
+        });
       }
       return noContent();
     });
@@ -443,7 +442,7 @@ async function tableResource(
     parts.length === 4 && (method === 'GET' || method === 'HEAD')
   ) {
     return method === 'GET'
-      ? loadTable(context, request, id, actionState, authorize)
+      ? loadTable(context, request, id, actionState)
       : headTable(context, request, id, actionState, authorize);
   }
   if (parts.length === 4 && method === 'POST') {

@@ -23,28 +23,30 @@ function versionOneTable() {
   });
 }
 
-function addSnapshot(firstRowId, addedRows) {
+function addSnapshot(
+  firstRowId,
+  addedRows,
+  snapshotId = 1n,
+  sequenceNumber = 1n,
+) {
   return {
     action: 'add-snapshot',
     snapshot: {
-      'snapshot-id': 1n,
+      'snapshot-id': snapshotId,
       'timestamp-ms': 1,
-      'sequence-number': 1n,
+      'sequence-number': sequenceNumber,
       'first-row-id': firstRowId,
       'added-rows': addedRows,
-      'manifest-list': 'file:///warehouse/table/metadata/snap-1.avro',
+      'manifest-list':
+        `file:///warehouse/table/metadata/snap-${snapshotId}.avro`,
     },
   };
 }
 
-test('rejects a snapshot row ID ahead of the table allocation cursor', () => {
-  assert.throws(
-    () => applyTableCommit(table(), [], [addSnapshot(1n, 1n)]),
-    {
-      icebergCode: 'COMMIT_CONFLICT',
-      message: /first-row-id 1 does not match table next-row-id 0/,
-    },
-  );
+test('accepts a snapshot row ID at or ahead of the allocation cursor', () => {
+  const updated = applyTableCommit(table(), [], [addSnapshot(1n, 1n)]);
+
+  assert.equal(updated['next-row-id'], 2n);
 });
 
 test('rejects a snapshot row ID behind the table allocation cursor', () => {
@@ -52,7 +54,7 @@ test('rejects a snapshot row ID behind the table allocation cursor', () => {
     () => applyTableCommit(table(2n), [], [addSnapshot(1n, 1n)]),
     {
       icebergCode: 'COMMIT_CONFLICT',
-      message: /first-row-id 1 does not match table next-row-id 2/,
+      message: /first-row-id 1 precedes table next-row-id 2/,
     },
   );
 });
@@ -61,6 +63,19 @@ test('advances the row ID cursor from a matching snapshot allocation', () => {
   const updated = applyTableCommit(table(7n), [], [addSnapshot(7n, 3n)]);
 
   assert.equal(updated['next-row-id'], 10n);
+});
+
+test('accepts a parentless snapshot with a reused sequence number', () => {
+  const first = applyTableCommit(table(), [], [addSnapshot(0n, 0n)]);
+  const updated = applyTableCommit(first, [], [
+    addSnapshot(0n, 0n, 2n, 1n),
+  ]);
+
+  assert.equal(updated['last-sequence-number'], 1n);
+  assert.deepEqual(
+    updated.snapshots?.map(({ 'sequence-number': sequence }) => sequence),
+    [1n, 1n],
+  );
 });
 
 test('checks implicit main when v1 metadata omits refs', () => {

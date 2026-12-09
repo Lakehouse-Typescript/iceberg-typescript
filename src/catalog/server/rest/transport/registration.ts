@@ -25,6 +25,12 @@ export async function registerTable(
     namespace: target,
     identifier: id,
   });
+  if (input.overwrite === true) {
+    await authorizeRestRequest(context, request, actionState, 'table.drop', {
+      namespace: target,
+      identifier: id,
+    });
+  }
   const credentialAccess = await authorizeVendedCredentialAccess(
     context, request, actionState, id,
   );

@@ -158,6 +158,7 @@ try {
   const { exports } = JSON.parse(
     await readFile(join(installed, 'package.json')),
   );
+  assert.equal(Object.hasOwn(exports, './sql'), false);
   for (const [subpath, entry] of Object.entries(exports)) {
     for (const target of new Set(Object.values(entry))) {
       if (target !== null) {
@@ -257,7 +258,7 @@ try {
     'write-avro',
     'root',
     'rest',
-    'sql',
+    'catalog-sql',
     'table',
     'scan-avro',
     'write-orc',
@@ -296,7 +297,7 @@ try {
   for (const [path, name, budget] of [
     ['table', 'IcebergTable', 370_000],
     ['rest', 'RestCatalog', 450_000],
-    ['sql', 'SQLiteCatalog', 285_000],
+    ['catalog-sql', 'SQLiteCatalog', 285_000],
     ['maintenance', 'planSnapshotExpiration', 9_500],
     ['parquet', 'decodeParquetFileRows', 315_000],
   ]) {

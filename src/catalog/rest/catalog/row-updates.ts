@@ -1,5 +1,4 @@
 import type { TableIdentifier } from '../../types.js';
-import type { TableWrites } from '../../api.js';
 import type { DataFiles } from '../../../write/append/index.js';
 import type {
   DeleteOptions,
@@ -12,8 +11,8 @@ import type { ColumnReference } from '../../../metadata/schema/fields.js';
 import type { MergeOptions } from '../../../write/merge/index.js';
 import type { Predicate } from '../../../predicate/index.js';
 import { clonePredicate } from '../../../predicate/clone.js';
-import type { RestTableResponse } from '../types.js';
-import type { RestTable } from '../table.js';
+import type { RestTableResponse, RestTableWriteOptions } from '../types.js';
+import type { RestTable, RestTableWrites } from '../table.js';
 import type { RowUpdate, UpdateOptions } from '../../../write/update.js';
 import type { Rows } from '../../../write/index.js';
 import type {
@@ -28,9 +27,10 @@ import { bindRestTableWrites } from './table-writes.js';
 export abstract class CatalogRowUpdates extends CatalogStagedWrites {
   protected bindTableWrites(
     id: TableIdentifier,
+    uuid: string | undefined,
     tableHandle: (response: RestTableResponse) => RestTable,
-  ): TableWrites<RestTable> {
-    return bindRestTableWrites(this, id, tableHandle);
+  ): RestTableWrites {
+    return bindRestTableWrites(this, id, uuid, tableHandle);
   }
 
   /** @internal */
@@ -38,7 +38,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     id: TableIdentifier,
     where: Predicate,
     files: DataFiles,
-    options: OverwriteFilesOptions = {},
+    options: RestTableWriteOptions<OverwriteFilesOptions> = {},
   ): Promise<RestTableResponse> {
     const settings = { ...options };
     const filter = clonePredicate(where);
@@ -56,7 +56,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
   async deleteWhere(
     id: TableIdentifier,
     where: Predicate,
-    options: PredicateDeleteOptions = {},
+    options: RestTableWriteOptions<PredicateDeleteOptions> = {},
   ): Promise<RestTableResponse> {
     const settings = { ...options };
     const filter = clonePredicate(where);
@@ -75,12 +75,15 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
   async removeFiles(
     id: TableIdentifier,
     paths: Iterable<string, unknown, unknown>,
-    options: DeleteOptions = {},
+    options: RestTableWriteOptions<DeleteOptions> = {},
   ): Promise<RestTableResponse> {
     options.signal?.throwIfAborted();
     const unique = new Set(paths);
     if (!unique.size) {
-      return this.loadTableMetadata(id, { signal: options.signal });
+      return this.loadTableMetadata(id, {
+        signal: options.signal,
+        expectedUuid: options.expectedUuid,
+      });
     }
     const settings = { ...options };
     const { prepareRemoveFiles } =
@@ -95,7 +98,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
   /** @internal */
   async removeDanglingDeletes(
     id: TableIdentifier,
-    options: DeleteOptions = {},
+    options: RestTableWriteOptions<DeleteOptions> = {},
   ): Promise<RestTableResponse> {
     const settings = { ...options };
     const { prepareRemoveDanglingDeletes } =
@@ -111,7 +114,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
   async deletePositions(
     id: TableIdentifier,
     input: Iterable<PositionDelete, unknown, unknown>,
-    options: PositionDeleteOptions = {},
+    options: RestTableWriteOptions<PositionDeleteOptions> = {},
   ): Promise<RestTableResponse> {
     const settings = { ...options };
     const { prepareExplicitPositionDeletes } =
@@ -129,7 +132,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     id: TableIdentifier,
     columns: readonly ColumnReference[],
     rows: Rows,
-    options: EqualityDeleteOptions = {},
+    options: RestTableWriteOptions<EqualityDeleteOptions> = {},
   ): Promise<RestTableResponse> {
     const settings = { ...options };
     const { prepareEqualityDelete } =
@@ -146,7 +149,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
   rowDelta(
     id: TableIdentifier,
     files: FileDelta,
-    options: RowDeltaOptions = {},
+    options: RestTableWriteOptions<RowDeltaOptions> = {},
   ): Promise<RestTableResponse> {
     const delta = structuredClone(files);
     const settings = { ...options };
@@ -169,7 +172,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
   rewriteFiles(
     id: TableIdentifier,
     files: FileDelta,
-    options: RewriteFilesOptions = {},
+    options: RestTableWriteOptions<RewriteFilesOptions> = {},
   ): Promise<RestTableResponse> {
     const delta = structuredClone(files);
     const settings = { ...options };
@@ -193,7 +196,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     id: TableIdentifier,
     where: Predicate,
     update: RowUpdate,
-    options: UpdateOptions = {},
+    options: RestTableWriteOptions<UpdateOptions> = {},
   ): Promise<RestTableResponse> {
     const settings = { ...options };
     const { prepareUpdate } = await import('../../../write/update.js');
@@ -213,7 +216,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
   async mergeInto(
     id: TableIdentifier,
     rows: Rows,
-    options: MergeOptions = {},
+    options: RestTableWriteOptions<MergeOptions> = {},
   ): Promise<RestTableResponse> {
     const settings = { ...options };
     const { prepareMerge } = await import('../../../write/merge/index.js');

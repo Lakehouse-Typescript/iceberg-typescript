@@ -21,10 +21,12 @@ import type {
   DeletedCatalogTabular,
   DeletedCatalogTabularPage,
   DeletedCatalogTabularPurgeResult,
+  CatalogOperationOptions,
   Namespace,
   NamespacePropertyResult,
   TableIdentifier,
   TableMetadataCommitResult,
+  TableRenameOptions,
   TableRegistrationOptions,
 } from '../types.js';
 import type { RestLabels, StorageCredential } from '../rest/types.js';
@@ -66,6 +68,8 @@ export interface IcebergRestServerCatalog extends
       CatalogChangeEventStore
   > {
   readonly warehouse: string;
+  /** True when the catalog applies grants in the same mutation transaction. */
+  readonly supportsAtomicResourceGrantMutations?: boolean;
   listNamespaces(
     parent?: Namespace,
     options?: { signal?: AbortSignal },
@@ -92,7 +96,10 @@ export interface IcebergRestServerCatalog extends
       removals?: readonly string[];
     },
   ): Awaitable<NamespacePropertyResult>;
-  dropNamespace(namespace: Namespace): Awaitable<boolean>;
+  dropNamespace(
+    namespace: Namespace,
+    options?: CatalogOperationOptions,
+  ): Awaitable<boolean>;
   listTables(
     namespace: Namespace,
     options?: { signal?: AbortSignal },
@@ -137,11 +144,16 @@ export interface IcebergRestServerCatalog extends
     changes: readonly MetastoreTableMetadataTransactionEntry[],
     options?: { signal?: AbortSignal },
   ): Promise<void>;
-  renameTable(from: TableIdentifier, to: TableIdentifier): Awaitable<void>;
+  renameTable(
+    from: TableIdentifier,
+    to: TableIdentifier,
+    options?: TableRenameOptions,
+  ): Awaitable<void>;
   dropTable(identifier: TableIdentifier,
     options?: import('../api.js').DropTableOptions): Awaitable<boolean>;
   unregisterTable(
     identifier: TableIdentifier,
+    options?: CatalogOperationOptions,
   ): Awaitable<TableMetadataCommitResult>;
   registerTable(
     identifier: TableIdentifier,
@@ -168,8 +180,15 @@ export interface IcebergRestServerCatalog extends
   commitViewMetadata(
     change: MetastoreViewMetadataChange,
   ): Awaitable<MetastoreViewResponse>;
-  renameView(from: TableIdentifier, to: TableIdentifier): Awaitable<void>;
-  dropView(identifier: TableIdentifier): Awaitable<boolean>;
+  renameView(
+    from: TableIdentifier,
+    to: TableIdentifier,
+    options?: CatalogOperationOptions,
+  ): Awaitable<void>;
+  dropView(
+    identifier: TableIdentifier,
+    options?: CatalogOperationOptions,
+  ): Awaitable<boolean>;
   listFunctions(namespace: Namespace): Awaitable<TableIdentifier[]>;
   listFunctionsPage?(
     namespace: Namespace,
@@ -182,6 +201,7 @@ export interface IcebergRestServerCatalog extends
     expiresAt: number,
     deletedAt?: number,
     location?: string,
+    options?: CatalogOperationOptions,
   ): Awaitable<DeletedCatalogTabular | undefined>;
   listDeletedTabularsPage?(options: {
     catalogName: string;
@@ -288,6 +308,17 @@ export interface IcebergRestServerOptions {
   maxRequestBytes?: number;
   /** Return true only after the request passes its authorization check. */
   authorize?: IcebergRestPrincipalAwareAuthorizer;
+  /** Observe request errors while preserving the server's Iceberg response. */
+  onError?: (
+    error: unknown,
+    context: IcebergRestErrorContext,
+  ) => void | Promise<void>;
+  /**
+   * Choose the grant mutation owner when the authorizer exposes grant
+   * callbacks. Defaults to the catalog when it supports atomic changes; use
+   * `authorizer` for a separate grant database.
+   */
+  resourceGrantMutationMode?: 'catalog' | 'authorizer';
   /** Validate credentials and return a stable caller ID before body reads. */
   resolvePrincipal?: IcebergRestPrincipalResolver;
   /** Allow requests without an authorization callback. Defaults to false. */
@@ -314,15 +345,6 @@ export interface IcebergRestServerOptions {
   reportMetrics?: (
     context: IcebergRestMetricsContext,
   ) => void | Promise<void>;
-  /** Execute one SQL statement for the optional `POST /sql` endpoint. */
-  executeSql?: (
-    context: IcebergRestSqlExecutionContext,
-  ) => unknown | Promise<unknown>;
-  /**
-   * Mark the SQL executor as applying every read restriction for each table
-   * it reads. SQL is denied when table enrichment is configured without this.
-   */
-  executeSqlEnforcesReadRestrictions?: boolean;
   /** Add request-aware configuration, restrictions, and labels to responses. */
   loadTableEnrichment?: (
     context: IcebergRestTableResponseContext,
@@ -345,25 +367,37 @@ export interface IcebergRestServerOptions {
   scanPlanLifetimeMs?: number;
 }
 
-export interface IcebergRestSqlExecutionContext {
-  sql: string;
-  parameters?: readonly unknown[];
+/** Request details supplied to the server error observer. */
+export interface IcebergRestErrorContext {
   request: Request;
-  signal: AbortSignal;
-  principal?: IcebergRestAuthorizationPrincipal;
-  loadReadRestrictions: (
-    context: IcebergRestSqlReadRestrictionContext,
-  ) => Promise<unknown>;
+  action: string;
 }
 
-export interface IcebergRestSqlReadRestrictionContext {
-  identifier: TableIdentifier;
-  metadata: DeepReadonly<TableMetadata>;
-  metadataLocation?: string | URL;
+export interface IcebergRestTableAccessTable
+  extends Partial<Pick<LocalTable, 'directory' | 'planFiles' |
+    'planAppendFiles'>> {
+  readonly metadata: DeepReadonly<TableMetadata>;
+  readonly metadataLocation?: string | URL | undefined;
 }
 
-export interface RestServerContext {
-  catalog: IcebergRestServerCatalog;
+export interface IcebergRestTableAccessCatalog {
+  readonly warehouse: string;
+  readonly supportsAtomicResourceGrantMutations?: boolean;
+  loadTable(
+    identifier: TableIdentifier,
+    options?: { signal?: AbortSignal },
+  ): Awaitable<IcebergRestTableAccessTable>;
+  loadStagedTableMetadata?(
+    identifier: TableIdentifier,
+    options?: { signal?: AbortSignal },
+  ): Awaitable<DeepReadonly<TableMetadata> | undefined>;
+}
+
+export type RestTableAccessContext =
+  RestServerContext<IcebergRestTableAccessCatalog>;
+
+export interface RestServerContext<Catalog = IcebergRestServerCatalog> {
+  catalog: Catalog;
   options: IcebergRestServerOptions;
   basePath: string;
   prefixSegments: string[];

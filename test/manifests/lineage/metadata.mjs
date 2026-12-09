@@ -480,7 +480,7 @@ test(
   },
 );
 
-test('rejects stored lineage before assigning IDs to legacy files', async (t) => {
+test('assigns row IDs to upgraded files without reading stored lineage', async (t) => {
   let table = await create(t, 2);
   const path = join(table.directory, 'legacy.avro');
   const bytes = encodeRows({
@@ -494,16 +494,29 @@ test('rejects stored lineage before assigning IDs to legacy files', async (t) =>
   assert.deepEqual(await Array.fromAsync(table.scan({ lineage: true })), [
     { id: 1, _row_id: null, _last_updated_sequence_number: null },
   ]);
-  await assert.rejects(table.append([{ id: 2 }]), /unassigned row lineage/);
-  await assert.rejects(table.rewriteManifests(), /unassigned row lineage/);
+  table = await table.append([{ id: 2 }]);
+  table = await table.rewriteManifests();
+  const assigned = new Map(
+    (await Array.fromAsync(table.scan({ lineage: true })))
+      .map(({ id, _row_id: rowId }) => [id, rowId]),
+  );
+  assert.deepEqual([...assigned.values()].sort(), [0n, 1n]);
   const reopened = await LocalTable.open(table.directory);
   assert.equal(reopened.metadataLocation, table.metadataLocation);
-  assert.equal(reopened.metadata['next-row-id'], 0n);
+  const nextRowId = reopened.metadata['next-row-id'];
+  assert.ok(nextRowId >= 2n);
 
   const rewritten = await reopened.compact({ selection: { rewriteAll: true } });
-  const appended = await rewritten.append([{ id: 2 }, { id: 3 }]);
+  const afterRewriteRowId = rewritten.metadata['next-row-id'];
+  const appended = await rewritten.append([{ id: 3 }]);
   const rows = await Array.fromAsync(appended.scan({ lineage: true }));
-  assert.deepEqual(rows.map((row) => row._row_id).sort(), [0n, 1n, 2n]);
+  const rowIds = new Map(
+    rows.map(({ id, _row_id: rowId }) => [id, rowId]),
+  );
+  for (const [id, rowId] of assigned) {
+    assert.equal(rowIds.get(id), rowId);
+  }
+  assert.equal(rowIds.get(3), afterRewriteRowId);
 });
 
 test(

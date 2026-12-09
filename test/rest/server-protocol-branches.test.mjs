@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { IcebergError } from '../../dist/catalog/errors.js';
+import { createIcebergRestHandler }
+  from '../../dist/entrypoints/server.js';
+import { catalogHandlesGrantMutations } from
+  '../../dist/catalog/server/rest/transport/grants.js';
 import {
   authorizeRestRequest,
   checkRestAuthorization,
@@ -60,6 +64,8 @@ test('validates protocol values and encoded path components', () => {
     icebergCode: 'INVALID_ARGUMENT',
   });
   assert.deepEqual(readNamespacePath('a\u001fb', '\u001f'), ['a', 'b']);
+  assert.deepEqual(readNamespacePath('a\u001fb.c', '.'), ['a', 'b', 'c']);
+  invalid(() => namespace(['a\u001fb'], '.'));
   assert.throws(() => readNamespacePath('a\u001f', '\u001f'), {
     icebergCode: 'INVALID_ARGUMENT',
   });
@@ -77,6 +83,8 @@ test('normalizes base paths and validates server settings', () => {
   const defaults = createRestServerContext(catalog, {});
   assert.equal(defaults.basePath, '/v1');
   assert.equal(defaults.pageSize, 100);
+  assert.equal(defaults.advertised.some((e) => e.endsWith('/credentials')),
+    false);
   assert.equal(defaults.idempotency, undefined);
   assert.equal(defaults.defaults['table-default.format-version'], '2');
 
@@ -87,6 +95,7 @@ test('normalizes base paths and validates server settings', () => {
     defaultFormatVersion: 3,
     pageSize: 2,
     maxRequestBytes: 1024,
+    loadStorageCredentials: async () => [],
     signStorageRequest: true,
     properties: {
       's3.remote-signing-enabled': 'false',
@@ -101,7 +110,12 @@ test('normalizes base paths and validates server settings', () => {
   assert.deepEqual(configured.prefixSegments, ['team', 'iceberg']);
   assert.equal(configured.pageSize, 2);
   assert.equal(configured.idempotency.lifetimeMs, 1500);
-  assert.equal(configured.defaults.prefix, 'team/iceberg');
+  assert.equal(configured.overrides.prefix, 'team/iceberg');
+  assert.ok(configured.advertised.includes('GET /v1/{prefix}/namespaces'));
+  assert.ok(configured.advertised.some((e) => e.endsWith('/credentials')));
+  assert.ok(
+    !configured.advertised.includes('GET /api/team/iceberg/namespaces'),
+  );
   assert.equal(configured.defaults['table-default.format-version'], '3');
   assert.equal(configured.defaults['s3.remote-signing-enabled'], 'false');
   assert.equal(configured.defaults.safe, 'visible');
@@ -152,6 +166,62 @@ test('normalizes base paths and validates server settings', () => {
     });
   }
 });
+
+test('selects the source for resource grant mutations', () => {
+  const authorize = Object.assign(async () => true, {
+    removeResourceGrants: async () => {},
+    renameResourceGrants: async () => {},
+  });
+  const context = (resourceGrantMutationMode, supportsAtomic, withGrants) => ({
+    options: {
+      resourceGrantMutationMode,
+      ...(withGrants && { authorize }),
+    },
+    catalog: { supportsAtomicResourceGrantMutations: supportsAtomic },
+  });
+
+  assert.equal(
+    catalogHandlesGrantMutations(context('authorizer', true, true)),
+    false,
+  );
+  assert.equal(
+    catalogHandlesGrantMutations(context('catalog', true, true)),
+    true,
+  );
+  assert.throws(
+    () => catalogHandlesGrantMutations(context('catalog', false, true)),
+    { icebergCode: 'UNSUPPORTED_FEATURE' },
+  );
+  assert.equal(
+    catalogHandlesGrantMutations(context(undefined, false, true)),
+    false,
+  );
+  assert.equal(
+    catalogHandlesGrantMutations(context(undefined, true, false)),
+    false,
+  );
+});
+
+test('reports caught errors through onError without replacing the response',
+  async () => {
+    const observed = [];
+    const handler = createIcebergRestHandler(catalog, {
+      allowUnauthenticated: true,
+      onError(error, context) {
+        observed.push({ error, context });
+        throw new Error('observer failed');
+      },
+    });
+    const input = request('/v1/unknown');
+    const response = await handler(input);
+
+    assert.equal(response.status, 404);
+    assert.equal((await response.json()).error.type, 'NotFoundException');
+    assert.equal(observed.length, 1);
+    assert.ok(observed[0].error instanceof IcebergError);
+    assert.equal(observed[0].context.request, input);
+    assert.equal(observed[0].context.action, 'catalog.read');
+  });
 
 test('authorizes REST requests and parses prefixed routes', async () => {
   const publicContext = createRestServerContext(catalog, {

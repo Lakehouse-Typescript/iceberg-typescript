@@ -66,6 +66,42 @@ export async function movePostgreSQLResourceGrants(
   );
 }
 
+export async function removePostgreSQLResourceGrants(
+  client: PostgreSQLQueries,
+  catalogId: string,
+  resourceKey: string,
+): Promise<void> {
+  await client.query(
+    `DELETE FROM ${grantsTable} WHERE catalog_id = $1 AND ` +
+      'resource_key = $2',
+    [catalogId, resourceKey],
+  );
+}
+
+export async function removePostgreSQLNamespaceGrants(
+  client: PostgreSQLQueries,
+  catalogId: string,
+  namespace: readonly string[],
+): Promise<void> {
+  const namespaceKey = 'namespace:' + JSON.stringify(namespace);
+  const prefix = JSON.stringify(namespace).slice(0, -1) + ',';
+  const resourcePrefixes = [
+    'namespace:', 'table:', 'view:', 'function:',
+  ].map((type) =>
+    type + prefix
+  );
+  await client.query(
+    `DELETE FROM ${grantsTable} WHERE catalog_id = $1 AND (` +
+      'resource_key = $2 OR ' +
+      'substr(resource_key, 1, length($3)) = $3 OR ' +
+      'substr(resource_key, 1, length($4)) = $4 OR ' +
+      'substr(resource_key, 1, length($5)) = $5 OR ' +
+      'substr(resource_key, 1, length($6)) = $6)',
+    [catalogId, namespaceKey, ...resourcePrefixes],
+  );
+}
+
+/** Stores REST catalog grants and authorization checks in PostgreSQL. */
 export class PostgreSQLRestAuthorizationStore
   implements IcebergRestGrantManagementStore, IcebergRestCatalogRoleStore
 {

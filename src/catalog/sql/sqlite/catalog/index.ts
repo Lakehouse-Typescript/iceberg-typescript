@@ -77,6 +77,7 @@ export type {
   SQLiteTransaction,
 } from '../database.js';
 
+/** Iceberg catalog backed by SQLite. */
 export class SQLiteCatalog extends SQLiteCatalogTaskQueue
   implements
     Catalog<LocalTable>,
@@ -84,6 +85,8 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue
     ViewCatalog,
     CatalogMaintenanceWorkerCatalog
 {
+  readonly supportsAtomicResourceGrantMutations = true;
+
   static async open(
     database: string | URL,
     options: SQLiteCatalogOptions,
@@ -173,18 +176,18 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue
   async renameView(
     from: TableIdentifier,
     to: TableIdentifier,
-    { signal }: CatalogOperationOptions = {},
+    { signal, moveResourceGrants }: CatalogOperationOptions = {},
   ): Promise<void> {
     signal?.throwIfAborted();
-    this.renameObject(from, to, 'view');
+    this.renameObject(from, to, 'view', undefined, moveResourceGrants);
   }
 
   async dropView(
     id: TableIdentifier,
-    { signal }: CatalogOperationOptions = {},
+    { signal, removeResourceGrants }: CatalogOperationOptions = {},
   ): Promise<boolean> {
     signal?.throwIfAborted();
-    return this.dropObject(id, 'view');
+    return this.dropObject(id, 'view', removeResourceGrants);
   }
 
   async loadView(

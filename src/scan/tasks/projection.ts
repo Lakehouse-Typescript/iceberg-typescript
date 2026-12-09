@@ -14,6 +14,7 @@ import type { ScanSourceTask, FileScanRange } from '../planning/index.js';
 import type { OrcReadOptions } from '../../orc/read/encryption.js';
 import type { ScanContext } from './types.js';
 import { lineageColumns } from '../metadata/lineage-columns.js';
+import { snapshotHasAssignedRowIds } from '../../metadata/snapshot/lineage.js';
 
 export function scanFieldPath(fields: readonly Field[], id: number): Field[] {
   const path = fieldPath(fields, id);
@@ -290,11 +291,12 @@ export function taskReadProjection<T, Task extends ScanSourceTask>(
 
 export function taskLineageFields<T, Task extends ScanSourceTask>(
   scan: ScanContext<T, Task>,
-  file: ContentFileDescriptor,
+  task: Task,
   fields: Field[],
   outputLineage: [Field, Field] | undefined,
 ) {
   const { options, metadataColumns, projection, restrictions, output } = scan;
+  const { file } = task;
   const readLineage =
     options.lineage || metadataColumns?.lineageFields.length
       ? lineageFields(fields)
@@ -308,7 +310,10 @@ export function taskLineageFields<T, Task extends ScanSourceTask>(
       (output.rowBatches?.enabled === true &&
         outputLineage !== undefined &&
         sameFieldNames(readLineage, outputLineage)));
-  if (readLineage && file.firstRowId != null) {
+  if (
+    readLineage && file.firstRowId != null &&
+    snapshotHasAssignedRowIds(scan.metadata, task.snapshotId)
+  ) {
     fields = [...fields, ...readLineage];
   }
   return { fields, readLineage, alreadyProjected };
@@ -366,13 +371,14 @@ export function taskColumnSelection<T, Task extends ScanSourceTask>(
 
 function projectedLineageColumns<T, Task extends ScanSourceTask>(
   scan: ScanContext<T, Task>,
-  { file, dataSequenceNumber }: Task,
+  task: Task,
   readLineage: [Field, Field] | undefined,
   position: { row: bigint },
   predicate: BoundPredicate | undefined,
   residual: BoundPredicate | undefined,
   hasEqualityDeletes: boolean,
 ): ScanContext<T, Task>['output']['columns'] {
+  const { file, dataSequenceNumber } = task;
   const { output, restrictions, options, metadataColumns } = scan;
   const { firstRowId } = file;
   const columns = output.columns;
@@ -381,7 +387,8 @@ function projectedLineageColumns<T, Task extends ScanSourceTask>(
     !residual &&
     file.format === 'PARQUET' && columns && !output.positioned &&
     !restrictions && !options.filter && !hasEqualityDeletes &&
-    !file.deletionVector && firstRowId != null && dataSequenceNumber != null
+    !file.deletionVector && firstRowId != null && dataSequenceNumber != null &&
+    snapshotHasAssignedRowIds(scan.metadata, task.snapshotId)
   ) {
     const projection = columnLineageProjection(scan, metadataColumns);
     if (!projection) {

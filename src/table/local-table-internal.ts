@@ -75,6 +75,7 @@ type LocalTableStorageAccess = {
   updateMetadata(
     plan: (base: TableMetadata) =>
       TableMetadata | undefined | Promise<TableMetadata | undefined>,
+    control?: WriteControl,
   ): Promise<LocalTableInternal>;
   rememberCommittedManifestList(
     snapshotId: bigint,

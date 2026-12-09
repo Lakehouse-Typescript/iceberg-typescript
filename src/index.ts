@@ -64,8 +64,10 @@ export type {
   CatalogView,
   CatalogTable,
   DropTableOptions,
+  PartitionSpecUpdateOptions,
   SupportsNamespaces,
   TableCatalog,
+  TableMetadataUpdates,
   TableWrites,
   ViewCatalog,
 } from './catalog/api.js';
@@ -118,3 +120,11 @@ export { createHttpFileIO } from './io/http/file-io.js';
 export type { HttpFileIOOptions } from './io/http/file-io.js';
 export { createR2BindingFileIO } from './io/r2/binding-file-io.js';
 export type { R2BucketBinding } from './io/r2/binding-file-io.js';
+export {
+  geoJSONToWkb,
+  wkbToGeoJSON,
+} from './geospatial/geojson.js';
+export type {
+  GeoJSONGeometry,
+  GeoJSONPosition,
+} from './geospatial/geojson.js';

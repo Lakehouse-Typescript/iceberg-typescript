@@ -1,4 +1,7 @@
-import { moveSQLiteResourceGrants } from '../authorization/authorization.js';
+import {
+  moveSQLiteResourceGrants,
+  removeSQLiteResourceGrants,
+} from '../authorization/authorization.js';
 import { authorizationResourceKey } from '../../../server/authorization.js';
 import {
   catalogLocalCommitUnknownError,
@@ -113,7 +116,7 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
     to: TableIdentifier,
     kind: CatalogObjectKind,
     approved?: TableMetadataCommitResult,
-    moveTableGrants = false,
+    moveResourceGrants = false,
   ): void {
     const source = this.objectKey(from);
     const destination = this.objectKey(to);
@@ -164,14 +167,6 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
       if (kind === 'table') {
         if (approved) {
           this.setTableStorageApproval(destination, approved.metadata);
-          if (moveTableGrants) {
-            moveSQLiteResourceGrants(
-              this.db,
-              this.name,
-              authorizationResourceKey({ type: 'table', identifier: from }),
-              authorizationResourceKey({ type: 'table', identifier: to }),
-            );
-          }
         }
         const locationIndex = 'iceberg_catalog_table_locations';
         this.db
@@ -220,9 +215,21 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
           )
           .run(...destination);
       }
+      if (moveResourceGrants) {
+        moveSQLiteResourceGrants(
+          this.db,
+          this.name,
+          authorizationResourceKey({ type: kind, identifier: from }),
+          authorizationResourceKey({ type: kind, identifier: to }),
+        );
+      }
     });
   }
-  protected dropObject(id: TableIdentifier, kind: CatalogObjectKind): boolean {
+  protected dropObject(
+    id: TableIdentifier,
+    kind: CatalogObjectKind,
+    removeResourceGrants = false,
+  ): boolean {
     this.assertStorageTransactionIdle();
     return this.withTransaction(() => {
       const changed =
@@ -235,6 +242,13 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
           .run(...this.objectKey(id)).changes !== 0;
       if (kind === 'table' && changed) {
         this.deleteTableLocation(this.objectKey(id));
+      }
+      if (changed && removeResourceGrants) {
+        removeSQLiteResourceGrants(
+          this.db,
+          this.name,
+          authorizationResourceKey({ type: kind, identifier: id }),
+        );
       }
       return changed;
     });

@@ -33,6 +33,7 @@ import { encodeSingleValue } from '../../dist/metrics/index.js';
 import {
   encodeManifest,
   encodeManifestList,
+  FileContent,
   readManifest,
   readManifestList,
   readManifestWithSelectedMetrics,
@@ -45,6 +46,7 @@ import {
 import { loadSnapshotManifests } from
   '../../dist/manifests/snapshot-manifests.js';
 import { readManifestBatches } from '../../dist/manifests/read-batches.js';
+import { ScanDeleteIndex } from '../../dist/scan/planning/delete-index.js';
 import {
   fixtureEncryption,
   fixtureMasterKeyId,
@@ -55,6 +57,46 @@ const schema = {
   'schema-id': 0,
   fields: [{ id: 1, name: 'id', type: 'long', required: true }],
 };
+
+test('skips a stale deletion vector with a different partition', () => {
+  const dataPath = 'memory://table/data.parquet';
+  const data = {
+    file: {
+      path: dataPath,
+      format: 'PARQUET',
+      content: FileContent.Data,
+      partition: { p: 1 },
+      recordCount: 1n,
+      fileSize: 64n,
+    },
+    specId: 0,
+    snapshotId: 3n,
+    dataSequenceNumber: 3n,
+    fileSequenceNumber: 3n,
+  };
+  const deletion = {
+    file: {
+      path: 'memory://table/deletes.puffin',
+      format: 'PUFFIN',
+      content: FileContent.PositionDeletes,
+      referencedDataFile: dataPath,
+      partition: { p: 2 },
+      recordCount: 1n,
+      fileSize: 64n,
+    },
+    specId: 0,
+    snapshotId: 2n,
+    dataSequenceNumber: 2n,
+    fileSequenceNumber: 2n,
+  };
+  const index = new ScanDeleteIndex(
+    new Set(),
+    { type: 'struct', 'schema-id': 0, fields: [] },
+    () => new Set(),
+  );
+  index.add(deletion);
+  assert.deepEqual(index.forData(data), []);
+});
 
 test('closing a v3 Arrow scan cancels its first HTTP manifest read', async (t) => {
   const { scanArrow } = await import('iceberg-typescript/arrow');
@@ -1523,7 +1565,11 @@ test(
           },
         ]),
       ),
-      /ENOENT/,
+      (error) => {
+        assert.equal(error.icebergCode, 'FILE_NOT_FOUND');
+        assert.equal(error.cause.code, 'ENOENT');
+        return true;
+      },
     );
   },
 );
@@ -3974,7 +4020,7 @@ test(
 );
 
 test(
-  'rejects file-scoped deletes with mismatched partition tuples or specs',
+  'skips mismatched deletion vectors and rejects legacy position deletes',
   async (t) => {
     const shape = {
       ...schema,
@@ -4061,16 +4107,26 @@ test(
         const tasks = await opened.planFiles({ where });
         assert.equal(tasks.length, 1);
         assert.deepEqual(tasks[0].deletes, []);
-        await assert.rejects(
-          opened.planFiles({ where: { op: 'gt', column: 'p', value: 0 } }),
-          message,
-        );
-        await assert.rejects(
-          Array.fromAsync(opened.iterateTaskGroups()),
-          message,
-        );
-        await assert.rejects(opened.countRows(), message);
-        await assert.rejects(Array.fromAsync(opened.scan()), message);
+        if (version === 2) {
+          await assert.rejects(
+            opened.planFiles({ where: { op: 'gt', column: 'p', value: 0 } }),
+            message,
+          );
+          await assert.rejects(
+            Array.fromAsync(opened.iterateTaskGroups()),
+            message,
+          );
+          await assert.rejects(opened.countRows(), message);
+          await assert.rejects(Array.fromAsync(opened.scan()), message);
+        } else {
+          const mismatched = await opened.planFiles({
+            where: { op: 'gt', column: 'p', value: 0 },
+          });
+          assert.equal(mismatched.length, 1);
+          assert.deepEqual(mismatched[0].deletes, []);
+          assert.equal(await opened.countRows(), 2n);
+          assert.equal((await Array.fromAsync(opened.scan())).length, 2);
+        }
       }
     }
   },

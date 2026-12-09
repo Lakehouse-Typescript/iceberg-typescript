@@ -25,6 +25,7 @@ import type { PostgreSQLPool, PostgreSQLQueries } from '../database.js';
 const projectsTable = 'iceberg_catalog_projects';
 const warehousesTable = 'iceberg_catalog_warehouses';
 
+/** Stores project and warehouse registrations in PostgreSQL. */
 export class PostgreSQLCatalogRegistry implements IcebergCatalogRegistry {
   private constructor(private readonly pool: PostgreSQLPool) {}
 

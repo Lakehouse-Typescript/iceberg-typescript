@@ -8,6 +8,7 @@ import { parseMetadataObject, schemaFor } from '../../metadata/index.js';
 import { frozenSnapshot } from '../../metadata/snapshot/frozen.js';
 import type {
   DeepReadonly,
+  PartitionFieldInput,
   Schema,
   TableMetadata,
   ValidatedTableMetadata,
@@ -26,7 +27,11 @@ import {
   tableRefs,
   tableUuid,
 } from '../../table/metadata-accessors.js';
-import type { TableWrites } from '../api.js';
+import type {
+  PartitionSpecUpdateOptions, TableMetadataUpdates, TableWrites,
+} from '../api.js';
+import type { CatalogOperationOptions } from '../types.js';
+import type { SchemaEdit } from '../../schema-update/index.js';
 import type { AppendFilesOptions, DataFiles, ManifestPaths }
   from '../../write/append/index.js';
 import type {
@@ -57,6 +62,9 @@ type SnapshotReader = <T>(
   options: RestScanOptions<object>,
   output: (schema: Schema) => ScanOutput<T>,
 ) => Promise<AsyncGenerator<T, void, unknown>>;
+
+export type RestTableWrites =
+  TableWrites<RestTable> & TableMetadataUpdates<RestTable>;
 
 export class RestTableReader {
   readonly #read: SnapshotReader;
@@ -169,14 +177,14 @@ export class RestTable extends RestTableReader {
   readonly #metadataSnapshot: DeepReadonly<ValidatedTableMetadata>;
   readonly #schemaSnapshot: DeepReadonly<Schema>;
   readonly #reload: (signal?: AbortSignal) => Promise<RestTable>;
-  readonly #writes: TableWrites<RestTable>;
+  readonly #writes: RestTableWrites;
 
   constructor(
     read: SnapshotReader,
     state: TableMetadata,
     readonly metadataLocation: string,
     reload: (signal?: AbortSignal) => Promise<RestTable>,
-    writes: TableWrites<RestTable>,
+    writes: RestTableWrites,
   ) {
     super(read);
     this.#metadataSnapshot = frozenSnapshot(parseMetadataObject(state));
@@ -226,6 +234,28 @@ export class RestTable extends RestTableReader {
     options: { signal?: AbortSignal | undefined } = {},
   ): Promise<RestTable> {
     return this.#reload(options.signal);
+  }
+
+  updateSchema(
+    schema: Schema | SchemaEdit,
+    options?: CatalogOperationOptions,
+  ): Promise<RestTable> {
+    return this.#writes.updateSchema(schema, options);
+  }
+
+  updateProperties(
+    updates: Record<string, string>,
+    removals?: readonly string[],
+    options?: CatalogOperationOptions,
+  ): Promise<RestTable> {
+    return this.#writes.updateProperties(updates, removals, options);
+  }
+
+  updatePartitionSpec(
+    fields: readonly PartitionFieldInput[],
+    options?: PartitionSpecUpdateOptions,
+  ): Promise<RestTable> {
+    return this.#writes.updatePartitionSpec(fields, options);
   }
 
   append(rows: Rows, options: AppendOptions = {}): Promise<RestTable> {

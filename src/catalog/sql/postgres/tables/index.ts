@@ -40,6 +40,7 @@ import {
 } from '../../locations/location.js';
 import { createTableLocation } from '../../locations/create-table-location.js';
 import { unregisterTableAtHead } from '../../catalog/unregister.js';
+import { removePostgreSQLTableResourceGrants } from './resource-grants.js';
 import { isTablePurge, purgeMetastoreTable } from '../../maintenance/purge.js';
 import type { TableDropOptions } from '../../maintenance/purge.js';
 import type { LocalTable } from '../../../../table/local-table.js';
@@ -369,7 +370,10 @@ export class PostgreSQLCatalogTables
 
   async unregisterTable(
     id: TableIdentifier,
-    { signal }: CatalogOperationOptions = {},
+    {
+      signal,
+      removeResourceGrants: removeGrants,
+    }: CatalogOperationOptions = {},
   ): Promise<TableMetadataCommitResult> {
     const key = this.key(id);
     return unregisterTableAtHead(
@@ -393,6 +397,9 @@ export class PostgreSQLCatalogTables
         if (!removed) {
           return false;
         }
+        await removePostgreSQLTableResourceGrants(
+          client, this.name, id, removeGrants,
+        );
         await client.query(
           'DELETE FROM iceberg_catalog_table_location_reservations WHERE ' +
             tableKey + ' AND expires_at_ms <= $4',
@@ -425,11 +432,13 @@ export class PostgreSQLCatalogTables
     to: TableIdentifier,
     options: TableRenameOptions = {},
   ): Promise<void> {
-    const { signal, expectedMetadataLocation, moveTableGrants } = options;
+    const { signal, expectedMetadataLocation, moveResourceGrants } = options;
     signal?.throwIfAborted();
     const crossNamespace = this.key(from)[1] !== this.key(to)[1];
     if (!crossNamespace || !this.crossNamespaceRegistration) {
-      await this.renameObject(from, to, 'table', signal);
+      await this.renameObject(
+        from, to, 'table', signal, undefined, moveResourceGrants,
+      );
       return;
     }
     const head = await this.readMetadata(
@@ -443,7 +452,9 @@ export class PostgreSQLCatalogTables
       this.warehouse, head.metadata.location, 'INVALID_METADATA',
     );
     signal?.throwIfAborted();
-    await this.renameObject(from, to, 'table', signal, head, moveTableGrants);
+    await this.renameObject(
+      from, to, 'table', signal, head, moveResourceGrants,
+    );
   }
 
   async dropTable(
@@ -452,7 +463,9 @@ export class PostgreSQLCatalogTables
   ): Promise<boolean> {
     options.signal?.throwIfAborted();
     if (!isTablePurge(options)) {
-      return this.dropObject(id, 'table', options.signal);
+      return this.dropObject(
+        id, 'table', options.signal, options.removeResourceGrants,
+      );
     }
     const key = this.key(id);
     const location = options.expectedMetadataLocation ?? await awaitWithSignal(
@@ -476,6 +489,9 @@ export class PostgreSQLCatalogTables
             'Table metadata changed before purge',
           );
         }
+        await removePostgreSQLTableResourceGrants(
+          client, this.name, id, options.removeResourceGrants,
+        );
         return references
           ? hasSharedPurgeMetadata(client, references())
           : false;

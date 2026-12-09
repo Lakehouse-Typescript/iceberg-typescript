@@ -6,6 +6,10 @@ export interface TableIdentifier {
 
 export interface CatalogOperationOptions {
   signal?: AbortSignal | undefined;
+  /** Remove grants in the same catalog transaction when supported. */
+  removeResourceGrants?: boolean | undefined;
+  /** Move grants in the same catalog transaction when supported. */
+  moveResourceGrants?: boolean | undefined;
 }
 
 export interface CatalogRegisterTableOptions extends CatalogOperationOptions {
@@ -24,7 +28,6 @@ export interface TableStoragePlacement {
 
 export interface TableRenameOptions extends CatalogOperationOptions {
   expectedMetadataLocation?: string | undefined;
-  moveTableGrants?: boolean | undefined;
 }
 
 export interface TableRegistrationOptions extends CatalogOperationOptions {

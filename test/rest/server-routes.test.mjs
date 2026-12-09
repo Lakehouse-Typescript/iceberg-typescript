@@ -3,6 +3,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { alwaysTrue } from '../../dist/entrypoints/expressions.js';
+import { RestCatalog } from '../../dist/entrypoints/rest.js';
 import { createIcebergRestHandler } from '../../dist/entrypoints/server.js';
 import { SQLiteCatalog } from '../../dist/entrypoints/sql.js';
 
@@ -21,6 +23,128 @@ function request(path, method = 'GET', body) {
     }),
   });
 }
+
+test('updates metadata through SQLite and REST table handles', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-table-edits-'));
+  const sqlite = await SQLiteCatalog.open(join(root, 'catalog.db'), {
+    warehouse: join(root, 'warehouse'),
+  });
+  t.after(async () => {
+    sqlite.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const handler = createIcebergRestHandler(sqlite, { authorize: () => true });
+  const rest = await RestCatalog.connect('http://catalog.invalid', {
+    fetch: (url, options) => handler(new Request(url, options)),
+  });
+  const namespace = ['edits'];
+  await sqlite.createNamespace(namespace);
+
+  for (const [name, catalog] of [['local', sqlite], ['remote', rest]]) {
+    const id = { namespace, name };
+    await sqlite.createTable(id, schema, { properties: { owner: 'old' } });
+    const table = await catalog.loadTable(id);
+    const signal = new AbortController().signal;
+    const schemaTable = await table.updateSchema(
+      (edit) => edit.addColumn('label', 'string'), { signal },
+    );
+    const propsTable = await schemaTable.updateProperties(
+      { state: 'ready' }, ['owner'], { signal },
+    );
+    const fields = [{ 'source-id': 1, name: 'by_id', transform: 'identity' }];
+    const specTable = await propsTable.updatePartitionSpec(fields, {
+      expectedSpecId: table.spec()['spec-id'],
+      signal,
+    });
+    assert.notEqual(table, schemaTable);
+    assert.deepEqual(table.schema.fields.map(({ name }) => name), ['id']);
+    assert.equal(table.properties().owner, 'old');
+    assert.equal(propsTable.spec().fields.length, 0);
+    assert.deepEqual(specTable.schema.fields.map(({ name }) => name), [
+      'id', 'label',
+    ]);
+    assert.equal(specTable.properties().state, 'ready');
+    assert.equal(specTable.properties().owner, undefined);
+    assert.equal(specTable.spec().fields[0].name, 'by_id');
+    assert.equal((await sqlite.loadTable(id)).metadataLocation,
+      specTable.metadataLocation);
+    await assert.rejects(specTable.updatePartitionSpec(fields, {
+      expectedSpecId: table.spec()['spec-id'],
+    }), { icebergCode: 'COMMIT_CONFLICT' });
+    const reason = new Error('cancel metadata edit');
+    await assert.rejects(specTable.updateProperties({}, [], {
+      signal: AbortSignal.abort(reason),
+    }), (error) => error === reason);
+  }
+});
+
+test('REST table writes reject a replacement before writing and on retry',
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'iceberg-rest-stale-write-'));
+    const warehouse = join(root, 'warehouse');
+    const sqlite = await SQLiteCatalog.open(':memory:', { warehouse });
+    t.after(async () => {
+      sqlite.close();
+      await rm(root, { recursive: true, force: true });
+    });
+    const id = { namespace: ['test'], name: 'events' };
+    const archived = { ...id, name: 'archived_events' };
+    await sqlite.createNamespace(id.namespace);
+    const original = await sqlite.createTable(id, schema, {
+      properties: {
+        'commit.retry.min-wait-ms': '0',
+        'commit.retry.max-wait-ms': '0',
+      },
+    });
+    let commits = 0;
+    const handler = createIcebergRestHandler(sqlite, { authorize: () => true });
+    const catalog = await RestCatalog.connect('http://127.0.0.1', {
+      allowLocalFileIO: true,
+      async fetch(url, options) {
+        if (options.method === 'POST' && url.pathname.endsWith('/events')) {
+          assert.equal(++commits, 1);
+          const commit = JSON.parse(options.body);
+          assert.ok(commit.requirements.some(({ type, uuid }) =>
+            type === 'assert-table-uuid' && uuid === original.uuid()));
+          await sqlite.renameTable(id, archived);
+          await sqlite.createTable(id, schema, {
+            location: join(warehouse, 'test', 'replacement'),
+          });
+        }
+        return handler(new Request(url, options));
+      },
+    });
+
+    const stale = await catalog.loadTable(id);
+    const replaced = { icebergCode: 'COMMIT_BASE_REPLACED' };
+    await assert.rejects(stale.append([{ id: 1n }], { retries: 1 }), replaced);
+
+    const where = alwaysTrue();
+    const writes = {
+      append: () => stale.append([{ id: 2n }]),
+      appendFiles: () => stale.appendFiles([]),
+      appendManifests: () => stale.appendManifests([]),
+      replacePartitions: () => stale.replacePartitions([]),
+      overwriteFiles: () => stale.overwriteFiles(where, []),
+      deleteWhere: () => stale.deleteWhere(where),
+      updateWhere: () => stale.updateWhere(where, { id: 2n }),
+      deletePositions: () => stale.deletePositions([]),
+      deleteEqual: () => stale.deleteEqual(['id'], []),
+      rowDelta: () => stale.rowDelta({}),
+      rewriteFiles: () => stale.rewriteFiles({}),
+      mergeInto: () => stale.mergeInto([], { keys: ['id'] }),
+      removeFiles: () => stale.removeFiles([]),
+      removeDanglingDeletes: () => stale.removeDanglingDeletes(),
+    };
+    for (const [method, write] of Object.entries(writes)) {
+      await assert.rejects(write, replaced, method);
+    }
+    assert.equal(commits, 1);
+    for (const identifier of [id, archived]) {
+      const table = await sqlite.loadTable(identifier);
+      assert.deepEqual(await Array.fromAsync(table.scan()), []);
+    }
+  });
 
 test('serves namespace, table, staged-create, and function routes', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'iceberg-rest-routes-'));
@@ -43,7 +167,13 @@ test('serves namespace, table, staged-create, and function routes', async (t) =>
 
   const config = await handler(request('/config'));
   assert.equal(config.status, 200);
-  assert.ok((await config.json()).defaults);
+  const configBody = await config.json();
+  assert.ok(configBody.defaults);
+  assert.ok(configBody.endpoints.includes('GET /v1/{prefix}/namespaces'));
+  assert.ok(!configBody.endpoints.includes('POST /v1/sql'));
+  assert.equal((await handler(request('/sql', 'POST', {
+    sql: 'SELECT 1',
+  }))).status, 404);
 
   const createdNamespace = await handler(request('/namespaces', 'POST', {
     namespace: ['events'],
@@ -189,63 +319,6 @@ test('serves namespace, table, staged-create, and function routes', async (t) =>
     expires_in: 60,
     scope: 'read write',
   });
-});
-
-test('gates SQL execution and passes table read restrictions to its executor', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'iceberg-rest-sql-'));
-  const catalog = await SQLiteCatalog.open(join(root, 'catalog.db'), {
-    warehouse: join(root, 'warehouse'),
-  });
-  t.after(async () => {
-    catalog.close();
-    await rm(root, { recursive: true, force: true });
-  });
-  const restrictions = {
-    rowFilter: { type: 'expression', value: 'tenant_id = 7' },
-  };
-  let executions = 0;
-  const denied = createIcebergRestHandler(catalog, {
-    authorize: () => true,
-    loadTableEnrichment: () => ({ readRestrictions: restrictions }),
-    executeSql: () => {
-      executions++;
-      return { rows: [] };
-    },
-  });
-  const deniedConfig = await denied(request('/config'));
-  assert.equal(
-    (await deniedConfig.json()).endpoints.includes('POST /v1/sql'),
-    false,
-  );
-  const deniedResponse = await denied(request('/sql', 'POST', {
-    sql: 'SELECT * FROM events.orders',
-  }));
-  assert.equal(deniedResponse.status, 403);
-  assert.equal(executions, 0);
-
-  let received;
-  const allowed = createIcebergRestHandler(catalog, {
-    authorize: () => true,
-    loadTableEnrichment: () => ({ readRestrictions: restrictions }),
-    executeSqlEnforcesReadRestrictions: true,
-    executeSql: async ({ loadReadRestrictions }) => {
-      received = await loadReadRestrictions({
-        identifier: { namespace: ['events'], name: 'orders' },
-        metadata: {},
-      });
-      return { rows: [] };
-    },
-  });
-  const allowedConfig = await allowed(request('/config'));
-  assert.equal(
-    (await allowedConfig.json()).endpoints.includes('POST /v1/sql'),
-    true,
-  );
-  const allowedResponse = await allowed(request('/sql', 'POST', {
-    sql: 'SELECT * FROM events.orders',
-  }));
-  assert.equal(allowedResponse.status, 200);
-  assert.deepEqual(received, restrictions);
 });
 
 test('serves view registration, reads, commits, and deletion routes', async (t) => {

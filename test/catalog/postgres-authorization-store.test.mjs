@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PostgreSQLRestAuthorizationStore } from
-  '../../dist/catalog/sql/postgres/authorization/authorization.js';
+import {
+  PostgreSQLRestAuthorizationStore,
+  movePostgreSQLResourceGrants,
+  removePostgreSQLNamespaceGrants,
+  removePostgreSQLResourceGrants,
+} from '../../dist/catalog/sql/postgres/authorization/authorization.js';
 
 const catalogId = 'warehouse-a';
 const catalog = { type: 'catalog' };
@@ -230,6 +234,32 @@ const grant = (subject, resource, action) => ({
   action,
 });
 
+test('builds PostgreSQL grant move and removal queries', async () => {
+  const calls = [];
+  const client = {
+    async query(sql, values) {
+      calls.push({ sql, values });
+      return { rows: [], rowCount: 0 };
+    },
+  };
+
+  await movePostgreSQLResourceGrants(client, catalogId, 'from', 'to');
+  await removePostgreSQLResourceGrants(client, catalogId, 'table:records');
+  await removePostgreSQLNamespaceGrants(client, catalogId, ['team', 'events']);
+
+  assert.equal(calls.length, 3);
+  assert.match(calls[0].sql, /source_grants AS MATERIALIZED/);
+  assert.deepEqual(calls[0].values, [catalogId, 'from', 'to']);
+  assert.match(
+    calls[1].sql,
+    /^DELETE FROM iceberg_catalog_authorization_grants/,
+  );
+  assert.deepEqual(calls[1].values, [catalogId, 'table:records']);
+  assert.match(calls[2].sql, /resource_key = \$2 OR/);
+  assert.equal(calls[2].values[0], catalogId);
+  assert.equal(calls[2].values.length, 6);
+});
+
 test('PostgreSQL grants resolve resource hierarchy and bound catalog roles',
   async () => {
     const db = database();
@@ -374,6 +404,9 @@ test('PostgreSQL grants page, update and reject invalid persisted access data',
       pageToken: first.nextPageToken,
       pageSize: 2,
     }), hasCode('INVALID_ARGUMENT'));
+
+    await store.apply({ catalogId, writes: [], deletes: [grants[0]] });
+    assert.equal((await store.list(catalogId)).length, 2);
     await assert.rejects(store.listResource({
       catalogId,
       resource: catalog,
@@ -399,6 +432,24 @@ test('PostgreSQL grants page, update and reject invalid persisted access data',
       grant({ type: 'catalog-role', id: 'missing' }, catalog, '*'),
     ), hasCode('CATALOG_NOT_FOUND'));
     await assert.rejects(store.list(' '), hasCode('INVALID_ARGUMENT'));
+
+    const movedTable = {
+      ...table,
+      identifier: { ...table.identifier, name: 'renamed' },
+    };
+    const beforeRename = db.calls.length;
+    await store.renameResourceGrants(catalogId, table, table);
+    assert.equal(db.calls.length, beforeRename);
+    await store.renameResourceGrants(catalogId, table, movedTable);
+    await store.removeResourceGrants(catalogId, movedTable);
+    await assert.rejects(
+      store.renameResourceGrants(' ', table, movedTable),
+      hasCode('INVALID_ARGUMENT'),
+    );
+    await assert.rejects(
+      store.removeResourceGrants(' ', movedTable),
+      hasCode('INVALID_ARGUMENT'),
+    );
 
     db.roles.get(JSON.stringify([catalogId, role.id])).properties_json = '{';
     await assert.rejects(store.getCatalogRole(catalogId, role.id),

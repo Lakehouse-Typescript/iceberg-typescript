@@ -1,4 +1,4 @@
-import { isMissingFile } from '../files/file-error.js';
+import { isMissingFile, normalizeFileError } from '../files/file-error.js';
 import { IcebergError } from '../../errors.js';
 import { statSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
@@ -66,22 +66,29 @@ export async function readLocal<T>(
   location: string,
   read: (path: string) => Promise<T>,
 ): Promise<T> {
+  const readNormalized = async (path: string): Promise<T> => {
+    try {
+      return await read(path);
+    } catch (error) {
+      throw normalizeFileError(error);
+    }
+  };
   const normalized = normalizeStorageLocation(location);
   const [primary] = normalized?.kind === 'local'
     ? normalized.localPaths
     : [];
   if (primary === undefined) {
-    return read(localPath(location));
+    return readNormalized(localPath(location));
   }
   try {
     return await read(primary);
   } catch (error) {
     const fallback = normalized?.localFallbackPath;
     if (!isMissingFile(error) || fallback === undefined) {
-      throw error;
+      throw normalizeFileError(error);
     }
     // A standard single-slash file URI may also refer to an existing file.
-    return read(fallback);
+    return readNormalized(fallback);
   }
 }
 

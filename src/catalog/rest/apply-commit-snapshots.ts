@@ -68,7 +68,8 @@ function assertSequenceAdvances(
   const lastSequenceNumber = metadata['last-sequence-number'];
   if (
     metadata['format-version'] >= 2 && sequenceNumber !== undefined &&
-    sequenceNumber > 0n && lastSequenceNumber !== undefined &&
+    sequenceNumber > 0n && snapshot['parent-snapshot-id'] !== undefined &&
+    lastSequenceNumber !== undefined &&
     sequenceNumber <= asLong(lastSequenceNumber, 'last sequence number')
   ) {
     conflict(
@@ -157,14 +158,14 @@ export function applySnapshots(
         const currentNextRowId = asLong(
           metadata['next-row-id'], 'next row ID',
         );
-        if (firstRowId !== currentNextRowId) {
+        if (firstRowId < currentNextRowId) {
           conflict(
-            `Snapshot first-row-id ${firstRowId} does not match table ` +
+            `Snapshot first-row-id ${firstRowId} precedes table ` +
               `next-row-id ${currentNextRowId}`,
           );
         }
         nextRowId = asLong(
-          currentNextRowId + addedRows,
+          firstRowId + addedRows,
           'next row ID',
         );
       }
@@ -173,7 +174,14 @@ export function applySnapshots(
         snapshot,
       ];
       if (snapshot['sequence-number'] !== undefined) {
-        metadata['last-sequence-number'] = snapshot['sequence-number'];
+        const previousSequenceNumber = metadata['last-sequence-number'];
+        const nextSequenceNumber = snapshot['sequence-number'];
+        metadata['last-sequence-number'] =
+          previousSequenceNumber !== undefined &&
+            asLong(previousSequenceNumber, 'last sequence number') >
+              nextSequenceNumber
+            ? asLong(previousSequenceNumber, 'last sequence number')
+            : nextSequenceNumber;
       }
       if (nextRowId !== undefined) {
         metadata['next-row-id'] = nextRowId;

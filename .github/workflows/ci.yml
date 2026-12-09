@@ -33,6 +33,42 @@ jobs:
       - name: Lint workflows
         run: npm run ci -- workflows
 
+  api-reference:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: *co
+        with: *read-only
+      - uses: ./.github/actions/setup
+      - run: npm run docs:api
+      - name: Upload the API reference
+        uses: >-
+          actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        with:
+          path: api-docs
+
+  deploy-api-reference:
+    needs: api-reference
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: github-pages
+      cancel-in-progress: true
+    steps:
+      - name: Publish the API reference
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+
   node:
     name: Node 24 / shard ${{ matrix.shard }} of ${{ matrix.shards }}
     runs-on: ubuntu-latest

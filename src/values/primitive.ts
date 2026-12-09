@@ -7,7 +7,9 @@ import type { Primitive } from '../metadata/index.js';
 import {
   binary, decimalValue, formatDecimal, formatUuid, int32, uuidBytes,
 } from './conversion.js';
-import { parseDate, parseTime, parseTimestamp } from './temporal.js';
+import {
+  parseDate, parseTime, parseTimestamp, parseTimestampForWrite,
+} from './temporal.js';
 import type { TemporalLiteralType } from './temporal.js';
 
 export function primitiveValue(type: 'boolean', value: unknown): boolean;
@@ -99,6 +101,13 @@ export function primitiveValue(
 }
 
 export function primitiveValueForWrite(type: Primitive, value: unknown) {
+  switch (type) {
+    case 'timestamp':
+    case 'timestamptz':
+    case 'timestamp_ns':
+    case 'timestamptz_ns':
+      return parseTimestampForWrite(type, value);
+  }
   const spatial = type.startsWith('geo') ? geospatialType(type) : undefined;
   if (spatial) {
     const bytes = binary(value);

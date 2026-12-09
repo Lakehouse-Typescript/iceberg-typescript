@@ -8,6 +8,7 @@ import {
 } from '../../../metadata/index.js';
 import { bindScanPredicate } from '../../../predicate/index.js';
 import {
+  positionDeletePartitionMatches,
   validatePositionDeletePartition,
 } from '../../../scan/planning/delete-index.js';
 import type { ScanFunctionResolver } from '../../../scan/planning/index.js';
@@ -45,7 +46,7 @@ function referencedDeletes(
   const selected = array(
     task['delete-file-references'] ?? [],
     'scan delete references',
-  ).map((index) => {
+  ).flatMap((index) => {
     const deletion = deletes[integer(index, 'scan delete reference')];
     if (!deletion) {
       throw catalogError(
@@ -59,6 +60,9 @@ function referencedDeletes(
           'INVALID_RESPONSE',
           'Scan deletion vector references a different data file',
         );
+      }
+      if (!positionDeletePartitionMatches(data, deletion)) {
+        return [];
       }
       if (hasVector) {
         throw catalogError(
@@ -79,7 +83,7 @@ function referencedDeletes(
       validatePositionDeletePartition(data, deletion);
       hasVector = true;
     }
-    return deletion;
+    return [deletion];
   });
   if (hasVector) {
     return selected.filter(({ file }) =>

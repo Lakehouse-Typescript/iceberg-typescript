@@ -149,6 +149,21 @@ test('applies supported transforms and rejects unsupported value types', () => {
   assert.equal(applyTransform(
     'hour', 'timestamp_ns', '1969-12-31T23:00:00.000000000',
   ), -1);
+  assert.equal(
+    bucketHash('timestamp_ns', '2017-11-16T22:31:08'), -2047944441,
+  );
+  assert.equal(
+    bucketHash('timestamp_ns', '2017-11-16T22:31:08.000001001'),
+    -1207196810,
+  );
+  assert.equal(
+    bucketHash('timestamptz_ns', '2017-11-16T14:31:08-08:00'),
+    -2047944441,
+  );
+  assert.equal(
+    bucketHash('timestamptz_ns', '2017-11-16T14:31:08.000001001-08:00'),
+    -1207196810,
+  );
   assert.equal(typeof bucketHash('timestamp_ns', -1n), 'number');
   assert.equal(typeof bucketHash(
     'uuid', '00000000-0000-0000-0000-000000000001',

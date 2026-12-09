@@ -1,4 +1,4 @@
-/** @module iceberg-typescript/sql */
+/** @module iceberg-typescript/catalog-sql */
 
 export {
   PostgreSQLCatalog,
@@ -60,8 +60,10 @@ export type {
   CatalogView,
   CatalogTable,
   DropTableOptions,
+  PartitionSpecUpdateOptions,
   SupportsNamespaces,
   TableCatalog,
+  TableMetadataUpdates,
   TableWrites,
   ViewCatalog,
 } from '../catalog/api.js';
@@ -85,6 +87,7 @@ export type {
   CatalogMaintenancePolicyScope,
   CatalogMaintenancePolicyStore,
   CatalogMaintenancePolicyType,
+  CatalogMaintenancePolicyValue,
 } from '../catalog/sql/maintenance/policies.js';
 export type {
   CatalogMaintenanceChange,
@@ -114,6 +117,9 @@ export {
   defaultSnapshotExpirationAgeMs,
   minimumMaintenanceIntervalMs,
   minimumSafeMaintenanceAgeMs,
+  normalizeMaintenancePolicyContent,
+  normalizeMaintenancePolicyScope,
+  normalizeMaintenancePolicyType,
 } from '../catalog/sql/maintenance/policies.js';
 export type {
   TableDropOptions,

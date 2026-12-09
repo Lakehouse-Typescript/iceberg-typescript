@@ -87,6 +87,7 @@ function catalogAuthSettings(
   return { oauth: oauth2Properties(effective), token: effective.token };
 }
 
+/** Catalog client for Iceberg REST catalog endpoints. */
 export class RestCatalog extends CatalogStatistics
   implements Catalog<RestTable>, SupportsNamespaces, ViewCatalog
 {

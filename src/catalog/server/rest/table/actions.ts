@@ -5,14 +5,24 @@ import type {
 import type { Namespace, TableIdentifier } from '../../../types.js';
 import { metricsRequest } from '../../../rest/metrics.js';
 import { runIdempotentMutation } from '../transport/idempotency.js';
-import { jsonResponse, noContent, readJson } from '../transport/protocol.js';
+import { catalogHandlesGrantMutations } from '../transport/grants.js';
+import {
+  authorizeRestRequest,
+  jsonResponse,
+  noContent,
+  readJson,
+} from '../transport/protocol.js';
 import {
   loadTableReadRestrictions,
   loadVendedCredentials,
   tableJsonResponse,
 } from './response.js';
 import { authorizeStorageAccess } from '../storage/access.js';
-import type { RestActionState, RestServerContext } from '../../types.js';
+import type {
+  RestActionState,
+  RestServerContext,
+  RestTableAccessContext,
+} from '../../types.js';
 
 type NamespaceAccess = {
   namespace?: Namespace;
@@ -87,13 +97,12 @@ export async function headTable(
 }
 
 export async function loadTable(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   id: TableIdentifier,
   actionState: RestActionState,
-  authorize: Authorize,
 ): Promise<Response> {
-  await authorize(context, request, actionState, 'table.read', {
+  await authorizeRestRequest(context, request, actionState, 'table.read', {
     namespace: id.namespace,
     identifier: id,
   });
@@ -136,6 +145,7 @@ export async function dropTable(
     });
   }
   return runIdempotentMutation(context, actionState, async () => {
+    const grantsHandledByCatalog = catalogHandlesGrantMutations(context);
     if (purgeValue === 'false' && context.options.softDelete) {
       const softDelete = context.catalog.softDeleteTabular;
       if (!softDelete) {
@@ -156,24 +166,30 @@ export async function dropTable(
         expiresAt,
         undefined,
         table.metadata.location,
+        { removeResourceGrants: grantsHandledByCatalog },
       ))) {
         throw catalogError('CATALOG_NOT_FOUND', 'No such catalog table');
       }
-      await context.options.authorize?.removeResourceGrants?.({
-        type: 'table',
-        identifier: id,
-      });
+      if (!grantsHandledByCatalog) {
+        await context.options.authorize?.removeResourceGrants?.({
+          type: 'table',
+          identifier: id,
+        });
+      }
       return noContent();
     }
     if (!(await context.catalog.dropTable(id, {
       purge: purgeValue === 'true',
+      removeResourceGrants: grantsHandledByCatalog,
     }))) {
       throw catalogError('CATALOG_NOT_FOUND', 'No such catalog table');
     }
-    await context.options.authorize?.removeResourceGrants?.({
-      type: 'table',
-      identifier: id,
-    });
+    if (!grantsHandledByCatalog) {
+      await context.options.authorize?.removeResourceGrants?.({
+        type: 'table',
+        identifier: id,
+      });
+    }
     return noContent();
   });
 }
@@ -190,11 +206,16 @@ export async function unregisterTable(
     identifier: id,
   });
   return runIdempotentMutation(context, actionState, async () => {
-    const result = await context.catalog.unregisterTable(id);
-    await context.options.authorize?.removeResourceGrants?.({
-      type: 'table',
-      identifier: id,
+    const grantsHandledByCatalog = catalogHandlesGrantMutations(context);
+    const result = await context.catalog.unregisterTable(id, {
+      removeResourceGrants: grantsHandledByCatalog,
     });
+    if (!grantsHandledByCatalog) {
+      await context.options.authorize?.removeResourceGrants?.({
+        type: 'table',
+        identifier: id,
+      });
+    }
     return jsonResponse({
       metadata: result.metadata,
       'metadata-location': result.metadataLocation,
@@ -228,7 +249,7 @@ export async function handleMetricsReport(
 }
 
 export async function loadCredentials(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   url: URL,
   id: TableIdentifier,
@@ -249,7 +270,9 @@ export async function loadCredentials(
     ) {
       throw error;
     }
-    const staged = await context.catalog.loadStagedTableMetadata(id);
+    const staged = await context.catalog.loadStagedTableMetadata(id, {
+      signal: request.signal,
+    });
     if (!staged) {
       throw error;
     }

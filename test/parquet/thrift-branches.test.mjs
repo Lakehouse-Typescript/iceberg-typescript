@@ -28,6 +28,16 @@ function invalid(run, code = 'CORRUPT_DATA') {
   assert.throws(run, { icebergCode: code });
 }
 
+function compactVarint(value) {
+  const bytes = [];
+  while (value > 0x7f) {
+    bytes.push((value & 0x7f) | 0x80);
+    value >>>= 7;
+  }
+  bytes.push(value);
+  return bytes;
+}
+
 test('validates wire values and malformed compact protocol inputs', () => {
   assert.deepEqual(wireList([]), []);
   assert.equal(wireList({}), undefined);
@@ -62,6 +72,32 @@ test('decodes high field IDs and reports missing stops or deep nesting', () => {
   invalid(() => decode([0x15, 0]));
   invalid(() => readCompactStruct(reader([0]), 256), 'DATA_SIZE_LIMIT');
   invalid(() => decode([0x19, ...Array(257).fill(0x19)]), 'DATA_SIZE_LIMIT');
+});
+
+test('bounds compact lists and fuzzes malformed wire values', () => {
+  invalid(() => decode([
+    0x19, 0xf5, ...compactVarint(1_000_001),
+  ]), 'DATA_SIZE_LIMIT');
+
+  let state = 0x6d2b79f5;
+  const random = () => {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    return state >>> 0;
+  };
+  for (let sample = 0; sample < 2_000; sample++) {
+    const bytes = Uint8Array.from(
+      { length: random() % 96 },
+      () => random() & 0xff,
+    );
+    try {
+      decode(bytes);
+    } catch (error) {
+      assert.ok(error instanceof Error);
+      assert.equal(typeof error.icebergCode, 'string');
+    }
+  }
 });
 
 test('rejects malformed writer values and handles ordered fields', () => {

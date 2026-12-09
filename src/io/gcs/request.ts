@@ -3,6 +3,7 @@ import { IcebergError } from '../../errors.js';
 import { combineReadSignals, storageHttpErrorCode } from '../files/file-io.js';
 import { sendHttpRequest } from '../http/cloud-request.js';
 
+/** HTTP error returned by Google Cloud Storage. */
 export class GcsFileIOError extends IcebergError {
   constructor(
     readonly status: number,

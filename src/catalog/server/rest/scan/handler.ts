@@ -11,7 +11,7 @@ import type { TableIdentifier } from '../../../types.js';
 import type {
   IcebergRestStorageAccess,
   RestActionState,
-  RestServerContext,
+  RestTableAccessContext,
 } from '../../types.js';
 import {
   authorizeRestRequest,
@@ -77,7 +77,7 @@ function expired(plan: StoredScanPlan): boolean {
 }
 
 async function authorize(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   actionState: RestActionState,
   action: string,
@@ -93,7 +93,7 @@ function planNotFound(): never {
   throw catalogError('SCAN_PLAN_NOT_FOUND', 'No such scan plan');
 }
 
-export function requireStore(context: RestServerContext) {
+export function requireStore(context: RestTableAccessContext) {
   const store = context.options.scanPlanStore;
   if (!store) {
     throw catalogError('CATALOG_NOT_FOUND', 'No REST endpoint');
@@ -102,7 +102,7 @@ export function requireStore(context: RestServerContext) {
 }
 
 async function storedPlan(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   planId: string,
   expected: TableIdentifier,
 ): Promise<StoredScanPlan> {
@@ -126,7 +126,7 @@ async function storedPlan(
 }
 
 async function withCredentials(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   actionState: RestActionState,
   identifier: TableIdentifier,
@@ -150,7 +150,7 @@ async function withCredentials(
 }
 
 export async function readScanPlan(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   identifier: TableIdentifier,
   planId: string,
@@ -174,7 +174,7 @@ export async function readScanPlan(
 }
 
 export async function cancelScanPlan(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   identifier: TableIdentifier,
   planId: string,
@@ -189,7 +189,7 @@ export async function cancelScanPlan(
 }
 
 export async function fetchScanTasks(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   identifier: TableIdentifier,
   actionState: RestActionState,

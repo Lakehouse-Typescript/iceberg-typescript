@@ -1,11 +1,12 @@
 import {
+  type Catalog,
   type RestCatalog,
   type RestCatalogOptions,
   type Row,
   type RestTable,
 } from 'iceberg-typescript';
 import { type PartitionWriterOptions } from 'iceberg-typescript/table';
-import { type SQLiteCatalog } from 'iceberg-typescript/sql';
+import { type SQLiteCatalog } from 'iceberg-typescript/catalog-sql';
 import {
   type RestTableResponse,
   type TableCommit,
@@ -139,6 +140,20 @@ export async function appendAndScan(
 
 export async function loadRestTable(catalog: RestCatalog): Promise<RestTable> {
   return catalog.loadTable(commit.identifier);
+}
+
+export async function editCatalogTable(catalog: Catalog, signal: AbortSignal) {
+  const table = await catalog.loadTable(commit.identifier, { signal });
+  const schema = await table.updateSchema(
+    (edit) => edit.addColumn('label', 'string'), { signal },
+  );
+  const properties = await schema.updateProperties({ owner: 'app' }, [], {
+    signal,
+  });
+  return properties.updatePartitionSpec([], {
+    expectedSpecId: properties.spec()['spec-id'],
+    signal,
+  });
 }
 
 export function typedRestScanOutputs(

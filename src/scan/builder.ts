@@ -2,6 +2,7 @@ import type { ColumnReference } from '../metadata/schema/fields.js';
 import type { LongLike } from '../metadata/index.js';
 import type { Row, RowBatchStream, RowStream } from '../rows/index.js';
 import type { Predicate } from '../predicate/index.js';
+import { clonePredicate } from '../predicate/clone.js';
 import type { ProjectedRow } from './projection-types.js';
 import type { ColumnBatch } from './output/index.js';
 import { assertScanPredicateDepth } from './predicate-depth.js';
@@ -131,18 +132,14 @@ export class TableScan<
     });
   }
 
-  /** Add an Iceberg expression or row callback to the scan. */
-  filter(
-    predicate: Predicate,
-  ): TableScan<TRow, Options, TOutput, Executor>;
+  /** Add a row callback to the scan. Repeated callbacks must all match. */
   filter(
     predicate: (row: TRow) => boolean,
-  ): TableScan<TRow, Options, TOutput, Executor>;
-  filter(
-    predicate: Predicate | ((row: TRow) => boolean),
   ): TableScan<TRow, Options, TOutput, Executor> {
     if (typeof predicate !== 'function') {
-      return this.where(predicate);
+      throw new TypeError(
+        'filter() accepts a row callback. Use where() for Iceberg expressions.',
+      );
     }
     const current = this.settings.filter;
     return this.withScanOptions({
@@ -336,7 +333,7 @@ function copyOptions<
   }
   if (copy.where !== undefined) {
     assertScanPredicateDepth(copy.where);
-    Object.assign(copy, { where: structuredClone(copy.where) });
+    Object.assign(copy, { where: clonePredicate(copy.where) });
   }
   return copy;
 }

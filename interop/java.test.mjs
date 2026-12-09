@@ -5024,6 +5024,60 @@ test(
 );
 
 test(
+  'Java reads deletion vectors across bucket partitions',
+  async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'iceberg-java-bucket-vectors-'));
+    t.after(() => rm(dir, { force: true, recursive: true }));
+    let table = await LocalTable.create(dir, schema, {
+      formatVersion: 3,
+      partitionSpec,
+    });
+    const rows = [];
+    const counts = new Map([[0, 0], [1, 0]]);
+    for (let id = 1n; counts.get(0) < 2 || counts.get(1) < 2; id++) {
+      const bucket = applyTransform('bucket[4]', 'long', id);
+      if (bucket < 2 && counts.get(bucket) < 2) {
+        rows.push({ id, message: `bucket ${bucket}` });
+        counts.set(bucket, counts.get(bucket) + 1);
+      }
+    }
+    table = await table.append(rows, { maxRowsPerFile: 1 });
+    const data = await table.planFiles();
+    assert.equal(data.length, rows.length);
+    const targets = new Map();
+    for (const task of data) {
+      const bucket = task.file.partition.id_bucket;
+      if (!targets.has(bucket)) {
+        targets.set(bucket, task);
+      }
+    }
+    const removed = [...targets.values()];
+    assert.equal(removed.length, 2);
+    table = await table.deletePositions(
+      removed.map(({ file }) => ({ path: file.path, position: 0n })),
+    );
+    const vectors = (await table.planFiles())
+      .filter(({ deletes }) => deletes.length)
+      .map(({ deletes }) => deletes[0].file);
+    assert.equal(vectors.length, 2);
+    assert.equal(vectors[0].path, vectors[1].path);
+    assert.notEqual(vectors[0].contentOffset, vectors[1].contentOffset);
+    assert.deepEqual(
+      new Set(vectors.map(({ partition }) => partition.id_bucket)),
+      new Set([0, 1]),
+    );
+    const expected = (await Array.fromAsync(table.scan()))
+      .map(({ id, message }) => `${id}\t${message}`)
+      .sort();
+    assert.deepEqual(
+      (await java('inspect', dir)).slice(2).sort(),
+      expected,
+    );
+    assert.equal(await table.countRows(), BigInt(expected.length));
+  },
+);
+
+test(
   'Java reads v3 vectors after a batch migration of legacy Parquet position deletes',
   async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'iceberg-java-delete-migration-'));

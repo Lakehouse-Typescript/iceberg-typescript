@@ -22,8 +22,11 @@ import type { FileScanTask } from '../../../../scan/planning/index.js';
 import { scanSchema } from '../../../../scan/planning/scan-schema.js';
 import { bindScanPredicate } from '../../../../predicate/index.js';
 import type { TableIdentifier } from '../../../types.js';
-import type { LocalTable } from '../../../../table/local-table.js';
-import type { RestActionState, RestServerContext } from '../../types.js';
+import type {
+  IcebergRestTableAccessTable,
+  RestActionState,
+  RestTableAccessContext,
+} from '../../types.js';
 import {
   authorizeRestRequest,
   jsonResponse,
@@ -221,7 +224,7 @@ function initialPlanTaskCount(
 }
 
 async function planScanFiles(
-  table: LocalTable,
+  table: IcebergRestTableAccessTable,
   selection: ScanRequest,
 ): Promise<FileScanTask[]> {
   const { statsFields } = selection;
@@ -242,6 +245,11 @@ async function planScanFiles(
       ...(selection.where && { where: selection.where }),
       caseSensitive: selection.caseSensitive,
     };
+    if (!table.planAppendFiles) {
+      throw catalogError(
+        'UNSUPPORTED_FEATURE', 'Table cannot plan incremental scans',
+      );
+    }
     let tasks = await table.planAppendFiles(options);
     const residual = selection.where;
     if (residual) {
@@ -256,6 +264,9 @@ async function planScanFiles(
       tasks = tasks.map((task) => projectTaskStats(task, ids));
     }
     return tasks;
+  }
+  if (!table.planFiles) {
+    throw catalogError('UNSUPPORTED_FEATURE', 'Table cannot plan scans');
   }
   return table.planFiles({
     ...(selection.snapshotId !== undefined && {
@@ -282,7 +293,7 @@ function scanSnapshot(
 }
 
 export async function planTableScan(
-  context: RestServerContext,
+  context: RestTableAccessContext,
   request: Request,
   identifier: TableIdentifier,
   actionState: RestActionState,

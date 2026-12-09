@@ -259,7 +259,7 @@ export class TaskReadPlanner<T, Task extends ScanSourceTask> {
       task, fields, readers, equalityIds,
     );
     const lineage = taskLineageFields(
-      this.scan, file, fields, this.outputLineage,
+      this.scan, task, fields, this.outputLineage,
     );
     const { readLineage, alreadyProjected } = lineage;
     fields = lineage.fields;

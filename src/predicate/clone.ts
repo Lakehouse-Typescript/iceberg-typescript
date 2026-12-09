@@ -4,7 +4,7 @@ import type { Predicate } from './expression/types.js';
 export function clonePredicate(predicate: Predicate): Predicate {
   switch (predicate.op) {
     case 'runtime':
-      return predicate;
+      return { ...predicate };
     case 'and':
     case 'or':
       return {

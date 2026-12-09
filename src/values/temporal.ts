@@ -180,6 +180,32 @@ export function parseTimestamp(type: string, value: unknown): bigint {
   );
 }
 
+export function parseTimestampFilterValue(
+  type: string,
+  value: unknown,
+): bigint {
+  if (typeof value === 'number') {
+    const nanos = type.endsWith('_ns');
+    return asLong(
+      asLong(value, type) * (nanos
+        ? nanosecondsPerMillisecond
+        : microsecondsPerMillisecond),
+      type,
+    );
+  }
+  return parseTimestamp(type, value);
+}
+
+export function parseTimestampForWrite(type: string, value: unknown): bigint {
+  if (typeof value === 'number') {
+    throw new IcebergError(
+      'INVALID_ARGUMENT',
+      `Use an ISO timestamp, Date, or bigint to write ${type}`,
+    );
+  }
+  return parseTimestamp(type, value);
+}
+
 export type TemporalLiteralType =
   | 'date'
   | 'time'

@@ -1,6 +1,7 @@
 import type { TableLayoutUpdate } from '../commit-types.js';
 import type { UpgradeFormatVersion } from '../../../metadata/schema/values.js';
 import { catalogError } from '../../errors.js';
+import type { PartitionSpecUpdateOptions } from '../../api.js';
 import type { TableIdentifier } from '../../types.js';
 import {
   commitRetryPolicy,
@@ -23,6 +24,7 @@ import type {
   CommitRequirement,
   RestLocationUpdateOptions,
   RestLoadOptions,
+  RestTableLoadOptions,
   RestTableResponse,
 } from '../types.js';
 import type { SnapshotWriteOptions } from '../../../write/control.js';
@@ -30,16 +32,23 @@ import { WriteControl } from '../../../write/control.js';
 import { defaultPartitionSpec } from '../../../partition/spec.js';
 import { CatalogTransactions } from './transactions.js';
 
+type RestTableEditOptions =
+  RestLoadOptions & Pick<RestTableLoadOptions, 'expectedUuid'>;
+
 export abstract class CatalogMetadataEdits extends CatalogTransactions {
   async updateSchema(
     id: TableIdentifier,
     schema: Schema | SchemaEdit,
-    options: RestLoadOptions = {},
+    options: RestTableEditOptions = {},
   ): Promise<RestTableResponse> {
     const input =
       typeof schema === 'function' ? schema : structuredClone(schema);
     return (await this.transactions()).metadata(
-      id, (tx) => tx.updateSchema(input), undefined, new WriteControl(options),
+      id,
+      (tx) => tx.updateSchema(input),
+      undefined,
+      new WriteControl(options),
+      options,
     );
   }
 
@@ -47,7 +56,7 @@ export abstract class CatalogMetadataEdits extends CatalogTransactions {
     id: TableIdentifier,
     updates: Record<string, string>,
     removals: readonly string[] = [],
-    options: RestLoadOptions = {},
+    options: RestTableEditOptions = {},
   ): Promise<RestTableResponse> {
     const input = { ...updates };
     const removed = [...removals];
@@ -57,7 +66,7 @@ export abstract class CatalogMetadataEdits extends CatalogTransactions {
       (tx) => tx.updateProperties(input, removed),
       (metadata) => commitRetryPolicy(metadata, { signal: control.signal }),
       control,
-      false,
+      { ...options, needsSpecs: false },
     );
   }
 
@@ -175,15 +184,16 @@ export abstract class CatalogMetadataEdits extends CatalogTransactions {
   async updatePartitionSpec(
     id: TableIdentifier,
     fields: readonly PartitionFieldInput[],
-    settings: Pick<SnapshotWriteOptions, 'transformResolver' | 'signal'> & {
-      expectedSpecId?: number;
-    } = {},
+    settings: PartitionSpecUpdateOptions & RestTableEditOptions = {},
   ): Promise<RestTableResponse> {
     const { namespace, name } = id;
     const identifier = { namespace: [...namespace], name };
     const input = structuredClone(fields);
     const base = await this.loadTableForWrite(identifier, {
       signal: settings.signal,
+      ...(settings.expectedUuid !== undefined && {
+        expectedUuid: settings.expectedUuid,
+      }),
     });
     const { metadata } = base;
     const before = defaultPartitionSpec(metadata)['spec-id'];

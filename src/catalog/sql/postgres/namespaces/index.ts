@@ -32,6 +32,8 @@ import type { PostgreSQLNamespaceChangeOptions } from './locks.js';
 import { PostgreSQLFunctionRelation } from './function-relation.js';
 import { listPostgreSQLNamespaces } from './list.js';
 import { postgresCatalogObjectFilter } from './object-filter.js';
+import { removePostgreSQLNamespaceGrants } from
+  '../authorization/authorization.js';
 import { currentCatalogChangeEventContext } from '../../events/context.js';
 import {
   validatedNamespacePropertyRemovals,
@@ -466,7 +468,10 @@ export class PostgreSQLCatalogNamespaces {
 
   async dropNamespace(
     namespace: Namespace,
-    { signal }: CatalogOperationOptions = {},
+    {
+      signal,
+      removeResourceGrants,
+    }: CatalogOperationOptions = {},
   ): Promise<boolean> {
     signal?.throwIfAborted();
     const name = namespaceName(namespace);
@@ -508,7 +513,11 @@ export class PostgreSQLCatalogNamespaces {
           'PostgreSQL namespace is not empty ' + name,
         );
       }
-      return outcome?.dropped === true;
+      const dropped = outcome?.dropped === true;
+      if (dropped && removeResourceGrants) {
+        await removePostgreSQLNamespaceGrants(client, this.name, namespace);
+      }
+      return dropped;
     }, { ...(signal && { signal }), hierarchical: true });
   }
 }

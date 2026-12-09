@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFile as execute } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir, mkdtemp, readFile, rm, stat, writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, sep } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -12,8 +14,47 @@ import { encodeParquet } from '../dist/entrypoints/parquet.js';
 import { localFileIO } from '../dist/entrypoints/storage.js';
 import { decodeV4Manifest, encodeV4Manifest }
   from '../dist/manifests/v4/codec.js';
+import { parseIcebergJson, stringifyIcebergJson }
+  from '../dist/metadata/json.js';
 
 const execFile = promisify(execute);
+
+// Derive the spec-required size from each Java-written root manifest.
+async function completeJavaRootManifestSizes(
+  metadataLocationFile,
+  tableDirectory,
+) {
+  const metadataLocation = (await readFile(
+    metadataLocationFile, 'utf8',
+  )).trim();
+  const metadataPath = metadataLocation.startsWith('file:')
+    ? fileURLToPath(new URL(metadataLocation))
+    : metadataLocation;
+  const metadata = parseIcebergJson(await readFile(metadataPath, 'utf8'));
+  assert.ok(
+    metadata && typeof metadata === 'object' && !Array.isArray(metadata),
+  );
+  assert.ok(Array.isArray(metadata.snapshots));
+  const root = pathToFileURL(tableDirectory + sep).href;
+
+  for (const snapshot of metadata.snapshots) {
+    const manifest = snapshot['root-manifest'];
+    if (typeof manifest !== 'string') {
+      continue;
+    }
+    const manifestPath = fileURLToPath(new URL(manifest, root));
+    const actualSize = BigInt((await stat(manifestPath)).size);
+    const reportedSize = snapshot['root-size-in-bytes'];
+    if (reportedSize === undefined) {
+      snapshot['root-size-in-bytes'] = actualSize;
+    } else {
+      assert.equal(BigInt(reportedSize), actualSize);
+    }
+  }
+
+  await writeFile(metadataPath, stringifyIcebergJson(metadata, 2));
+  return metadataLocation;
+}
 
 test('exchanges native v4 roots, Parquet rows, and deletion vectors', async (
   t,
@@ -144,8 +185,8 @@ test('exchanges native v4 roots, Parquet rows, and deletion vectors', async (
   } catch (error) {
     throw new Error(error.stderr || error.stdout || error.message);
   }
-  const location = await readFile(
-    join(javaDirectory, 'metadata-location.txt'), 'utf8',
+  const location = await completeJavaRootManifestSizes(
+    join(javaDirectory, 'metadata-location.txt'), javaDirectory,
   );
   const reader = await IcebergTable.fromMetadata(location);
   assert.ok(reader.metadata.snapshots.at(-1)['root-manifest']);
@@ -155,15 +196,16 @@ test('exchanges native v4 roots, Parquet rows, and deletion vectors', async (
   assert.deepEqual(await Array.fromAsync(reader.scan({ lineage: true })), [
     lineage(7, 0n), lineage(8, 1n),
   ]);
-  const vectorLocation = await readFile(
-    join(javaDirectory, 'vector-metadata-location.txt'), 'utf8',
+  const vectorLocation = await completeJavaRootManifestSizes(
+    join(javaDirectory, 'vector-metadata-location.txt'), javaDirectory,
   );
   const withVector = await IcebergTable.fromMetadata(vectorLocation);
   assert.deepEqual(await Array.fromAsync(withVector.scan({ lineage: true })), [
     lineage(8, 1n),
   ]);
-  const upgradedLocation = await readFile(
-    join(javaDirectory, 'upgraded', 'metadata-location.txt'), 'utf8',
+  const upgradedDirectory = join(javaDirectory, 'upgraded');
+  const upgradedLocation = await completeJavaRootManifestSizes(
+    join(upgradedDirectory, 'metadata-location.txt'), upgradedDirectory,
   );
   const javaUpgrade = await IcebergTable.fromMetadata(upgradedLocation);
   assert.ok(javaUpgrade.metadata.snapshots.at(-1)['root-manifest']);

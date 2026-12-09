@@ -21,7 +21,7 @@ const budgets = {
   maintenance: 30,
   table: 105,
   rest: 110,
-  sql: 80,
+  'catalog-sql': 80,
 };
 const fixtures = {
   avro: { formatVersion: 1, format: 'avro' },
@@ -205,7 +205,7 @@ try {
       snapshotIds: [],
       refNames: [],
     });
-  } else if (subpath === 'sql') {
+  } else if (subpath === 'catalog-sql') {
     const catalog = await feature.SQLiteCatalog.open(':memory:', {
       warehouse: resolve('warehouse'),
     });
@@ -314,7 +314,7 @@ if (rootImport) {
         (subpath !== 'table' &&
           /^table\/(?:iceberg-table|local-table)\.js$/.test(name)) ||
         (subpath !== 'rest' && name === 'rest/catalog.js') ||
-        (subpath !== 'sql' &&
+        (subpath !== 'catalog-sql' &&
           /^catalog\/sql\/(?:sqlite|postgres)\/catalog\.js$/.test(name)),
     ),
     `/${subpath} loaded an unrelated table or catalog stack`,

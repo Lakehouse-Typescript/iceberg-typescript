@@ -200,7 +200,8 @@ test('Azure credentials run for refresh requests and validate resolved settings'
     const refresh = context({
       delegation: false,
       location: azureLocation,
-      url: 'https://catalog.invalid/v1/tables/events/credentials/',
+      url: 'https://catalog.invalid/v1/namespaces/analytics/tables/' +
+        'events/credentials/',
       access: 'read-only',
     });
     await assert.rejects(vendor(refresh), hasCode('INVALID_ARGUMENT'));

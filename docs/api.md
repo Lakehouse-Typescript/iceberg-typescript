@@ -20,7 +20,7 @@ On this page
 ## Choose an import
 
 - Local tables and table operations use `iceberg-typescript/table`.
-- SQLite and PostgreSQL catalogs use `iceberg-typescript/sql`.
+- SQLite and PostgreSQL catalogs use `iceberg-typescript/catalog-sql`.
 - REST requests, transactions, and options use `iceberg-typescript/rest`.
   REST handlers use `iceberg-typescript/server`.
 - AWS Glue and Basin Catalog use `iceberg-typescript/glue` and
@@ -128,6 +128,29 @@ spec in every format version. Set `write.partition.truncate-mode` to
 `java-compatible` when Java readers need power-of-two widths.
 [Iceberg partition transforms]
 
+For a v3 table, use nanosecond timestamp types and geometry columns directly
+in the schema. `geoJSONToWkb()` converts standard GeoJSON geometries to WKB for
+geometry values, and `wkbToGeoJSON()` converts them back.
+
+```js
+import {
+  defineSchema, geoJSONToWkb, optional, required,
+} from 'iceberg-typescript';
+
+const eventSchema = defineSchema([
+  required('observed_at', 'timestamptz_ns'),
+  optional('shape', 'geometry'),
+]);
+
+const events = await catalog.createTable(id, eventSchema, {
+  formatVersion: 3,
+});
+await events.append([{
+  observed_at: '2026-12-09T12:30:00.123456789Z',
+  shape: geoJSONToWkb({ type: 'Point', coordinates: [-73.98, 40.75] }),
+}]);
+```
+
 ### List catalog resources
 
 SQLite, PostgreSQL, and REST have array methods named `listNamespaces()`,
@@ -182,8 +205,9 @@ field name contains a dot. Selecting values inside a list or map returns them
 in the same list or map structure.
 
 Build Iceberg predicates with the Java-style `Expressions` helpers and pass
-them to `where()` or `filter()`. The scan builder also accepts a row callback
-in `filter()`.
+them to `where()`. Pass a JavaScript row callback to `filter()`.
+For timestamp predicates, a JavaScript `number` or `Date` is interpreted as
+epoch milliseconds. Use a `bigint` for exact microsecond or nanosecond values.
 
 ```ts
 import { Expressions } from 'iceberg-typescript';
@@ -192,7 +216,7 @@ const where = Expressions.and(
   Expressions.equal('region', 'west'),
   Expressions.notIn('status', ['closed', 'archived']),
 );
-const rows = await Array.fromAsync(table.scan().filter(where).rows());
+const rows = await Array.fromAsync(table.scan().where(where).rows());
 ```
 
 Use `is-null` and `is-nan` to test for null and NaN. When comparing with an
@@ -351,8 +375,9 @@ all matching values were null.
 | Binary values | Byte arrays |
 | Maps | JavaScript `Map` objects |
 
-Pass epoch milliseconds as a JavaScript number for `timestamptz` values.
-Pass a `bigint` to supply exact microseconds.
+Write timestamp columns with an ISO timestamp string, a `Date`, or a
+`bigint` in the column's specified unit. Use `new Date(milliseconds)` to
+write a JavaScript epoch-millisecond value.
 
 A map with a `-0` key reads as ordered `[key, value]` pairs. This keeps `-0`
 and `0` distinct. Row writes accept maps and ordered pairs.
@@ -577,11 +602,14 @@ also accepts a path relative to the table location.
 
 ### Change schema and table settings
 
-Use `updateSchema()`, `updatePartitionSpec()`, `updateSortOrder()`, and
-`updateProperties()` for table evolution. Use an editor callback with
-`updateSchema()` to apply multiple edits in one commit. Field IDs identify
-columns across renames and projections. A custom v3 partition or sort transform
-needs a deterministic `transformResolver` when a write evaluates it.
+Call `updateSchema()`, `updatePartitionSpec()`, and `updateProperties()` on a
+table loaded from a REST, SQLite, or PostgreSQL catalog. Each method returns
+the updated table handle. Use `table.updateSortOrder(fields)` on a local
+table or `catalog.updateSortOrder(id, fields)` with REST to change ordering.
+Use an editor callback with `updateSchema()` to apply multiple edits
+in one commit. Field IDs identify columns across renames and projections.
+A custom v3 partition or sort transform needs a deterministic
+`transformResolver` when a write evaluates it.
 Use paths such as `items.element` and `attributes.value` to promote list
 elements and map values or make them optional. Use a nonnegative decimal scale
 in schemas you create or update for v2 tables.
@@ -881,7 +909,7 @@ already be the branch head. Retry only after confirming the write did not
 publish. If the outcome remains unclear, keep the files for investigation.
 For `FILE_WRITE_STATE_UNKNOWN`, first check the object at the reported path.
 
-[API reference]: development.md#api-reference
+[API reference]: https://lakehouse-typescript.github.io/iceberg-typescript/
 [Quickstart]: ../README.md#quickstart
 [Snapshot scans]: #read-rows
 [Iceberg snapshot retention]:

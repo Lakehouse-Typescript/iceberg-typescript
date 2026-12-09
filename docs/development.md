@@ -137,10 +137,11 @@ handles remain bound to their metadata version.
 
 ## API reference
 
-Run `npm run docs:api` from a checkout and open `api-docs/index.html`.
+Browse the [hosted API reference][api-reference].
+To build a local copy, run `npm run docs:api` and open `api-docs/index.html`.
 The searchable reference follows the package's export map and includes
-function signatures, class methods, and exported types. CI also provides
-the HTML as the `api-reference` artifact.
+function signatures, class methods, and exported types. CI retains the HTML
+as the `api-reference` artifact.
 
 ## Verification
 
@@ -380,6 +381,8 @@ and requests purge during cleanup.
 
 [Iceberg Verification fixtures]:
 https://github.com/apache/iceberg-verification/tree/583c0c1cc29e
+
+[api-reference]: https://lakehouse-typescript.github.io/iceberg-typescript/
 
 [Java 1.12.0 source tag]:
 https://github.com/apache/iceberg/tree/apache-iceberg-1.12.0

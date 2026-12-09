@@ -22,7 +22,7 @@ The script closes the catalog before each process exits.
 import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Schema } from 'iceberg-typescript/metadata';
-import { SQLiteCatalog } from 'iceberg-typescript/sql';
+import { SQLiteCatalog } from 'iceberg-typescript/catalog-sql';
 
 const [command, directory, value] = process.argv.slice(2);
 if (

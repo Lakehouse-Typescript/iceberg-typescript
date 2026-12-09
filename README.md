@@ -108,9 +108,10 @@ see the [browser setup guide](docs/configuration.md).
 ## Guides
 
 - [API guide](docs/api.md) and [command line guide](docs/cli.md)
+- [Upgrade to 0.7.0](docs/upgrade-0.7.0.md)
 - [Upgrade to 0.3.0](docs/upgrade-0.3.0.md)
-- Generate the public API reference with `npm run docs:api`; download the HTML
-  from CI as the `api-reference` artifact.
+- Browse the [hosted API reference][api-reference], or generate it locally
+  with `npm run docs:api`.
 - [Catalog and storage setup](docs/configuration.md)
 - [REST catalog server](docs/rest-server.md) and
   [projects and warehouses](docs/warehouse-catalogs.md)
@@ -154,6 +155,7 @@ Open-source data infrastructure libraries for TypeScript and JavaScript.
 [badge-downloads]: https://img.shields.io/npm/dw/iceberg-typescript
 [badge-license]: https://img.shields.io/npm/l/iceberg-typescript
 [badge-types]: https://img.shields.io/npm/types/iceberg-typescript
+[api-reference]: https://lakehouse-typescript.github.io/iceberg-typescript/
 [npm-package]: https://www.npmjs.com/package/iceberg-typescript
 [npm-delta]: https://www.npmjs.com/package/delta-typescript
 [npm-sql]: https://www.npmjs.com/package/iceberg-sql

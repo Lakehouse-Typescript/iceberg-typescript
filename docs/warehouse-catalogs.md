@@ -6,8 +6,8 @@ your storage credentials. Your app uses the reference to load secrets when it
 opens storage or sends temporary credentials to a client.
 
 The first-party catalog and registry implementations are in
-`iceberg-typescript/sql`. Use PostgreSQL for a shared service or SQLite for a
-single-host deployment. The
+`iceberg-typescript/catalog-sql`. Use PostgreSQL for a shared service or SQLite
+for a single-host deployment. The
 [catalog setup guide](configuration.md#sqlite-and-postgresql-catalogs) shows
 how to open either catalog.
 
@@ -32,8 +32,8 @@ storage credentials.
 import {
   PostgreSQLCatalogRegistry,
   PostgreSQLCatalog,
-} from 'iceberg-typescript/sql';
-import type { IcebergCatalogWarehouse } from 'iceberg-typescript/sql';
+} from 'iceberg-typescript/catalog-sql';
+import type { IcebergCatalogWarehouse } from 'iceberg-typescript/catalog-sql';
 import { createIcebergRestWarehouseHandler } from
   'iceberg-typescript/server';
 

@@ -36,7 +36,7 @@ the Iceberg tables. Give each app or tool that uses the catalog access to
 both paths.
 
 ```ts
-import { SQLiteCatalog } from 'iceberg-typescript/sql';
+import { SQLiteCatalog } from 'iceberg-typescript/catalog-sql';
 
 const catalog = await SQLiteCatalog.open('catalog.db', {
   warehouse: './warehouse',
@@ -64,7 +64,7 @@ Use a fresh database or a fresh catalog name for each run.
 ```js
 import { resolve } from 'node:path';
 import { Pool } from 'pg';
-import { PostgreSQLCatalog } from 'iceberg-typescript/sql';
+import { PostgreSQLCatalog } from 'iceberg-typescript/catalog-sql';
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error('Set DATABASE_URL');

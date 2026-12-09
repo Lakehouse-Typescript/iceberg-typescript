@@ -91,8 +91,9 @@ omit it to list objects at the catalog root when supported.
 ## Query with SQL
 
 Use `iceberg-sql` with the SQLite or PostgreSQL catalog from
-`iceberg-typescript/sql`. `icebergLocalCatalog()` connects catalog tables to a
-SQL session, so SQL table creation and writes commit through your catalog.
+`iceberg-typescript/catalog-sql`. `icebergLocalCatalog()` connects catalog
+tables to a SQL session, so SQL table creation and writes commit through your
+catalog.
 Install both packages in your application:
 
 ```sh
@@ -108,7 +109,7 @@ creates a table, inserts a row, and reads it back.
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SQLiteCatalog } from 'iceberg-typescript/sql';
+import { SQLiteCatalog } from 'iceberg-typescript/catalog-sql';
 import { icebergLocalCatalog, SqlSession } from 'iceberg-sql';
 
 const directory = await mkdtemp(join(tmpdir(), 'iceberg-sql-catalog-'));

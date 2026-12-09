@@ -7,6 +7,7 @@ storage requests, safe retries, and scan planning.
 On this page
 
 - [Start the server](#start-the-server)
+- [Query over HTTP](#query-over-http)
 - [Authorize catalog requests](#authorize-catalog-requests)
 - [Verify OIDC bearer tokens](#verify-oidc-bearer-tokens)
 - [Define attribute policies with Cedar](#define-attribute-policies-with-cedar)
@@ -31,7 +32,7 @@ bun add iceberg-typescript
 Save this as `server.mjs`:
 
 ```js
-import { SQLiteCatalog } from 'iceberg-typescript/sql';
+import { SQLiteCatalog } from 'iceberg-typescript/catalog-sql';
 import { createIcebergRestHandler } from 'iceberg-typescript/server';
 
 const catalog = await SQLiteCatalog.open('./catalog.db', {
@@ -56,57 +57,14 @@ Run `bun server.mjs`, then inspect the catalog configuration:
 curl http://127.0.0.1:8181/v1/config
 ```
 
-## Execute SQL
-
-Configure `executeSql` to add `POST /v1/sql` to the handler. The endpoint
-accepts a JSON object with a `sql` string and optional `parameters` array. It
-authorizes requests with the `catalog.sql` action and returns the executor's
-JSON result.
-
-```ts
-const handler = createIcebergRestHandler(catalog, {
-  authorize: authorizeCatalogRequest,
-  executeSql: ({ sql, parameters, signal }) =>
-    runSqlStatement(sql, { parameters, signal }),
-});
-```
-
-When `loadTableEnrichment` can return `readRestrictions`, configure the SQL
-executor to apply them for every table it reads. Set
-`executeSqlEnforcesReadRestrictions: true` for that executor. The handler
-advertises SQL execution when this policy-aware capability is enabled. The
-executor receives `loadReadRestrictions`, which resolves a table's restrictions
-using the current request and principal.
-
-```ts
-const handler = createIcebergRestHandler(catalog, {
-  authorize: authorizeCatalogRequest,
-  loadTableEnrichment: tablePolicyForRequest,
-  executeSqlEnforcesReadRestrictions: true,
-  executeSql: ({ sql, parameters, signal, loadReadRestrictions }) =>
-    runPolicyAwareSql(sql, {
-      parameters,
-      signal,
-      loadReadRestrictions,
-    }),
-});
-```
-
-The executor can route reads to a session's query method and DDL or mutations
-to its execute method. For dbt table models, connect a catalog that supports
-atomic table replacement so `CREATE OR REPLACE TABLE AS SELECT` commits as
-one operation.
-
-```sh
-curl -X POST http://127.0.0.1:8181/v1/sql \
-  -H 'Content-Type: application/json' \
-  -d '{"sql":"CREATE OR REPLACE TABLE analytics.daily AS SELECT 1 AS id"}'
-```
-
 This example binds to the local machine for development. For a shared
 deployment, add the authorization, storage, and retry options shown below.
 For Deno, host it with `Deno.serve({ port: 8181 }, handler)`. In Node.js,
 pass the handler through your server framework's Fetch adapter.
+
+Use `onError(error, { request, action })` to report caught request errors.
+The handler continues to return its normal Iceberg error response after the
+callback runs.
 
 When your app supplies identity and storage callbacks, configure the handler
 with the options it needs:
@@ -138,6 +96,14 @@ for `allowUnauthenticated` is `false`.
 Pass `configuredHandler` to the same server adapter in place of the local
 `handler`.
 
+## Query over HTTP
+
+Use the [iceberg-catalog SQL service][catalog-sql] to run SQL against your
+REST catalog. Send `query` and optional `parameters` to `POST /v1/sql`. For
+writes, enable SQL writes on the server and send `"mode": "execute"`.
+
+[catalog-sql]: https://www.npmjs.com/package/iceberg-catalog
+
 ## Authorize catalog requests
 
 Use `createIcebergRestRBACAuthorizer` with a PostgreSQL or SQLite grant store
@@ -153,7 +119,8 @@ covers retention, restore, and scheduled expiry cleanup.
 
 ```ts
 import { createIcebergRestRBACAuthorizer } from 'iceberg-typescript/server';
-import { PostgreSQLRestAuthorizationStore } from 'iceberg-typescript/sql';
+import { PostgreSQLRestAuthorizationStore } from
+  'iceberg-typescript/catalog-sql';
 
 const authorizationStore = await PostgreSQLRestAuthorizationStore.open(pool);
 await authorizationStore.grant({
@@ -196,10 +163,19 @@ await authorizationStore.grant({
 Use `table.drop` to remove a table from the catalog. Add `table.purge` when a
 request should also delete the table files. This lets you grant those actions
 separately.
+Registering with `overwrite: true` also requires `table.drop`, along with
+`table.create`.
 
 With the RBAC authorizer, table and view grants follow a resource when it is
 renamed. Grants are removed when it is dropped, unregistered, or recoverably
 deleted. Apply grants again after restoring a recoverable deletion.
+
+SQLite and PostgreSQL catalogs can move and remove grants in the same database
+transaction as a namespace drop, rename, drop, unregister, or recoverable
+deletion. When the authorizer exposes grant mutation callbacks, the default
+`resourceGrantMutationMode` uses this catalog transaction when available. Set
+it to `'authorizer'` when the grant store lives in a separate database and the
+authorizer should apply the grant changes.
 
 Set `filterUnauthorizedListings: true` to filter namespace, table, view, and
 function listings by item access.
@@ -352,7 +328,7 @@ the record before it returns a response.
 import {
   PostgreSQLRestAuthorizationAuditStore,
   PostgreSQLRestAuthorizationStore,
-} from 'iceberg-typescript/sql';
+} from 'iceberg-typescript/catalog-sql';
 import { createIcebergRestRBACAuthorizer } from 'iceberg-typescript/server';
 
 const authorizationStore = await PostgreSQLRestAuthorizationStore.open(pool);
@@ -786,7 +762,7 @@ For a PostgreSQL-backed server, create the scan plan store from the same pool
 used by the catalog:
 
 ```ts
-import { PostgreSQLRestScanPlanStore } from 'iceberg-typescript/sql';
+import { PostgreSQLRestScanPlanStore } from 'iceberg-typescript/catalog-sql';
 
 const scanPlanStore = await PostgreSQLRestScanPlanStore.open(pool);
 ```
@@ -799,7 +775,7 @@ For a server running on one machine with a file-backed SQLite catalog, open
 the store on the same database file. Close it when the server shuts down:
 
 ```ts
-import { SQLiteRestScanPlanStore } from 'iceberg-typescript/sql';
+import { SQLiteRestScanPlanStore } from 'iceberg-typescript/catalog-sql';
 
 const scanPlanStore = await SQLiteRestScanPlanStore.open('catalog.db');
 ```

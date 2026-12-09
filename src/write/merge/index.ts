@@ -54,8 +54,6 @@ export interface MergeOptions extends Omit<
   ) => boolean;
   /** Safe target-side conjuncts from `onMatch` that can prune files. */
   targetFilter?: Predicate;
-  /** Set when the only matched action is an unconditional delete. */
-  whenMatchedIsUnconditionalDelete?: boolean;
   whenMatched?:
     | ((
         target: Readonly<Row>,

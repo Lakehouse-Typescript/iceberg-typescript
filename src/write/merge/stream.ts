@@ -68,8 +68,7 @@ function matchedEntry(
     return;
   }
   if (
-    matching.length > 1 && options.whenMatched !== null &&
-    !options.whenMatchedIsUnconditionalDelete
+    matching.length > 1 && options.whenMatched !== null
   ) {
     throw new IcebergError(
       'INVALID_ARGUMENT',

@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { MAX_USER_FIELD_ID } from '../../dist/metadata/index.js';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 import { SchemaUpdate } from '../../dist/schema-update/index.js';
 import {
@@ -115,6 +116,168 @@ test('schema editor applies direct nested edits and validates edge cases', () =>
     () => new SchemaUpdate(duplicateNames, 11, 3)
       .caseSensitive(false).proposal(),
     /Ambiguous case-insensitive column/,
+  );
+});
+
+test('deletion protects identifier fields nested in structs and collections', () => {
+  const nested = struct(
+    field(11, 'unrelated', 'int'),
+    field(12, 'nested', 'long'),
+  );
+  const cases = [
+    [nested, [12]],
+    [{
+      type: 'list',
+      'element-id': 13,
+      'element-required': false,
+      element: 'long',
+    }, [13]],
+    [{
+      type: 'list',
+      'element-id': 14,
+      'element-required': false,
+      element: nested,
+    }, [12]],
+    [{
+      type: 'map',
+      'key-id': 15,
+      key: 'string',
+      'value-id': 16,
+      'value-required': false,
+      value: 'long',
+    }, [15]],
+    [{
+      type: 'map',
+      'key-id': 17,
+      key: 'string',
+      'value-id': 18,
+      'value-required': false,
+      value: 'long',
+    }, [18]],
+    [{
+      type: 'map',
+      'key-id': 19,
+      key: 'string',
+      'value-id': 20,
+      'value-required': false,
+      value: nested,
+    }, [12]],
+  ];
+
+  for (const [type, identifiers] of cases) {
+    const definition = {
+      ...schema,
+      fields: [field(30, 'group', type)],
+      'identifier-field-ids': identifiers,
+    };
+    assert.throws(
+      () => new SchemaUpdate(definition, 30, 3).deleteColumn('group'),
+      { icebergCode: 'INVALID_OPERATION' },
+    );
+  }
+
+  const safe = {
+    ...schema,
+    fields: [field(30, 'group', {
+      type: 'list',
+      'element-id': 31,
+      'element-required': false,
+      element: 'int',
+    })],
+    'identifier-field-ids': [99],
+  };
+  assert.deepEqual(
+    new SchemaUpdate(safe, 31, 3).deleteColumn('group').proposal().fields,
+    [],
+  );
+  assert.deepEqual(
+    new SchemaUpdate(schema, 10, 3).deleteColumn('detail').proposal()
+      .fields.map(({ name }) => name),
+    ['id', 'items', 'lookup'],
+  );
+});
+
+test('requires optional fields only after allowing incompatible edits', () => {
+  const guarded = new SchemaUpdate(schema, 10, 3);
+  assert.equal(guarded.allowsIncompatibleChanges(), false);
+  assert.throws(
+    () => guarded.requireColumn('detail.name'),
+    { icebergCode: 'INVALID_OPERATION' },
+  );
+
+  const allowed = new SchemaUpdate(schema, 10, 3).allowIncompatibleChanges();
+  assert.equal(allowed.allowsIncompatibleChanges(), true);
+  assert.equal(
+    allowed.requireColumn('detail.name').proposal()
+      .fields[1].type.fields[0].required,
+    true,
+  );
+  assert.throws(
+    () => allowed.requireColumn('items.element'),
+    { icebergCode: 'INVALID_ARGUMENT' },
+  );
+});
+
+test('matches collection element names case insensitively and skips same types',
+  () => {
+    const list = {
+      type: 'struct',
+      'schema-id': 0,
+      fields: [field(1, 'items', {
+        type: 'list',
+        'element-id': 2,
+        'element-required': true,
+        element: 'int',
+      })],
+    };
+    const changed = new SchemaUpdate(list, 2, 3)
+      .caseSensitive(false)
+      .updateColumn('ITEMS.ELEMENT', 'long')
+      .proposal();
+    assert.equal(changed.fields[0].type.element, 'long');
+    assert.deepEqual(
+      new SchemaUpdate(schema, 10, 3)
+        .updateColumn('id', 'long')
+        .proposal(),
+      schema,
+    );
+  });
+
+test('promotes nested list elements and map values without type qualifiers', () => {
+  const collections = {
+    type: 'struct',
+    'schema-id': 0,
+    fields: [
+      field(1, 'items', {
+        type: 'list',
+        'element-id': 2,
+        'element-required': true,
+        element: struct(field(3, 'count', 'int')),
+      }),
+      field(4, 'lookup', {
+        type: 'map',
+        'key-id': 5,
+        key: 'string',
+        'value-id': 6,
+        'value-required': true,
+        value: struct(field(7, 'count', 'int')),
+      }),
+    ],
+  };
+  const changed = new SchemaUpdate(collections, 7, 3)
+    .updateColumn('items.count', 'long')
+    .updateColumn('lookup.count', 'long')
+    .proposal();
+
+  assert.equal(changed.fields[0].type.element.fields[0].type, 'long');
+  assert.equal(changed.fields[1].type.value.fields[0].type, 'long');
+});
+
+test('rejects new columns after exhausting user field IDs', () => {
+  assert.throws(
+    () => new SchemaUpdate(schema, MAX_USER_FIELD_ID, 3)
+      .addColumn('unavailable', 'int'),
+    { icebergCode: 'DATA_SIZE_LIMIT' },
   );
 });
 

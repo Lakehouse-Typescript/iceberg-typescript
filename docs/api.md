@@ -361,6 +361,18 @@ all matching values were null.
 - **`metricsReporter`**. Receives completed planning metrics. Set `estimateRows`
   to request advisory estimates for direct equality or `IN` predicates when
   matching Puffin statistics are available.
+- **`executionMetricsReporter`**. Once iteration begins, row, row-batch, and
+  column scans send one report when their iterator closes. `elapsedNs` includes
+  time between reads.
+  `storageReadBytes` counts bytes returned by storage reads during the scan.
+  `dataFileTasksStarted`
+  counts data-file tasks passed to the reader, including split ranges.
+  `termination` is `completed`, `cancelled`, `failed`, or `consumer-stopped`.
+  Reporter failures are isolated from scan results. Reports are scheduled
+  asynchronously, so iterator timing stays independent of reporter work. After
+  scans close and planning finishes, call `await flushScanMetrics()` to complete
+  queued reports before shutdown. The flush raises an `AggregateError` when one
+  or more reporters fail, with the total failure count in its message.
 
 ### JavaScript values returned by scans
 
@@ -613,6 +625,20 @@ A custom v3 partition or sort transform needs a deterministic
 Use paths such as `items.element` and `attributes.value` to promote list
 elements and map values or make them optional. Use a nonnegative decimal scale
 in schemas you create or update for v2 tables.
+
+After another handle or client changes the schema, reload the table or call
+`refresh()` before scanning with a newly added or renamed column. `refresh()`
+returns a new handle, so use that handle for the scan:
+
+```ts
+const latest = await table.refresh();
+for await (const row of latest.scan({ columns: ['new_column'] })) {
+  console.log(row.new_column);
+}
+```
+
+If you changed the schema with `updateSchema()`, scan with the updated handle
+that method returns.
 
 In v3 and later, use `edit.updateColumnDefault(column, value)` to set a default
 for future writes. Pass `null` to clear the write default. Existing rows retain

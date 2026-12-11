@@ -72,6 +72,12 @@ export type {
   ViewCatalog,
 } from './catalog/api.js';
 export type { FileIO, ScanOptions, WritableFileIO } from './scan/index.js';
+export type {
+  ScanExecutionMetricsReporter,
+  ScanExecutionReport,
+  ScanExecutionTermination,
+} from './scan/metadata/metrics.js';
+export { flushScanMetrics } from './scan/metadata/metrics.js';
 export type { FileVersion } from './io/files/file-version.js';
 export { IcebergTable } from './table/iceberg-table.js';
 export { IcebergTableScan, TableScan } from './scan/builder.js';

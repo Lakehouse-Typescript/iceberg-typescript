@@ -5,7 +5,10 @@ import type {
   Catalog, DeepReadonly, IcebergTable, Row, Schema, SchemaRow,
   TableIdentifier,
 } from 'iceberg-typescript';
-import type { ColumnBatch } from 'iceberg-typescript/scan';
+import type {
+  ColumnBatch,
+  ScanExecutionMetricsReporter,
+} from 'iceberg-typescript/scan';
 import type { RangeFile } from 'iceberg-typescript/storage';
 import { decodeAvro, decodeAvroFile } from 'iceberg-typescript/avro';
 import { decodeOrcFile } from 'iceberg-typescript/orc';
@@ -26,6 +29,16 @@ export type ScanCompletionIsUnknown = Expect<
 type TypedRow = { id: number; name?: string | null };
 declare const typedTable: IcebergTable;
 declare const readOnlySchema: DeepReadonly<Schema>;
+
+export function executionScanMetrics() {
+  const reporter: ScanExecutionMetricsReporter = (report) => {
+    const bytes: bigint = report.storageReadBytes;
+    const tasks: number = report.dataFileTasksStarted;
+    const termination: string = report.termination;
+    void [bytes, tasks, termination];
+  };
+  return typedTable.scan({ executionMetricsReporter: reporter });
+}
 
 export function createLocalTableFromReadOnlySchema(location: string) {
   return LocalTable.create(location, readOnlySchema);

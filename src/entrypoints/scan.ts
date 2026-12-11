@@ -31,9 +31,13 @@ export type {
 export { iterateTaskGroups, planTasks } from '../scan/planning/task-groups.js';
 export type { PlanTasksOptions } from '../scan/planning/task-groups.js';
 export type {
+  ScanExecutionMetricsReporter,
+  ScanExecutionReport,
+  ScanExecutionTermination,
   ScanMetricsReporter,
   ScanPlanReport,
 } from '../scan/metadata/metrics.js';
+export { flushScanMetrics } from '../scan/metadata/metrics.js';
 export { scanAppends } from '../scan/changes/appends.js';
 export { scanChanges } from '../scan/changes/changelog.js';
 export type { ChangelogEntry, ChangelogScanOptions }

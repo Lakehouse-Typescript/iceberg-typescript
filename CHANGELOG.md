@@ -24,6 +24,12 @@
 - Classify local storage read failures with `FILE_NOT_FOUND` or `IO_FAILURE`
   while preserving the native filesystem code and original error as `cause`.
 - Return a fresh row cursor for each async iteration over a table scan.
+- Enforce REST read restrictions, including required row filters, during scan
+  planning and credential handling.
+- Expose catalog error response details and map authorization, missing-file,
+  and unsupported-feature errors to REST response codes.
+- Support deeply readonly schemas in table creation APIs.
+- Report scan execution time, storage bytes, task counts, and termination.
 
 ## 0.6.0 — 2026-12-07
 

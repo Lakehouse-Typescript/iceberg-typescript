@@ -7,6 +7,7 @@ import { asLong } from '../../metadata/schema/values.js';
 import type { OrcReadOptions } from '../../orc/read/encryption.js';
 import type { PlanOptions } from './index.js';
 import type { Row } from '../../rows/index.js';
+import type { ScanExecutionMetricsReporter } from '../metadata/metrics.js';
 
 export interface ScanScheduling {
   signal?: AbortSignal | undefined;
@@ -40,6 +41,8 @@ export interface ScanOptions<TRow extends object = Row> extends
   readObserver?: (path: string, bytes: number) => void;
   /** Observe data file paths passed to the scan task reader. */
   dataFileObserver?: (path: string) => void;
+  /** Receive aggregate metrics when a scan iterator closes. */
+  executionMetricsReporter?: ScanExecutionMetricsReporter;
 }
 
 export interface ScanBatchOptions {
@@ -66,7 +69,10 @@ export interface ColumnPartitionObservers extends Pick<
 export interface RowBatchScanOptions<TRow extends object = Row>
   extends ScanOptions<TRow>, ScanBatchOptions {}
 
-export type CountRowsOptions = Omit<ScanOptions, 'columns' | 'limit'>;
+export type CountRowsOptions = Omit<
+  ScanOptions,
+  'columns' | 'limit' | 'executionMetricsReporter'
+>;
 
 export function scanLimit(limit: LongLike | undefined): LongLike | undefined {
   if (typeof limit === 'bigint') {

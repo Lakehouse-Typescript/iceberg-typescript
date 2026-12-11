@@ -130,7 +130,8 @@ function supportsLocalColumnPartitions(
   return !(options.limit !== undefined ||
     options.functions || options.filter || options.encryption ||
     options.orc || options.readLimits || options.readObserver ||
-    options.dataFileObserver || options.metricsReporter);
+    options.dataFileObserver || options.metricsReporter ||
+    options.executionMetricsReporter);
 }
 
 type ColumnPartitionTable = Pick<IcebergTable, 'metadata' | 'planFiles'>;

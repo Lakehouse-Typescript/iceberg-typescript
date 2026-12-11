@@ -1,3 +1,4 @@
+import { hrtime } from 'node:process';
 import type { ScanSourceTask } from '../planning/index.js';
 import type { FileIO } from '../../io/files/file-io.js';
 import { withReadObserver } from '../../io/read/observer.js';
@@ -21,6 +22,11 @@ import { preparedTasks } from './prepared.js';
 import { TaskRows } from './rows.js';
 import type { PositionDeleteStream } from '../delete-files/position-stream.js';
 import { bytesPerMebibyte } from '../../units/bytes.js';
+import { reportScanExecution } from '../metadata/metrics.js';
+import type {
+  ScanExecutionMetricsReporter,
+  ScanExecutionTermination,
+} from '../metadata/metrics.js';
 
 const remoteFilesInFlight = 8;
 const remoteReadAheadBytes = 8 * bytesPerMebibyte;
@@ -271,7 +277,95 @@ async function* emitTaskBatches<T, Task extends ScanSourceTask>(
   return false;
 }
 
-export async function* rowsFromTasks<T, Task extends ScanSourceTask>(
+export function rowsFromTasks<T, Task extends ScanSourceTask>(
+  fileIO: FileIO,
+  metadata: TableMetadata,
+  options: ScanOptions<object>,
+  outputInput: ScanOutputInput<T, Task>,
+  prepare: () => ScanSource<Task> | undefined | Promise<undefined>,
+  restrictions?: ScanReadRestrictions,
+  sequenceFor?: (task: Task) => Promise<bigint | undefined>,
+  rowLimit = options.limit === undefined
+    ? undefined : new ScanRowLimit(options.limit),
+): AsyncGenerator<T, void, unknown> {
+  const reporter = options.executionMetricsReporter;
+  if (!reporter) {
+    return scanRowsFromTasks(
+      fileIO,
+      metadata,
+      options,
+      outputInput,
+      prepare,
+      restrictions,
+      sequenceFor,
+      rowLimit,
+    );
+  }
+  return scanRowsWithMetrics(
+    fileIO,
+    metadata,
+    options,
+    outputInput,
+    prepare,
+    restrictions,
+    sequenceFor,
+    rowLimit,
+    reporter,
+  );
+}
+
+async function* scanRowsWithMetrics<T, Task extends ScanSourceTask>(
+  fileIO: FileIO,
+  metadata: TableMetadata,
+  options: ScanOptions<object>,
+  outputInput: ScanOutputInput<T, Task>,
+  prepare: () => ScanSource<Task> | undefined | Promise<undefined>,
+  restrictions: ScanReadRestrictions | undefined,
+  sequenceFor: ((task: Task) => Promise<bigint | undefined>) | undefined,
+  rowLimit: ScanRowLimit | undefined,
+  reporter: ScanExecutionMetricsReporter,
+): AsyncGenerator<T, void, unknown> {
+  const started = hrtime.bigint();
+  let storageReadBytes = 0n;
+  let dataFileTasksStarted = 0;
+  let termination: ScanExecutionTermination = 'consumer-stopped';
+  const observedOptions: ScanOptions<object> = {
+    ...options,
+    readObserver(path, bytes) {
+      storageReadBytes += BigInt(bytes);
+      options.readObserver?.(path, bytes);
+    },
+    dataFileObserver(path) {
+      options.dataFileObserver?.(path);
+      dataFileTasksStarted++;
+    },
+  };
+  try {
+    yield* scanRowsFromTasks(
+      fileIO,
+      metadata,
+      observedOptions,
+      outputInput,
+      prepare,
+      restrictions,
+      sequenceFor,
+      rowLimit,
+    );
+    termination = 'completed';
+  } catch (error) {
+    termination = options.signal?.aborted ? 'cancelled' : 'failed';
+    throw error;
+  } finally {
+    reportScanExecution(reporter, {
+      elapsedNs: hrtime.bigint() - started,
+      storageReadBytes,
+      dataFileTasksStarted,
+      termination,
+    });
+  }
+}
+
+async function* scanRowsFromTasks<T, Task extends ScanSourceTask>(
   fileIO: FileIO,
   metadata: TableMetadata,
   options: ScanOptions<object>,

@@ -38,6 +38,12 @@ export type {
 } from '../scan/planning/options.js';
 export type { ColumnBatch } from '../scan/output/index.js';
 export type {
+  ScanExecutionMetricsReporter,
+  ScanExecutionReport,
+  ScanExecutionTermination,
+} from '../scan/metadata/metrics.js';
+export { flushScanMetrics } from '../scan/metadata/metrics.js';
+export type {
   AppendOptions,
   ReplacePartitionsOptions,
   Rows,

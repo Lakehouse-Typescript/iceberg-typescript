@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { RecordBatch, tableFromIPC, TimeUnit } from 'apache-arrow';
 import { Field } from 'apache-arrow/schema';
 import {
-  Int32, List, Map_, Struct, Utf8,
+  Dictionary, Int32, List, Map_, Struct, Uint32, Utf8,
 } from 'apache-arrow/type';
 import { Vector } from 'apache-arrow/vector';
 import { IcebergTable } from 'iceberg-typescript';
@@ -13,7 +13,11 @@ import { arrowData } from '../../dist/arrow/data.js';
 import {
   arrowNestedData, arrowPackedStruct, arrowUtf8List,
 } from '../../dist/arrow/nested-data.js';
-import { packUtf8, validity } from '../../dist/rows/packed-utf8.js';
+import {
+  packUtf8,
+  packUtf8Dictionary,
+  validity,
+} from '../../dist/rows/packed-utf8.js';
 import { field, local } from './arrow-fixture.mjs';
 
 const bytes = (value) => Uint8Array.from(value);
@@ -541,6 +545,73 @@ test('Arrow nested readers combine packed and decoded lists and structs', () => 
       arrowData,
     ),
     { icebergCode: 'CORRUPT_DATA' },
+  );
+});
+
+test('Arrow dictionary conversion keeps full pages and reduces dense and sparse slices', () => {
+  const field = new Field(
+    'label',
+    new Dictionary(new Utf8(), new Uint32(), 0, false),
+    true,
+  );
+  const labels = Array.from({ length: 4_096 }, (_, row) =>
+    row % 19 === 0
+      ? null
+      : ['red', 'blue', 'green', 'amber', 'violet'][row % 5],
+  );
+  const entries = ['red', 'blue', 'green', 'amber', 'violet'];
+  const entryIds = new Map(entries.map((value, index) => [value, index]));
+  const definitions = Uint8Array.from(
+    labels,
+    (value) => value === null ? 0 : 1,
+  );
+  const indexes = Uint8Array.from(
+    labels.filter((value) => value !== null)
+      .map((value) => entryIds.get(value)),
+  );
+  const packed = packUtf8Dictionary(
+    packUtf8(entries, 'label'),
+    indexes,
+    labels.length,
+    definitions,
+    Infinity,
+    'Parquet',
+  );
+  assert.ok(packed);
+
+  const full = arrowData(field, {
+    length: labels.length,
+    spans: [{ packed, start: 0, end: labels.length }],
+  });
+  assert.deepEqual(Array.from(new Vector([full])), labels);
+  const dense = arrowData(field, {
+    length: 200,
+    spans: [{ packed, start: 100, end: 300 }],
+  });
+  assert.deepEqual(Array.from(new Vector([dense])), labels.slice(100, 300));
+
+  const wideEntries = Array.from({ length: 256 }, (_, index) =>
+    `entry-${index}`,
+  );
+  const wideLabels = Array.from({ length: 4_096 }, (_, row) =>
+    wideEntries[row % 32],
+  );
+  const wide = packUtf8Dictionary(
+    packUtf8(wideEntries, 'label'),
+    Uint8Array.from(wideLabels, (_, row) => row % 32),
+    wideLabels.length,
+    undefined,
+    Infinity,
+    'Parquet',
+  );
+  assert.ok(wide);
+  const sparse = arrowData(field, {
+    length: 64,
+    spans: [{ packed: wide, start: 100, end: 164 }],
+  });
+  assert.deepEqual(
+    Array.from(new Vector([sparse])),
+    wideLabels.slice(100, 164),
   );
 });
 

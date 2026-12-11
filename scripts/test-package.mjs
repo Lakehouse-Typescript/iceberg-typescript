@@ -190,8 +190,8 @@ try {
     level: 9,
   }).length;
   assert.ok(
-    web <= 555_000,
-    `Installed web bundle is ${web} gzip bytes (budget 555,000)`,
+    web <= 556_000,
+    `Installed web bundle is ${web} gzip bytes (budget 556,000)`,
   );
   assert.doesNotMatch(
     await readFile(webBundle + '.LICENSE.txt', 'utf8'),

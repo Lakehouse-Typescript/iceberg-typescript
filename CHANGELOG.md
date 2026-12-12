@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 — 2026-12-12
 
 ### Breaking changes
 
@@ -30,6 +30,8 @@
   and unsupported-feature errors to REST response codes.
 - Support deeply readonly schemas in table creation APIs.
 - Report scan execution time, storage bytes, task counts, and termination.
+- Encode compact deletion-vector bitmaps as Roaring run containers.
+- Verify deletion-vector interoperability with a pinned DuckDB release.
 
 ## 0.6.0 — 2026-12-07
 

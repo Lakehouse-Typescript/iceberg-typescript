@@ -4,7 +4,7 @@ import { lowerBound } from '../values/binary-search.js';
 export const MAX_ARRAY_CARDINALITY = 4096;
 export const NO_RUN_COOKIE = 12346;
 export const CONTAINER_SIZE = 65536;
-const RUN_COOKIE = 12347;
+export const RUN_COOKIE = 12347;
 
 export interface Container {
   cardinality: number;

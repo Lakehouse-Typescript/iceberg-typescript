@@ -252,6 +252,23 @@ jobs:
       - run: npm run build
       - run: bash scripts/test-native-v4.sh
 
+  duckdb-interop:
+    name: DuckDB interoperability
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: *co
+        with: *read-only
+      - uses: ./.github/actions/setup
+      - name: Download pinned DuckDB CLI
+        run: |
+          bash scripts/download-duckdb-fixture.sh \
+            "$RUNNER_TEMP/duckdb-cli-linux-amd64.tar.gz" \
+            "$RUNNER_TEMP/duckdb/duckdb"
+          echo "ICEBERG_DUCKDB_BIN=$RUNNER_TEMP/duckdb/duckdb" >> "$GITHUB_ENV"
+      - run: npm run build
+      - run: node --test interop/platforms/duckdb.test.mjs
+
   rest-catalogs:
     name: REST catalog interoperability
     needs: archives
@@ -275,7 +292,8 @@ jobs:
           path: ${{ runner.temp }}/catalogs/*.*
           key: >-
             catalogs-${{ hashFiles('scripts/download-catalog-fixtures.sh',
-            'scripts/download-engine-fixtures.sh') }}
+            'scripts/download-engine-fixtures.sh',
+            'scripts/download-duckdb-fixture.sh') }}
       - name: Download pinned catalog fixtures
         working-directory: ${{ runner.temp }}/catalogs
         run: bash "$GITHUB_WORKSPACE/scripts/download-catalog-fixtures.sh"
@@ -545,9 +563,21 @@ jobs:
     name: Required checks
     if: always()
     needs:
-      [lint, node, node-coverage, coverage, java, java-native-v4,
-       rest-catalogs, runtimes, archives, package, package-compatibility,
-       web, compatibility, spark]
+      - lint
+      - node
+      - node-coverage
+      - coverage
+      - java
+      - java-native-v4
+      - duckdb-interop
+      - rest-catalogs
+      - runtimes
+      - archives
+      - package
+      - package-compatibility
+      - web
+      - compatibility
+      - spark
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:

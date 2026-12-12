@@ -8,12 +8,9 @@ download() {
   fi
 }
 
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 duck='duckdb-cli-linux-amd64.tar.gz'
-source='https://github.com/duckdb/duckdb/releases/download/v2.0.1'
-download "$duck" "$source/$duck"
-printf '%s  %s\n' \
-  'b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca' \
-  "$duck" | sha256sum --check
+bash "$script_dir/download-duckdb-fixture.sh" "$duck" engines/duckdb
 
 clickhouse='clickhouse-common-static-26.9.40.9'
 archive="$clickhouse-amd64.tgz"
@@ -23,7 +20,6 @@ sha+='24292a238c6270060521324a060c0b31af163fa1fa89dc0a0d7865ff978a43d'
 printf '%s  %s\n' "$sha" "$archive" | sha512sum --check
 
 mkdir -p engines
-tar -xzf "$duck" -C engines duckdb
 tar -xOzf "$archive" "$clickhouse/usr/bin/clickhouse" > engines/clickhouse.tmp
 chmod 755 engines/clickhouse.tmp
 mv engines/clickhouse.tmp engines/clickhouse

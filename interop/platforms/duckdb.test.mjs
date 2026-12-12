@@ -1,4 +1,4 @@
-// DuckDB scenarios K1-K5. Requires ICEBERG_DUCKDB_BIN (DuckDB CLI 1.4+ with
+// DuckDB scenarios K1-K6. Requires ICEBERG_DUCKDB_BIN (DuckDB CLI 1.4+ with
 // network access to install the iceberg extension on first use).
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

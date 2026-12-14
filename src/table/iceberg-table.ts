@@ -11,6 +11,8 @@ import type {
   ChangelogScanOptions,
 } from '../scan/changes/changelog.js';
 import type {
+  CompactionGroupOptions,
+  CompactionGroupResult,
   CompactionPlan,
   CompactionPlanOptions,
 } from '../maintenance/compaction/index.js';
@@ -228,7 +230,18 @@ export class IcebergTable<Location extends string | undefined = string> {
     const { planCompaction } = await import(
       '../maintenance/compaction/index.js'
     );
-    return planCompaction(this.io, this.state, options);
+    return planCompaction(this.io, this.state, options, this.metadataLocation);
+  }
+
+  async executeCompactionGroup(
+    plan: CompactionPlan,
+    groupId: number,
+    options?: CompactionGroupOptions,
+  ): Promise<CompactionGroupResult> {
+    return (await import('../maintenance/compaction/execution.js'))
+      .executeCompactionGroup(
+        this.io, this.state, this.metadataLocation, plan, groupId, options,
+      );
   }
 
   async planTasks(options?: PlanTasksOptions): Promise<FileScanTask[][]> {

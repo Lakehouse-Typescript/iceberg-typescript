@@ -92,6 +92,12 @@ export type { RestCatalogConnectOptions }
 export type {
   RestAccessDelegation, RestCatalogOptions, RestCreateTableOptions,
 } from './catalog/rest/types.js';
+export type {
+  RestFileScanTask,
+  RestScanPlan,
+  RestScanTaskGroup,
+  RestScanTaskGroupPlan,
+} from './catalog/rest/scan/index.js';
 export type { Predicate } from './predicate/index.js';
 export {
   Expressions,

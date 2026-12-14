@@ -45,13 +45,13 @@ export abstract class CatalogSnapshotRefs extends CatalogMetadataEdits {
     snapshotId: LongLike,
     type: SnapshotReference['type'],
     ifNotExists = false,
-    options: RestLoadOptions = {},
+    options: RestLoadOptions & RefRetentionOptions = {},
   ): Promise<RestTableResponse> {
     const { planSetRef } = await import('../../../table/snapshot-refs.js');
     return this.updateRefs(
       id,
       (metadata) =>
-        planSetRef(metadata, name, snapshotId, type, {}, { ifNotExists }),
+        planSetRef(metadata, name, snapshotId, type, options, { ifNotExists }),
       options,
     );
   }

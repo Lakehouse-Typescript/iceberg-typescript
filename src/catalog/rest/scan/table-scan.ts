@@ -3,7 +3,13 @@ import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
 import { scanChanges } from '../../../scan/changes/changelog.js';
 import type { ChangelogEntry } from '../../../scan/changes/changelog.js';
-import { cancellableReadIterator } from '../../../io/files/file-io.js';
+import {
+  cancellableReadIterator,
+  withReadSignal,
+} from '../../../io/files/file-io.js';
+import { withReadBudget } from '../../../io/read/budget.js';
+import { planTasks } from '../../../scan/planning/task-groups.js';
+import type { FileScanTask } from '../../../scan/planning/index.js';
 import {
   assertClientPlanning,
   assertServerPlan,
@@ -18,7 +24,7 @@ import {
   selectIncrementalSnapshots,
   validateIncrementalAppendOptions,
 } from '../../../scan/changes/incremental.js';
-import { assertTableUuid, schemaFor, selectSnapshot }
+import { asLong, assertTableUuid, schemaFor, selectSnapshot }
   from '../../../metadata/index.js';
 import type { Schema, Snapshot }
   from '../../../metadata/index.js';
@@ -38,8 +44,11 @@ import type {
   RestIncrementalAppendOptions,
   RestScanOptions,
   RestScanPlan,
+  RestScanTaskGroup,
+  RestScanTaskGroupPlan,
 } from './index.js';
 import type { DeferredRestScanPlan } from './types.js';
+import { assertNoReadRestrictions } from '../catalog/restriction-shape.js';
 import type { RestTableAccess, TableRoute } from '../table-access.js';
 import { advertisesTableEndpoint } from '../transport/transport.js';
 import type { RequestScope, RestTransport } from '../transport/transport.js';
@@ -68,6 +77,9 @@ import { scanSchema } from '../../../scan/planning/manifest-pruning.js';
 
 const missingAppendBoundary =
   'The REST incremental range has no start boundary for this server';
+const defaultSplitTargetSize = 128n * 1024n * 1024n;
+const defaultOpenFileCost = 4n * 1024n * 1024n;
+const defaultSplitLookback = 10n;
 
 interface RestScanAccess {
   tables: RestTableAccess;
@@ -110,6 +122,115 @@ export class RestTableScan {
       );
     }
     return { snapshotId: null, tasks: [], storageCredentials: [] };
+  }
+
+  async planTableTaskGroups(
+    id: TableIdentifier,
+    options: RestScanOptions = {},
+  ): Promise<RestScanTaskGroupPlan> {
+    const settings = { ...options };
+    const route = this.access.tableRoute(id);
+    const scope = this.access.loadScope(settings);
+    const table = await this.access.tables.loadForScan(
+      route.path,
+      id,
+      scope,
+      snapshotLoadMode(settings),
+    );
+    assertNoReadRestrictions(table);
+    const snapshot = selectSnapshot(table.metadata, settings);
+    const tableContext = {
+      ...(table.metadataLocation !== undefined && {
+        metadataLocation: table.metadataLocation,
+      }),
+      ...(table.metadata['table-uuid'] !== undefined && {
+        tableUuid: table.metadata['table-uuid'],
+      }),
+    };
+    if (!snapshot) {
+      if (settings.where) {
+        bindScanPredicate(
+          schemaFor(table.metadata),
+          settings.where,
+          false,
+          settings.caseSensitive,
+          settings.functions,
+        );
+      }
+      return {
+        snapshotId: null,
+        taskGroups: [],
+        storageCredentials: [],
+        ...tableContext,
+      };
+    }
+
+    const schema = scanSchema(table.metadata, snapshot, settings);
+    const restrictions = bindReadRestrictions(
+      schema,
+      table.readRestrictions,
+      settings.functions,
+    );
+    const { selected } = selectScanOutput(table, schema, settings);
+    const planning = scanPlanningOptions(
+      settings, schema, selected, restrictions,
+    );
+    const missingPartitionTypes =
+      (selected?.partitionProjection?.unfamiliar.size ?? 0) > 0;
+    const requested = snapshotPlanningMode(settings, { snapshot });
+    const required = requireTablePlanningMode(table, requested);
+    const serverPlanning = advertisesTableEndpoint(
+      this.access.endpoints, 'POST', 'plan',
+    );
+    const preferServer = serverPlanning &&
+      prefersServerSnapshotPlanning(table, snapshot) &&
+      (!missingPartitionTypes || restrictions !== undefined);
+    const mode = required ?? requested ?? (preferServer ? 'server' : 'client');
+
+    if (mode === 'server') {
+      if (missingPartitionTypes) {
+        throw catalogError(
+          'UNSUPPORTED_FEATURE',
+          'Server-side scan planning cannot recover historical ' +
+            '_partition field types from manifests',
+        );
+      }
+      try {
+        const plan = await this.remotePlan(route, table, snapshot, planning);
+        return {
+          snapshotId: plan.snapshotId,
+          taskGroups: groupRestTasks(plan.tasks, table.metadata),
+          storageCredentials: plan.storageCredentials,
+          ...(plan.planId !== undefined && { planId: plan.planId }),
+          ...tableContext,
+        };
+      } catch (error) {
+        if (
+          !(error instanceof RestInvalidJsonError) ||
+          required !== undefined || settings.planning !== undefined ||
+          table.readRestrictions !== undefined
+        ) {
+          throw error;
+        }
+        settings.signal?.throwIfAborted();
+      }
+    }
+
+    const io = withReadBudget(
+      await this.access.tables.fileIO(route.path, table, scope),
+      settings.readLimits?.inFlightReadBytes,
+    );
+    const taskGroups = await planTasks(
+      withReadSignal(io, settings.signal),
+      table.metadata,
+      { ...planning, signal: settings.signal },
+    );
+    return {
+      snapshotId: snapshot['snapshot-id'],
+      taskGroups: taskGroups as unknown as RestScanTaskGroupPlan['taskGroups'],
+      storageCredentials: [],
+      ...tableContext,
+    };
   }
 
   async planTableAppendScan(
@@ -211,6 +332,57 @@ export class RestTableScan {
     );
   }
 
+  async *scanPlannedTaskGroup<T>(
+    id: TableIdentifier,
+    group: RestScanTaskGroup,
+    options: RestScanOptions,
+    output: (schema: Schema) => ScanOutput<T>,
+  ): AsyncGenerator<T, void, unknown> {
+    const settings = { ...options, snapshotId: group.snapshotId };
+    const route = this.access.tableRoute(id);
+    const scope = this.access.loadScope(settings);
+    const table = await this.access.tables.loadForScan(
+      route.path,
+      id,
+      scope,
+      snapshotLoadMode(settings),
+    );
+    if (group.tableUuid !== undefined) {
+      assertTableUuid(table.metadata, group.tableUuid);
+    }
+    if (
+      group.metadataLocation !== undefined &&
+      table.metadataLocation !== group.metadataLocation
+    ) {
+      throw catalogError(
+        'INVALID_OPERATION',
+        'Iceberg scan task group uses a different table metadata version',
+      );
+    }
+    const snapshot = selectSnapshot(table.metadata, settings);
+    if (!snapshot) {
+      throw catalogError(
+        'INVALID_OPERATION',
+        `Iceberg scan snapshot ${group.snapshotId} is unavailable`,
+      );
+    }
+    const schema = scanSchema(table.metadata, snapshot, settings);
+    const source: CatalogScan<RestScanOptions<object>> = {
+      snapshot,
+      server: {},
+      client: async () => group.tasks as unknown as FileScanTask[],
+    };
+    const plan: DeferredRestScanPlan = {
+      snapshotId: group.snapshotId,
+      tasks: [...group.tasks],
+      storageCredentials: [...group.storageCredentials],
+      ...(group.planId !== undefined && { planId: group.planId }),
+    };
+    yield* this.readScan(
+      route, table, schema, settings, output, source, plan,
+    );
+  }
+
   scanChanges(
     id: TableIdentifier,
     options: RestChangelogScanOptions = {},
@@ -283,6 +455,7 @@ export class RestTableScan {
     settings: Options,
     outputForSchema: (schema: Schema) => ScanOutput<T>,
     source: CatalogScan<Options> | undefined,
+    planned?: DeferredRestScanPlan,
   ): AsyncGenerator<T, void, unknown> {
     const requestedPlanning = snapshotPlanningMode(settings, source);
     const required = requireTablePlanningMode(table, requestedPlanning);
@@ -331,7 +504,9 @@ export class RestTableScan {
       selected, restrictions, makeOutput,
     };
     let rows: AsyncGenerator<T, void, unknown>;
-    if (mode === 'server') {
+    if (planned) {
+      rows = await readServerScan(context, planned, false);
+    } else if (mode === 'server') {
       rows = this.readRemoteRows(context, required, missingPartitionTypes);
     } else {
       rows = await readClientScan(context, missingPartitionTypes);
@@ -497,6 +672,75 @@ export class RestTableScan {
     );
     return plan;
   }
+}
+
+function groupRestTasks(
+  tasks: RestScanTaskGroupPlan['taskGroups'][number],
+  metadata: RestTableResponse['metadata'],
+): RestScanTaskGroupPlan['taskGroups'] {
+  const targetSize = readSplitSetting(
+    metadata.properties,
+    'read.split.target-size',
+    defaultSplitTargetSize,
+  );
+  const openFileCost = readSplitSetting(
+    metadata.properties,
+    'read.split.open-file-cost',
+    defaultOpenFileCost,
+  );
+  const lookback = readSplitSetting(
+    metadata.properties,
+    'read.split.planning-lookback',
+    defaultSplitLookback,
+  );
+  if (
+    targetSize <= 0n || openFileCost < 0n ||
+    lookback < 1n || lookback > 0x7fffffffn
+  ) {
+    throw catalogError('INVALID_ARGUMENT', 'Invalid Iceberg scan split settings');
+  }
+
+  const bins: { weight: bigint; tasks: RestScanTaskGroup['tasks'] }[] = [];
+  const groups: RestScanTaskGroupPlan['taskGroups'] = [];
+  for (const task of tasks) {
+    const deleteBytes = task.deletes.reduce(
+      (sum, deletion) => sum + (
+        deletion.file.format === 'PUFFIN'
+          ? deletion.file.contentSize ?? deletion.file.fileSize
+          : deletion.file.fileSize
+      ),
+      0n,
+    );
+    const minimum = BigInt(1 + task.deletes.length) * openFileCost;
+    const bytes = task.file.fileSize + deleteBytes;
+    const weight = bytes > minimum ? bytes : minimum;
+    let bin = bins.find((candidate) => candidate.weight + weight <= targetSize);
+    if (!bin) {
+      bin = { weight: 0n, tasks: [] };
+      bins.push(bin);
+    }
+    bin.weight += weight;
+    bin.tasks.push(task);
+    if (bins.length > Number(lookback)) {
+      let largest = 0;
+      for (let index = 1; index < bins.length; index++) {
+        if (bins[index]!.weight > bins[largest]!.weight) largest = index;
+      }
+      const [completed] = bins.splice(largest, 1);
+      if (completed) groups.push(completed.tasks);
+    }
+  }
+  groups.push(...bins.map(({ tasks: group }) => group));
+  return groups;
+}
+
+function readSplitSetting(
+  properties: Readonly<Record<string, string>> | undefined,
+  key: string,
+  fallback: bigint,
+): bigint {
+  const raw = properties?.[key];
+  return raw === undefined ? fallback : asLong(raw, key);
 }
 
 const restIncrementalOptionNames: readonly string[] = [

@@ -489,6 +489,12 @@ callbacks see the result. See
 [REST configuration](configuration.md#rest-catalog) and
 [draft v4 scan planning].
 
+For distributed readers, call `planTableTaskGroups(id, { snapshotId })` to pin
+groups of file tasks to one snapshot. Assign each group to a worker and read it
+with `scanPlannedTaskGroup(id, group, { columns, signal })`. The group carries
+its delete files and storage credentials, and the REST reader applies residual
+filters while reading.
+
 ### Read changes and metadata
 
 - **`scanAppends(options)`**. Read rows added by append snapshots. Select the
@@ -712,9 +718,11 @@ corresponding method on the catalog and pass the table identifier first.
 
 ### Manage snapshots and references
 
-Create a branch or tag with `setRef()`. To write to a named branch, pass
-`branch` to a write that supports it. Use `fastForwardBranch()` to move a
-branch to a descendant of its current snapshot.
+Create a branch or tag with `createRef()` or `setRef()`. For a REST catalog,
+pass `maxRefAgeMs`, `minSnapshotsToKeep`, and `maxSnapshotAgeMs` in the
+`createRef()` options to commit retention settings with the new reference.
+To write to a named branch, pass `branch` to a write that supports it. Use
+`fastForwardBranch()` to move a branch to a descendant of its current snapshot.
 
 To review an append or partition replacement before publishing it, set
 `stageOnly: true`. Scan the resulting snapshot by ID, then publish it with
@@ -732,6 +740,7 @@ with your references in place, scan a specific snapshot. [Snapshot scans]
   before writing.
 - **`compact()`**. Rewrite data files under the output partition spec and sort
   order. It applies deletes and preserves existing v3 lineage.
+
 - **`rewritePositionDeleteFiles()`**. Consolidate v2 position deletes or migrate
   legacy position deletes to Puffin deletion vectors after a v3 upgrade.
 - **`convertEqualityDeletes()`**. Convert equality delete files into Puffin
@@ -770,6 +779,55 @@ statistics also work with Java. When both data and delete files need a
 rewrite, use `compact({ selection: { rewriteAll: true } })` to apply deletes
 while rewriting the data. Run ordered UUID filters in the same engine when
 you need consistent ordering.
+
+#### Distributed compaction
+
+Use `planCompaction()` to create work for a queue or worker pool. Send the plan
+as a string with `serializeCompactionPlan()`; workers restore it with
+`parseCompactionPlan()`, then call `executeCompactionGroup(plan, groupId)` on a
+table opened at the planned metadata. When `metadataLocation` is present, open
+that metadata file with `IcebergTable.fromMetadata()`, passing the metadata
+location and a write-capable `workerFileIO`. Workers return
+`serializeCompactionGroupResult()` payloads, which the coordinator restores
+with `parseCompactionGroupResult()` and submits together to
+`commitDistributedCompaction()`:
+
+```ts
+import {
+  commitDistributedCompaction,
+  parseCompactionGroupResult,
+  parseCompactionPlan,
+  serializeCompactionGroupResult,
+  serializeCompactionPlan,
+} from 'iceberg-typescript/maintenance';
+
+const plan = await coordinator.planCompaction();
+const planPayload = serializeCompactionPlan(plan);
+
+// Queue messages carry { plan: planPayload, groupId } to worker processes.
+const resultPayloads = await queue.runCompactionGroups(plan.groups, async (
+  group,
+) => {
+  const workerPlan = parseCompactionPlan(planPayload);
+  const result = await workerTable.executeCompactionGroup(
+    workerPlan,
+    group.id,
+    workerOptions,
+  );
+  return serializeCompactionGroupResult(result);
+});
+
+const results = resultPayloads.map(parseCompactionGroupResult);
+await commitDistributedCompaction(coordinator, plan, results);
+```
+
+The queue methods in the example are application code. The transport format
+preserves 64-bit integers, statistics maps, and byte arrays in file descriptors.
+The plan records the table identity, planned snapshot, and metadata location
+when available. Workers validate that context before writing. The coordinator
+validates every group result and publishes all replacements in one snapshot.
+Keep each result's `createdFiles` with queue state to manage worker outputs
+across retries.
 
 ### Compute statistics
 

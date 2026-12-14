@@ -32,6 +32,8 @@ import type {
   RestIncrementalAppendOptions,
   RestScanOptions,
   RestScanPlan,
+  RestScanTaskGroup,
+  RestScanTaskGroupPlan,
 } from '../scan/index.js';
 import type {
   RestStorageSignRequest,
@@ -391,6 +393,24 @@ export abstract class CatalogTables extends CatalogConnection {
     options: RestScanOptions = {},
   ): Promise<RestScanPlan> {
     return (await this.scans()).planTableScan(id, options);
+  }
+
+  async planTableTaskGroups(
+    id: TableIdentifier,
+    options: RestScanOptions = {},
+  ): Promise<RestScanTaskGroupPlan> {
+    return (await this.scans()).planTableTaskGroups(id, options);
+  }
+
+  scanPlannedTaskGroup<TRow extends object = Row>(
+    id: TableIdentifier,
+    group: RestScanTaskGroup,
+    options?: RestBatchScanOptions<TRow>,
+  ): TableScan<TRow, RestBatchScanOptions<TRow>> {
+    const reader = new RestTableReader(async (settings, output) =>
+      (await this.scans()).scanPlannedTaskGroup(id, group, settings, output),
+    );
+    return reader.scan<TRow>(options);
   }
 
   async planTableAppendScan(

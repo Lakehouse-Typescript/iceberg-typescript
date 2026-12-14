@@ -69,6 +69,24 @@ export interface RestScanPlan {
   planId?: string;
 }
 
+export interface RestScanTaskGroup {
+  snapshotId: bigint;
+  tasks: RestFileScanTask[];
+  storageCredentials: StorageCredential[];
+  planId?: string;
+  metadataLocation?: string;
+  tableUuid?: string;
+}
+
+export interface RestScanTaskGroupPlan {
+  snapshotId: bigint | null;
+  taskGroups: RestFileScanTask[][];
+  storageCredentials: StorageCredential[];
+  planId?: string;
+  metadataLocation?: string;
+  tableUuid?: string;
+}
+
 export interface DeferredRestScanPlan extends RestScanPlan {
   deferredTasks?: AsyncIterable<RestFileScanTask, void, unknown>;
   close?: () => Promise<void>;

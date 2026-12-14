@@ -15,4 +15,6 @@ export type {
   RestScanFile,
   RestScanOptions,
   RestScanPlan,
+  RestScanTaskGroup,
+  RestScanTaskGroupPlan,
 } from './types.js';

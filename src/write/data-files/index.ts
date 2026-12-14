@@ -4,7 +4,12 @@ import type { ScannedWriteRows } from '../../rows/batches.js';
 import type { ContentFileDescriptor } from '../../manifests/index.js';
 import { encryptionWriter as assertWritableMetadata }
   from '../../encryption/index.js';
-import { schemaFor, lineageFields, object } from '../../metadata/index.js';
+import {
+  asLong,
+  schemaFor,
+  lineageFields,
+  object,
+} from '../../metadata/index.js';
 import { prepareWriteDefaults } from '../../expressions/defaults.js';
 import { requiresJavaCompatibleTruncate, validatePartitionWrite }
   from '../../metadata/partitioning/layout.js';
@@ -73,6 +78,9 @@ export async function writeDataFiles(
 ): Promise<PreparedAppend> {
   const signal = options.signal;
   signal?.throwIfAborted();
+  const targetFileSizeBytes = targetFileSizeOverride(
+    options.targetFileSizeBytes,
+  );
   const {
     encryption, schema, defaults, writeSchema, fileSchema, reuse, spec,
     orcEncryption, format,
@@ -104,6 +112,7 @@ export async function writeDataFiles(
     encryption,
     reuse,
     maxRowsPerFile,
+    targetFileSizeBytes,
     signal,
     writes,
     io,
@@ -154,6 +163,21 @@ export async function writeDataFiles(
     );
     throw error;
   }
+}
+
+function targetFileSizeOverride(
+  value: AppendOptions['targetFileSizeBytes'],
+): bigint | undefined {
+  if (value === undefined) {
+    return;
+  }
+  const target = asLong(value, 'targetFileSizeBytes');
+  if (target <= 0n) {
+    throw new IcebergError(
+      'INVALID_ARGUMENT', 'targetFileSizeBytes must be a positive integer',
+    );
+  }
+  return target;
 }
 
 function prepareDataWrite(

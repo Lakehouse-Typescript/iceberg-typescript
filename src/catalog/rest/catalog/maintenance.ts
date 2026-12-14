@@ -269,6 +269,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
       await this.tables.fileIO(this.table(id), table, scope),
       table.metadata,
       options,
+      table.metadataLocation,
     );
   }
 

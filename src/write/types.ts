@@ -16,11 +16,13 @@ import type {
   ManifestFile,
   LoadedManifest,
 } from '../manifests/index.js';
-import type { PartitionSpec, Schema } from '../metadata/index.js';
+import type { LongLike, PartitionSpec, Schema } from '../metadata/index.js';
 
 interface AppendFileLayout {
   format?: WriteFormat;
   maxRowsPerFile?: number;
+  /** Override the table's target size for files written by this operation. */
+  targetFileSizeBytes?: LongLike;
   partitionWriter?: PartitionWriterOptions;
   /**
    * Verify the table sort order in each output file instead of sorting buffered

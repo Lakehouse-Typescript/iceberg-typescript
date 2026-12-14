@@ -2,6 +2,8 @@
 
 import type {
   CompactOptions,
+  CompactionGroupOptions,
+  CompactionGroupResult,
   CompactionPlan,
   CompactionPlanOptions,
 } from '../maintenance/compaction/index.js';
@@ -95,10 +97,24 @@ export type {
 } from '../maintenance/expiration/plan.js';
 export type {
   CompactOptions,
+  CompactionGroupOptions,
+  CompactionGroupResult,
   CompactionBatch,
   CompactionPlan,
   CompactionPlanOptions,
 } from '../maintenance/compaction/index.js';
+export type { CompactionCommitter }
+  from '../maintenance/compaction/distributed.js';
+export {
+  commitDistributedCompaction,
+  compactionResultsToFileDelta,
+} from '../maintenance/compaction/distributed.js';
+export {
+  parseCompactionGroupResult,
+  parseCompactionPlan,
+  serializeCompactionGroupResult,
+  serializeCompactionPlan,
+} from '../maintenance/compaction/protocol.js';
 export type { LocalSnapshotExpirationOptions }
   from '../maintenance/expiration/index.js';
 export type { SnapshotCleanupLevel } from '../maintenance/expiration/files.js';
@@ -112,6 +128,15 @@ export function planCompaction(
   options?: CompactionPlanOptions,
 ): Promise<CompactionPlan> {
   return table.planCompaction(options);
+}
+
+export function executeCompactionGroup(
+  table: Pick<IcebergTable, 'executeCompactionGroup'>,
+  plan: CompactionPlan,
+  groupId: number,
+  options?: CompactionGroupOptions,
+): Promise<CompactionGroupResult> {
+  return table.executeCompactionGroup(plan, groupId, options);
 }
 
 export function compact(

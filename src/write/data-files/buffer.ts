@@ -30,6 +30,7 @@ import { bytesPerMebibyte } from '../../units/bytes.js';
 interface DataFileBufferSettings extends BufferedFileSettings {
   reuse: boolean;
   maxRowsPerFile: number | undefined;
+  targetFileSizeBytes: bigint | undefined;
   partitionWriter: PartitionWriterOptions | undefined;
   inputArrayLength: number;
   fillDefaults:
@@ -73,11 +74,13 @@ export class DataFileBuffer {
     private readonly settings: DataFileBufferSettings,
   ) {
     const { metadata, schema, fileSchema, spec, format } = settings;
-    const target = targetFileSize(metadata.properties);
+    const target = settings.targetFileSizeBytes ??
+      targetFileSize(metadata.properties);
     this.writers = new PartitionFileWriters(settings.partitionWriter, {
       target,
       limit:
-        metadata.properties?.[WRITE_TARGET_FILE_SIZE] === undefined
+        settings.targetFileSizeBytes === undefined &&
+          metadata.properties?.[WRITE_TARGET_FILE_SIZE] === undefined
           ? undefined
           : target,
       maxRows: settings.maxRowsPerFile,

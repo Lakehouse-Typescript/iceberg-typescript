@@ -1,11 +1,15 @@
-import { requiredValue } from '../../required-value.js';
+import { randomUuid } from '../../runtime/random.js';
 import { mainBranch } from '../../metadata/schema/values.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import { IcebergError } from '../../errors.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
 import { compactionOrder } from './order.js';
 import type { CompactionClustering } from './order.js';
-import { withReadSignal } from '../../io/files/file-io.js';
+import {
+  withReadSignal,
+  type FileIO,
+  type WritableFileIO,
+} from '../../io/files/file-io.js';
 import { CommitConflictError, PartialCompactionError }
   from '../../commit/errors.js';
 import type { CompactionState } from '../../commit/errors.js';
@@ -13,11 +17,9 @@ import {
   hasPartitionSources,
   referencedPositionDeletePath,
 } from '../../manifests/index.js';
-import type { ContentFileDescriptor } from '../../manifests/index.js';
 import {
   partitionSpecsById,
   asLong,
-  isUnpartitioned,
   schemaFor,
   selectSnapshot,
   specsFor,
@@ -33,25 +35,20 @@ import type {
   FileRewriteSelection,
 } from '../files/rewrite-groups.js';
 import { targetFileSize } from '../../write/rolling-writer.js';
-import { iterateScanRows, writeRowsFromScan } from '../../rows/batches.js';
-import type { Row } from '../../rows/index.js';
-import type { FileIO, WritableFileIO } from '../../io/files/file-io.js';
-import type { ScanOptions } from '../../scan/planning/options.js';
 import { dataPruning } from '../../scan/planning/manifest-pruning.js';
 import { planFiles } from '../../scan/planning/file-plans.js';
 import type { FileScanTask } from '../../scan/planning/index.js';
-import { scanRowsForWrite } from '../../scan/index.js';
 import { partitionKey } from '../../values/index.js';
 import {
   assertWritableMetadata,
-  cleanupFiles,
   defaultPartitionSpec,
   fileChangeSummary,
-  rowPartitioner,
   unusedDeletesAfterRemovingFiles,
-  writeDataFiles,
 } from '../../write/index.js';
 import type { AppendOptions, PreparedChange } from '../../write/index.js';
+import type { DataFileDescriptor } from '../../write/append/index.js';
+import type { DeleteFileReference } from '../../write/file-delta/index.js';
+import { writeCompactionGroups } from './writer.js';
 
 export type { CompactionClustering } from './order.js';
 
@@ -98,17 +95,51 @@ export interface CompactOptions
   partialProgress?: PartialCompactionOptions;
 }
 
+export type CompactionGroupOptions = Omit<
+  CompactOptions,
+  | 'paths'
+  | 'selection'
+  | 'partialProgress'
+  | 'retries'
+  | 'targetFileSizeBytes'
+>;
+
 export interface CompactionPlan {
+  planId: string;
+  tableUuid?: string;
+  tableLocation: string;
+  metadataLocation?: string;
+  metadataUpdatedMs: bigint;
+  branch: string;
   snapshotId: bigint | null;
-  outputSpecId?: number;
-  groups: { paths: string[]; inputBytes: bigint }[];
+  clustering?: CompactionClustering;
+  outputSpecId: number;
+  targetFileSizeBytes: bigint;
+  deleteFilesToRemove: DeleteFileReference[];
+  groups: {
+    id: number;
+    paths: string[];
+    inputBytes: bigint;
+  }[];
   inputFiles: number;
   inputBytes: bigint;
   skippedFiles: number;
   removedDeleteFiles: number;
 }
 
-function compactionSnapshot(
+export interface CompactionGroupResult {
+  planId: string;
+  groupId: number;
+  snapshotId: bigint | null;
+  outputSpecId: number;
+  inputPaths: string[];
+  inputBytes: bigint;
+  addedFiles: DataFileDescriptor[];
+  createdFiles: string[];
+  outputBytes: bigint;
+}
+
+export function compactionSnapshot(
   table: DeepReadonly<TableMetadata>,
   branch: string,
 ): bigint | null {
@@ -121,7 +152,7 @@ function compactionSnapshot(
   return selectSnapshot(table, { ref: branch })?.['snapshot-id'] ?? null;
 }
 
-function compactionSpec(
+export function compactionSpec(
   table: TableMetadata,
   id: number | undefined,
 ): PartitionSpec {
@@ -142,6 +173,21 @@ function compactionSpec(
     );
   }
   return spec;
+}
+
+function compactionTargetSize(
+  table: TableMetadata,
+  override: LongLike | undefined,
+): bigint {
+  const target = override === undefined
+    ? targetFileSize(table.properties)
+    : asLong(override, 'targetFileSizeBytes');
+  if (target <= 0n) {
+    throw new IcebergError(
+      'INVALID_ARGUMENT', 'targetFileSizeBytes must be a positive integer',
+    );
+  }
+  return target;
 }
 
 function assertCompactionSnapshot(
@@ -232,7 +278,7 @@ function groupSelector(
 
 export type CompactionBatch = readonly (readonly string[])[];
 
-async function selectCompaction(
+export async function selectCompaction(
   io: FileIO,
   table: TableMetadata,
   options: CompactionPlanOptions,
@@ -246,9 +292,10 @@ async function selectCompaction(
   const { selection = options.paths === undefined ? {} : undefined, signal } =
     options;
   signal?.throwIfAborted();
-  const targetSize = options.targetFileSizeBytes === undefined
-    ? targetFileSize(table.properties)
-    : asLong(options.targetFileSizeBytes, 'targetFileSizeBytes');
+  const targetSize = compactionTargetSize(
+    table,
+    options.targetFileSizeBytes,
+  );
   const group = !batch && selection &&
     groupSelector(table, selection, outputSpec, targetSize);
   const paths = options.paths && new Set(options.paths);
@@ -309,6 +356,7 @@ async function selectCompaction(
     skippedFiles: all.length - tasks.length,
     outputSpec,
     order,
+    targetSize,
   };
 }
 
@@ -316,14 +364,47 @@ export async function planCompaction(
   io: FileIO,
   table: TableMetadata,
   options: CompactionPlanOptions = {},
+  metadataLocation?: string,
 ): Promise<CompactionPlan> {
   const snapshotId = compactionSnapshot(table, options.branch ?? mainBranch);
-  const { groups, removed, deleteFiles, skippedFiles, outputSpec } =
+  const {
+    groups,
+    removed,
+    deleteFiles,
+    skippedFiles,
+    outputSpec,
+    targetSize,
+  } =
     await selectCompaction(io, table, options, snapshotId);
+  const planId = randomUuid();
+  const deleteFilesToRemove = deleteFiles.map((file): DeleteFileReference =>
+    file.contentOffset === undefined || file.contentOffset === null
+      ? file.path
+      : { path: file.path, contentOffset: file.contentOffset },
+  );
   return {
+    planId,
+    ...(table['table-uuid'] !== undefined && {
+      tableUuid: table['table-uuid'],
+    }),
+    tableLocation: table.location,
+    ...(metadataLocation !== undefined && { metadataLocation }),
+    metadataUpdatedMs: asLong(table['last-updated-ms'], 'last-updated-ms'),
+    branch: options.branch ?? mainBranch,
     snapshotId,
+    ...(options.clustering && {
+      clustering: {
+        strategy: options.clustering.strategy,
+        columns: options.clustering.columns.map((column) =>
+          typeof column === 'string' ? column : [...column]
+        ),
+      },
+    }),
     outputSpecId: outputSpec['spec-id'],
-    groups: groups.map(({ tasks, bytes }) => ({
+    targetFileSizeBytes: targetSize,
+    deleteFilesToRemove,
+    groups: groups.map(({ tasks, bytes }, id) => ({
+      id,
       paths: tasks.map((task) => task.file.path),
       inputBytes: bytes,
     })),
@@ -354,117 +435,27 @@ export async function prepareCompaction(
   if (!groups.length) {
     return;
   }
-  const lineage = table['format-version'] >= 3;
-  const partition =
-    order && !isUnpartitioned(outputSpec)
-      ? rowPartitioner(
-          schemaFor(table),
-          outputSpec,
-          undefined,
-          lineage ? options.transformResolver : undefined,
-        )
-      : undefined;
-  const read: ScanOptions = {
-    ref: branch,
-    encryption: options.encryption,
-    lineage,
-    ...(options.signal && { signal: options.signal }),
-    ...(options.orc && { orc: { ...options.orc, missingKey: 'error' } }),
-  };
-  const files: ContentFileDescriptor[] = [];
-  const created: string[] = [];
-  let waitForFinalWrite: (() => Promise<void>) | undefined;
-  try {
-    for (const [index, { tasks }] of groups.entries()) {
-      const input = scanRowsForWrite(io, table, read, { tasks });
-      const rows = order
-        ? await clusteredRows(input, order, partition, options.signal)
-        : writeRowsFromScan(input);
-      const prepared = await writeDataFiles(
-        io,
-        table,
-        tableLocation,
-        rows,
-        options,
-        {
-          preserveLineage: lineage,
-          reuseScannedRows: true,
-          outputSpec,
-          preserveInputOrder: order !== undefined,
-          ...(pipelineLocalCommit && {
-            overlapLocalWrites:
-              index === groups.length - 1 ? 'commit' : 'files',
-          }),
-        },
-      );
-      for (const file of prepared.files) {
-        files.push(file);
-      }
-      if (prepared.waitForFinalWrite) {
-        const waitForFile = prepared.waitForFinalWrite;
-        const file = requiredValue(
-          prepared.files[0],
-          "prepareCompaction files element",
-        );
-        // Cleanup may only remove files that this operation successfully wrote.
-        let pending: Promise<void> | undefined;
-        waitForFinalWrite = () =>
-          (pending ??= waitForFile().then(() => {
-            created.push(file.path);
-          }));
-      } else {
-        for (const file of prepared.files) {
-          created.push(file.path);
-        }
-      }
-    }
-  } catch (error) {
-    await waitForFinalWrite?.().catch(() => {});
-    await cleanupFiles(io, created);
-    throw error;
-  }
+  const written = await writeCompactionGroups(
+    io, table, tableLocation, options, outputSpec, order, groups,
+    pipelineLocalCommit,
+  );
   removed.push(...deleteFiles);
   return {
-    groups: files.length
-      ? [{ content: ManifestContent.Data, spec: outputSpec, files }]
+    groups: written.files.length
+      ? [{
+        content: ManifestContent.Data,
+        spec: outputSpec,
+        files: written.files,
+      }]
       : [],
-    created,
+    created: written.created,
     removed,
     packRewrittenManifests: true,
-    ...(waitForFinalWrite && { waitForFinalWrite }),
-    summary: fileChangeSummary(files, removed, 'replace'),
+    ...(written.waitForFinalWrite && {
+      waitForFinalWrite: written.waitForFinalWrite,
+    }),
+    summary: fileChangeSummary(written.files, removed, 'replace'),
   };
-}
-
-async function clusteredRows(
-  input: ReturnType<typeof scanRowsForWrite>,
-  order: ReturnType<typeof compactionOrder>,
-  partition: ReturnType<typeof rowPartitioner> | undefined,
-  signal?: AbortSignal,
-) {
-  const records: {
-    row: Row;
-    key: Buffer;
-    partition: string;
-  }[] = [];
-  for await (const row of iterateScanRows(input, () => true, signal)) {
-    records.push({
-      row,
-      key: order(row),
-      partition: partition ? partitionKey(partition(row)) : '',
-    });
-  }
-  signal?.throwIfAborted();
-  records.sort((left, right) => {
-    if (left.partition === right.partition) {
-      return left.key.compare(right.key);
-    }
-    if (left.partition < right.partition) {
-      return -1;
-    }
-    return 1;
-  });
-  return records.map(({ row }) => row);
 }
 
 export { PartialCompactionError } from '../../commit/errors.js';

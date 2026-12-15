@@ -313,8 +313,12 @@ test('caps eligible v1 compaction groups before ordering the work', async (
   const first = uncapped.groups[1].paths[0];
   const firstBytes = all.find((task) => task.file.path === first).file.fileSize;
   assert.deepEqual(plan.groups, [
-    { paths: [first], inputBytes: firstBytes },
-    uncapped.groups[0],
+    { id: 0, paths: [first], inputBytes: firstBytes },
+    {
+      id: 1,
+      paths: uncapped.groups[0].paths,
+      inputBytes: uncapped.groups[0].inputBytes,
+    },
   ]);
   assert.equal(plan.inputFiles, 3);
   assert.equal(plan.skippedFiles, 2);
@@ -332,14 +336,14 @@ test('caps eligible v1 compaction groups before ordering the work', async (
         .sort((a, b) => Number(b.inputBytes - a.inputBytes)),
     ],
   ]) {
+    const ordered = await table.planCompaction({
+      selection: { ...options.selection, rewriteJobOrder },
+    });
     assert.deepEqual(
-      (
-        await table.planCompaction({
-          selection: { ...options.selection, rewriteJobOrder },
-        })
-      ).groups,
-      groups,
+      ordered.groups.map(({ paths, inputBytes }) => ({ paths, inputBytes })),
+      groups.map(({ paths, inputBytes }) => ({ paths, inputBytes })),
     );
+    assert.deepEqual(ordered.groups.map(({ id }) => id), [0, 1]);
   }
   await assert.rejects(
     table.planCompaction({ selection: { maxFilesToRewrite: 0 } }),
@@ -438,12 +442,15 @@ test('previews REST compaction through client-side planning', async (t) => {
       rewriteJobOrder: 'bytes-desc',
     },
   };
-  assert.deepEqual(
-    await catalog.planCompaction(
-      { namespace: ['test'], name: 'table' },
-      options,
-    ),
-    await table.planCompaction(options),
+  const restPlan = await catalog.planCompaction(
+    { namespace: ['test'], name: 'table' },
+    options,
   );
+  const localPlan = await table.planCompaction(options);
+  const withoutPlanId = (plan) => Object.fromEntries(
+    Object.entries(plan).filter(([key]) => key !== 'planId'),
+  );
+  assert.notEqual(restPlan.planId, localPlan.planId);
+  assert.deepEqual(withoutPlanId(restPlan), withoutPlanId(localPlan));
   assert.deepEqual(requests, ['GET', 'GET']);
 });

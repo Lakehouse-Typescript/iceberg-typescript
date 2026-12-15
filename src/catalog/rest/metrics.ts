@@ -15,9 +15,10 @@ import type {
   Snapshot,
 } from '../../metadata/index.js';
 import type {
-  ManifestPlanCounts, FileScanTask,
+  ManifestPlanCounts,
+  ScanSourceTask,
 } from '../../scan/planning/index.js';
-import type { RestScanOptions, RestScanPlan } from './scan/index.js';
+import type { RestScanOptions } from './scan/index.js';
 import type { RestTableAccess, TableRoute } from './table-access.js';
 import type { RestTransport } from './transport/transport.js';
 import type {
@@ -272,7 +273,7 @@ export class RestMetricsReporter {
     snapshot: Snapshot,
     schema: Schema,
     options: RestScanOptions,
-    tasks: RestScanPlan['tasks'] | FileScanTask[],
+    tasks: readonly ScanSourceTask[],
     started: bigint | undefined,
     counts?: ManifestPlanCounts,
   ): void {

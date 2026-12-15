@@ -1140,6 +1140,78 @@ test(
 );
 
 test(
+  'REST task groups preserve client-planned Parquet ranges for worker scans',
+  async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'iceberg-rest-task-groups-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const rows = Array.from({ length: 64 }, (_, index) => ({
+      id: BigInt(index),
+      payload: String(index).padStart(4, '0') + 'x'.repeat(900),
+    }));
+    let table = await LocalTable.create(dir, {
+      ...schema,
+      fields: [
+        ...schema.fields,
+        { id: 2, name: 'payload', type: 'string', required: true },
+      ],
+    }, {
+      formatVersion: 2,
+      properties: {
+        'write.parquet.compression-codec': 'uncompressed',
+        'write.parquet.row-group-size-bytes': '12000',
+        'read.split.target-size': '8192',
+        'read.split.open-file-cost': '0',
+      },
+    });
+    table = await table.append(rows, { maxRowsPerFile: rows.length });
+    const fetch = async (url) => {
+      if (url.pathname === '/v1/config') {
+        return response({ endpoints: [] });
+      }
+      assert.equal(url.pathname, tablePath);
+      return response({
+        metadata: table.metadata,
+        'metadata-location': table.metadataLocation,
+      });
+    };
+    const planner = await RestCatalog.connect('http://catalog.invalid', {
+      allowLocalFileIO: true,
+      fetch,
+    });
+    const worker = await RestCatalog.connect('http://catalog.invalid', {
+      allowLocalFileIO: true,
+      fetch,
+    });
+    const plan = await planner.planTableTaskGroups(identifier, {
+      snapshotId: table.metadata['current-snapshot-id'],
+    });
+    assert.equal(plan.snapshotId, table.metadata['current-snapshot-id']);
+    assert.ok(plan.taskGroups.flat().some(({ range }) => range !== undefined));
+
+    const scanned = [];
+    for (const tasks of plan.taskGroups) {
+      const group = {
+        snapshotId: plan.snapshotId,
+        tasks,
+        storageCredentials: plan.storageCredentials,
+        ...(plan.planId !== undefined && { planId: plan.planId }),
+        ...(plan.metadataLocation !== undefined && {
+          metadataLocation: plan.metadataLocation,
+        }),
+        ...(plan.tableUuid !== undefined && { tableUuid: plan.tableUuid }),
+      };
+      scanned.push(...await Array.fromAsync(
+        worker.scanPlannedTaskGroup(identifier, group, { columns: ['id'] }),
+      ));
+    }
+    assert.deepEqual(
+      scanned.map(({ id }) => id).sort((left, right) => Number(left - right)),
+      rows.map(({ id }) => id),
+    );
+  },
+);
+
+test(
   'REST residuals prune Parquet groups with their own null semantics and preserve masked scans and lineage',
   async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'iceberg-rest-parquet-residual-'));

@@ -8,7 +8,7 @@ import { partitionSpecsById, stringifyIcebergJson }
   from '../../../metadata/index.js';
 import type { Snapshot, TableMetadata } from '../../../metadata/index.js';
 import type {
-  RestFileScanTask, RestScanFile, RestScanOptions,
+  RestScanOptions,
 } from './index.js';
 import {
   loadSnapshotManifests,
@@ -67,7 +67,7 @@ export function restFileLineage(
   metadata: TableMetadata,
   snapshot: Snapshot,
   options: RestScanOptions,
-  tasks: readonly RestScanFile[],
+  tasks: readonly LineageTask[],
   recoverFirstRowId: boolean,
   appends?: () => Promise<readonly PlannedFile[]>,
 ): LineageLookup {
@@ -176,10 +176,10 @@ export function restFileLineage(
 }
 
 export async function restoreRestFirstRowIds(
-  tasks: readonly RestFileScanTask[],
+  tasks: readonly ScanSourceTask[],
   lookup: LineageLookup | undefined,
-): Promise<readonly RestFileScanTask[]> {
-  let restored: RestFileScanTask[] | undefined;
+): Promise<readonly ScanSourceTask[]> {
+  let restored: ScanSourceTask[] | undefined;
   for (const [index, task] of tasks.entries()) {
     const { file } = task;
     if (file.firstRowId != null || file.recordCount === 0n) {

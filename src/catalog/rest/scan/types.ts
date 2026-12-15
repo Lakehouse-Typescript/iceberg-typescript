@@ -11,6 +11,7 @@ import type {
   ScanOptions,
 } from '../../../scan/planning/options.js';
 import type { Row } from '../../../rows/index.js';
+import type { ScanSourceTask } from '../../../scan/planning/index.js';
 
 export interface RestPlanningOptions extends RestLoadOptions {
   planning?: 'client' | 'server';
@@ -64,14 +65,14 @@ export interface RestFileScanTask extends RestScanFile {
 
 export interface RestScanPlan {
   snapshotId: bigint | null;
-  tasks: RestFileScanTask[];
+  tasks: ScanSourceTask[];
   storageCredentials: StorageCredential[];
   planId?: string;
 }
 
 export interface RestScanTaskGroup {
   snapshotId: bigint;
-  tasks: RestFileScanTask[];
+  tasks: ScanSourceTask[];
   storageCredentials: StorageCredential[];
   planId?: string;
   metadataLocation?: string;
@@ -80,7 +81,7 @@ export interface RestScanTaskGroup {
 
 export interface RestScanTaskGroupPlan {
   snapshotId: bigint | null;
-  taskGroups: RestFileScanTask[][];
+  taskGroups: ScanSourceTask[][];
   storageCredentials: StorageCredential[];
   planId?: string;
   metadataLocation?: string;

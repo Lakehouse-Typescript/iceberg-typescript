@@ -1,6 +1,7 @@
 import {
   hasLegacySpecs, recoverLegacySpecs,
 } from '../../../manifests/legacy-specs.js';
+import { catalogError } from '../../errors.js';
 import { withReadSignal, type FileIO } from '../../../io/files/file-io.js';
 import { withReadBudget } from '../../../io/read/budget.js';
 import type { Schema, Snapshot, TableMetadata }
@@ -23,17 +24,18 @@ import type { ScanRowLimit } from '../../../scan/planning/options.js';
 import type {
   FileScanTask,
   ManifestPlanCounts,
+  ScanSourceTask,
 } from '../../../scan/planning/index.js';
 import type { ScanTaskPlan } from '../../../scan/tasks/types.js';
 import type {
-  DeferredRestScanPlan, RestAppendRange, RestFileScanTask, RestScanOptions,
+  DeferredRestScanPlan, RestAppendRange, RestScanOptions,
 } from './types.js';
 
 export interface CatalogScan<Options extends RestScanOptions> {
   snapshot: Snapshot;
   partitionSnapshots?: Snapshot[];
   server?: { range?: RestAppendRange };
-  client(
+  client?(
     io: FileIO,
     metadata: TableMetadata,
     options: Options,
@@ -108,6 +110,14 @@ export async function readServerScan<Options extends RestScanOptions, T>(
     );
     if (readLineage && allowLineage && !restrictions) {
       const scoped = withReadSignal(io, settings.signal);
+      const client = source.client;
+      const appends = range && client
+        ? () => {
+            const unfiltered = { ...planning };
+            delete unfiltered.where;
+            return client(scoped, table.metadata, unfiltered);
+          }
+        : undefined;
       lookup = restFileLineage(
         scoped,
         table.metadata,
@@ -115,16 +125,11 @@ export async function readServerScan<Options extends RestScanOptions, T>(
         settings,
         plan.tasks,
         recoverFirstRowId,
-        range &&
-          (() => {
-            const unfiltered = { ...planning };
-            delete unfiltered.where;
-            return source.client(scoped, table.metadata, unfiltered);
-          }),
+        appends,
       );
     }
     async function* taskStream(): AsyncGenerator<
-      RestFileScanTask, void, unknown
+      ScanSourceTask, void, unknown
     > {
       yield* plan.tasks;
       if (plan.deferredTasks) {
@@ -239,7 +244,12 @@ export async function readClientScan<Options extends RestScanOptions, T>(
         scoped, table.metadata, source.snapshot, schema, reporter, planning,
         counts,
       );
-      const tasks = await source.client(
+      if (!source.client) {
+        throw catalogError(
+          'INVALID_OPERATION', 'REST scan has no client task source',
+        );
+      }
+      const tasks: readonly ScanSourceTask[] = await source.client(
         scoped, table.metadata, planning, counts, addCount,
       );
       if (observed) {

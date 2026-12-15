@@ -1,5 +1,5 @@
-import { requiredValue } from '../../../required-value.js';
 import { catalogError } from '../../errors.js';
+import { RestInvalidJsonError } from '../errors.js';
 import type { TableIdentifier } from '../../types.js';
 import { scanChanges } from '../../../scan/changes/changelog.js';
 import type { ChangelogEntry } from '../../../scan/changes/changelog.js';
@@ -9,14 +9,12 @@ import {
 } from '../../../io/files/file-io.js';
 import { withReadBudget } from '../../../io/read/budget.js';
 import { planTasks } from '../../../scan/planning/task-groups.js';
-import type { FileScanTask } from '../../../scan/planning/index.js';
 import {
   assertClientPlanning,
   assertServerPlan,
   requireTablePlanningMode,
   snapshotLoadMode,
   snapshotPlanningMode,
-  type planningMode,
 } from './planning-mode.js';
 import {
   appendSnapshots,
@@ -24,23 +22,18 @@ import {
   selectIncrementalSnapshots,
   validateIncrementalAppendOptions,
 } from '../../../scan/changes/incremental.js';
-import { asLong, assertTableUuid, schemaFor, selectSnapshot }
+import { assertTableUuid, schemaFor, selectSnapshot }
   from '../../../metadata/index.js';
-import type { Schema, Snapshot }
+import type { Schema }
   from '../../../metadata/index.js';
 import { bindScanPredicate } from '../../../predicate/index.js';
-import { RestInvalidJsonError } from '../errors.js';
-import type { RestMetricsReporter } from '../metrics.js';
 import { bindReadRestrictions } from '../restrictions.js';
 import {
   appendScanRange,
-  hasVerifiableManifests,
   prefersServerSnapshotPlanning,
   serverStartConvention,
-  splitAppendLineageRange,
 } from './selection.js';
 import type {
-  RestAppendRange,
   RestIncrementalAppendOptions,
   RestScanOptions,
   RestScanPlan,
@@ -49,50 +42,31 @@ import type {
 } from './index.js';
 import type { DeferredRestScanPlan } from './types.js';
 import { assertNoReadRestrictions } from '../catalog/restriction-shape.js';
-import type { RestTableAccess, TableRoute } from '../table-access.js';
 import { advertisesTableEndpoint } from '../transport/transport.js';
-import type { RequestScope, RestTransport } from '../transport/transport.js';
 import type {
   RestChangelogScanOptions,
-  RestLoadOptions,
   RestTableResponse,
 } from '../types.js';
 import {
   scanPlanningOptions,
   selectScanOutput,
 } from './table-options.js';
-import {
-  readClientScan,
-  readServerScan,
-  type CatalogScan,
-  type TableScanOutput,
-} from './table-output.js';
-import type { ScanMetadataColumns } from '../../../scan/metadata/columns.js';
+import type { CatalogScan } from './table-output.js';
 import type { ScanOutput } from '../../../scan/output/index.js';
-import { ScanRowLimit } from '../../../scan/planning/options.js';
 import {
   planSnapshotReadFiles, planSnapshotReadStream,
 } from '../../../scan/planning/file-plans.js';
 import { scanSchema } from '../../../scan/planning/manifest-pruning.js';
-
-const missingAppendBoundary =
-  'The REST incremental range has no start boundary for this server';
-const defaultSplitTargetSize = 128n * 1024n * 1024n;
-const defaultOpenFileCost = 4n * 1024n * 1024n;
-const defaultSplitLookback = 10n;
-
-interface RestScanAccess {
-  tables: RestTableAccess;
-  metrics: RestMetricsReporter;
-  transport: RestTransport;
-  properties: Readonly<Record<string, string>>;
-  endpoints: readonly string[];
-  tableRoute(id: TableIdentifier): TableRoute;
-  loadScope(options: RestLoadOptions): RequestScope;
-}
+import { groupRestTasks } from './task-grouping.js';
+import { missingAppendBoundary, type RestScanAccess } from './scan-access.js';
+import { RestScanExecution } from './scan-execution.js';
 
 export class RestTableScan {
-  constructor(private readonly access: RestScanAccess) {}
+  private readonly execution: RestScanExecution;
+
+  constructor(private readonly access: RestScanAccess) {
+    this.execution = new RestScanExecution(access);
+  }
 
   async planTableScan(
     id: TableIdentifier,
@@ -110,7 +84,7 @@ export class RestTableScan {
     assertServerPlan(response, settings);
     const snapshot = selectSnapshot(response.metadata, settings);
     if (snapshot) {
-      return this.remotePlan(route, response, snapshot, settings);
+      return this.execution.remotePlan(route, response, snapshot, settings);
     }
     if (settings.where) {
       bindScanPredicate(
@@ -196,7 +170,9 @@ export class RestTableScan {
         );
       }
       try {
-        const plan = await this.remotePlan(route, table, snapshot, planning);
+        const plan = await this.execution.remotePlan(
+          route, table, snapshot, planning,
+        );
         return {
           snapshotId: plan.snapshotId,
           taskGroups: groupRestTasks(plan.tasks, table.metadata),
@@ -227,7 +203,7 @@ export class RestTableScan {
     );
     return {
       snapshotId: snapshot['snapshot-id'],
-      taskGroups: taskGroups as unknown as RestScanTaskGroupPlan['taskGroups'],
+      taskGroups,
       storageCredentials: [],
       ...tableContext,
     };
@@ -271,7 +247,7 @@ export class RestTableScan {
     if (!range) {
       throw catalogError('INVALID_OPERATION', missingAppendBoundary);
     }
-    return this.remotePlan(route, table, snapshot, settings, range);
+    return this.execution.remotePlan(route, table, snapshot, settings, range);
   }
 
   async *snapshot<T>(
@@ -305,7 +281,7 @@ export class RestTableScan {
     const schema = snapshot
       ? scanSchema(table.metadata, snapshot, settings)
       : schemaFor(table.metadata);
-    yield* this.readScan(
+    yield* this.execution.readScan(
       route,
       table,
       schema,
@@ -370,7 +346,6 @@ export class RestTableScan {
     const source: CatalogScan<RestScanOptions<object>> = {
       snapshot,
       server: {},
-      client: async () => group.tasks as unknown as FileScanTask[],
     };
     const plan: DeferredRestScanPlan = {
       snapshotId: group.snapshotId,
@@ -378,7 +353,7 @@ export class RestTableScan {
       storageCredentials: [...group.storageCredentials],
       ...(group.planId !== undefined && { planId: group.planId }),
     };
-    yield* this.readScan(
+    yield* this.execution.readScan(
       route, table, schema, settings, output, source, plan,
     );
   }
@@ -430,7 +405,7 @@ export class RestTableScan {
     ));
     const schema = schemaFor(table.metadata);
     const hasAppends = snapshot && appends.length;
-    yield* this.readScan(
+    yield* this.execution.readScan(
       route,
       table,
       schema,
@@ -448,299 +423,7 @@ export class RestTableScan {
     );
   }
 
-  private async *readScan<Options extends RestScanOptions, T>(
-    route: TableRoute,
-    table: RestTableResponse,
-    schema: Schema,
-    settings: Options,
-    outputForSchema: (schema: Schema) => ScanOutput<T>,
-    source: CatalogScan<Options> | undefined,
-    planned?: DeferredRestScanPlan,
-  ): AsyncGenerator<T, void, unknown> {
-    const requestedPlanning = snapshotPlanningMode(settings, source);
-    const required = requireTablePlanningMode(table, requestedPlanning);
-    const serverPlanning =
-      source?.server &&
-      advertisesTableEndpoint(this.access.endpoints, 'POST', 'plan');
-    const restrictions = bindReadRestrictions(
-      schema,
-      table.readRestrictions,
-      settings.functions,
-    );
-    const { limit, selected } = selectScanOutput(table, schema, settings);
-    const makeOutput = (columns?: ScanMetadataColumns) =>
-      outputForSchema(columns?.hasProjection ? columns.schema : schema);
-    if (limit === 0 || !source) {
-      if (limit !== 0 && settings.where) {
-        bindScanPredicate(
-          selected?.schema ?? schema,
-          settings.where,
-          false,
-          settings.caseSensitive,
-          settings.functions,
-        );
-      }
-      const empty = makeOutput(selected).finish?.();
-      if (empty !== undefined) {
-        yield empty;
-      }
-      return;
-    }
-    const missingPartitionTypes =
-      (selected?.partitionProjection?.unfamiliar.size ?? 0) > 0;
-    const preferServer =
-      serverPlanning &&
-      prefersServerSnapshotPlanning(table, source.snapshot) &&
-      (!missingPartitionTypes || restrictions !== undefined);
-    const mode =
-      required ?? requestedPlanning ?? (preferServer ? 'server' : 'client');
-    const scope = this.access.loadScope(settings);
-    const planning = scanPlanningOptions(
-      settings, schema, selected, restrictions,
-    );
-    const { tables, metrics } = this.access;
-    const context = {
-      tables, metrics, route, table, schema, settings, planning, source, scope,
-      selected, restrictions, makeOutput,
-    };
-    let rows: AsyncGenerator<T, void, unknown>;
-    if (planned) {
-      rows = await readServerScan(context, planned, false);
-    } else if (mode === 'server') {
-      rows = this.readRemoteRows(context, required, missingPartitionTypes);
-    } else {
-      rows = await readClientScan(context, missingPartitionTypes);
-    }
-    for await (const row of rows) {
-      settings.signal?.throwIfAborted();
-      yield row;
-    }
-  }
 
-  private async *readRemoteRows<Options extends RestScanOptions, T>(
-    context: TableScanOutput<Options, T>,
-    required: ReturnType<typeof planningMode>,
-    missingPartitionTypes: boolean,
-  ): AsyncGenerator<T, void, unknown> {
-    const { route, table, source, settings, planning, selected, restrictions } =
-      context;
-    const range = source.server?.range;
-    const snapshots = source.partitionSnapshots;
-    if (
-      range && snapshots && (required || restrictions) &&
-      (settings.lineage || selected?.lineageFields.length)
-    ) {
-      const segments = splitAppendLineageRange(snapshots, range);
-      if (segments.length) {
-        yield* this.readServerSegments(
-          context, segments, missingPartitionTypes,
-        );
-        return;
-      }
-    }
-    const plan = await this.tryRemotePlan(
-      route, table, source, settings, planning, required,
-      missingPartitionTypes,
-      !!settings.lineage || !!context.selected?.lineageFields.length,
-    );
-    yield* plan
-      ? await readServerScan(context, plan, !required)
-      : await readClientScan(context, missingPartitionTypes);
-  }
-
-  private async *readServerSegments<Options extends RestScanOptions, T>(
-    context: TableScanOutput<Options, T>,
-    segments: ReturnType<typeof splitAppendLineageRange>,
-    missingPartitionTypes: boolean,
-  ): AsyncGenerator<T, void, unknown> {
-    const { route, table, settings, planning } = context;
-    const rowLimit = settings.limit === undefined
-      ? undefined : new ScanRowLimit(settings.limit);
-    for (const { snapshot, snapshots, range } of segments) {
-      settings.signal?.throwIfAborted();
-      const source = {
-        ...context.source, snapshot, partitionSnapshots: snapshots,
-        server: { range },
-      };
-      const plan = await this.tryRemotePlan(
-        route, table, source, settings, planning, 'server',
-        missingPartitionTypes,
-        !!settings.lineage || !!context.selected?.lineageFields.length,
-      );
-      yield* await readServerScan(
-        { ...context, source }, requiredValue(
-          plan,
-          "readServerSegments plan value",
-        ), false, rowLimit,
-      );
-      if (rowLimit?.remaining === 0) {
-        return;
-      }
-    }
-  }
-
-  private async tryRemotePlan<Options extends RestScanOptions>(
-    route: TableRoute,
-    table: RestTableResponse,
-    source: CatalogScan<Options>,
-    settings: RestScanOptions,
-    planning: RestScanOptions,
-    required: ReturnType<typeof planningMode>,
-    missingPartitionTypes: boolean,
-    needsLineage: boolean,
-  ): Promise<DeferredRestScanPlan | undefined> {
-    const { server } = source;
-    if (!server) {
-      throw catalogError('INVALID_OPERATION', missingAppendBoundary);
-    }
-    if (missingPartitionTypes) {
-      throw catalogError(
-        'UNSUPPORTED_FEATURE',
-        'Server-side scan planning cannot recover historical ' +
-          '_partition field types from manifests',
-      );
-    }
-    try {
-      return await this.remotePlan(
-        route,
-        table,
-        source.snapshot,
-        planning,
-        server.range,
-        !needsLineage && (
-          required === 'server' ||
-          settings.planning === 'server' ||
-          table.readRestrictions !== undefined
-        ),
-      );
-    } catch (error) {
-      if (
-        !(error instanceof RestInvalidJsonError) ||
-        required !== undefined ||
-        settings.planning !== undefined ||
-        table.readRestrictions !== undefined
-      ) {
-        throw error;
-      }
-      settings.signal?.throwIfAborted();
-    }
-  }
-
-  private async remotePlan(
-    route: TableRoute,
-    table: RestTableResponse,
-    snapshot: Snapshot,
-    options: RestScanOptions,
-    range?: RestAppendRange,
-    deferTasks = false,
-  ): Promise<DeferredRestScanPlan> {
-    if (options.verifyManifests && hasVerifiableManifests(snapshot)) {
-      throw catalogError(
-        'UNSUPPORTED_FEATURE', 'Manifest verification requires client planning',
-      );
-    }
-    const started = this.access.metrics.start();
-    const { transport, endpoints, properties } = this.access;
-    const { planRemoteScan, planRemoteScanForScan } =
-      await import('./planning.js');
-    const args: Parameters<typeof planRemoteScan>[0] = {
-      transport,
-      supports: (method, suffix) =>
-        !endpoints.length || advertisesTableEndpoint(endpoints, method, suffix),
-      properties,
-      tablePath: route.path,
-      table,
-      snapshot,
-      options,
-      range,
-    };
-    const defer = deferTasks && started === undefined &&
-      (!endpoints.length || advertisesTableEndpoint(
-        endpoints, 'POST', 'tasks',
-      ));
-    const { plan, schema } = defer
-      ? await planRemoteScanForScan({ ...args, deferTasks: true })
-      : await planRemoteScan(args);
-    this.access.metrics.queueScan(
-      route,
-      table,
-      snapshot,
-      schema,
-      options,
-      plan.tasks,
-      started,
-    );
-    return plan;
-  }
-}
-
-function groupRestTasks(
-  tasks: RestScanTaskGroupPlan['taskGroups'][number],
-  metadata: RestTableResponse['metadata'],
-): RestScanTaskGroupPlan['taskGroups'] {
-  const targetSize = readSplitSetting(
-    metadata.properties,
-    'read.split.target-size',
-    defaultSplitTargetSize,
-  );
-  const openFileCost = readSplitSetting(
-    metadata.properties,
-    'read.split.open-file-cost',
-    defaultOpenFileCost,
-  );
-  const lookback = readSplitSetting(
-    metadata.properties,
-    'read.split.planning-lookback',
-    defaultSplitLookback,
-  );
-  if (
-    targetSize <= 0n || openFileCost < 0n ||
-    lookback < 1n || lookback > 0x7fffffffn
-  ) {
-    throw catalogError('INVALID_ARGUMENT', 'Invalid Iceberg scan split settings');
-  }
-
-  const bins: { weight: bigint; tasks: RestScanTaskGroup['tasks'] }[] = [];
-  const groups: RestScanTaskGroupPlan['taskGroups'] = [];
-  for (const task of tasks) {
-    const deleteBytes = task.deletes.reduce(
-      (sum, deletion) => sum + (
-        deletion.file.format === 'PUFFIN'
-          ? deletion.file.contentSize ?? deletion.file.fileSize
-          : deletion.file.fileSize
-      ),
-      0n,
-    );
-    const minimum = BigInt(1 + task.deletes.length) * openFileCost;
-    const bytes = task.file.fileSize + deleteBytes;
-    const weight = bytes > minimum ? bytes : minimum;
-    let bin = bins.find((candidate) => candidate.weight + weight <= targetSize);
-    if (!bin) {
-      bin = { weight: 0n, tasks: [] };
-      bins.push(bin);
-    }
-    bin.weight += weight;
-    bin.tasks.push(task);
-    if (bins.length > Number(lookback)) {
-      let largest = 0;
-      for (let index = 1; index < bins.length; index++) {
-        if (bins[index]!.weight > bins[largest]!.weight) largest = index;
-      }
-      const [completed] = bins.splice(largest, 1);
-      if (completed) groups.push(completed.tasks);
-    }
-  }
-  groups.push(...bins.map(({ tasks: group }) => group));
-  return groups;
-}
-
-function readSplitSetting(
-  properties: Readonly<Record<string, string>> | undefined,
-  key: string,
-  fallback: bigint,
-): bigint {
-  const raw = properties?.[key];
-  return raw === undefined ? fallback : asLong(raw, key);
 }
 
 const restIncrementalOptionNames: readonly string[] = [

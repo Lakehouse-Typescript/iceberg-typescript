@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0 — 2026-12-15
+
+- Plan and execute compaction groups across coordinator and worker processes,
+  with validated serialized plans and a single metadata commit.
+- Expose distributed compaction serialization and commit helpers from
+  `iceberg-typescript/maintenance/distributed`.
+- Plan REST scan task groups for a fixed snapshot and scan them on separate
+  workers while preserving Parquet ranges, delete files, and residual filters.
+- Add REST table existence checks, renaming, dropping, and unregistration.
+
 ## 0.8.0 — 2026-12-12
 
 ### Breaking changes

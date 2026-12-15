@@ -8,7 +8,6 @@ import type { ColumnOutput, LazyColumnOutput }
   from '../../../scan/output/table.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { TableIdentifier } from '../../types.js';
-import type { DropTableOptions } from '../../api.js';
 import type { ChangelogEntry } from '../../../scan/changes/changelog.js';
 import type {
   MetadataScanOptions,
@@ -48,7 +47,6 @@ import {
 } from '../scan/planning-mode.js';
 import type { RestTableScan } from '../scan/table-scan.js';
 import { restPathSegment } from '../transport/transport.js';
-import { dropTableIfPresent } from './drop-table.js';
 import type {
   RestChangelogScanOptions,
   RestLoadCredentialsOptions,
@@ -56,7 +54,6 @@ import type {
   RestRegisterTableOptions,
   RestTableLoadOptions,
   RestTableResponse,
-  RestUnregisterTableResult,
   StorageCredential,
 } from '../types.js';
 import { scanNeedsCancellation } from '../../../scan/planning/options.js';
@@ -68,9 +65,10 @@ import {
   deferredRead,
 } from '../../../io/files/file-io.js';
 import type { IcebergTable } from '../../../table/iceberg-table.js';
-import { CatalogConnection } from './connection.js';
+import type { CatalogConnection } from './connection.js';
+import { CatalogTableOperations } from './table-operations.js';
 
-export abstract class CatalogTables extends CatalogConnection {
+export abstract class CatalogTables extends CatalogTableOperations {
   #scans?: Promise<RestTableScan>;
 
   protected abstract bindTableWrites(
@@ -494,60 +492,4 @@ export abstract class CatalogTables extends CatalogConnection {
     );
   }
 
-  async tableExists(
-    id: TableIdentifier,
-    options: RestLoadOptions = {},
-  ): Promise<boolean> {
-    return this.objectExists('/tables/{table}', this.table(id), options);
-  }
-
-  async renameTable(
-    source: TableIdentifier,
-    destination: TableIdentifier,
-    { signal }: RestLoadOptions = {},
-  ): Promise<void> {
-    await this.transport.request(
-      'POST',
-      `v1${this.prefix}/tables/rename`,
-      {},
-      { source, destination },
-      { errorOperation: 'create', signal, commit: true },
-    );
-  }
-
-  async dropTable(
-    id: TableIdentifier,
-    { purge, signal }: DropTableOptions = {},
-  ): Promise<boolean> {
-    return dropTableIfPresent(() => this.transport.request(
-      'DELETE', this.table(id), { purgeRequested: String(purge ?? false) },
-      undefined, { errorOperation: 'catalog', signal, commit: true },
-    ));
-  }
-
-  async unregisterTable(
-    id: TableIdentifier,
-    { signal }: RestLoadOptions = {},
-  ): Promise<RestUnregisterTableResult> {
-    this.requireEndpoint('POST',
-      '/namespaces/{namespace}/tables/{table}/unregister', false,
-      'table unregistration');
-    const result = this.tables.parse(
-      id,
-      await this.transport.request(
-        'POST', this.table(id) + '/unregister', {}, undefined,
-        { errorOperation: 'catalog', signal, commit: true },
-      ),
-    );
-    if (!result.metadataLocation?.trim()) {
-      throw catalogError(
-        'INVALID_RESPONSE',
-        'Missing unregistered table metadata location',
-      );
-    }
-    return {
-      metadataLocation: result.metadataLocation,
-      metadata: result.metadata,
-    };
-  }
 }

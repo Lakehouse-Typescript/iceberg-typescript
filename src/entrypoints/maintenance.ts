@@ -103,18 +103,6 @@ export type {
   CompactionPlan,
   CompactionPlanOptions,
 } from '../maintenance/compaction/index.js';
-export type { CompactionCommitter }
-  from '../maintenance/compaction/distributed.js';
-export {
-  commitDistributedCompaction,
-  compactionResultsToFileDelta,
-} from '../maintenance/compaction/distributed.js';
-export {
-  parseCompactionGroupResult,
-  parseCompactionPlan,
-  serializeCompactionGroupResult,
-  serializeCompactionPlan,
-} from '../maintenance/compaction/protocol.js';
 export type { LocalSnapshotExpirationOptions }
   from '../maintenance/expiration/index.js';
 export type { SnapshotCleanupLevel } from '../maintenance/expiration/files.js';

@@ -21,6 +21,14 @@ import {
   planCompaction,
   removeOrphanFiles,
 } from 'iceberg-typescript/maintenance';
+import {
+  commitDistributedCompaction,
+  compactionResultsToFileDelta,
+  parseCompactionGroupResult,
+  parseCompactionPlan,
+  serializeCompactionGroupResult,
+  serializeCompactionPlan,
+} from 'iceberg-typescript/maintenance/distributed';
 import { readManifestList } from 'iceberg-typescript/manifests';
 import { parseMetadata, selectSnapshot } from 'iceberg-typescript/metadata';
 import type { Schema } from 'iceberg-typescript/metadata';
@@ -106,6 +114,12 @@ try {
   );
   assert.equal(readOnly.schema.fields[0]?.name, 'id');
   const compaction = await planCompaction(readOnly);
+  const restoredPlan = parseCompactionPlan(serializeCompactionPlan(compaction));
+  assert.equal(restoredPlan.planId, compaction.planId);
+  assert.equal(typeof commitDistributedCompaction, 'function');
+  assert.equal(typeof compactionResultsToFileDelta, 'function');
+  assert.equal(typeof parseCompactionGroupResult, 'function');
+  assert.equal(typeof serializeCompactionGroupResult, 'function');
   assert.equal(
     compaction.snapshotId,
     selectSnapshot(metadata)?.['snapshot-id'],

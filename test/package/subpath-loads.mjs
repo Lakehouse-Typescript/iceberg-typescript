@@ -19,6 +19,7 @@ const budgets = {
   gcs: 42,
   azure: 42,
   maintenance: 30,
+  'maintenance/distributed': 4,
   table: 105,
   rest: 110,
   'catalog-sql': 80,

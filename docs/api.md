@@ -41,7 +41,9 @@ On this page
   `iceberg-typescript/web`.
 - Maintenance, encryption, Variant, and Zstandard helpers use
   `iceberg-typescript/maintenance`, `iceberg-typescript/encryption`,
-  `iceberg-typescript/variant`, and `iceberg-typescript/zstd`.
+  `iceberg-typescript/variant`, and `iceberg-typescript/zstd`. Distributed
+  compaction serialization and commit helpers use
+  `iceberg-typescript/maintenance/distributed`.
 
 ## Open a table
 
@@ -491,8 +493,10 @@ callbacks see the result. See
 
 For distributed readers, call `planTableTaskGroups(id, { snapshotId })` to pin
 groups of file tasks to one snapshot. Assign each group to a worker and read it
-with `scanPlannedTaskGroup(id, group, { columns, signal })`. The group carries
-its delete files and storage credentials, and the REST reader applies residual
+with `scanPlannedTaskGroup(id, group, { columns, signal })`. Keep each complete
+task object when transferring a group so Parquet byte ranges, delete files,
+and residual filters stay with the planned work. Transfer formats should
+preserve `bigint` values and byte arrays. The REST reader applies residual
 filters while reading.
 
 ### Read changes and metadata
@@ -799,7 +803,7 @@ import {
   parseCompactionPlan,
   serializeCompactionGroupResult,
   serializeCompactionPlan,
-} from 'iceberg-typescript/maintenance';
+} from 'iceberg-typescript/maintenance/distributed';
 
 const plan = await coordinator.planCompaction();
 const planPayload = serializeCompactionPlan(plan);

@@ -125,6 +125,10 @@
       "types": "./dist/entrypoints/maintenance.d.ts",
       "default": "./dist/entrypoints/maintenance.js"
     },
+    "./maintenance/distributed": {
+      "types": "./dist/entrypoints/maintenance/distributed.d.ts",
+      "default": "./dist/entrypoints/maintenance/distributed.js"
+    },
     "./zstd": {
       "types": "./dist/entrypoints/zstd.d.ts",
       "default": "./dist/entrypoints/zstd.js"

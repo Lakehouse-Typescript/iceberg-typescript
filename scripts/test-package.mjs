@@ -255,6 +255,7 @@ try {
     'gcs',
     'azure',
     'maintenance',
+    'maintenance/distributed',
     'write-avro',
     'root',
     'rest',
@@ -299,6 +300,7 @@ try {
     ['rest', 'RestCatalog', 450_000],
     ['catalog-sql', 'SQLiteCatalog', 285_000],
     ['maintenance', 'planSnapshotExpiration', 9_600],
+    ['maintenance/distributed', 'commitDistributedCompaction', 12_000],
     ['parquet', 'decodeParquetFileRows', 315_000],
   ]) {
     const { metafile } = await build({

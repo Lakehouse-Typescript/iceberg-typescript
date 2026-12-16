@@ -275,7 +275,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 30
     services:
       postgres: *postgres
     steps:

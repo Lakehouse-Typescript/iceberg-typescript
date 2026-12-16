@@ -2,13 +2,28 @@
 
 ## 0.9.0 — 2026-12-15
 
-- Plan and execute compaction groups across coordinator and worker processes,
-  with validated serialized plans and a single metadata commit.
-- Expose distributed compaction serialization and commit helpers from
+### Distributed compaction
+
+- Plan compaction groups on a coordinator, execute file rewrites on workers,
+  and validate the group results before publishing all replacements in one
+  metadata commit.
+- Export compaction plan and result serialization helpers from
   `iceberg-typescript/maintenance/distributed`.
-- Plan REST scan task groups for a fixed snapshot and scan them on separate
-  workers while preserving Parquet ranges, delete files, and residual filters.
-- Add REST table existence checks, renaming, dropping, and unregistration.
+- See the [distributed compaction guide](docs/api.md#distributed-compaction).
+
+### Distributed REST scans
+
+- Plan REST task groups for a fixed snapshot and scan them on workers while
+  preserving Parquet byte ranges, delete files, and residual filters.
+- See the [distributed REST scan guide](docs/api.md#distributed-rest-scans).
+
+### REST table lifecycle
+
+- Add table existence checks, renaming, dropping, and unregistration.
+  Unregistration returns the final metadata and location while leaving table
+  files available for registration elsewhere.
+- Let `dropTable(id, { purge: true })` request removal of the table files.
+- See the [REST table lifecycle guide](docs/api.md#manage-rest-table-lifecycle).
 
 ## 0.8.0 — 2026-12-12
 

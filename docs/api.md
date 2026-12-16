@@ -11,6 +11,7 @@ Your build tool selects the browser version for you.
 On this page
 
 - [Open a table](#open-a-table)
+- [Manage REST table lifecycle](#manage-rest-table-lifecycle)
 - [Read rows](#read-rows)
 - [Write rows and files](#write-rows-and-files)
 - [Maintain a table](#table-maintenance)
@@ -190,8 +191,21 @@ Use `table.append(rows)` and the table handle's other write methods to commit
 changes. Use `createTableResponse(id, options)` when you need the raw REST
 response.
 
-`dropTable(id, options)` returns whether the catalog dropped the table. Pass
-`{ purge: true }` to request deletion of the table's files as well.
+### Manage REST table lifecycle
+
+The REST client provides four table lifecycle methods according to the
+connected catalog's advertised endpoint capabilities:
+
+- **`tableExists(id)`**. Check whether the catalog has a table. An absent table
+  returns `false`.
+- **`renameTable(source, destination)`**. Move a table to a new identifier.
+- **`dropTable(id, options)`**. Remove the catalog entry and return whether it
+  was present. Pass `{ purge: true }` to ask the catalog to remove the table
+  files with the entry.
+- **`unregisterTable(id)`**. Release the table name while keeping its metadata
+  and files available. The method returns the final metadata and
+  `metadataLocation`, which can be used to register the table under another
+  identifier where the destination catalog supports registration.
 
 ## Read rows
 
@@ -491,13 +505,54 @@ callbacks see the result. See
 [REST configuration](configuration.md#rest-catalog) and
 [draft v4 scan planning].
 
-For distributed readers, call `planTableTaskGroups(id, { snapshotId })` to pin
-groups of file tasks to one snapshot. Assign each group to a worker and read it
-with `scanPlannedTaskGroup(id, group, { columns, signal })`. Keep each complete
-task object when transferring a group so Parquet byte ranges, delete files,
-and residual filters stay with the planned work. Transfer formats should
-preserve `bigint` values and byte arrays. The REST reader applies residual
-filters while reading.
+#### Distributed REST scans
+
+Call `planTableTaskGroups()` once on the coordinator to pin the work to one
+snapshot. Each entry in `taskGroups` is an independently scannable unit. Send
+the complete group with its snapshot, storage credentials, and optional plan
+context to a worker. Preserve every task field so Parquet byte ranges, delete
+files, and residual filters stay with the planned work. Use a transport that
+preserves `bigint` values, maps, and byte arrays. Store plan messages with the
+same access controls as storage credentials.
+
+```ts
+import type { RestScanTaskGroup } from 'iceberg-typescript';
+
+const plan = await coordinator.planTableTaskGroups(id, {
+  snapshotId: requestedSnapshot,
+  columns: ['event_id'],
+});
+const { snapshotId } = plan;
+const workerGroups: RestScanTaskGroup[] = snapshotId === null
+  ? []
+  : plan.taskGroups.map((tasks) => ({
+      snapshotId,
+      tasks,
+      storageCredentials: plan.storageCredentials,
+      ...(plan.planId !== undefined && { planId: plan.planId }),
+      ...(plan.metadataLocation !== undefined && {
+        metadataLocation: plan.metadataLocation,
+      }),
+      ...(plan.tableUuid !== undefined && { tableUuid: plan.tableUuid }),
+    }));
+
+for (const group of workerGroups) {
+  await queue.send(group)
+}
+
+async function processWorkerGroup(workerGroup: RestScanTaskGroup) {
+  for await (const row of worker.scanPlannedTaskGroup(id, workerGroup, {
+    columns: ['event_id'],
+  })) {
+    await output.write(row);
+  }
+}
+```
+
+The queue and `output` methods are application code. Keep worker scan columns
+and filters aligned with the plan. For catalogs that apply row filters or
+masks, use `catalog.scan()` or a catalog batch method so those policies remain
+in the read path.
 
 ### Read changes and metadata
 

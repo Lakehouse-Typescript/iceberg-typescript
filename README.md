@@ -108,6 +108,9 @@ see the [browser setup guide](docs/configuration.md).
 ## Guides
 
 - [API guide](docs/api.md) and [command line guide](docs/cli.md)
+- [Distributed REST scans](docs/api.md#distributed-rest-scans),
+  [distributed compaction](docs/api.md#distributed-compaction), and
+  [REST table lifecycle](docs/api.md#manage-rest-table-lifecycle)
 - [Upgrade to 0.7.0](docs/upgrade-0.7.0.md)
 - [Upgrade to 0.3.0](docs/upgrade-0.3.0.md)
 - Browse the [hosted API reference][api-reference], or generate it locally

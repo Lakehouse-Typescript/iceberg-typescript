@@ -1,6 +1,6 @@
 {
   "name": "iceberg-typescript",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Read, write, and manage Apache Iceberg tables in TypeScript.",
   "repository": {
     "type": "git",
@@ -47,6 +47,10 @@
     "#parquet-runtime/*": "./dist/*"
   },
   "exports": {
+    "./errors": {
+      "types": "./dist/error-catalog.d.ts",
+      "default": "./dist/error-catalog.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "workerd": "./dist/worker/root.js",
@@ -86,17 +90,17 @@
       "default": "./dist/entrypoints/s3.js"
     },
     "./gcs": {
+      "types": "./dist/entrypoints/gcs.d.ts",
       "workerd": null,
       "worker": null,
       "browser": null,
-      "types": "./dist/entrypoints/gcs.d.ts",
       "default": "./dist/entrypoints/gcs.js"
     },
     "./azure": {
+      "types": "./dist/entrypoints/azure.d.ts",
       "workerd": null,
       "worker": null,
       "browser": null,
-      "types": "./dist/entrypoints/azure.d.ts",
       "default": "./dist/entrypoints/azure.js"
     },
     "./table": {
@@ -109,6 +113,10 @@
       "worker": "./dist/worker/rest.js",
       "browser": "./dist/web/rest.js",
       "default": "./dist/entrypoints/rest.js"
+    },
+    "./unity-catalog": {
+      "types": "./dist/entrypoints/unity-catalog.d.ts",
+      "default": "./dist/entrypoints/unity-catalog.js"
     },
     "./server": {
       "types": "./dist/entrypoints/server.d.ts",
@@ -184,23 +192,26 @@
   "files": [
     "THIRD_PARTY_NOTICES",
     "docs/*.md",
-    "dist",
-    "!dist/**/*.js.map"
+    "dist"
   ],
   "scripts": {
+    "test:readme-installs": "node scripts/check-readme-installs.mjs",
     "ci": "node scripts/ci.mjs",
     "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.json",
     "build:web": "node scripts/build-web.mjs",
-    "build:package": "npm run build -- --sourceMap false && npm run build:web",
+    "build:package": "npm run build -- --inlineSources && npm run build:web",
     "prepack": "npm run build:package && node scripts/prepare-package.mjs",
     "pack:release": "node scripts/pack-release.mjs",
+    "analyze:web": "node scripts/analyze-web-bundle.mjs",
     "bench:go": "node benchmarks/run.mjs",
     "bench:rust": "node benchmarks/rust/run.mjs",
-    "lint": "npm run lint:code && npm run lint:lines && npm run lint:names",
+    "lint": "npm run lint:code && npm run lint:lines && npm run lint:checks",
+    "lint:checks": "npm run lint:names && npm run lint:errors",
+    "lint:errors": "node scripts/check-error-contracts.mjs",
     "lint:names": "node scripts/check-names.mjs",
     "lint:code": "oxlint . --disable-nested-config",
     "lint:lines": "node scripts/check-line-length.mjs",
-    "pretest": "npm run lint",
+    "lint:release": "node scripts/lint-release.mjs",
     "test": "npm run test:coverage",
     "lint:types": "node scripts/check-types.mjs",
     "test:types": "tsc -p test/types/tsconfig.json",
@@ -214,6 +225,8 @@
     "test:catalogs": "node --test interop/rest-catalogs.test.mjs",
     "pretest:catalogs:cloud": "npm run build",
     "test:catalogs:cloud": "node --test interop/cloud-catalogs.test.mjs",
+    "pretest:s3:cloud": "npm run build",
+    "test:s3:cloud": "node --test interop/s3-authenticated.test.mjs",
     "pretest:cloud-wire": "npm run build",
     "test:cloud-wire": "node --test interop/cloud-catalog-wire.test.mjs",
     "pretest:engines": "npm run build",
@@ -233,18 +246,18 @@
     "@noble/ciphers": "^2.4.0"
   },
   "peerDependencies": {
-    "@aws-sdk/client-s3": "^3.1175.0",
-    "@aws-sdk/client-sts": "^3.1175.0",
-    "@aws-sdk/credential-provider-node": "^3.972.98",
-    "@azure/identity": "^4.14.1",
-    "@azure/storage-blob": "^12.34.0",
-    "@azure/storage-file-datalake": "^12.31.0",
-    "@cedar-policy/cedar-wasm": "^4.15.0",
-    "@smithy/hash-node": "^4.5.2",
-    "@smithy/protocol-http": "^5.6.2",
-    "@smithy/signature-v4": "^5.7.5",
-    "apache-arrow": "^21.2.0",
-    "google-auth-library": "^11.3.4"
+    "@aws-sdk/client-s3": ">=3.1175.0",
+    "@aws-sdk/client-sts": ">=3.1175.0",
+    "@aws-sdk/credential-provider-node": ">=3.972.98",
+    "@azure/identity": ">=4.14.1",
+    "@azure/storage-blob": ">=12.34.0",
+    "@azure/storage-file-datalake": ">=12.31.0",
+    "@cedar-policy/cedar-wasm": ">=4.15.0",
+    "@smithy/hash-node": ">=4.5.2",
+    "@smithy/protocol-http": ">=5.6.2",
+    "@smithy/signature-v4": ">=5.7.5",
+    "apache-arrow": ">=21.2.0",
+    "google-auth-library": ">=11.3.4"
   },
   "peerDependenciesMeta": {
     "@aws-sdk/client-sts": {
@@ -291,6 +304,7 @@
     "@azure/identity": "4.14.1",
     "@azure/storage-blob": "12.34.0",
     "@azure/storage-file-datalake": "12.31.0",
+    "@babel/parser": ">=7.29.21",
     "@cedar-policy/cedar-wasm": "4.15.0",
     "@noble/hashes": "2.4.0",
     "@smithy/hash-node": "4.5.2",
@@ -308,9 +322,11 @@
     "pako": "3.0.3",
     "pg": "8.23.1",
     "playwright-core": "1.65.1",
+    "publint": ">=0.3.25",
     "rollup": "4.68.8",
     "rollup-plugin-dts": "6.5.1",
     "terser": "5.44.1",
+    "tsx": "4.23.0",
     "typedoc": "0.28.20",
     "typescript": "5.9.3"
   },

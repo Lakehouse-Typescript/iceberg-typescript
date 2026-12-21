@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.10.0 — 2026-12-21
+
+### Breaking changes
+
+- Separate read-only catalog tables into `ReadableCatalogTable`; `CatalogTable`
+  now describes tables that also support writes and metadata changes.
+- Use `TableReaderCatalog` for catalogs that load read-only table handles.
+
+### Catalog and table APIs
+
+- Add `bindTable()` for schema-checked scans and appends.
+- Add catalog capability interfaces for table and view lifecycle operations,
+  transactions, and registration.
+- Add Unity Catalog REST support and stable error definitions through
+  `iceberg-typescript/errors`.
+
+### Format and write support
+
+- Implement draft Iceberg v4 vector fields, encrypted root-manifest metadata,
+  and timestamp lineage.
+- Allow large `MERGE` operations to use an external source index.
+- Improve v4 manifest traversal, schema validation, row batches, and snapshot
+  cleanup.
+
 ## 0.9.0 — 2026-12-15
 
 ### Distributed compaction

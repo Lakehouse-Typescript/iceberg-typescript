@@ -4,6 +4,9 @@ import { string } from '../../metadata/schema/values.js';
 import type { Primitive } from '../../metadata/index.js';
 import { compareValues } from '../../metrics/bounds-values.js';
 import { decimalValue, uuidBytes } from '../../values/index.js';
+import { isVectorType } from '../../metadata/schema/vector.js';
+import { vectorsEqual } from '../../values/vector.js';
+import { IcebergError } from '../../errors.js';
 import type { BoundPredicate, Comparison, Special } from './types.js';
 
 export function ownedLiteral(value: unknown): unknown {
@@ -23,6 +26,14 @@ export function compareExpressionValues(
       (left == null && right == null) ||
       (Number.isNaN(left) && Number.isNaN(right));
     return same ? testComparison(op, 0) : op === 'neq';
+  }
+  if (isVectorType(type)) {
+    if (op !== 'eq' && op !== 'neq') {
+      throw new IcebergError(
+        'INVALID_ARGUMENT', 'Vectors only support equality',
+      );
+    }
+    return vectorsEqual(type, left, right) === (op === 'eq');
   }
   return testComparison(op, compareValues(type, left, right));
 }
@@ -78,6 +89,9 @@ export function bindIn(
 ): (value: unknown) => boolean {
   if (values.length === 0) {
     return () => false;
+  }
+  if (isVectorType(type)) {
+    return (value) => values.some((item) => vectorsEqual(type, value, item));
   }
   if (type === 'float' || type === 'double') {
     const negativeZero = Symbol('negative zero');

@@ -1,4 +1,3 @@
-import { requiredValue } from '../../required-value.js';
 import type { ScalarKey } from '../../deletes/equality-key-index.js';
 import { IcebergError } from '../../errors.js';
 import type { WritableFileIO } from '../../io/files/file-io.js';
@@ -6,7 +5,7 @@ import type { ContentFileDescriptor } from '../../manifests/index.js';
 import type { MergeOptions, MergeResult } from './index.js';
 import type { Row } from '../../rows/index.js';
 import type { Schema, TableMetadata } from '../../metadata/index.js';
-import type { Predicate } from '../../predicate/index.js';
+import { bindPredicate, type Predicate } from '../../predicate/index.js';
 import { writeRowsFromScan, type ScanRowsItem } from '../../rows/batches.js';
 import { copyPatchedRow, patchScannedRow } from '../rows/rewrite.js';
 import { recordPosition, type PositionsByFile }
@@ -24,8 +23,10 @@ import {
 import { awaitWithSignal } from '../../runtime/abort.js';
 import { copyWriteRow } from '../rows/copy.js';
 import { unusedDeletesAfterRemovingFiles } from '../index.js';
-import { checkValue, checkedValues, type MergeKey, type SourceRow }
-  from './source.js';
+import {
+  checkValue, checkedValues, type MergeKey, type MergeSourceIndex,
+  type SourceRow,
+} from './source.js';
 
 export interface MergeRows {
   io: WritableFileIO;
@@ -34,55 +35,61 @@ export interface MergeRows {
   options: MergeOptions;
   keys: readonly MergeKey[];
   keyForTarget: (row: Row) => ScalarKey;
-  source: ReadonlyMap<ScalarKey, SourceRow[]>;
+  source: MergeSourceIndex;
   fields: ReadonlySet<string>;
   rewrite: boolean;
   sequence: string | undefined;
+  timestamp: string | undefined;
   read: ScanOptions;
   where: Predicate | undefined;
 }
 
 export type MergePositions = PositionsByFile;
-type MergeReplacements = Map<
-  string,
-  { task: FileScanTask; rows: Map<bigint, Row | null> }
->;
 
 interface MergeChange extends Omit<PositionedRow, 'row'> {
   row: Row | null;
 }
 
+function wholeFileTask(task: FileScanTask): FileScanTask {
+  const fullTask = { ...task };
+  delete fullTask.residual;
+  delete fullTask.range;
+  return fullTask;
+}
+
+function sourceMatches(
+  source: MergeSourceIndex,
+  key: ScalarKey,
+): Iterable<SourceRow, void, unknown> {
+  return source.matches?.(key) ?? source.get(key) ?? [];
+}
+
 function matchedEntry(
-  entries: SourceRow[] | undefined,
+  entries: Iterable<SourceRow, void, unknown>,
   options: MergeOptions,
-  target?: Row,
+  target?: () => Row,
 ): SourceRow | undefined {
-  if (!entries?.length) {
-    return;
-  }
   const onMatch = options.onMatch;
-  const matching = onMatch && target
-    ? entries.filter(({ row }) => onMatch(target, row))
-    : entries;
-  if (!matching.length) {
-    return;
-  }
-  if (
-    matching.length > 1 && options.whenMatched !== null
-  ) {
-    throw new IcebergError(
-      'INVALID_ARGUMENT',
-      'MERGE cardinality violation: duplicate source keys match one target row',
-    );
-  }
-  for (const entry of matching) {
+  let targetRow: Row | undefined;
+  let first: SourceRow | undefined;
+  for (const entry of entries) {
+    if (onMatch && target && !onMatch(targetRow ??= target(), entry.row)) {
+      continue;
+    }
+    if (first && options.whenMatched !== null) {
+      throw new IcebergError(
+        'INVALID_ARGUMENT',
+        'MERGE cardinality violation: duplicate source keys match one target row',
+      );
+    }
+    first ??= entry;
     entry.matched = true;
   }
-  return matching[0];
+  return first;
 }
 
 function mergeActions({
-  io, table, schema, options, keyForTarget, source, fields, sequence,
+  io, table, schema, options, keyForTarget, source, fields, sequence, timestamp,
   read, where,
 }: MergeRows) {
   function preparePatch(entry: SourceRow): string[] {
@@ -105,10 +112,11 @@ function mergeActions({
       { ...read, ...(where && { where }) },
     )) {
       options.signal?.throwIfAborted();
+      const candidates = sourceMatches(source, keyForTarget(row));
       const entry = matchedEntry(
-        source.get(keyForTarget(row)),
-        options,
-        copyWriteRow(projectRow(row, schema.fields)),
+        candidates, options, options.onMatch
+          ? () => copyWriteRow(projectRow(row, schema.fields))
+          : undefined,
       );
       let action: MergeResult;
       if (entry) {
@@ -153,7 +161,9 @@ function mergeActions({
           'A merge update must contain at least one column',
         );
       }
-      yield { task, position, row: copyPatchedRow(row, patch, sequence) };
+      yield {
+        task, position, row: copyPatchedRow(row, patch, sequence, timestamp),
+      };
     }
   }
 
@@ -161,21 +171,19 @@ function mergeActions({
     if (options.whenNotMatched === null) {
       return;
     }
-    for (const entries of source.values()) {
-      for (const entry of entries) {
-        options.signal?.throwIfAborted();
-        if (entry.matched) {
-          continue;
-        }
-        const row = options.whenNotMatched
-          ? await awaitWithSignal(
-              options.whenNotMatched(copyWriteRow(entry.row)),
-              options.signal,
-            )
-          : entry.row;
-        if (row !== undefined) {
-          yield checkedValues(row, fields, 'merge insert');
-        }
+    for (const entry of source.rows()) {
+      options.signal?.throwIfAborted();
+      if (entry.matched) {
+        continue;
+      }
+      const row = options.whenNotMatched
+        ? await awaitWithSignal(
+            options.whenNotMatched(copyWriteRow(entry.row)),
+            options.signal,
+          )
+        : entry.row;
+      if (row !== undefined) {
+        yield checkedValues(row, fields, 'merge insert');
       }
     }
   }
@@ -188,7 +196,7 @@ export async function planMergeRows(context: MergeRows) {
     io, table, options, keys, source, keyForTarget, rewrite, read, where,
   } = context;
   const actions = mergeActions(context);
-  const { preparePatch, changedRows } = actions;
+  const { preparePatch } = actions;
   const defaultUpdate =
     options.whenMatched === undefined && !options.whenNotMatchedBySource;
   const keyOnly =
@@ -205,7 +213,7 @@ export async function planMergeRows(context: MergeRows) {
           ...(where && { where }),
         },
         (row) => {
-          const entry = matchedEntry(source.get(keyForTarget(row)), options);
+          const entry = matchedEntry(sourceMatches(source, keyForTarget(row)), options);
           if (!entry) {
             return false;
           }
@@ -219,65 +227,52 @@ export async function planMergeRows(context: MergeRows) {
 
   const positions: MergePositions = new Map();
 
-  const replacements: MergeReplacements = new Map<string, {
-    task: FileScanTask; rows: Map<bigint, Row | null>;
-  }>();
-  if (!matching && rewrite) {
-    for await (const { task, position, row } of changedRows()) {
-      const replacement = replacements.get(task.file.path) ?? {
-        task,
-        rows: new Map<bigint, Row | null>(),
-      };
-      replacement.rows.set(
-        position,
-        row === null ? null : copyWriteRow(row),
-      );
-      replacements.set(task.file.path, replacement);
+  const removed: ContentFileDescriptor[] =
+    (matching ?? []).map(({ file }) => file);
+  if (matching?.some(({ deletes }) => deletes.length)) {
+    for (const file of unusedDeletesAfterRemovingFiles(
+      await planFiles(io, table, read),
+      new Set(removed.map(({ path }) => path)),
+    )) {
+      removed.push(file);
     }
   }
-  const tasks = matching ?? [...replacements.values()].map(({ task }) => task);
-  const removed: ContentFileDescriptor[] = tasks.map(({ file }) => file);
-  if (tasks.some(({ deletes }) => deletes.length)) {
-    removed.push(
-      ...unusedDeletesAfterRemovingFiles(
-        await planFiles(io, table, read),
-        new Set(tasks.map(({ file }) => file.path)),
-      ),
-    );
-  }
-
 
   const output = mergeOutput(context, actions, {
-    matching, tasks, replacements, positions, defaultUpdate,
+    matching, removed, positions, defaultUpdate,
   });
   return { output, removed, positions, defaultUpdate, keyOnly };
 }
 
 interface PlannedMergeRows {
   matching: readonly FileScanTask[] | undefined;
-  tasks: readonly FileScanTask[];
-  replacements: MergeReplacements;
+  removed: ContentFileDescriptor[];
   positions: MergePositions;
   defaultUpdate: boolean;
 }
 
 function mergeOutput(
   {
-    io, table, schema, read, where, source, keyForTarget, sequence, rewrite,
+    io, table, schema, read, where, source, keyForTarget,
+    sequence, timestamp, rewrite,
     options,
   }: MergeRows,
   { insertedRows, changedRows, preparePatch }: ReturnType<typeof mergeActions>,
-  { matching, tasks, replacements, positions, defaultUpdate }: PlannedMergeRows,
+  { matching, removed, positions, defaultUpdate }: PlannedMergeRows,
 ) {
   async function* scannedRows(): AsyncGenerator<ScanRowsItem, void, unknown> {
     if (matching) {
       if (matching.length) {
+        const predicate = where ? bindPredicate(schema, where) : undefined;
         yield* scanRowsForWrite(io, table, read, {
-          tasks: matching,
+          tasks: matching.map(wholeFileTask),
           map(row) {
-            const [entry] = source.get(keyForTarget(row)) ?? [];
+            if (predicate && predicate.evaluate(row) !== true) {return row;}
+            const [entry] = sourceMatches(source, keyForTarget(row));
             return entry?.patchKeys
-              ? patchScannedRow(row, entry.row, entry.patchKeys, sequence)
+              ? patchScannedRow(
+                  row, entry.row, entry.patchKeys, sequence, timestamp,
+                )
               : row;
           },
         });
@@ -291,9 +286,9 @@ function mergeOutput(
           positioned: true,
           map(row, task, position) {
             const entry = matchedEntry(
-              source.get(keyForTarget(row)),
+              sourceMatches(source, keyForTarget(row)),
               options,
-              copyWriteRow(projectRow(row, schema.fields)),
+              options.onMatch ? () => copyWriteRow(projectRow(row, schema.fields)) : undefined,
             );
             if (!entry) {
               return;
@@ -303,6 +298,7 @@ function mergeOutput(
               entry.row,
               preparePatch(entry),
               sequence,
+              timestamp,
             );
             recordPosition(positions, task, position);
             return updated;
@@ -315,19 +311,44 @@ function mergeOutput(
 
   async function* callbackRows(): AsyncGenerator<Row, void, unknown> {
     if (rewrite) {
-      for await (const { task, position, row } of scanRowsWithPosition(
-        io,
-        table,
-        read,
-        tasks,
-      )) {
-        const change = requiredValue(
-          replacements.get(task.file.path),
-          "callbackRows lookup result",
+      let task: FileScanTask | undefined;
+      let changes = new Map<bigint, Row | null>();
+      let removedDeletes = false;
+      async function* rewriteFile(): AsyncGenerator<Row, void, unknown> {
+        if (!task) {
+          return;
+        }
+        // Include unchanged rows when rewriting the file.
+        removed.push(task.file);
+        removedDeletes ||= task.deletes.length > 0;
+        for await (const { position, row } of scanRowsWithPosition(
+          io, table, read, [wholeFileTask(task)],
+        )) {
+          const replacement = changes.get(position);
+          if (replacement !== null) {
+            yield replacement ?? row;
+          }
+        }
+      }
+      // Scans emit files in order, keeping one file's changes in memory.
+      for await (const change of changedRows()) {
+        if (task && task.file.path !== change.task.file.path) {
+          yield* rewriteFile();
+          changes = new Map();
+        }
+        task = change.task;
+        changes.set(
+          change.position,
+          change.row === null ? null : copyWriteRow(change.row),
         );
-        const replacement = change.rows.get(position);
-        if (replacement !== null) {
-          yield replacement ?? row;
+      }
+      yield* rewriteFile();
+      if (removedDeletes) {
+        for (const file of unusedDeletesAfterRemovingFiles(
+          await planFiles(io, table, read),
+          new Set(removed.map(({ path }) => path)),
+        )) {
+          removed.push(file);
         }
       }
     } else {
@@ -341,7 +362,7 @@ function mergeOutput(
     yield* insertedRows();
   }
 
-  return matching || defaultUpdate
+  return matching || (defaultUpdate && !rewrite)
       ? writeRowsFromScan(scannedRows())
       : callbackRows();
 }

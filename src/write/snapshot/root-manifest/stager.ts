@@ -387,6 +387,7 @@ export class V4ManifestStager {
       status: trackingStatus.Modified,
       modifiedSnapshotId: this.options.snapshotId,
       dataSequenceNumber: undefined,
+      snapshotTimestamp: undefined,
     };
     this.writeLeaf(
       spec,

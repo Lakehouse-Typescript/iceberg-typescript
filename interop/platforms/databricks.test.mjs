@@ -2,7 +2,7 @@
 // SQL warehouse. See docs/platform-scenarios.md.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { RestCatalog } from '../../dist/index.js';
+import { UnityCatalog } from '../../dist/entrypoints/unity-catalog.js';
 import {
   compareValues,
   databricksSql,
@@ -30,15 +30,20 @@ const schema = {
 
 function connect() {
   const storage = databricks.storage ?? 's3';
-  return RestCatalog.connect(
-    new URL('/api/2.1/unity-catalog/iceberg-rest', databricks.url),
-    {
-      warehouse: databricks.warehouse,
-      token: databricks.token,
-      headers: delegation,
-      [storage]: {},
+  return UnityCatalog.connect({
+    workspaceUrl: databricks.url,
+    catalog: databricks.warehouse,
+    credentials: {
+      async authHeaders() {
+        return [{
+          key: 'Authorization',
+          value: `Bearer ${databricks.token}`,
+        }];
+      },
     },
-  );
+    headers: delegation,
+    [storage]: {},
+  });
 }
 
 async function temporaryTable(t, catalog) {

@@ -4,6 +4,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { isAbsolute } from 'node:path';
 import type { FileIO } from '../../io/files/file-io.js';
 import { localPathResolvers } from '../../io/files/file-io.js';
+import { localFileLocation } from '../../metadata/location.js';
 
 interface DataFileLocation {
   path: string;
@@ -28,23 +29,25 @@ export function dataFileLocation(path: string): DataFileLocation {
           location.decodedKey = decoded;
         }
       } catch {
-        // Hadoop can store percent escapes that a standard file URL forbids.
+        // Hadoop paths can contain escapes that are invalid in file URLs.
       }
     }
     return location;
   }
-  let canonical = path;
   if (isAbsolute(path)) {
-    canonical = pathToFileURL(path).href;
-  } else if (/^file:/i.test(path)) {
-    canonical = pathToFileURL(fileURLToPath(path)).href;
-  } else if (!/^[a-z][a-z0-9+.-]*:/i.test(path)) {
+    return { path: localFileLocation(path), key: pathToFileURL(path).href };
+  }
+  if (/^file:/i.test(path)) {
+    const local = fileURLToPath(path);
+    return { path: localFileLocation(local), key: pathToFileURL(local).href };
+  }
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(path)) {
     throw new IcebergError(
       'INVALID_ARGUMENT',
       `Data file location must be absolute: ${path}`,
     );
   }
-  return { path: canonical, key: canonical };
+  return { path, key: path };
 }
 
 export async function resolveFileLocation(

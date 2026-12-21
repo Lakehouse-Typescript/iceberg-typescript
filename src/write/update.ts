@@ -103,12 +103,14 @@ interface UpdatedRows extends ReturnType<typeof prepareRowPatch> {
   where: Predicate;
   lineage: boolean;
   sequence: string | undefined;
+  timestamp: string | undefined;
   signal: AbortSignal | undefined;
 }
 
 function updatedRows(
   {
-    io, table, schema, read, where, lineage, sequence, patch, patchRow, signal,
+    io, table, schema, read, where, lineage, sequence, timestamp,
+    patch, patchRow, signal,
   }: UpdatedRows,
   rewrite: Awaited<ReturnType<typeof planRowRewrite>>,
 ) {
@@ -130,7 +132,9 @@ function updatedRows(
       )) {
         signal?.throwIfAborted();
         yield predicate.evaluate(row) === true
-          ? copyPatchedRow(row, await patchRow(callback, row), sequence)
+          ? copyPatchedRow(
+              row, await patchRow(callback, row), sequence, timestamp,
+            )
           : row;
       }
       return;
@@ -143,7 +147,7 @@ function updatedRows(
       signal?.throwIfAborted();
       const patch = await patchRow(callback, row);
       recordPosition(positions, task, position);
-      yield copyPatchedRow(row, patch, sequence);
+      yield copyPatchedRow(row, patch, sequence, timestamp);
     }
   }
 
@@ -164,7 +168,7 @@ function updatedRows(
             if (!rewrite) {
               recordPosition(positions, task, position);
             }
-            return patchScannedRow(row, fixed, patchNames, sequence);
+            return patchScannedRow(row, fixed, patchNames, sequence, timestamp);
           },
         },
       ),
@@ -195,11 +199,11 @@ export async function prepareUpdate(
     throw new IcebergError('INVALID_ARGUMENT', `Unknown branch ${ref}`);
   }
   const schema = schemaFor(table);
-  const { patch, patchRow } = prepareRowPatch(
-    schema, update, options.signal,
-  );
+  const { patch, patchRow } = prepareRowPatch(schema, update, options.signal);
   const lineage = table['format-version'] >= 3;
   const sequence = lineage ? lineageFields(schema.fields)[1].name : undefined;
+  const timestamp = table['format-version'] === 4
+    ? lineageFields(schema.fields, 4)[2].name : undefined;
   const read: ScanOptions = {
     ref,
     encryption: options.encryption,
@@ -233,8 +237,10 @@ export async function prepareUpdate(
     return;
   }
   const { rows, positions, reuseScannedRows } = updatedRows(
-    { io, table, schema, read, where, lineage, sequence, patch, patchRow,
-      signal: options.signal },
+    {
+      io, table, schema, read, where, lineage, sequence, timestamp,
+      patch, patchRow, signal: options.signal,
+    },
     rewrite,
   );
   const { files, spec } = await writeDataFiles(

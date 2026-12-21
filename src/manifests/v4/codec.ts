@@ -55,6 +55,7 @@ const trackingType = v4Struct([
   v4Field(manifestField.firstRowId, 'first_row_id', 'long'),
   v4Field(6, 'deleted_positions', 'binary'),
   v4Field(7, 'replaced_positions', 'binary'),
+  v4Field(8, 'snapshot_timestamp', 'timestamptz'),
 ]);
 const manifestInfoType = v4Struct([
   v4Field(521, 'format_version', 'int', true),
@@ -390,6 +391,7 @@ export function encodeV4Manifest(
         first_row_id: tracking.firstRowId,
         deleted_positions: tracking.deletedPositions,
         replaced_positions: tracking.replacedPositions,
+        snapshot_timestamp: tracking.snapshotTimestamp,
       },
       location: file.location,
       file_format: file.fileFormat.toLowerCase(),

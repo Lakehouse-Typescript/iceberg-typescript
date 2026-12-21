@@ -29,7 +29,7 @@ test('normalizes and caches local and remote storage locations', async (t) => {
     localPath,
   );
   const legacy = normalizeStorageLocation('file:' + localPath + '%20name');
-  assert.equal(legacy?.localFallbackPath, localPath + ' name');
+  assert.equal(legacy?.path, localPath + '%20name');
   assert.equal(normalizeStorageLocation('file:/bad%ZZ')?.kind, 'local');
   assert.equal(normalizeStorageLocation('file://remote/path'), undefined);
 

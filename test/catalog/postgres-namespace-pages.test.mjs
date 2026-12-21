@@ -31,7 +31,7 @@ test('pages nested PostgreSQL namespaces with hierarchy query cursors',
     ]);
     const { pool, calls } = makePool([
       { name: 'bravo', parent_exists: true },
-      { name: 'charlie', parent_exists: true },
+      { name: 'user08', parent_exists: true },
     ]);
     const required = [];
 
@@ -118,7 +118,7 @@ test('walks root namespaces and scans after a root cursor for large pages',
     const walk = makePool([
       { name: 'alpha' },
       { name: 'bravo' },
-      { name: 'charlie' },
+      { name: 'user08' },
     ]);
     const first = await postgresqlNamespacesPage(
       walk.pool,
@@ -139,7 +139,7 @@ test('walks root namespaces and scans after a root cursor for large pages',
       [],
       {
         pageSize: 1_001,
-        pageToken: pageToken(rootScope, 'charlie'),
+        pageToken: pageToken(rootScope, 'user08'),
       },
       async () => true,
       async () => assert.fail('root namespaces do not require a parent'),
@@ -147,7 +147,7 @@ test('walks root namespaces and scans after a root cursor for large pages',
     assert.deepEqual(later.values, [['delta']]);
     assert.match(scan.calls[0].query, /split_part\(table_namespace, '\.', 1\)/);
     assert.match(scan.calls[0].name, /_after_functions_scan$/);
-    assert.deepEqual(scan.calls[0].values, ['catalog', 'charlie', 1_002]);
+    assert.deepEqual(scan.calls[0].values, ['catalog', 'user08', 1_002]);
   });
 
 test('rejects invalid page tokens and stops before querying on abort', async () => {

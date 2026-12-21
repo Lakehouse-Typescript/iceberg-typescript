@@ -11,6 +11,26 @@ import {
   LocalCommitUnknownError,
 } from '../commit/errors.js';
 import { stringifyIcebergJson } from '../metadata/json.js';
+import {
+  PostgreSQLTransactionUnknownError,
+  SQLiteTransactionUnknownError,
+  RestCatalogError,
+  RestCommitUnknownError,
+  RestInvalidJsonError,
+  RestOAuth2Error,
+  TablePurgeError,
+  type RestErrorOperation,
+} from '../error-definitions.js';
+export {
+  PostgreSQLTransactionUnknownError,
+  SQLiteTransactionUnknownError,
+  RestCatalogError,
+  RestCommitUnknownError,
+  RestInvalidJsonError,
+  RestOAuth2Error,
+  TablePurgeError,
+  type RestErrorOperation,
+} from '../error-definitions.js';
 
 export {
   getIcebergErrorCode,
@@ -35,39 +55,11 @@ export function catalogLocalCommitUnknownError(
   return new LocalCommitUnknownError(...args);
 }
 
-/** Error raised when a PostgreSQL transaction result cannot be confirmed. */
-export class PostgreSQLTransactionUnknownError
-  extends IcebergError<'COMMIT_STATE_UNKNOWN'>
-{
-  constructor(
-    readonly metadataLocations: readonly string[],
-    cause: unknown,
-  ) {
-    super('COMMIT_STATE_UNKNOWN', 'Could not confirm the PostgreSQL ' +
-      'multi-table commit', { cause });
-    this.name = 'PostgreSQLTransactionUnknownError';
-  }
-}
-
 export function postgresqlTransactionUnknownError(
   metadataLocations: readonly string[],
   cause: unknown,
 ): PostgreSQLTransactionUnknownError {
   return new PostgreSQLTransactionUnknownError(metadataLocations, cause);
-}
-
-/** Error raised when a SQLite transaction result cannot be confirmed. */
-export class SQLiteTransactionUnknownError
-  extends IcebergError<'COMMIT_STATE_UNKNOWN'>
-{
-  constructor(
-    readonly metadataLocations: readonly string[],
-    cause: unknown,
-  ) {
-    super('COMMIT_STATE_UNKNOWN', 'Could not confirm the SQLite ' +
-      'multi-table commit', { cause });
-    this.name = 'SQLiteTransactionUnknownError';
-  }
 }
 
 export function sqliteTransactionUnknownError(
@@ -77,22 +69,6 @@ export function sqliteTransactionUnknownError(
   return new SQLiteTransactionUnknownError(metadataLocations, cause);
 }
 
-/** Error describing a dropped table whose files remain to be purged. */
-export class TablePurgeError extends AggregateError {
-  readonly icebergCode = 'PURGE_INCOMPLETE';
-
-  constructor(
-    readonly metadataLocation: string,
-    readonly pendingFiles: string[],
-    errors: unknown[],
-  ) {
-    super(
-      errors,
-      'The catalog dropped the table but could not purge all of its files',
-    );
-    this.name = 'TablePurgeError';
-  }
-}
 
 export function tablePurgeError(
   metadataLocation: string,
@@ -238,88 +214,6 @@ export function managementErrorResponse(
   return errorResponse(error, action);
 }
 
-export type RestErrorOperation = 'catalog' | 'commit' | 'create' |
-  'drop-namespace';
-
-const missingCatalogTypes = new Set([
-  'NoSuchNamespaceException',
-  'NoSuchTableException',
-  'NoSuchViewException',
-  'NoSuchFunctionException',
-  'NoSuchWarehouseException',
-  'NoSuchPlanIdException',
-  'NoSuchPlanTaskException',
-]);
-
-function restErrorCode(
-  status: number,
-  type: string,
-  operation?: RestErrorOperation,
-): IcebergErrorCode {
-  switch (status) {
-    case 400:
-      return type === 'NamespaceNotEmptyException'
-        ? 'NAMESPACE_NOT_EMPTY'
-        : 'INVALID_ARGUMENT';
-    case 401:
-    case 419:
-      return 'AUTHENTICATION_FAILED';
-    case 403:
-      return 'ACCESS_DENIED';
-    case 404:
-      if (operation || missingCatalogTypes.has(type)) {
-        return 'CATALOG_NOT_FOUND';
-      }
-      break;
-    case 405:
-    case 406:
-    case 501:
-      return 'UNSUPPORTED_FEATURE';
-    case 408:
-    case 504:
-      return 'TIMEOUT';
-    case 409:
-      if (operation === 'commit') {
-        return 'COMMIT_CONFLICT';
-      }
-      if (operation === 'drop-namespace') {
-        return 'NAMESPACE_NOT_EMPTY';
-      }
-      if (operation === 'create') {
-        return 'CATALOG_ALREADY_EXISTS';
-      }
-      switch (type) {
-        case 'AlreadyExistsException':
-          return 'CATALOG_ALREADY_EXISTS';
-        case 'CommitFailedException':
-          return 'COMMIT_CONFLICT';
-        case 'NamespaceNotEmptyException':
-          return 'NAMESPACE_NOT_EMPTY';
-      }
-      break;
-    case 422:
-      return 'INVALID_ARGUMENT';
-    case 429:
-      return 'THROTTLED';
-    case 503:
-      return 'SERVICE_UNAVAILABLE';
-  }
-  return 'REST_FAILURE';
-}
-
-/** Error returned by an Iceberg REST catalog. */
-export class RestCatalogError extends IcebergError {
-  constructor(
-    readonly status: number,
-    readonly type: string,
-    message: string,
-    operation?: RestErrorOperation,
-  ) {
-    super(restErrorCode(status, type, operation), message);
-    this.name = 'RestCatalogError';
-  }
-}
-
 export function restCatalogError(
   status: number,
   type: string,
@@ -336,21 +230,6 @@ export function isRestCommitConflict(
     error.icebergCode === 'COMMIT_CONFLICT';
 }
 
-/** Error raised when a REST commit result cannot be confirmed. */
-export class RestCommitUnknownError
-  extends IcebergError<'COMMIT_STATE_UNKNOWN'>
-{
-  constructor(message: string, cause: unknown) {
-    const detail =
-      cause instanceof RestCatalogError
-        ? ` (HTTP ${cause.status}${cause.type ? ` ${cause.type}` : ''}): ${cause
-          .message}`
-        : '';
-    super('COMMIT_STATE_UNKNOWN', message + detail, { cause });
-    this.name = 'RestCommitUnknownError';
-  }
-}
-
 export function restCommitUnknownError(
   message: string,
   cause: unknown,
@@ -358,31 +237,8 @@ export function restCommitUnknownError(
   return new RestCommitUnknownError(message, cause);
 }
 
-export class RestInvalidJsonError extends IcebergError<'INVALID_RESPONSE'> {
-  constructor(cause: unknown) {
-    super('INVALID_RESPONSE', 'REST catalog returned invalid JSON', { cause });
-    this.name = 'Error';
-  }
-}
-
 export function restInvalidJsonError(cause: unknown): RestInvalidJsonError {
   return new RestInvalidJsonError(cause);
-}
-
-/** Error returned by an OAuth2 token request to a REST catalog. */
-export class RestOAuth2Error
-  extends IcebergError<'AUTHENTICATION_FAILED' | 'TIMEOUT'>
-{
-  constructor(
-    readonly status: number,
-    readonly code: string,
-  ) {
-    super(
-      code === 'timeout' ? 'TIMEOUT' : 'AUTHENTICATION_FAILED',
-      `OAuth2 token request failed (${code})`,
-    );
-    this.name = 'RestOAuth2Error';
-  }
 }
 
 export function restOAuth2Error(

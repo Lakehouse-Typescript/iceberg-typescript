@@ -5,6 +5,7 @@ import {
 } from '../geospatial/metrics.js';
 import type { Partition, PartitionSummary } from '../manifests/index.js';
 import type { FormatVersion, Primitive } from '../metadata/index.js';
+import { isVectorType } from '../metadata/schema/vector.js';
 import {
   ambiguousUuidBounds, binary, primitiveValue,
 } from '../values/index.js';
@@ -32,6 +33,7 @@ export interface ColumnSummary {
 }
 
 export function valueSummary(type: Primitive, bounds: boolean) {
+  bounds = bounds && !isVectorType(type);
   let nulls = 0n;
   let nans = 0n;
   let lower: unknown = null;

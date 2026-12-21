@@ -2,9 +2,13 @@ import { IcebergError } from '../../errors.js';
 import { legacyPartitionFieldIdStart } from '../../partition/field-ids.js';
 import { validateSpec } from '../../partition/spec.js';
 import { columnPath } from '../schema/fields.js';
+import { cloneSchema } from '../schema/schema.js';
 import { requiresJavaCompatibleTruncate } from './layout.js';
 import type { ColumnReference } from '../schema/fields.js';
-import type { FormatVersion, PartitionSpec, Schema, TableMetadata }
+import type {
+  FormatVersion, PartitionFieldInput, PartitionSpec, Schema, SchemaInput,
+  TableMetadata,
+}
   from '../types.js';
 
 export type BuiltInPartitionTransform =
@@ -21,6 +25,8 @@ export interface PartitionDefinition {
   transform: BuiltInPartitionTransform;
   name?: string;
 }
+
+export type PartitionFieldUpdate = PartitionFieldInput | PartitionDefinition;
 
 function partition(
   column: ColumnReference, transform: BuiltInPartitionTransform, name?: string,
@@ -77,40 +83,48 @@ export function truncate(
 }
 
 export function partitionBy(
-  schema: Schema,
+  schema: SchemaInput,
   definitions: readonly PartitionDefinition[],
   { formatVersion = 2, properties }: {
     formatVersion?: FormatVersion;
     properties?: TableMetadata['properties'];
   } = {},
 ): PartitionSpec {
+  const sourceSchema = cloneSchema(schema);
   const spec: PartitionSpec = {
     'spec-id': 0,
-    fields: definitions.map(({ column, transform, name }, index) => {
-      const path = columnPath(schema.fields, column);
-      const source = path?.at(-1);
-      if (!path || !source) {
-        throw new IcebergError(
-          'INVALID_ARGUMENT', `Unknown partition column ${column}`,
-        );
-      }
-      const columnName = path.map((field) => field.name).join('.');
-      const transformName = transform.split('[', 1)[0];
-      const suffix = transformName === 'truncate' ? 'trunc' : transformName;
-      return {
-        'field-id': legacyPartitionFieldIdStart + index,
-        'source-id': source.id,
-        transform,
-        name: name ?? (transform === 'identity'
-          ? columnName
-          : `${columnName}_${suffix}`),
-      };
-    }),
+    fields: definitions.map((definition, index) => ({
+      ...resolvePartitionDefinition(sourceSchema, definition),
+      'field-id': legacyPartitionFieldIdStart + index,
+    })),
   };
-  validateSpec(schema, spec, formatVersion, false, undefined,
+  validateSpec(sourceSchema, spec, formatVersion, false, undefined,
     requiresJavaCompatibleTruncate({
       'format-version': formatVersion, ...(properties && { properties }),
     }),
   );
   return spec;
+}
+
+export function resolvePartitionDefinition(
+  schema: Schema,
+  { column, transform, name }: PartitionDefinition,
+): PartitionFieldInput {
+  const path = columnPath(schema.fields, column);
+  const source = path?.at(-1);
+  if (!path || !source) {
+    throw new IcebergError(
+      'INVALID_ARGUMENT', `Unknown partition column ${column}`,
+    );
+  }
+  const columnName = path.map((field) => field.name).join('.');
+  const transformName = transform.split('[', 1)[0];
+  const suffix = transformName === 'truncate' ? 'trunc' : transformName;
+  return {
+    'source-id': source.id,
+    transform,
+    name: name ?? (transform === 'identity'
+      ? columnName
+      : `${columnName}_${suffix}`),
+  };
 }

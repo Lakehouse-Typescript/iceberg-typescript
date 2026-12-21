@@ -36,9 +36,10 @@ export async function* scanWithColumnOutput<T>(
   const projection = metadataColumns?.hasProjection
     ? metadataColumns.schema
     : schema;
+  const version = metadata['format-version'];
   const writer = typeof output === 'function'
-    ? output(projection, options)
-    : async () => (await output.load())(projection, options);
+    ? output(projection, options, version)
+    : async () => (await output.load())(projection, options, version);
   yield* scanResult(io, metadata, options, writer, {
     tasks,
     metadataColumns,

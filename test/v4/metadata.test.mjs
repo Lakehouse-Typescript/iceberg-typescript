@@ -204,16 +204,23 @@ test('normalizes v4 metadata relative paths using a catalog location', () => {
 });
 
 test(
-  'relativizes local file URI spellings without losing literal escaped partition values',
+  'preserves absolute file paths with different URI spellings',
   () => {
     const relative = relativizeMetadataPath(
       'file:///warehouse/table',
       'file:/warehouse/table/data/name=a%2Fb.parquet',
     );
-    assert.equal(relative, 'data/name=a%252Fb.parquet');
+    assert.equal(relative, 'file:/warehouse/table/data/name=a%2Fb.parquet');
     assert.equal(
       resolveMetadataPath('file:///warehouse/table', relative),
-      'file:///warehouse/table/data/name=a%252Fb.parquet',
+      'file:/warehouse/table/data/name=a%2Fb.parquet',
+    );
+    assert.equal(
+      relativizeMetadataPath(
+        'file:/warehouse/table',
+        'file:/warehouse/table/data/name=a%2Fb.parquet',
+      ),
+      'data/name=a%2Fb.parquet',
     );
     assert.equal(
       relativizeMetadataPath(base, 's3://bucket/warehouse/table2/data/a'),

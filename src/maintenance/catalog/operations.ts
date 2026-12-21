@@ -108,6 +108,12 @@ export async function processManifestRewrite(
       'INVALID_METADATA', 'Invalid stored statistics refresh setting',
     );
   }
+  const skipIfOptimal = config['skip-if-optimal'];
+  if (skipIfOptimal !== undefined && typeof skipIfOptimal !== 'boolean') {
+    throw new IcebergError(
+      'INVALID_METADATA', 'Invalid stored skip-if-optimal setting',
+    );
+  }
   const currentSnapshotId = table.metadata['current-snapshot-id'];
   const currentSnapshot = currentSnapshotId == null
     ? undefined
@@ -128,6 +134,7 @@ export async function processManifestRewrite(
     ...(targetSizeBytes !== undefined && { targetSizeBytes }),
     ...(content !== undefined && { content }),
     ...(refreshStatistics !== undefined && { refreshStatistics }),
+    ...(skipIfOptimal !== undefined && { skipIfOptimal }),
     signal,
   });
   return { metadataLocation: updated.metadataLocation };

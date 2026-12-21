@@ -9,7 +9,9 @@ import type {
   HistoricalPartitionLayout,
   ManifestEntry,
   ManifestFile,
+  ManifestReadDescriptor,
 } from '../../manifests/index.js';
+import { resolveMetadataPath } from '../../metadata/location.js';
 import { partitionSpecsById, requirePartitionSpec }
   from '../../metadata/index.js';
 import type { PartitionSpec, Snapshot, TableMetadata }
@@ -27,6 +29,11 @@ export interface RewriteManifestsOptions
   extends SnapshotWriteOptions, BranchCommitOptions {
   encryption?: EncryptionWriteOptions;
   targetSizeBytes?: number;
+  /**
+   * Retain clean manifests that cannot be combined within the target size.
+   * Defaults to false.
+   */
+  skipIfOptimal?: boolean;
   /**
    * Recompute scalar statistics over live rows in the selected native v4 data
    * files.
@@ -58,6 +65,14 @@ function rewriteSettings(
   parent: Snapshot | undefined,
   options: RewriteManifestsOptions,
 ) {
+  if (
+    options.skipIfOptimal !== undefined &&
+    typeof options.skipIfOptimal !== 'boolean'
+  ) {
+    throw new IcebergError(
+      'INVALID_ARGUMENT', 'Invalid skip-if-optimal setting',
+    );
+  }
   const sizeOverride = options.targetSizeBytes;
   if (
     sizeOverride !== undefined &&
@@ -82,6 +97,90 @@ function rewriteSettings(
     );
   }
   return { targetSizeBytes, content };
+}
+
+function canReuseManifests(
+  options: RewriteManifestsOptions,
+  table: TableMetadata,
+  parent: Snapshot,
+  legacyPaths: ReadonlySet<string> | undefined,
+): boolean {
+  // Explicit rewrite requests may change metadata even when sizes are ideal.
+  return !!options.skipIfOptimal && !legacyPaths && !options.clusterBy &&
+    !options.refreshStatistics && !options.encryption && !options.orc &&
+    !options.transformResolver && options.snapshotSummary === undefined &&
+    options.engineName === undefined && options.engineVersion === undefined &&
+    (table['format-version'] < 4 || parent['root-manifest'] !== undefined);
+}
+
+function isReusableManifest(
+  manifest: ManifestReadDescriptor,
+  targetSizeBytes: bigint,
+  rootManifestPath: string | undefined,
+  duplicatePaths: ReadonlySet<string>,
+): boolean {
+  return manifest.length > 0n && manifest.length <= targetSizeBytes &&
+    ((manifest.addedFilesCount ?? 0) > 0 ||
+      (manifest.existingFilesCount ?? 0) > 0) &&
+    manifest.deletedFilesCount === 0 && manifest.keyMetadata === null &&
+    !manifest.legacyAbsolutePaths && !manifest.preview &&
+    !manifest.hasPositionChanges && !manifest.columnFilePaths?.length &&
+    manifest.path !== rootManifestPath && !duplicatePaths.has(manifest.path) &&
+    (!manifest.sourceKey || (!!rootManifestPath && !!manifest.decoded));
+}
+
+function reusableManifests(
+  selected: readonly ManifestReadDescriptor[],
+  prior: readonly ManifestReadDescriptor[],
+  target: bigint,
+  rootManifestPath: string | undefined,
+): Set<ManifestReadDescriptor> {
+  const paths = new Set<string>();
+  const duplicatePaths = new Set<string>();
+  for (const { path } of prior) {
+    if (paths.has(path)) {
+      duplicatePaths.add(path);
+    }
+    paths.add(path);
+  }
+  const groups = new Map<string, ManifestReadDescriptor[]>();
+  for (const manifest of selected) {
+    const group = `${manifest.content}:${manifest.partitionSpecId}`;
+    const manifests = groups.get(group) ?? [];
+    manifests.push(manifest);
+    groups.set(group, manifests);
+  }
+  const reusable = new Set<ManifestReadDescriptor>();
+  for (const group of groups.values()) {
+    let bin: ManifestReadDescriptor[] = [];
+    let size = 0n;
+    const finish = () => {
+      const [manifest] = bin;
+      if (
+        bin.length === 1 && manifest &&
+        isReusableManifest(manifest, target, rootManifestPath, duplicatePaths)
+      ) {
+        reusable.add(manifest);
+      }
+    };
+    for (const manifest of group.toReversed()) {
+      if (manifest.length <= 0n || manifest.length > target) {
+        finish();
+        bin = [];
+        size = 0n;
+        continue;
+      }
+      if (bin.length && size + manifest.length > target) {
+        finish();
+        bin = [];
+        size = 0n;
+      }
+      bin.push(manifest);
+      size += manifest.length;
+    }
+    finish();
+  }
+  return reusable;
 }
 
 function clusterManifestEntries(
@@ -132,8 +231,36 @@ export async function planManifestRewrite(
   const prior = await loadSnapshotManifests(
     io, parent, table, options.encryption,
   );
-  const kept: ManifestFile[] = [];
+  const selected: ManifestReadDescriptor[] = [];
   const specs = partitionSpecsById(table);
+  for (const manifest of prior) {
+    options.signal?.throwIfAborted();
+    if (
+      (content !== 'all' &&
+        (manifest.content === ManifestContent.Data) !== (content === 'data')) ||
+      (legacyPaths && !legacyPaths.has(manifest.path)) ||
+      (options.rewriteIf && !options.rewriteIf(structuredClone(manifest)))
+    ) {
+      continue;
+    }
+    requirePartitionSpec(specs, manifest.partitionSpecId);
+    selected.push(manifest);
+  }
+  const reusable = canReuseManifests(options, table, parent, legacyPaths)
+    ? reusableManifests(
+        selected,
+        prior,
+        targetSizeBytes,
+        parent['root-manifest'] === undefined
+          ? undefined
+          : resolveMetadataPath(table.location, parent['root-manifest']),
+      )
+    : new Set<ManifestReadDescriptor>();
+  const selectedSet = new Set(selected);
+  const kept = prior.filter((manifest) =>
+    !selectedSet.has(manifest) || reusable.has(manifest)
+  );
+  const toRewrite = selected.filter((manifest) => !reusable.has(manifest));
   const groupsByLayout = new Map<
     string,
     {
@@ -143,20 +270,10 @@ export async function planManifestRewrite(
       clusters: Map<ClusterKey, ManifestEntry[]>;
     }
   >();
-  let replaced = 0;
+  const replaced = toRewrite.length;
   let processed = 0;
-  for (const manifest of prior) {
+  for (const manifest of toRewrite) {
     options.signal?.throwIfAborted();
-    if (
-      (content !== 'all' &&
-        (manifest.content === ManifestContent.Data) !== (content === 'data')) ||
-      (legacyPaths && !legacyPaths.has(manifest.path)) ||
-      (options.rewriteIf && !options.rewriteIf(structuredClone(manifest)))
-    ) {
-      kept.push(manifest);
-      continue;
-    }
-    replaced++;
     const spec = requirePartitionSpec(specs, manifest.partitionSpecId);
     const { entries, historicalLayout } = await loadManifest(
       io,

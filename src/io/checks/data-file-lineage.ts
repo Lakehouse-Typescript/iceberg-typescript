@@ -2,16 +2,12 @@ import type { EncryptionOptions } from '../../encryption/index.js';
 import { IcebergError } from '../../errors.js';
 import type { ContentFileDescriptor } from '../../manifests/index.js';
 import {
-  lineageFields, type Field, type Schema,
+  lineageFields, type Field, type FormatVersion, type Schema,
 } from '../../metadata/index.js';
 import { fileRowCountCheck } from './data-file-count.js';
 import type { FileIO } from '../files/file-io.js';
 import { readRows } from '../read/data-file.js';
 import { onFileRowCount, type ReadProjection } from '../read/projection.js';
-
-const lineage = lineageFields([]);
-const schema: Schema = { type: 'struct', 'schema-id': 0, fields: lineage };
-const lineageIds = new Set(lineage.map((field) => field.id));
 
 export async function checkUnassignedFileLineage(
   io: FileIO,
@@ -19,7 +15,11 @@ export async function checkUnassignedFileLineage(
   encryption: EncryptionOptions | undefined,
   projection?: Pick<ReadProjection, 'nameMapping' | 'orc'>,
   signal?: AbortSignal,
+  version: FormatVersion = 3,
 ): Promise<void> {
+  const lineage = lineageFields([], version);
+  const schema: Schema = { type: 'struct', 'schema-id': 0, fields: lineage };
+  const lineageIds = new Set(lineage.map((field) => field.id));
   let stored: Field[] = file.columnFiles?.length ? lineage : [];
   signal?.throwIfAborted();
   for await (const row of readRows(io, file, schema, {

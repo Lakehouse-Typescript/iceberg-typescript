@@ -5523,7 +5523,7 @@ for (const version of [2, 3]) {
 }
 
 test(
-  'Java resolves TypeScript v3 defaults and exact decimals across schema and partition evolution',
+  'Java resolves reordered TypeScript field IDs, defaults, and exact decimals across schema evolution',
   async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'iceberg-java-evolution-'));
     t.after(() => rm(dir, { force: true, recursive: true }));
@@ -5561,6 +5561,11 @@ test(
         },
       ],
     });
+    table = await table.updateSchema((edit) => edit.moveAfter('id', 'label'));
+    assert.deepEqual(
+      table.schema.fields.slice(0, 2).map(({ id, name }) => [id, name]),
+      [[2, 'label'], [1, 'id']],
+    );
     table = await table.updateSchema((edit) =>
       edit.addColumn('optional_null', 'long'),
     );

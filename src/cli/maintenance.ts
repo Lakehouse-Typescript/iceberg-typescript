@@ -1,4 +1,6 @@
 import { planSnapshotExpiration } from '../maintenance/expiration/plan.js';
+import { snapshotCleanupLevel } from
+  '../maintenance/expiration/cleanup-level.js';
 import { array, string } from '../metadata/index.js';
 import {
   id,
@@ -21,14 +23,6 @@ import {
 
 const cutoffOptions = ['older-than', 'retain-last', 'clean-expired-metadata'];
 
-function cleanupLevel(connection: Context['connection'], value: unknown) {
-  const level = value ?? (isRestCatalog(connection.catalog) ? 'all' : 'none');
-  if (level !== 'none' && level !== 'metadata-only' && level !== 'all') {
-    invalid('Snapshot cleanupLevel must be none, metadata-only, or all');
-  }
-  return level;
-}
-
 function expiration(args: Arguments) {
   const olderThan = args.text('older-than');
   const retainLast = args.integer('retain-last');
@@ -45,7 +39,7 @@ async function expirationPreview(
   connection: Context['connection'],
   target: string,
   options: ReturnType<typeof expiration>,
-  level: ReturnType<typeof cleanupLevel> = 'none',
+  level: ReturnType<typeof snapshotCleanupLevel> = 'none',
 ) {
   const plan = planSnapshotExpiration(
     (await connection.table(target)).metadata, options,
@@ -150,9 +144,9 @@ export const maintenanceCommands: Commands = {
   },
   'rewrite-manifests': write(
     'rewriteManifests',
-    'TABLE [--refresh-statistics]',
+    'TABLE [--refresh-statistics] [--skip-if-optimal]',
     'Rewrite manifest files and optionally refresh v4 metrics',
-    ['branch', 'options', 'refresh-statistics'],
+    ['branch', 'options', 'refresh-statistics', 'skip-if-optimal'],
     0,
     async (context) => [
       {
@@ -160,6 +154,7 @@ export const maintenanceCommands: Commands = {
         ...(context.args.flag('refresh-statistics') && {
           refreshStatistics: true,
         }),
+        ...(context.args.flag('skip-if-optimal') && { skipIfOptimal: true }),
       },
     ],
   ),
@@ -197,7 +192,7 @@ export const maintenanceCommands: Commands = {
         connection,
         target,
         expiration(args),
-        cleanupLevel(connection, undefined),
+        snapshotCleanupLevel(undefined),
       ));
     },
   },
@@ -211,7 +206,7 @@ export const maintenanceCommands: Commands = {
       const settings = await args.options();
       const { cleanupLevel: configuredLevel, ...expirationSettings } =
         settings;
-      const level = cleanupLevel(connection, configuredLevel);
+      const level = snapshotCleanupLevel(configuredLevel);
       const options = {
         ...expirationSettings,
         signal,

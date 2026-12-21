@@ -1,5 +1,6 @@
 import { orcAttribute } from '../constants.js';
 import { IcebergError } from '../../errors.js';
+import { isVectorType } from '../../metadata/schema/vector.js';
 import { fileFields } from '../../values/file-value.js';
 import { geospatialType } from '../../geospatial/index.js';
 import { decimalParts, fixedSize } from '../../metadata/index.js';
@@ -100,6 +101,11 @@ function schemaNode(column: number, field: ColumnField): OrcWriteColumn {
       children: [],
       attributes,
     };
+  }
+  if (isVectorType(type)) {
+    throw new IcebergError(
+      'UNSUPPORTED_FEATURE', 'ORC does not support vectors',
+    );
   }
   const fixed = fixedSize(type);
   const decimal = decimalParts(type);

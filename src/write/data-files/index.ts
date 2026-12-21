@@ -1,5 +1,6 @@
 import type { WritableFileIO } from '../../io/files/file-io.js';
 import type { TableMetadata, PartitionSpec } from '../../metadata/index.js';
+import { assertSchemaFields } from '../../metadata/schema/binding.js';
 import type { ScannedWriteRows } from '../../rows/batches.js';
 import type { ContentFileDescriptor } from '../../manifests/index.js';
 import { encryptionWriter as assertWritableMetadata }
@@ -78,6 +79,7 @@ export async function writeDataFiles(
 ): Promise<PreparedAppend> {
   const signal = options.signal;
   signal?.throwIfAborted();
+  validateSchemaGuard(options, metadata);
   const targetFileSizeBytes = targetFileSizeOverride(
     options.targetFileSizeBytes,
   );
@@ -165,6 +167,12 @@ export async function writeDataFiles(
   }
 }
 
+function validateSchemaGuard(options: AppendOptions, metadata: TableMetadata) {
+  if (options.expectedSchema) {
+    assertSchemaFields(options.expectedSchema, schemaFor(metadata));
+  }
+}
+
 function targetFileSizeOverride(
   value: AppendOptions['targetFileSizeBytes'],
 ): bigint | undefined {
@@ -197,7 +205,10 @@ function prepareDataWrite(
   const fileSchema = preserveLineage
     ? {
         ...writeSchema,
-        fields: [...writeSchema.fields, ...lineageFields(writeSchema.fields)],
+        fields: [
+          ...writeSchema.fields,
+          ...lineageFields(writeSchema.fields, metadata['format-version']),
+        ],
       }
     : writeSchema;
   // Internal scans allocate their records. Keep copying rows that can retain

@@ -64,6 +64,47 @@ export interface SnapshotKeyUpdates {
   wrappingKey: EncryptedKey;
 }
 
+export async function unwrapRootManifestKey(
+  metadata: TableMetadata,
+  encryptedMetadata: string,
+  encryptedById: string | undefined,
+  options?: EncryptionOptions,
+): Promise<Uint8Array> {
+  const bytes = base64Key(encryptedMetadata);
+  if (encryptedById === undefined) {
+    return bytes;
+  }
+  if (!options) {
+    throw new IcebergError(
+      'ENCRYPTION_FAILED',
+      'Encrypted root manifests require encryption.unwrapKey',
+    );
+  }
+  if (encryptedById === metadata.properties?.[ENCRYPTION_KEY_ID]) {
+    return options.unwrapKey(bytes, encryptedById);
+  }
+  const matches = (metadata['encryption-keys'] ?? [])
+    .filter((key) => key['key-id'] === encryptedById);
+  const wrapping = matches[0];
+  const master = metadata.properties?.[ENCRYPTION_KEY_ID];
+  const timestamp = wrapping?.properties?.KEY_TIMESTAMP;
+  if (
+    matches.length !== 1 || !wrapping || !master ||
+    wrapping['encrypted-by-id'] !== master ||
+    !timestamp || !/^\d+$/.test(timestamp)
+  ) {
+    throw new IcebergError(
+      'INVALID_METADATA', 'Invalid root manifest key chain',
+    );
+  }
+  const key = await options.unwrapKey(
+    base64Key(wrapping['encrypted-key-metadata']), master,
+  );
+  return openBlock(
+    bytes, key, Buffer.from(timestamp), 'root manifest key metadata',
+  );
+}
+
 export interface FileKey {
   key: Uint8Array;
   aad: Uint8Array;

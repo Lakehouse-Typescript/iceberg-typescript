@@ -178,7 +178,7 @@ test('function results convert variants and validate nested values', () => {
   assert.throws(() => functionResult('file'), /Invalid function type/);
 
   const variant = functionResult('variant').value(
-    encodeVariant({ city: 'Berlin' }),
+    encodeVariant({ city: 'City02' }),
   );
   assert.ok(variant.metadata instanceof Uint8Array);
   assert.ok(variant.value instanceof Uint8Array);

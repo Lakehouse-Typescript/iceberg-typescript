@@ -218,8 +218,8 @@ test(
     await assert.rejects(table.updateLocation(to), /encryption/i);
     const relocated = await table.updateLocation(to, { encryption });
     assert.notEqual(
-      relocated.metadata.snapshots[0]['key-id'],
-      table.metadata.snapshots[0]['key-id'],
+      relocated.metadata.snapshots[0]['encrypted-key-metadata'],
+      table.metadata.snapshots[0]['encrypted-key-metadata'],
     );
     const [planned] = await relocated.planFiles({ encryption });
     assert.ok(planned.deletes[0].file.keyMetadata);

@@ -1,16 +1,12 @@
-import { IcebergError } from '../../errors.js';
 import { positiveLongProperty } from '../../metadata/schema/values.js';
 import {
   defaultOrcDecodedStreamBytes, defaultOrcValueLimit,
 } from '../read-limits.js';
-
-export class OrcWriteLimitError extends IcebergError<'DATA_SIZE_LIMIT'> {
-  constructor(message: string, options?: ErrorOptions) {
-    super('DATA_SIZE_LIMIT', message, options);
-  }
-}
-
-export class OrcFileTailLimitError extends OrcWriteLimitError {}
+import { OrcWriteLimitError } from '../../error-definitions.js';
+export {
+  OrcWriteLimitError,
+  OrcFileTailLimitError,
+} from '../../error-definitions.js';
 
 export function orcWriteStreamLimit(
   properties: Readonly<Record<string, string>>,

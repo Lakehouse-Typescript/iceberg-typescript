@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { RestCatalog } from '../../dist/index.js';
+import { UnityCatalog } from '../../dist/entrypoints/unity-catalog.js';
 import {
   compileEmulator,
   emulatorUnavailable as skip,
@@ -52,10 +53,51 @@ function engine(command, input) {
   return runEngine(classpath, command, { uri, namespace, ...input });
 }
 
+function unityEngine(command, input) {
+  return runEngine(classpath, command, {
+    uri,
+    warehouse: 'main',
+    namespace,
+    ...input,
+  });
+}
+
 function connect(warehouse) {
   return RestCatalog.connect(uri, {
     allowLocalFileIO: true,
     ...(warehouse && { warehouse }),
+  });
+}
+
+function connectUnityCatalog() {
+  return UnityCatalog.connect({
+    workspaceUrl: uri,
+    catalog: 'main',
+    credentials: {
+      async authHeaders() {
+        return [{ key: 'Authorization', value: 'Bearer emulator' }];
+      },
+    },
+    allowLocalFileIO: true,
+    async fetch(input, init) {
+      const url = new URL(input);
+      assert.equal(url.origin, new URL(uri).origin);
+      assert.equal(
+        new Headers(init?.headers).get('authorization'),
+        'Bearer emulator',
+      );
+      const pathPrefix = [
+        '^/api/2\\.1/unity-catalog/iceberg-rest',
+        '(?:/catalogs/main)?(?=/v1/)',
+      ].join('');
+      const path = url.pathname.replace(
+        new RegExp(pathPrefix),
+        '',
+      );
+      assert.notEqual(path, url.pathname);
+      url.pathname = path;
+      return fetch(url, init);
+    },
   });
 }
 
@@ -86,6 +128,7 @@ before(async () => {
   uri = started.uri;
   await (await connect()).createNamespace(namespace);
   await (await connect(federatedWarehouse)).createNamespace(namespace);
+  await (await connectUnityCatalog()).createNamespace(namespace);
 });
 
 after(async () => {
@@ -225,34 +268,34 @@ describe('Databricks scenarios against emulated Unity Catalog', {
   skip,
 }, () => {
   test('D1 (emulated) the engine reads exact longs we wrote', async (t) => {
-    const catalog = await connect();
+    const catalog = await connectUnityCatalog();
     const id = await temporaryTable(t, catalog);
     await catalog.append(id, [
       { id: exactLong, label: 'ts' },
       { id: 7n, label: 'ts' },
     ]);
-    assert.deepEqual(engineIds(await engine('scan', { table: id.name })), [
+    assert.deepEqual(engineIds(await unityEngine('scan', { table: id.name })), [
       7n,
       exactLong,
     ]);
   });
 
   test('D2 (emulated) engine inserts are visible to us', async (t) => {
-    const catalog = await connect();
+    const catalog = await connectUnityCatalog();
     const id = await temporaryTable(t, catalog);
     await catalog.append(id, [{ id: 1n, label: 'ts' }]);
-    await engine('insert', {
+    await unityEngine('insert', {
       table: id.name,
       rows: [{ id: 2n, label: 'dbsql' }],
     });
-    assert.deepEqual(await rowsById((await connect()).scan(id)), [
+    assert.deepEqual(await rowsById((await connectUnityCatalog()).scan(id)), [
       { id: 1n, label: 'ts' },
       { id: 2n, label: 'dbsql' },
     ]);
   });
 
   test('D3 (emulated) engine deletes are applied by us', async (t) => {
-    const catalog = await connect();
+    const catalog = await connectUnityCatalog();
     const id = await temporaryTable(t, catalog);
     await catalog.append(
       id,
@@ -261,11 +304,11 @@ describe('Databricks scenarios against emulated Unity Catalog', {
         label: 'ts',
       })),
     );
-    await engine('delete', {
+    await unityEngine('delete', {
       table: id.name,
       where: { op: 'gt', column: 'id', value: 7n },
     });
-    const reopened = await connect();
+    const reopened = await connectUnityCatalog();
     assert.deepEqual(
       await column(reopened.scan(id)),
       [1n, 2n, 3n, 4n, 5n, 6n, 7n],
@@ -275,19 +318,19 @@ describe('Databricks scenarios against emulated Unity Catalog', {
 
   test('D4 (emulated) a column the engine adds reads as null for old rows',
     async (t) => {
-    const catalog = await connect();
+    const catalog = await connectUnityCatalog();
     const id = await temporaryTable(t, catalog);
     await catalog.append(id, [{ id: 1n, label: 'ts' }]);
-    await engine('add-column', {
+    await unityEngine('add-column', {
       table: id.name,
       name: 'score',
       type: 'double',
     });
-    await engine('insert', {
+    await unityEngine('insert', {
       table: id.name,
       rows: [{ id: 2n, label: 'dbsql', score: 1.5 }],
     });
-    const reopened = await connect();
+    const reopened = await connectUnityCatalog();
     const loaded = await reopened.loadTableMetadata(id);
     const current = loaded.metadata.schemas.find(
       (candidate) =>
@@ -304,19 +347,19 @@ describe('Databricks scenarios against emulated Unity Catalog', {
 
   test('D5 (emulated) history rewritten by an engine UPDATE stays readable',
     async (t) => {
-    const catalog = await connect();
+    const catalog = await connectUnityCatalog();
     const id = await temporaryTable(t, catalog);
     const before = await catalog.append(id, [
       { id: 1n, label: 'old' },
       { id: 2n, label: 'old' },
       { id: 3n, label: 'old' },
     ]);
-    await engine('update', {
+    await unityEngine('update', {
       table: id.name,
       where: { op: 'lte', column: 'id', value: 2n },
       set: { label: 'new' },
     });
-    const reopened = await connect();
+    const reopened = await connectUnityCatalog();
     assert.deepEqual(
       (await rowsById(reopened.scan(id))).map((row) => row.label),
       ['new', 'new', 'old'],
@@ -465,23 +508,28 @@ describe('GCP scenarios against emulated BigLake and BigQuery', {
     );
   });
 
-  test('G5 (emulated) expiry requires a guard and preserves snapshots',
+  test('G5 (emulated) expiry preserves a tagged snapshot',
     async (t) => {
     const catalog = await connect();
     const id = await temporaryTable(t, catalog, { schema: ids });
     const first = await catalog.append(id, [{ id: 1n }]);
     await catalog.append(id, [{ id: 2n }]);
     await catalog.append(id, [{ id: 3n }]);
-    await assert.rejects(
-      catalog.expireSnapshots(id, {
-        olderThan: Date.now() + 1000,
-        retainLast: 1,
-      }),
-      { icebergCode: 'UNSUPPORTED_FEATURE' },
+    const firstSnapshot = first.metadata['current-snapshot-id'];
+    await catalog.createRef(id, 'saved', firstSnapshot, 'tag');
+    const expired = await catalog.expireSnapshots(id, {
+      olderThan: Date.now() + 1000,
+      retainLast: 1,
+    });
+    assert.equal(expired.metadata.refs.saved['snapshot-id'], firstSnapshot);
+    assert.deepEqual(
+      expired.metadata.snapshots.map(({ 'snapshot-id': snapshotId }) =>
+        snapshotId),
+      [firstSnapshot, expired.metadata['current-snapshot-id']],
     );
     const reopened = await connect();
     assert.deepEqual(await column(reopened.scan(id, {
-      snapshotId: first.metadata['current-snapshot-id'],
+      snapshotId: firstSnapshot,
     })), [1n]);
     assert.deepEqual(await column(reopened.scan(id)), [1n, 2n, 3n]);
     assert.equal((await engine('scan', { table: id.name })).length, 3);

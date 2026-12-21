@@ -16,6 +16,7 @@ import {
 } from '../../../metadata/index.js';
 import { writeBranchSnapshot } from '../../../metadata/snapshot/index.js';
 import type { Snapshot } from '../../../metadata/index.js';
+import { validateSchema } from '../../../metadata/schema/schema.js';
 import { wireSchema } from '../../../metadata/schema/wire-schema.js';
 import type { SnapshotChanges, SnapshotWriteContext }
   from '../transaction/stage-snapshot.js';
@@ -285,11 +286,13 @@ export abstract class CatalogPublication extends CatalogTables {
       }
       requirements.push(requirement);
     }
-    const updates = commit.updates.map((update) =>
-      update.action === 'add-schema'
-        ? { ...update, schema: wireSchema(update.schema, true) }
-        : update,
-    );
+    const updates = commit.updates.map((update) => {
+      if (update.action !== 'add-schema') {
+        return update;
+      }
+      validateSchema(update.schema);
+      return { ...update, schema: wireSchema(update.schema, true) };
+    });
     return {
       ...commit,
       ...(expectedMetadataLocation !== undefined && {

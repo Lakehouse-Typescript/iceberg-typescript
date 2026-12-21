@@ -1,4 +1,5 @@
 import { geospatialType } from '../../../geospatial/index.js';
+import { parquetVectorType } from '../../vector.js';
 import type { Field, Primitive } from '../../../metadata/index.js';
 import {
   checkReadType,
@@ -45,6 +46,7 @@ function parquetReadType(node: SchemaTree, target: ReadField['type']): string {
     }
   }
   switch (logical?.type ?? converted) {
+    case 'FINITE_VECTOR': return parquetVectorType(node);
     case 'LIST': return 'list';
     case 'MAP': return 'map';
     case 'VARIANT': return 'variant';

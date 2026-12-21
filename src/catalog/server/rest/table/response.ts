@@ -332,7 +332,9 @@ export async function loadVendedCredentials(
   }
   throw catalogError(
     'UNSUPPORTED_FEATURE',
-    'Storage credential vending did not return table credentials',
+    'The storage credential vendor returned no credentials for this table. ' +
+      'Check the vendor scope and storage location, ' +
+      'or enable remote signing for S3.',
   );
 }
 
@@ -380,7 +382,10 @@ export async function authorizeVendedCredentialAccess(
       return;
     }
     throw catalogError(
-      'UNSUPPORTED_FEATURE', 'Storage credential vending is not configured',
+      'UNSUPPORTED_FEATURE',
+      'Storage credential vending is not configured. ' +
+        'Configure loadStorageCredentials on the catalog, ' +
+        'or use a supported storage access method.',
     );
   }
   const previousAction = actionState.value;

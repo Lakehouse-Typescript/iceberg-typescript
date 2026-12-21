@@ -325,6 +325,16 @@ function parseSnapshot(value: unknown): Snapshot<LongLike> {
     ...(source['key-id'] !== undefined && {
       'key-id': string(source['key-id'], 'snapshot key ID'),
     }),
+    ...(source['encrypted-key-metadata'] !== undefined && {
+      'encrypted-key-metadata': string(
+        source['encrypted-key-metadata'], 'snapshot encrypted key metadata',
+      ),
+    }),
+    ...(source['encrypted-by-id'] !== undefined && {
+      'encrypted-by-id': string(
+        source['encrypted-by-id'], 'snapshot wrapping key ID',
+      ),
+    }),
     ...(source['constraint-statuses'] !== undefined && {
       'constraint-statuses': parseConstraintStatuses(
         source['constraint-statuses'],

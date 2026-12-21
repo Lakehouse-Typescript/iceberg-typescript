@@ -1,34 +1,11 @@
 import { IcebergError } from '../../errors.js';
-import type { IcebergErrorCode } from '../../errors.js';
 import type { FileVersion } from './file-version.js';
 import type { ReadBudget } from '../read/budget.js';
 import type { FileLocations } from './deletion.js';
+export { storageHttpErrorCode } from '../../error-definitions.js';
 
 export { deleteFileBatches, deleteIndividualFiles } from './deletion.js';
 export type { FileLocations } from './deletion.js';
-
-export function storageHttpErrorCode(status: number): IcebergErrorCode {
-  switch (status) {
-    case 401:
-      return 'AUTHENTICATION_FAILED';
-    case 403:
-      return 'ACCESS_DENIED';
-    case 404:
-      return 'FILE_NOT_FOUND';
-    case 408:
-    case 504:
-      return 'TIMEOUT';
-    case 409:
-    case 412:
-      return 'FILE_PRECONDITION_FAILED';
-    case 429:
-      return 'THROTTLED';
-    case 503:
-      return 'SERVICE_UNAVAILABLE';
-    default:
-      return 'IO_FAILURE';
-  }
-}
 
 export function validateMaximumReadBytes(maximumBytes: number): void {
   if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 0) {

@@ -1,6 +1,7 @@
 import { GC_ENABLED } from '../properties.js';
 import { IcebergError } from '../../errors.js';
 import type {
+  SnapshotCleanupLevel,
   SnapshotFileCleanup,
 } from '../../maintenance/expiration/files.js';
 import { isLocalFileIO, localFileIO } from '../../io/local/file-io.js';
@@ -8,6 +9,20 @@ import { cleanupFileKey } from '../../io/files/identity.js';
 import { localCleanupTarget } from '../../io/local/path.js';
 import type { TableMetadata } from '../../metadata/index.js';
 import type { FileIO } from '../../io/files/file-io.js';
+
+export function assertSnapshotCleanupEnabled(
+  metadata: TableMetadata,
+  level: SnapshotCleanupLevel,
+): void {
+  if (
+    level !== 'none' &&
+    (metadata.properties?.[GC_ENABLED] ?? 'true').toLowerCase() !== 'true'
+  ) {
+    throw new IcebergError(
+      'INVALID_OPERATION', 'Snapshot file cleanup requires gc.enabled=true',
+    );
+  }
+}
 
 /**
  * Returns deletion paths for files reachable only from expired snapshots.
@@ -26,12 +41,7 @@ export async function planLocalSnapshotCleanup(
   const selected = new Map<string, string>();
   const protectedTargets = new Set<string>();
   for (const request of requests) {
-    if ((after.properties?.[GC_ENABLED] ?? 'true').toLowerCase() !== 'true') {
-      throw new IcebergError(
-        'INVALID_OPERATION',
-        'Snapshot file cleanup requires gc.enabled=true',
-      );
-    }
+    assertSnapshotCleanupEnabled(after, request.level);
     const { candidates, retained } = await planSnapshotFileCleanup(
       io,
       request,

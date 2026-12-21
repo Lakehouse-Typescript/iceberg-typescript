@@ -1,21 +1,9 @@
-import type { IncomingMessage } from 'node:http';
 import { IcebergError } from '../../errors.js';
-import { combineReadSignals, storageHttpErrorCode } from '../files/file-io.js';
+import type { IncomingMessage } from 'node:http';
+import { combineReadSignals } from '../files/file-io.js';
 import { sendHttpRequest } from '../http/cloud-request.js';
-
-/** HTTP error returned by Google Cloud Storage. */
-export class GcsFileIOError extends IcebergError {
-  constructor(
-    readonly status: number,
-    method: string,
-  ) {
-    super(
-      storageHttpErrorCode(status),
-      `GCS ${method} returned HTTP ${status}`,
-    );
-    this.name = 'GcsFileIOError';
-  }
-}
+import { GcsFileIOError } from '../../error-definitions.js';
+export { GcsFileIOError } from '../../error-definitions.js';
 
 export interface GcsRequestOptions {
   headers?: Record<string, string>;

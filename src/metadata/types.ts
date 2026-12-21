@@ -20,6 +20,7 @@ export type DeepReadonly<T> =
 
 export type Primitive =
   | keyof typeof icebergPrimitiveNames
+  | VectorType
   | 'file'
   | 'geometry'
   | 'geography'
@@ -28,6 +29,11 @@ export type Primitive =
   | `fixed[${number}]`
   | `decimal(${number},${number})`
   | `decimal(${number}, ${number})`;
+export type VectorElement =
+  | 'int8' | 'int16' | 'int32' | 'int64' | 'float16' | 'float32' | 'float64';
+export type VectorType =
+  | `vector(${VectorElement},${number})`
+  | `vector(${VectorElement}, ${number})`;
 export type IcebergType = Primitive | StructType | ListType | MapType;
 export interface Field {
   id: number;
@@ -60,6 +66,9 @@ export interface Schema extends StructType {
   'schema-id': number;
   'identifier-field-ids'?: number[];
 }
+
+/** A schema accepted by public APIs, including immutable table schemas. */
+export type SchemaInput = DeepReadonly<Schema>;
 
 export type TransformSource =
   | { 'source-id': number; 'source-ids'?: never }
@@ -99,6 +108,8 @@ interface SnapshotFields<Long extends LongLike> {
   'first-row-id'?: Long;
   'added-rows'?: Long;
   'key-id'?: string;
+  'encrypted-key-metadata'?: string;
+  'encrypted-by-id'?: string;
   'constraint-statuses'?: ConstraintStatuses;
 }
 export type Snapshot<Long extends LongLike = bigint> = SnapshotFields<Long> &

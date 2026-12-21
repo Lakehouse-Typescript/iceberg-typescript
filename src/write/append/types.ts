@@ -5,7 +5,6 @@ import type {
   FileContent,
   HistoricalPartitionLayout,
   ManifestFile,
-  ManifestEntry,
 } from '../../manifests/index.js';
 import type { Primitive } from '../../metadata/index.js';
 import type { AppendOptions } from '../index.js';
@@ -49,7 +48,7 @@ export interface PrewrittenManifest {
   minimumDataSequence?: bigint;
   files: ContentFileDescriptor[];
   fileAliases: [raw: string, resolved: string][];
-  copy?: { bytes: Buffer; entries: ManifestEntry[] };
+  copy?: { bytes: Buffer };
   rewrite?: HistoricalPartitionLayout;
   legacyLayout?: HistoricalPartitionLayout;
   dataSequences?: (bigint | null)[];

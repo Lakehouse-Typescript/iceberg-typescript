@@ -1,5 +1,7 @@
 import { IcebergError } from '../../errors.js';
 import { decimalParts } from '../../metadata/schema/schema.js';
+import { isVectorType } from '../../metadata/schema/vector.js';
+import { vectorValue, vectorsEqual } from '../../values/vector.js';
 import { string } from '../../metadata/schema/values.js';
 import type { Primitive } from '../../metadata/index.js';
 import {
@@ -424,6 +426,24 @@ export function bindComparison(
   restResidual: boolean,
 ): BoundPredicate {
   const { id, transform, type, name } = column;
+  if (typeof type === 'string' && isVectorType(type)) {
+    if (predicate.op !== 'eq' && predicate.op !== 'neq' &&
+      predicate.op !== 'in') {
+      throw new IcebergError(
+        'INVALID_ARGUMENT', 'Vectors only support equality',
+      );
+    }
+    const values = predicate.op === 'in' ? predicate.values : [predicate.value];
+    const literals = values.map((value) => vectorValue(type, value));
+    const negated = predicate.op === 'neq';
+    return column.bind({
+      fieldIds: new Set([id]),
+      project: () => () => true,
+      mightMatch: (file) => file.recordCount !== 0n,
+    }, (value) => value == null ? negated
+      : literals.some((literal) =>
+          vectorsEqual(type, value, literal)) !== negated);
+  }
   if (typeof type !== 'string' || !hasBounds(type)) {
     throw new IcebergError(
       'INVALID_ARGUMENT',

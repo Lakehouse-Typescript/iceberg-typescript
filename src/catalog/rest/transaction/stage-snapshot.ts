@@ -73,7 +73,10 @@ export function hasSnapshot(
             snapshot['constraint-statuses'],
             candidate['constraint-statuses'],
           )) &&
-        snapshot['key-id'] === candidate['key-id'],
+        snapshot['key-id'] === candidate['key-id'] &&
+        snapshot['encrypted-key-metadata'] ===
+          candidate['encrypted-key-metadata'] &&
+        snapshot['encrypted-by-id'] === candidate['encrypted-by-id'],
     )
   ) {
     return false;

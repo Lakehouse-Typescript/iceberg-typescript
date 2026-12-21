@@ -154,6 +154,7 @@ export function dataTracking(entry: ManifestEntry): V4Tracking {
     fileSequenceNumber: entry.fileSequenceNumber ?? undefined,
     firstRowId: entry.file.firstRowId ?? undefined,
     modifiedSnapshotId: entry.modifiedSnapshotId,
+    snapshotTimestamp: entry.snapshotTimestamp ?? undefined,
   };
 }
 
@@ -214,7 +215,7 @@ const legacyCounts = [
 ] satisfies readonly (keyof V4ManifestInfo<0> & keyof ManifestFile)[];
 
 export async function legacyTrackedManifest(
-  { io, table }: V4SnapshotManifestOptions,
+  { io, table, parent }: V4SnapshotManifestOptions,
   manifest: ManifestFile,
   importing: boolean,
   spec: (id: number) => PartitionSpec,
@@ -285,6 +286,9 @@ export async function legacyTrackedManifest(
       firstRowId,
       dataSequenceNumber: manifest.sequenceNumber,
       fileSequenceNumber: manifest.sequenceNumber,
+      ...(!importing && parent && {
+        snapshotTimestamp: BigInt(parent['timestamp-ms']) * 1000n,
+      }),
     },
     fileSize: manifest.length,
     recordCount: BigInt(

@@ -30,6 +30,7 @@ import type {
   V4TrackedFile,
 } from '../manifests/v4/codec.js';
 import { childLocation } from '../io/locations/data-location.js';
+import { setSnapshotEncryption } from '../write/snapshot/encryption.js';
 
 interface RelocatedArtifact {
   path: string;
@@ -286,6 +287,7 @@ export async function relocateV4Snapshots(
     };
     if (writer && copied.keyMetadata) {
       const keys = await wrapSnapshotKey(metadata, copied.keyMetadata, writer);
+      setSnapshotEncryption(relocated, keys);
       metadata = {
         ...metadata,
         'encryption-keys': [
@@ -293,7 +295,6 @@ export async function relocateV4Snapshots(
           ...keys.added,
         ],
       };
-      relocated['key-id'] = keys.keyId;
     }
     snapshots.push(relocated);
   }

@@ -28,6 +28,52 @@ export interface SourceRow {
   patchKeys?: string[];
 }
 
+/** Stores a merge source. Changes to matched and patchKeys must persist. */
+export interface MergeSourceIndex {
+  readonly size: number;
+  add(key: ScalarKey, entry: SourceRow): void;
+  get(key: ScalarKey): SourceRow[] | undefined;
+  /** Streams rows for a key when the index is backed by external storage. */
+  matches?(key: ScalarKey): Iterable<SourceRow, void, unknown>;
+  rows(): Iterable<SourceRow, void, unknown>;
+  representatives(): Iterable<SourceRow, void, unknown>;
+  finishInput?(): void | Promise<void>;
+  close(): void | Promise<void>;
+}
+
+class MemoryMergeSourceIndex implements MergeSourceIndex {
+  private readonly entries = new Map<ScalarKey, SourceRow[]>();
+
+  get size(): number { return this.entries.size; }
+
+  add(key: ScalarKey, entry: SourceRow): void {
+    const matches = this.entries.get(key);
+    if (matches) {
+      matches.push(entry);
+    } else {
+      this.entries.set(key, [entry]);
+    }
+  }
+
+  get(key: ScalarKey): SourceRow[] | undefined { return this.entries.get(key); }
+
+  *rows(): Generator<SourceRow, void, unknown> {
+    for (const entries of this.entries.values()) {
+      yield* entries;
+    }
+  }
+
+  *representatives(): Generator<SourceRow, void, unknown> {
+    for (const entries of this.entries.values()) {
+      if (entries[0]) {
+        yield entries[0];
+      }
+    }
+  }
+
+  close(): void { this.entries.clear(); }
+}
+
 export function mergeKeys(
   table: TableMetadata,
   schema: Schema,
@@ -100,8 +146,8 @@ export async function mergeSource(
   nullKeysMatch: boolean | readonly boolean[],
   signal?: AbortSignal,
   sourceMatchable?: (row: Readonly<Row>) => boolean,
-): Promise<Map<ScalarKey, SourceRow[]>> {
-  const source = new Map<ScalarKey, SourceRow[]>();
+  createIndex?: () => Promise<MergeSourceIndex>,
+): Promise<MergeSourceIndex> {
   const nullMatches = typeof nullKeysMatch === 'boolean'
     ? keys.map(() => nullKeysMatch)
     : nullKeysMatch;
@@ -111,60 +157,94 @@ export async function mergeSource(
       'nullKeysMatch must have one entry for each merge key',
     );
   }
-  for await (const input of writeInput(rows, signal)) {
-    const row = copyWriteRow(object(input, 'merge source row'));
-    const values = keys.map((key) => sourceValue(row, key));
-    const matchable = sourceMatchable?.(row) !== false && values.every(
-      (value, index) => value !== null || nullMatches[index] === true,
-    );
-    const identity = matchable ? keyForSource(values) : Symbol();
-    const entry = { row, values, matched: false, matchable };
-    const matches = source.get(identity);
-    if (matches) {
-      matches.push(entry);
-    } else {
-      source.set(identity, [entry]);
+  signal?.throwIfAborted();
+  const source: MergeSourceIndex = createIndex
+    ? await createIndex()
+    : new MemoryMergeSourceIndex();
+  try {
+    let visited = 0;
+    for await (const input of writeInput(rows, signal)) {
+      if (signal && ++visited % 16_384 === 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        signal.throwIfAborted();
+      }
+      const row = copyWriteRow(object(input, 'merge source row'));
+      const values = keys.map((key) => sourceValue(row, key));
+      const matchable = sourceMatchable?.(row) !== false && values.every(
+        (value, index) => value !== null || nullMatches[index] === true,
+      );
+      const identity = matchable ? keyForSource(values) : Symbol();
+      source.add(identity, { row, values, matched: false, matchable });
     }
+    await source.finishInput?.();
+    return source;
+  } catch (error) {
+    await source.close();
+    throw error;
   }
-  return source;
 }
 
-export function candidateFilter(
+export async function candidateFilter(
   keys: readonly MergeKey[],
-  source: ReadonlyMap<ScalarKey, SourceRow[]>,
-): Predicate {
+  source: MergeSourceIndex,
+  signal?: AbortSignal,
+  equalSignedZeros = false,
+): Promise<Predicate> {
   const exact = source.size <= 32;
-  const predicates = keys.map(({ column, type }, index): Predicate => {
-    const values: unknown[] = [];
-    let lower: unknown;
-    let upper: unknown;
-    let nulls = false;
-    let nans = false;
-    for (const entries of source.values()) {
-      const [entry] = entries;
-      if (!entry) {
-        continue;
-      }
-      const { values: tuple, matchable } = entry;
-      if (!matchable) {
-        continue;
-      }
+  const ranges: {
+    column: readonly string[];
+    type: Primitive;
+    values: unknown[];
+    lower: unknown;
+    upper: unknown;
+    nulls: boolean;
+    nans: boolean;
+  }[] = keys.map(({ column, type }) => ({
+    column,
+    type,
+    values: [],
+    lower: undefined,
+    upper: undefined,
+    nulls: false,
+    nans: false,
+  }));
+  let visited = 0;
+  for (const { values: tuple, matchable } of source.representatives()) {
+    signal?.throwIfAborted();
+    if (signal && ++visited % 16_384 === 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      signal.throwIfAborted();
+    }
+    if (!matchable) {
+      continue;
+    }
+    for (const [index, range] of ranges.entries()) {
+      const { type } = range;
       const value = tuple[index];
+      const zero = equalSignedZeros && (type === 'float' || type === 'double') && value === 0;
       if (value === null) {
-        nulls = true;
+        range.nulls = true;
       } else if (Number.isNaN(value)) {
-        nans = true;
+        range.nans = true;
       } else if (exact) {
-        values.push(value);
+        if (zero) range.values.push(-0, 0);
+        else range.values.push(value);
       } else {
-        if (lower === undefined || compareValues(type, value, lower) < 0) {
-          lower = value;
+        const lower = zero ? -0 : value;
+        const upper = zero ? 0 : value;
+        if (range.lower === undefined ||
+          compareValues(type, lower, range.lower) < 0) {
+          range.lower = lower;
         }
-        if (upper === undefined || compareValues(type, value, upper) > 0) {
-          upper = value;
+        if (range.upper === undefined ||
+          compareValues(type, upper, range.upper) > 0) {
+          range.upper = upper;
         }
       }
     }
+  }
+  const predicates = ranges.map((range): Predicate => {
+    const { column, values, lower, upper, nulls, nans } = range;
     const matches: Predicate[] = [];
     if (nulls) {
       matches.push({ op: 'is-null', column });

@@ -4,7 +4,8 @@ import {
 } from '../../../../table/local/metadata.js';
 import { readTableMetadata } from '../../../../table/local/metadata-cache.js';
 import type { LocalTransaction } from '../../../../table/local/transaction.js';
-import type { Schema, TableMetadata } from '../../../../metadata/index.js';
+import type { SchemaInput, TableMetadata } from '../../../../metadata/index.js';
+import { cloneSchema } from '../../../../metadata/schema/schema.js';
 import { stringifyIcebergJson } from '../../../../metadata/index.js';
 import {
   loadMetastoreTable,
@@ -56,7 +57,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTablePurging {
 
   async createTable(
     id: TableIdentifier,
-    schema: Schema,
+    schema: SchemaInput,
     options: SQLiteCreateTableOptions & Pick<WriteOptions, 'signal'> = {},
   ): Promise<LocalTable> {
     options.signal?.throwIfAborted();
@@ -97,7 +98,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTablePurging {
 
   async prepareTableMetadata(
     id: TableIdentifier,
-    schema: Schema,
+    schema: SchemaInput,
     options: SQLiteCreateTableOptions & { stageCreate?: boolean } = {},
   ): Promise<TableMetadata> {
     const { stageCreate, location, ...metadataOptions } = options;
@@ -127,7 +128,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTablePurging {
 
   createTransaction(
     id: TableIdentifier,
-    schema: Schema,
+    schema: SchemaInput,
     work: (tx: LocalTransaction) => void | Promise<void>,
     options: SQLiteCreateTableOptions = {},
     writeOptions: WriteOptions = {},
@@ -137,7 +138,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTablePurging {
 
   replaceTransaction(
     id: TableIdentifier,
-    schema: Schema,
+    schema: SchemaInput,
     work: (tx: LocalTransaction) => void | Promise<void>,
     options: SQLiteCreateTableOptions = {},
     writeOptions: WriteOptions = {},
@@ -147,7 +148,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTablePurging {
 
   createOrReplaceTransaction(
     id: TableIdentifier,
-    schema: Schema,
+    schema: SchemaInput,
     work: (tx: LocalTransaction) => void | Promise<void>,
     options: SQLiteCreateTableOptions = {},
     writeOptions: WriteOptions = {},
@@ -159,7 +160,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTablePurging {
 
   private async replacement(
     id: TableIdentifier,
-    schema: Schema,
+    schema: SchemaInput,
     work: (tx: LocalTransaction) => void | Promise<void>,
     options: SQLiteCreateTableOptions,
     writeOptions: WriteOptions,
@@ -230,7 +231,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTablePurging {
             key,
           ),
       },
-      schema,
+      cloneSchema(schema),
       work,
       options,
       writeOptions,

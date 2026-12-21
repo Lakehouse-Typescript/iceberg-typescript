@@ -282,7 +282,7 @@ test('rejects malformed Parquet PLAIN sizes and wraps codec failures', () => {
 
 test('copies nullable dictionary spans and counts retained dictionary bytes',
   () => {
-    const strings = ['', 'alpha', 'é', '東京🌿'];
+    const strings = ['', 'alpha', 'é', '花束🌿'];
     const ids = Array.from({ length: 4_097 }, (_, row) =>
       row % 7 === 0 || (row >= 515 && row < 701) ? -1 : row % strings.length,
     );
@@ -357,7 +357,7 @@ test('Parquet writes UTF-8 metadata lengths in bytes', () => {
   const actual = new ByteWriter(2);
   const names = [
     '', 'a\0b', 'a'.repeat(127), 'b'.repeat(128), 'c'.repeat(126) + 'é',
-    '東京', '🌿', '\ufeff', '\udc00',
+    '花束', '🌿', '\ufeff', '\udc00',
   ];
   for (const name of names) {
     const bytes = Buffer.from(name);
@@ -439,7 +439,7 @@ test('Parquet binary row cursors materialize only requested values', () => {
 });
 
 test('Parquet decodes short UTF-8 values with exact byte framing', () => {
-  const examples = ['café', '東京', '🌿', '\ufeffZ', '\x01'];
+  const examples = ['café', '花束', '🌿', '\ufeffZ', '\x01'];
   const text = Array.from({ length: 540 }, (_, index) => examples[index % 5]);
   function read(values, trailing = false) {
     const writer = new ByteWriter();
@@ -589,7 +589,7 @@ test('Parquet verifies mixed-schema integer sequences', async () => {
   };
   const rows = Array.from({ length: 513 }, (_, index) => ({
     id: 2147483647 - 17 * index,
-    city: index % 4 ? '東京' : null,
+    city: index % 4 ? '花束' : null,
   }));
   const options = { 'write.parquet.page-row-limit': '128' };
   const data = encodeParquet(schema, rows, options);

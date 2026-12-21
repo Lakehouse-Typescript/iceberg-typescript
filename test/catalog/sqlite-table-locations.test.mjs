@@ -7,6 +7,8 @@ import test from 'node:test';
 import { stringifyIcebergJson } from '../../dist/index.js';
 import { SQLiteCatalog } from '../../dist/entrypoints/sql.js';
 import { localFileIO } from '../../dist/io/local/file-io.js';
+import { withSQLiteAsyncTransaction } from
+  '../../dist/catalog/sql/sqlite/async-transaction.js';
 
 const schema = {
   type: 'struct',
@@ -137,6 +139,44 @@ test('surfaces non-lock index repair failures', async (t) => {
   catalog.db.exec('DROP TABLE iceberg_catalog_table_location_dirty');
   await assert.rejects(catalog.listTableLocations());
 });
+
+test('returns locations without repairing during an asynchronous transaction',
+  async (t) => {
+    const { catalog } = await workspace(t);
+    const identifier = { namespace: ['events'], name: 'records' };
+    const table = await catalog.createTable(identifier, schema);
+    const key = ['iceberg', 'events', 'records'];
+    const indexed = () => catalog.db.prepare(
+      'SELECT metadata_location FROM iceberg_catalog_table_locations WHERE ' +
+        'catalog_name = ? AND table_namespace = ? AND table_name = ?',
+    ).get(...key);
+    catalog.db.prepare(
+      'DELETE FROM iceberg_catalog_table_locations WHERE ' +
+        'catalog_name = ? AND table_namespace = ? AND table_name = ?',
+    ).run(...key);
+
+    for (const begin of [
+      (hold) => catalog.withStorageTransaction(hold, () => {}),
+      (hold) => withSQLiteAsyncTransaction(catalog.db, hold),
+    ]) {
+      let entered, release;
+      const started = new Promise((resolve) => { entered = resolve; });
+      const gate = new Promise((resolve) => { release = resolve; });
+      const transaction = begin(async () => { entered(); await gate; });
+      await started;
+      try {
+        const [location] = await catalog.listTableLocations({ identifier });
+        assert.equal(location.location, table.metadata.location);
+        assert.equal(indexed(), undefined);
+      } finally {
+        release();
+        await transaction;
+      }
+    }
+    await catalog.listTableLocations({ identifier });
+    assert.equal(indexed().metadata_location, table.metadataLocation);
+  },
+);
 
 test('propagates cancellation when a metadata read fails', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'sqlite-location-cancel-'));

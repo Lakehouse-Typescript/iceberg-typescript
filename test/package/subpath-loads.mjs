@@ -22,6 +22,7 @@ const budgets = {
   'maintenance/distributed': 4,
   table: 105,
   rest: 110,
+  'unity-catalog': 180,
   'catalog-sql': 80,
 };
 const fixtures = {
@@ -164,6 +165,7 @@ try {
       }
     }
   } else if (subpath === 'table') {
+    assert.equal(typeof feature.LocalTable.create, 'function');
     const table = await feature.IcebergTable.fromMetadata(
       await metadataLocation('avro'),
     );
@@ -238,6 +240,28 @@ try {
     });
     assert.equal(loaded.schema.fields[0].name, 'id');
     assert.equal(typeof loaded.scan, 'function');
+  } else if (subpath === 'unity-catalog') {
+    const catalog = await feature.UnityCatalog.connect({
+      workspaceUrl: 'https://catalog.example',
+      catalog: 'main',
+      credentials: {
+        async authHeaders() {
+          return [{ key: 'Authorization', value: 'Bearer fixture' }];
+        },
+      },
+      async fetch(url, init) {
+        assert.equal(
+          new Headers(init.headers).get('authorization'),
+          'Bearer fixture',
+        );
+        return Response.json(
+          new URL(url).pathname.endsWith('/namespaces')
+            ? { namespaces: [['events']] }
+            : {},
+        );
+      },
+    });
+    assert.deepEqual(await catalog.listNamespaces(), [['events']]);
   } else if (subpath === 'manifests') {
     const spec = { 'spec-id': 0, fields: [] };
     const file = {
@@ -290,11 +314,6 @@ try {
 const modules = [...loaded]
   .filter((url) => url.startsWith(dist))
   .map((url) => url.slice(dist.length));
-if (subpath === 'table') {
-  assert.equal(
-    modules.includes('table/local-table.js'), tableOperation?.[1] === 'write',
-  );
-}
 if (scenario === 'table') {
   assert.equal(loadedCrypto, false);
 }

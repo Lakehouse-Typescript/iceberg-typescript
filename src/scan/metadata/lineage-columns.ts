@@ -1,3 +1,4 @@
+import type { LineageFields } from '../../metadata/schema/schema.js';
 import { requiredValue } from '../../required-value.js';
 import { IcebergError } from '../../errors.js';
 import { asLong } from '../../metadata/schema/values.js';
@@ -85,7 +86,7 @@ function lineageValues(
 export function lineageColumns(
   source: RowBatchColumns,
   projection: readonly Field[],
-  [id, sequence]: [Field, Field],
+  [id, sequence]: LineageFields,
   firstRowId: bigint,
   dataSequence: bigint,
 ): RowBatchColumns {

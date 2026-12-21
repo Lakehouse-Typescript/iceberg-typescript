@@ -282,10 +282,11 @@ export abstract class LocalTableStorage extends IcebergTable {
     commit: (table: LocalTableInternal, prepared: T) =>
       Promise<LocalTableInternal>,
     control?: WriteControl,
+    waitForRetry?: WaitForCommitRetry,
   ): Promise<LocalTableInternal> {
     const policy = this.stagedTransaction
       ? noCommitRetry
-      : metadataCommitRetryPolicy(this[metadataState], control?.signal);
+      : waitForRetry ?? metadataCommitRetryPolicy(this[metadataState], control?.signal);
     return retryCommitConflicts<LocalTableInternal, T>(
       this,
       policy,

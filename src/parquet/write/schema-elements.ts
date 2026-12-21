@@ -2,6 +2,9 @@ import { IcebergError } from '../../errors.js';
 import { fileFields } from '../../values/file-value.js';
 import { geospatialType } from '../../geospatial/index.js';
 import { decimalParts, fixedSize } from '../../metadata/schema/schema.js';
+import { isVectorType, requireVectorParts }
+  from '../../metadata/schema/vector.js';
+import { vectorParquetElement } from '../vector.js';
 import type { IcebergType } from '../../metadata/index.js';
 import { signedBytes } from '../../values/index.js';
 import type { SchemaElement } from '../types.js';
@@ -18,6 +21,15 @@ export function element(
   };
   if (id !== undefined) {
     base.field_id = id;
+  }
+  if (typeof type === 'string' && isVectorType(type)) {
+    const { element: kind, dimension } = requireVectorParts(type);
+    return [
+      { ...base, num_children: 1, converted_type: 'LIST',
+        logical_type: { type: 'FINITE_VECTOR', numElements: dimension } },
+      { name: 'list', repetition_type: 'REPEATED', num_children: 1 },
+      vectorParquetElement(kind),
+    ];
   }
   return typeof type === 'string'
     ? primitiveElement(type, base, id)

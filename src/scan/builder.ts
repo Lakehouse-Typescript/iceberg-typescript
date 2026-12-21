@@ -1,12 +1,11 @@
 import type { ColumnReference } from '../metadata/schema/fields.js';
 import type { LongLike } from '../metadata/index.js';
 import type { Row, RowBatchStream, RowStream } from '../rows/index.js';
-import type { Predicate } from '../predicate/index.js';
 import { clonePredicate } from '../predicate/clone.js';
 import type { ProjectedRow } from './projection-types.js';
 import type { ColumnBatch } from './output/index.js';
 import { assertScanPredicateDepth } from './predicate-depth.js';
-import { isStringArray } from '../metadata/schema/values.js';
+import { asLong, isStringArray } from '../metadata/schema/values.js';
 import type {
   ColumnScanOptions,
   ScanOptions,
@@ -41,7 +40,7 @@ type ScanFactory<
   options: Options,
 ) => TableScan<TRow, Options, TOutput, Executor>;
 
-type ScanOutputForOptions<TRow extends object, Current, Patch> =
+export type ScanOutputForOptions<TRow extends object, Current, Patch> =
   'columns' extends keyof Patch
     ? Patch extends { columns: infer Columns }
       ? Columns extends readonly ColumnReference[]
@@ -116,14 +115,17 @@ export class TableScan<
   }
 
   /** Select the fields returned by the scan. */
-  select<const Columns extends readonly ColumnReference[]>(
+  select<
+    const Columns extends readonly NonNullable<Options['columns']>[number][],
+  >(
     columns: Columns,
   ): TableScan<TRow, Options, ProjectedRow<TRow, Columns>, Executor> {
     return this.withScanOptions<ProjectedRow<TRow, Columns>>({ columns });
   }
 
   /** Add a predicate to the scan. Repeated calls combine with `and`. */
-  where(predicate: Predicate): TableScan<TRow, Options, TOutput, Executor> {
+  where(predicate: NonNullable<Options['where']>):
+    TableScan<TRow, Options, TOutput, Executor> {
     const current = this.settings.where;
     return this.withScanOptions({
       where: current
@@ -170,6 +172,7 @@ export class TableScan<
   useSnapshot(
     snapshotId: LongLike,
   ): TableScan<TRow, Options, TOutput, Executor> {
+    asLong(snapshotId, 'snapshotId');
     return this.withScanOptions({ snapshotId }, 'snapshot');
   }
 

@@ -10,11 +10,12 @@ import {
   array, asLong, lineageFields, object, schemaFor,
 } from '../../metadata/index.js';
 import type {
-  IcebergType, Snapshot, TableMetadata,
+  IcebergType, Schema, Snapshot, TableMetadata,
 } from '../../metadata/index.js';
 import { snapshotHasAssignedRowIds } from '../../metadata/snapshot/lineage.js';
 import type { OrcKeyOptions } from '../../orc/read/encryption.js';
 import { readRows } from '../../io/read/data-file.js';
+import type { ReadProjection } from '../../io/read/projection.js';
 import { IcebergError } from '../../errors.js';
 import { scanPlannedRowsWithPosition } from '../../scan/index.js';
 import type { ScanOptions } from '../../scan/planning/options.js';
@@ -26,6 +27,11 @@ import { variantBytes } from '../../variant/value.js';
 import type { SnapshotContent } from '../snapshot/prepare.js';
 import type { LiveFile, RowDeltaOptions } from './types.js';
 
+interface PreservedLineage {
+  sequence: bigint;
+  timestamp: bigint | null;
+}
+
 export async function validateRewrittenLineage(
   io: FileIO,
   table: TableMetadata,
@@ -33,8 +39,8 @@ export async function validateRewrittenLineage(
   outputs: readonly ContentFileDescriptor[],
   options: RowDeltaOptions,
 ): Promise<void> {
-  const fields = lineageFields([]);
-  const [rowId, sequence] = fields;
+  const fields = lineageFields([], table['format-version']);
+  const [rowId, sequence, timestamp] = fields;
   const schema = {
     type: 'struct',
     'schema-id': 0,
@@ -43,7 +49,7 @@ export async function validateRewrittenLineage(
   const projection = options.orc?.keyProvider
     ? { orc: { keyProvider: options.orc.keyProvider } }
     : undefined;
-  const preserved = new Map<bigint, bigint>();
+  const preserved = new Map<bigint, PreservedLineage>();
   let unassigned = 0n;
   for (const original of originals) {
     const first = original.file.firstRowId;
@@ -57,10 +63,10 @@ export async function validateRewrittenLineage(
         position < original.file.recordCount;
         position++
       ) {
-        preserved.set(
-          first + position,
-          original.sequence,
-        );
+        preserved.set(first + position, {
+          sequence: original.sequence,
+          timestamp: original.snapshotTimestamp ?? null,
+        });
       }
       continue;
     }
@@ -84,7 +90,14 @@ export async function validateRewrittenLineage(
           `Duplicate row ID in rewrite input: ${id}`,
         );
       }
-      preserved.set(id, updated);
+      const updatedTimestamp = timestamp
+        ? row[timestamp.name] ?? original.snapshotTimestamp ?? null
+        : null;
+      preserved.set(id, {
+        sequence: updated,
+        timestamp: updatedTimestamp === null ? null
+          : asLong(updatedTimestamp, 'rewritten row timestamp'),
+      });
       pos++;
     }
     if (pos !== original.file.recordCount) {
@@ -94,6 +107,21 @@ export async function validateRewrittenLineage(
       );
     }
   }
+  await validateReplacementLineage(
+    io, outputs, schema, fields, projection, options, preserved, unassigned,
+  );
+}
+
+async function validateReplacementLineage(
+  io: FileIO,
+  outputs: readonly ContentFileDescriptor[],
+  schema: Schema,
+  [rowId, sequence, timestamp]: ReturnType<typeof lineageFields>,
+  projection: ReadProjection | undefined,
+  options: RowDeltaOptions,
+  preserved: Map<bigint, PreservedLineage>,
+  unassigned: bigint,
+): Promise<void> {
   for (const file of outputs) {
     let count = 0n;
     for await (const row of readRows(
@@ -106,7 +134,8 @@ export async function validateRewrittenLineage(
       options.signal?.throwIfAborted();
       const id = row[rowId.name];
       if (id == null) {
-        if (row[sequence.name] != null || unassigned === 0n) {
+        if (row[sequence.name] != null ||
+          (timestamp && row[timestamp.name] != null) || unassigned === 0n) {
           throw new IcebergError(
             'INVALID_ARGUMENT',
             'A data file rewrite must preserve assigned row lineage',
@@ -116,7 +145,8 @@ export async function validateRewrittenLineage(
       } else {
         const rowId = asLong(id, 'replacement row ID');
         const stored = preserved.get(rowId);
-        if (stored === undefined || row[sequence.name] !== stored) {
+        if (stored === undefined || row[sequence.name] !== stored.sequence ||
+          (timestamp && (row[timestamp.name] ?? null) !== stored.timestamp)) {
           throw new IcebergError(
             'INVALID_ARGUMENT',
             `A data file rewrite must preserve the lineage of row ${rowId}`,
@@ -193,7 +223,9 @@ export async function validateRewriteRows(
   orc: OrcKeyOptions | undefined,
 ): Promise<void> {
   const schema = schemaFor(base);
-  const [id, sequence] = lineageFields(schema.fields);
+  const [id, sequence, timestamp] = lineageFields(
+    schema.fields, base['format-version'],
+  );
   const first = base['format-version'] >= 3
     ? asLong(snapshot['first-row-id'], 'rewrite first row ID') : undefined;
   const allFiles = content.verifyRewriteRows === 'all-files';
@@ -237,6 +269,7 @@ export async function validateRewriteRows(
     return equalKey([
       unassigned ? null : rowId,
       unassigned ? null : row[sequence.name],
+      ...(timestamp ? [unassigned ? null : row[timestamp.name]] : []),
       ...values,
     ]);
   }

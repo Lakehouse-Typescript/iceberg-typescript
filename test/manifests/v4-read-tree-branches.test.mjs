@@ -70,9 +70,11 @@ test('validates v4 root tracking before returning the root', async () => {
   const { io, reads } = fileIO(bytes);
   const result = await readV4Root(io, table, {
     'root-manifest': 'metadata/root.parquet',
+    'timestamp-ms': 1234,
   });
   assert.equal(result.schemaId, 0);
   assert.equal(result.length, BigInt(bytes.byteLength));
+  assert.equal(result.files[0].tracking.snapshotTimestamp, 1234000n);
   assert.deepEqual(reads, ['/warehouse/events/table/metadata/root.parquet']);
 
   await assert.rejects(readV4Root(io, table, {}), /Missing v4 root manifest/);
@@ -80,6 +82,7 @@ test('validates v4 root tracking before returning the root', async () => {
   assert.deepEqual(
     (await readV4Root(fileIO(empty).io, table, {
       'root-manifest': 'metadata/root.parquet',
+      'timestamp-ms': 1234,
     })).files,
     [],
   );
@@ -90,6 +93,7 @@ test('validates v4 root tracking before returning the root', async () => {
   await assert.rejects(
     readV4Root(fileIO(incomplete).io, table, {
       'root-manifest': 'metadata/root.parquet',
+      'timestamp-ms': 1234,
     }),
     /Incomplete manifest entry/,
   );
@@ -100,6 +104,7 @@ test('validates v4 root tracking before returning the root', async () => {
   await assert.rejects(
     readV4Root(fileIO(missingFirstRow).io, table, {
       'root-manifest': 'metadata/root.parquet',
+      'timestamp-ms': 1234,
     }),
     /Incomplete manifest entry/,
   );
@@ -160,6 +165,7 @@ test('builds descriptors for legacy v4 delete manifests', async () => {
     'root-manifest': 'metadata/root.parquet',
     'snapshot-id': 7n,
     'sequence-number': 2n,
+    'timestamp-ms': 1234,
   });
   assert.equal(reads.length, 1);
   assert.equal(reads[0].content, ManifestContent.Deletes);
@@ -221,6 +227,7 @@ test('skips pruned leaves and tracks their referenced column files', async () =>
       'root-manifest': 'metadata/root.parquet',
       'snapshot-id': 7n,
       'sequence-number': 2n,
+      'timestamp-ms': 1234,
     },
     undefined,
     {

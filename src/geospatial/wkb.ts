@@ -1,8 +1,10 @@
 import { IcebergError } from '../errors.js';
+import { InvalidWkb } from '../error-definitions.js';
+
 
 const wkbDimensionTypeStride = 1_000;
 
-export class InvalidWkb extends Error {}
+export { InvalidWkb } from '../error-definitions.js';
 export type Point = [longitude: number, latitude: number];
 const ordinateCount: readonly number[] = [2, 3, 3, 4];
 const collectionMembers: Readonly<Record<number, readonly number[] | null>> = {

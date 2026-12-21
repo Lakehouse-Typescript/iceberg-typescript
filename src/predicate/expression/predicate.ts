@@ -2,6 +2,7 @@ import { IcebergError } from '../../errors.js';
 import { sameIcebergType } from '../../metadata/schema/schema.js';
 import { string } from '../../metadata/schema/values.js';
 import type { Primitive } from '../../metadata/index.js';
+import { isVectorType } from '../../metadata/schema/vector.js';
 import { compareValues, hasBounds } from '../../metrics/bounds-values.js';
 import {
   bindIn, bindNullPredicate, compareExpressionValues, equalityTest,
@@ -29,7 +30,7 @@ type SetPredicate = Extract<ExpressionPredicate, { op: 'in' }>;
 function isComparablePrimitive(
   type: Primitive,
 ): type is ComparablePrimitive {
-  return hasBounds(type);
+  return hasBounds(type) || isVectorType(type);
 }
 
 function expressionFilter(
@@ -190,7 +191,9 @@ function bindBinaryExpression(
   const { op } = predicate;
   const [left, right] = bindPair(bind, predicate.left, predicate.right);
   const type = alignedType(left.type, right.type, onFloatPromotion);
-  if (typeof type !== 'string' || !hasBounds(type)) {
+  if (typeof type !== 'string' ||
+    (!hasBounds(type) && !isVectorType(type)) ||
+    (isVectorType(type) && op !== 'eq' && op !== 'neq')) {
     throw new IcebergError(
       'INVALID_ARGUMENT',
       'Cannot compare Iceberg expression values',

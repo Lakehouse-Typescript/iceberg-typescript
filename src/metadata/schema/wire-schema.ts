@@ -14,6 +14,7 @@ import {
   primitiveValue,
 } from '../../values/index.js';
 import { parseIcebergJson, stringifyIcebergJson } from '../json.js';
+import { vectorParts } from './vector.js';
 import {
   decimalParts, fixedSize, isIcebergPrimitive,
 } from './schema.js';
@@ -134,6 +135,10 @@ export function wireType(
   legacyDefaults = false,
 ): IcebergType {
   if (typeof type === 'string') {
+    const vector = vectorParts(type);
+    if (vector) {
+      return `vector(${vector.element}, ${vector.dimension})`;
+    }
     const decimal = type.startsWith('decimal(')
       ? decimalParts(type)
       : undefined;

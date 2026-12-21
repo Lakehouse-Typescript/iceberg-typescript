@@ -20,8 +20,8 @@ test('covers UTF-8 budgets, lengths, and surrogate boundaries', () => {
   const ascii = packUtf8(['a', 'b'], 'value');
   assert.deepEqual(unpackUtf8(ascii), ['a', 'b']);
 
-  const multibyte = packUtf8(['é', '東京'], 'value');
-  assert.deepEqual(unpackUtf8(multibyte), ['é', '東京']);
+  const multibyte = packUtf8(['é', '花束'], 'value');
+  assert.deepEqual(unpackUtf8(multibyte), ['é', '花束']);
 
   const splitPair = packUtf8(['\ud83d', '\ude00'], 'value');
   assert.deepEqual(unpackUtf8(splitPair), ['�', '�']);
@@ -193,11 +193,11 @@ test('builds validity bitmaps and enforces signed offset limits', () => {
 });
 
 test('copies offset slices and deferred dictionary spans in both layouts', () => {
-  const source = packUtf8(['skip', 'alpha', null, '東京', 'tail'], 'value');
+  const source = packUtf8(['skip', 'alpha', null, '花束', 'tail'], 'value');
   const slice = copyUtf8Spans([
     { packed: source, start: 1, end: 5 },
   ], 4);
-  assert.deepEqual(unpackUtf8(slice), ['alpha', null, '東京', 'tail']);
+  assert.deepEqual(unpackUtf8(slice), ['alpha', null, '花束', 'tail']);
   assert.notStrictEqual(slice, source);
   assert.equal(deferredUtf8Backing(source), undefined);
 

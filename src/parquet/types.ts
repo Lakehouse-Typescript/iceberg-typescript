@@ -37,6 +37,7 @@ type LogicalType =
   | { type: 'DECIMAL'; scale: number; precision: number }
   | { type: 'TIME' | 'TIMESTAMP'; isAdjustedToUTC: boolean; unit: TimeUnit }
   | { type: 'INTEGER'; isSigned: boolean; bitWidth: number }
+  | { type: 'FINITE_VECTOR'; numElements: number }
   | { type: 'VARIANT'; specification_version?: number | undefined }
   | { type: 'GEOMETRY'; crs?: string }
   | {

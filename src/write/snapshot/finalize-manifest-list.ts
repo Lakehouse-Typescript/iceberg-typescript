@@ -122,7 +122,9 @@ async function validateUnassignedFileForAdoption(
       snapshot['first-row-id'] != null
     );
   if (sourceSnapshotHasRowIds) {
-    await checkUnassignedFileLineage(io, file, encryption);
+    await checkUnassignedFileLineage(
+      io, file, encryption, undefined, undefined, table['format-version'],
+    );
   } else {
     await checkDataFileRowCount(io, file, encryption);
   }

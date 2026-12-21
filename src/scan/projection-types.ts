@@ -1,5 +1,6 @@
 import type { ColumnReference } from '../metadata/schema/fields.js';
 import type { Row } from '../rows/index.js';
+import type { ScanMetadataRow } from './column-types.js';
 
 type SplitPath<Path extends string> = Path extends
   `${infer Head}.${infer Tail}` ? [Head, ...SplitPath<Tail>] : [Path];
@@ -73,4 +74,7 @@ export type ProjectedRow<
   Columns extends readonly ColumnReference[],
 > = string extends keyof TRow ? Row
   : IsDynamicSelection<Columns> extends true ? Row
-  : ProjectValue<TRow, SelectionPaths<TRow, Columns>>;
+  : ProjectValue<
+      TRow & Omit<ScanMetadataRow, keyof TRow>,
+      SelectionPaths<TRow & Omit<ScanMetadataRow, keyof TRow>, Columns>
+    >;

@@ -3,7 +3,6 @@ import {
   array,
   asLong,
   checkOptionalProperties,
-  checkOptionalStrings,
   integer,
   metadataArray,
   metadataId,
@@ -15,6 +14,7 @@ import {
 } from '../schema/values.js';
 import { IcebergError, invalidMetadata } from '../../errors.js';
 import { validateRetention } from './ref-retention.js';
+import { checkSnapshotEncryption } from './encryption.js';
 import type {
   DeepReadonly, FormatVersion, LongLike, Snapshot, SnapshotReference,
   TableMetadata,
@@ -101,7 +101,7 @@ export function checkSnapshots(
       const parseId = version >= 2 ? metadataId : integer;
       parseId(schemaId, 'snapshot schema-id');
     }
-    checkOptionalStrings(snapshot, ['key-id']);
+    checkSnapshotEncryption(snapshot, id);
     checkOptionalProperties(snapshot, 'summary');
   }
   if (timestamps) {

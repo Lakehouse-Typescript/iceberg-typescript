@@ -1,0 +1,66 @@
+name: AWS cloud interoperability
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  glue:
+    name: Glue and S3 sandbox
+    runs-on: ubuntu-latest
+    environment: iceberg-cloud-interop
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check sandbox configuration
+        env:
+          ROLE_ARN: ${{ vars.ICEBERG_AWS_INTEROP_ROLE_ARN }}
+          ICEBERG_GLUE_TEST_WAREHOUSE: ${{ vars.ICEBERG_GLUE_TEST_WAREHOUSE }}
+          ICEBERG_GLUE_TEST_REGION: ${{ vars.ICEBERG_GLUE_TEST_REGION }}
+          ICEBERG_GLUE_TEST_NAMESPACE: ${{ vars.ICEBERG_GLUE_TEST_NAMESPACE }}
+          ICEBERG_GLUE_TEST_LOCATION: ${{ vars.ICEBERG_GLUE_TEST_LOCATION }}
+        run: |
+          for name in ROLE_ARN ICEBERG_GLUE_TEST_WAREHOUSE \
+            ICEBERG_GLUE_TEST_REGION ICEBERG_GLUE_TEST_NAMESPACE \
+            ICEBERG_GLUE_TEST_LOCATION; do
+            if [[ -z ${!name:-} ]]; then
+              echo "Missing $name"
+              exit 1
+            fi
+          done
+          if [[ $ICEBERG_GLUE_TEST_LOCATION != s3://* ]]; then
+            echo 'The sandbox location must use s3://'
+            exit 1
+          fi
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - name: Assume the sandbox role
+        uses: "aws-actions/configure-aws-credentials@789683517d297d8e\
+          6dae7a179e3ab5483a61a739"
+        with:
+          role-to-assume: ${{ vars.ICEBERG_AWS_INTEROP_ROLE_ARN }}
+          aws-region: ${{ vars.ICEBERG_GLUE_TEST_REGION }}
+          role-session-name: iceberg-cloud-interop
+      - name: Verify signed S3 file operations
+        env:
+          ICEBERG_S3_TEST_REGION: ${{ vars.ICEBERG_GLUE_TEST_REGION }}
+          ICEBERG_S3_TEST_LOCATION: ${{ vars.ICEBERG_GLUE_TEST_LOCATION }}
+        run: node --test interop/s3-authenticated.test.mjs
+      - name: Verify Glue and S3
+        env:
+          ICEBERG_GLUE_TEST_WAREHOUSE: ${{ vars.ICEBERG_GLUE_TEST_WAREHOUSE }}
+          ICEBERG_GLUE_TEST_REGION: ${{ vars.ICEBERG_GLUE_TEST_REGION }}
+          ICEBERG_GLUE_TEST_NAMESPACE: ${{ vars.ICEBERG_GLUE_TEST_NAMESPACE }}
+          ICEBERG_GLUE_TEST_LOCATION: ${{ vars.ICEBERG_GLUE_TEST_LOCATION }}
+        run: node --test interop/cloud-catalogs.test.mjs

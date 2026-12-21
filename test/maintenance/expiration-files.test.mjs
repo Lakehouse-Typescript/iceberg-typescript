@@ -53,6 +53,38 @@ test('cleanup identities preserve literal cloud object names', () => {
   assert.equal(cleanupFileKey(custom), custom);
 });
 
+test('expiration preserves files by default, including in transactions', async (
+  t,
+) => {
+  for (const transactional of [false, true]) {
+    let table = await tableFor(t, { properties: { 'gc.enabled': 'false' } });
+    table = await table.append([{ id: 1n }]);
+    const [original] = await table.planFiles();
+    const manifestList = table.metadata.snapshots[0]['manifest-list'];
+    table = await table.replacePartitions([{ id: 2n }]);
+    await assert.rejects(
+      table.expireSnapshots({ olderThan: cutoff(), cleanupLevel: 'all' }),
+      /gc.enabled=true/,
+    );
+    await assert.rejects(
+      table.expireSnapshots({ olderThan: cutoff(), cleanupLevel: 'invalid' }),
+      { icebergCode: 'INVALID_ARGUMENT' },
+    );
+    if (transactional) {
+      table = await table.transaction(async (tx) => {
+        await tx.table.expireSnapshots({ olderThan: cutoff() });
+        assert.ok((await localFileIO.size(original.file.path)) > 0n);
+      });
+    } else {
+      table = await table.expireSnapshots({ olderThan: cutoff() });
+    }
+    assert.equal(table.metadata.snapshots.length, 1);
+    assert.ok((await localFileIO.size(original.file.path)) > 0n);
+    assert.ok((await localFileIO.size(manifestList)) > 0n);
+    assert.deepEqual(await ids(table), [2n]);
+  }
+});
+
 test('file cleanup protects objects reachable from tags and aliases', async (
   t) => {
   let table = await tableFor(t, { formatVersion: 2 });
@@ -243,9 +275,53 @@ test(
     );
     table = await table.updateProperties({ 'gc.enabled': 'true' });
     const current = await table.append([{ id: 3n }]);
-    await assert.rejects(table.expireSnapshots(options), CommitConflictError);
+    await assert.rejects(table.expireSnapshots({ ...options, retries: 0 }), CommitConflictError);
     assert.ok((await localFileIO.size(original.file.path)) > 0n);
     assert.deepEqual(await ids(current), [2n, 3n]);
+  },
+);
+
+test(
+  'keeps files and appended rows when expiration overlaps an append',
+  { timeout: 5_000 },
+  async (t) => {
+    let table = await tableFor(t);
+    table = await table.append([{ id: 1n }]);
+    const [firstFile] = await table.planFiles();
+    table = await table.replacePartitions([{ id: 2n }]);
+    const expirationSaveStarted = Promise.withResolvers();
+    const releaseExpirationSave = Promise.withResolvers();
+    t.after(() => releaseExpirationSave.resolve());
+    const originalSave = table.save;
+    let pauseExpiration = true;
+    t.mock.method(table, 'save', async (metadata, persistSnapshot, control) => {
+      if (pauseExpiration && metadata.snapshots?.length === 1) {
+        pauseExpiration = false;
+        expirationSaveStarted.resolve();
+        await releaseExpirationSave.promise;
+      }
+      return originalSave.call(table, metadata, persistSnapshot, control);
+    });
+
+    const expiring = table.expireSnapshots({
+      olderThan: cutoff(),
+      cleanupLevel: 'all',
+      retries: 0,
+    });
+    const rejected = assert.rejects(expiring, CommitConflictError);
+    try {
+      await expirationSaveStarted.promise;
+      const appended = await table.append([{ id: 3n }]);
+      releaseExpirationSave.resolve();
+      await rejected;
+
+      const refreshed = await table.refresh();
+      assert.equal(refreshed.metadataLocation, appended.metadataLocation);
+      assert.deepEqual(await ids(refreshed), [2n, 3n]);
+      assert.ok((await localFileIO.size(firstFile.file.path)) > 0n);
+    } finally {
+      releaseExpirationSave.resolve();
+    }
   },
 );
 

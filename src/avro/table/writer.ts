@@ -1,9 +1,10 @@
 import type { Row } from '../../rows/index.js';
-import type { IcebergType, Field, Schema } from '../../metadata/index.js';
+import type { IcebergType, Field, Schema, SchemaInput }
+  from '../../metadata/index.js';
+import { cloneSchema, decimalParts } from '../../metadata/schema/schema.js';
 import type { AvroNonUnionSchema } from '../schema/index.js';
 import { fileFields, fileValue } from '../../values/file-value.js';
 import { mapWriteEntries } from '../../values/map-write.js';
-import { decimalParts } from '../../metadata/schema/schema.js';
 import {
   isArray, isRecord, object, positiveLongProperty,
 } from '../../metadata/schema/values.js';
@@ -15,6 +16,8 @@ import {
   decimalValue,
 } from '../../values/conversion.js';
 import { primitiveValueForWrite } from '../../values/primitive.js';
+import { isVectorType } from '../../metadata/schema/vector.js';
+import { vectorValue } from '../../values/vector.js';
 import { jsonDefault } from '../../metadata/schema/field-values.js';
 import { variantForWrite } from '../../variant/decode.js';
 import type { AvroCodec } from '../container/index.js';
@@ -138,6 +141,11 @@ function encodeValue(
   if (type === 'file') {
     return encodeRecord(fileFields(0), fileValue(value), budget);
   }
+  if (isVectorType(type)) {
+    const vector = vectorValue(type, value);
+    budget?.take(vector.length);
+    return vector;
+  }
   const canonical = primitiveValueForWrite(type, value);
   if (type === 'uuid') {
     return uuidBytes(canonical);
@@ -225,7 +233,7 @@ export function avroWriteCollectionLimit(
 }
 
 export function encodeRows(
-  schema: Schema,
+  schema: SchemaInput,
   rows: Iterable<unknown, unknown, unknown>,
   options: AvroEncodeRowsOptions = {},
 ): Buffer {
@@ -233,7 +241,9 @@ export function encodeRows(
   const collectionItems = readLimit(
     options.maxCollectionItems, maxAvroCollectionItems, 'maxCollectionItems',
   );
-  const encoder = tableRowEncoder(schema, codec, level, collectionItems);
+  const encoder = tableRowEncoder(
+    cloneSchema(schema), codec, level, collectionItems,
+  );
   return Buffer.concat([...encoder.header, ...encoder.append(rows)]);
 }
 

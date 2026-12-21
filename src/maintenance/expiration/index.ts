@@ -39,6 +39,7 @@ export interface LocalSnapshotExpirationOptions
   extends SnapshotExpirationOptions {
   signal?: AbortSignal | undefined;
   cleanExpiredMetadata?: boolean | undefined;
+  /** File cleanup level. Defaults to `none`. */
   cleanupLevel?: SnapshotCleanupLevel | undefined;
   encryption?: EncryptionOptions;
 }

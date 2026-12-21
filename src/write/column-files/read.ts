@@ -46,6 +46,7 @@ interface ColumnRead {
   fields: ReadonlyMap<string, Field>;
   protectedNames: ReadonlySet<string>;
   sequence: Field;
+  timestamp: Field;
 }
 
 async function rowChanges({ fields, patch }: ColumnRead, row: ReadonlyRow) {
@@ -66,7 +67,8 @@ export async function readAlignedRows(
   settings: ColumnRead,
   task: FileScanTask,
 ) {
-  const { io, table, read, predicate, protectedNames, sequence, patch } =
+  const { io, table, read, predicate, protectedNames, sequence,
+    timestamp, patch } =
     settings;
   const { file } = task;
   if (file.recordCount > 0xffffffffn) {
@@ -116,10 +118,15 @@ export async function readAlignedRows(
     }
     input.push(
       update?.length
-        ? { ...row, ...Object.fromEntries(update), [sequence.name]: null }
+        ? {
+            ...row, ...Object.fromEntries(update),
+            [sequence.name]: null, [timestamp.name]: null,
+          }
         : {
             ...row,
             [sequence.name]: row[sequence.name] ?? task.dataSequenceNumber,
+            [timestamp.name]:
+              row[timestamp.name] ?? task.snapshotTimestamp ?? null,
           },
     );
     position++;

@@ -103,10 +103,31 @@ test('requires a table UUID for REST snapshot expiration', async () => {
   );
 });
 
+test('REST expiration preserves files without storage access by default', async () => {
+  const value = metadata();
+  value.properties = { ...value.properties, 'gc.enabled': 'false' };
+  let commits = 0;
+  const catalog = await catalogApplyingExpirationCommits(value, {
+    fileIO() {
+      throw new Error('File I/O should not be used');
+    },
+  }, () => commits++);
+  await assert.rejects(
+    catalog.expireSnapshots(identifier, { olderThan: 4, cleanupLevel: 'all' }),
+    /gc.enabled=true/,
+  );
+  assert.equal(commits, 0);
+  const result = await catalog.expireSnapshots(identifier, { olderThan: 4 });
+  assert.equal(commits, 1);
+  assert.deepEqual(
+    result.metadata.snapshots.map((s) => s['snapshot-id']), [3n],
+  );
+});
+
 test('requires a metadata location before local file cleanup', async () => {
   const catalog = await catalogWithMetadata(metadata(), false);
   await assert.rejects(
-    catalog.expireSnapshots(identifier, { olderThan: 4 }),
+    catalog.expireSnapshots(identifier, { olderThan: 4, cleanupLevel: 'all' }),
     { icebergCode: 'INVALID_RESPONSE' },
   );
 });

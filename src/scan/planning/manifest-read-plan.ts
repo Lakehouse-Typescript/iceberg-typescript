@@ -438,6 +438,9 @@ export function addColocatedDeletion(
       snapshotId: item.snapshotId,
       dataSequenceNumber: item.dataSequenceNumber,
       fileSequenceNumber: item.fileSequenceNumber,
+      ...(item.snapshotTimestamp != null && {
+        snapshotTimestamp: item.snapshotTimestamp,
+      }),
     });
   }
 }

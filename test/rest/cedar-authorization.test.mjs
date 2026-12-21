@@ -111,7 +111,7 @@ test('Cedar authorizer evaluates scoped roles and records decisions',
       new URL(requestValue.url).searchParams.get('user') === 'missing'
         ? undefined
         : {
-          id: new URL(requestValue.url).searchParams.get('user') ?? 'alice',
+          id: new URL(requestValue.url).searchParams.get('user') ?? 'user03',
           roles: ['admin', 'admin'],
         };
     const authorizer = await createIcebergRestCedarAuthorizer({
@@ -128,7 +128,7 @@ test('Cedar authorizer evaluates scoped roles and records decisions',
 
     assert.equal(await authorizer(authorizationContext()), true);
     assert.equal(events[0].catalogId, 'catalog-1');
-    assert.equal(events[0].principal.id, 'alice');
+    assert.equal(events[0].principal.id, 'user03');
     assert.deepEqual(events[0].principal.roles, ['admin']);
     assert.equal(events[0].outcome, 'allowed');
     assert.deepEqual(events[0].resources, [
@@ -145,9 +145,9 @@ test('Cedar authorizer evaluates scoped roles and records decisions',
     ]);
 
     assert.equal(await authorizer(authorizationContext({
-      principal: { id: 'bob', roles: ['reader'] },
+      principal: { id: 'user06', roles: ['reader'] },
     })), false);
-    assert.equal(events[1].principal.id, 'bob');
+    assert.equal(events[1].principal.id, 'user06');
     assert.equal(events[1].outcome, 'denied');
     assert.equal(await authorizer(authorizationContext({
       action: 'table.write',
@@ -192,7 +192,7 @@ test('Cedar authorizer validates policies and bounds attribute input',
       catalogId: 'catalog-1',
       schema: schema(),
       policies: [policies],
-      resolvePrincipal: () => ({ id: 'alice', roles: ['admin'] }),
+      resolvePrincipal: () => ({ id: 'user03', roles: ['admin'] }),
     };
     const invalidOptions = [
       null,

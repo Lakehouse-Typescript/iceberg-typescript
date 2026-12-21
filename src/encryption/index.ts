@@ -1,6 +1,6 @@
 export {
   createFileKey, encodeFileKey, openBlock, parseFileKey,
-  sealBlock, unwrapSnapshotKey, wrapSnapshotKey,
+  sealBlock, unwrapRootManifestKey, unwrapSnapshotKey, wrapSnapshotKey,
 } from './keys.js';
 export { sameFileKeyMetadata } from './key-metadata.js';
 export { encryptionWriter } from './writer-options.js';

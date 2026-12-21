@@ -80,6 +80,7 @@ export async function packParquetReader(dist, files, minify) {
     }],
   });
   const outputs = new Set(Object.keys(metafile.outputs)
+    .filter((path) => path.endsWith('.js'))
     .map((path) => resolve(dist, path)));
   const existingChunks = (await readdir(directory))
     .map((path) => join(readerPath, path))

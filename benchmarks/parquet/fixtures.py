@@ -64,7 +64,7 @@ def workload(name, fixture_name, columns=None, first=None):
 n = 240_000
 indices = np.arange(n, dtype=np.int32)
 random = np.random.default_rng(173)
-groups = np.asarray(["Berlin", "São Paulo", "東京", "Nairobi", "Oslo"])
+groups = np.asarray(["group-a", "café-data", "花束", "group-d", "group-e"])
 scores = random.normal(50, 15, n).round(3)
 flat = [
     (field(1, "id", "int"), pa.array(indices)),
@@ -96,7 +96,7 @@ regions = [
      pa.array(groups[(indices // 3) % 5], mask=indices % 11 == 0)),
 ]
 fixture("dictionary-text", regions, "snappy", 60_000)
-text = pa.array([f"item/{i:07d}/São Paulo/東京" for i in range(90_000)])
+text = pa.array([f"item/{i:07d}/café-data/花束" for i in range(90_000)])
 fixture("plain-text", [(field(1, "path", "string"), text)],
         "snappy", 30_000, dictionary=False)
 

@@ -14,7 +14,9 @@ export async function buildWeb({
   entryPoint,
   outfile,
   gzipOnly = false,
+  compact = false,
   arrowPeer = false,
+  onMetafile,
   platform = 'browser',
 }) {
   const src = join(root, 'src');
@@ -133,6 +135,7 @@ export async function buildWeb({
   });
 
   const [bundle] = result.outputFiles;
+  onMetafile?.(result.metafile);
   if (bundle.text.includes(unsupportedProcess)) {
     throw new Error('Unsupported Node process API in the web entry point');
   }
@@ -202,10 +205,11 @@ export async function buildWeb({
   )) {
     notices.push(await readFile(join(root, 'THIRD_PARTY_NOTICES'), 'utf8'));
   }
-  const contents = gzipOnly
+  const contents = gzipOnly || compact
     ? (await minify(bundle.text, {
         ecma: 2024,
         module: true,
+        ...(compact && { compress: { passes: 2 } }),
         format: { comments: 'some' },
       })).code + '\n'
     : bundle.contents;
@@ -274,6 +278,7 @@ if (
     root,
     entryPoint: sources.get(main),
     outfile,
+    compact: true,
   });
   if (!process.argv[2]) {
     const browserArrowTargets = new Set(

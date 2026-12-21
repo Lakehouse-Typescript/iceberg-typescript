@@ -336,7 +336,7 @@ const policyConfigKeys: Readonly<
     'target-file-size-bytes', 'min-input-files', 'max-files-to-rewrite',
   ],
   'system.manifest-rewrite': [
-    'target-size-bytes', 'content', 'refresh-statistics',
+    'target-size-bytes', 'content', 'refresh-statistics', 'skip-if-optimal',
   ],
   'system.position-delete-rewrite': [
     'min-input-files', 'max-files-to-rewrite', 'rewrite-all',
@@ -367,6 +367,7 @@ const booleanSettings = new Set([
   'dry-run',
   'refresh-statistics',
   'rewrite-all',
+  'skip-if-optimal',
 ]);
 
 const choiceSettings = new Map<string, ReadonlySet<unknown>>([

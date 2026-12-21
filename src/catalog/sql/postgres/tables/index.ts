@@ -15,7 +15,8 @@ import {
 import {
   stringifyIcebergJson,
 } from '../../../../metadata/index.js';
-import type { Schema, TableMetadata } from '../../../../metadata/index.js';
+import type { SchemaInput, TableMetadata } from '../../../../metadata/index.js';
+import { cloneSchema } from '../../../../metadata/schema/schema.js';
 import {
   metastoreMetadataVersion,
 } from '../../catalog/metadata.js';
@@ -65,7 +66,7 @@ export class PostgreSQLCatalogTables
 {
   async createTable(
     id: TableIdentifier,
-    schema: Schema,
+    schema: SchemaInput,
     options: PostgreSQLCreateTableOptions & Pick<WriteOptions, 'signal'> = {},
   ): Promise<LocalTable> {
     options.signal?.throwIfAborted();
@@ -110,7 +111,7 @@ export class PostgreSQLCatalogTables
 
   async prepareTableMetadata(
     id: TableIdentifier,
-    schema: Schema,
+    schema: SchemaInput,
     options: PostgreSQLCreateTableOptions & { stageCreate?: boolean } = {},
   ): Promise<TableMetadata> {
     const { stageCreate, location, ...metadataOptions } = options;
@@ -141,7 +142,7 @@ export class PostgreSQLCatalogTables
 
   createTransaction(
     id: TableIdentifier,
-    schema: Schema,
+    schema: SchemaInput,
     work: (tx: LocalTransaction) => void | Promise<void>,
     options: PostgreSQLCreateTableOptions = {},
     writeOptions: WriteOptions = {},
@@ -151,7 +152,7 @@ export class PostgreSQLCatalogTables
 
   replaceTransaction(
     id: TableIdentifier,
-    schema: Schema,
+    schema: SchemaInput,
     work: (tx: LocalTransaction) => void | Promise<void>,
     options: PostgreSQLCreateTableOptions = {},
     writeOptions: WriteOptions = {},
@@ -161,7 +162,7 @@ export class PostgreSQLCatalogTables
 
   createOrReplaceTransaction(
     id: TableIdentifier,
-    schema: Schema,
+    schema: SchemaInput,
     work: (tx: LocalTransaction) => void | Promise<void>,
     options: PostgreSQLCreateTableOptions = {},
     writeOptions: WriteOptions = {},
@@ -173,7 +174,7 @@ export class PostgreSQLCatalogTables
 
   private async replacement(
     id: TableIdentifier,
-    schema: Schema,
+    schema: SchemaInput,
     work: (tx: LocalTransaction) => void | Promise<void>,
     options: PostgreSQLCreateTableOptions,
     writeOptions: WriteOptions,
@@ -248,7 +249,7 @@ export class PostgreSQLCatalogTables
             key,
           ),
       },
-      schema,
+      cloneSchema(schema),
       work,
       options,
       writeOptions,

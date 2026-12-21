@@ -3,6 +3,8 @@ export {
   type CreateMetadataOptions,
 } from './initial-metadata.js';
 export { parseIcebergJson, stringifyIcebergJson } from './json.js';
+export type { PartitionFieldUpdate }
+  from './partitioning/partition-by.js';
 export {
   isUnpartitioned,
   javaV4PreviewManifestLayout,
@@ -62,7 +64,10 @@ export type {
   PartitionSpec,
   PartitionStatisticsFile,
   Primitive,
+  VectorElement,
+  VectorType,
   Schema,
+  SchemaInput,
   Snapshot,
   SnapshotReference,
   SortField,

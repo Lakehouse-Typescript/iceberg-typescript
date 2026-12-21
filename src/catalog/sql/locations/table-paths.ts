@@ -333,7 +333,8 @@ function metadataForSnapshotValidation(
   );
   const encrypted = includeSnapshotFiles &&
     snapshots.some(
-      (snapshot) => snapshot['key-id'] !== undefined,
+      (snapshot) => snapshot['key-id'] !== undefined ||
+        snapshot['encrypted-key-metadata'] !== undefined,
     );
   if (!encrypted || options.encryption !== undefined) {
     return options.previousMetadata === undefined
@@ -349,7 +350,8 @@ function metadataForSnapshotValidation(
   return {
     ...metadata,
     snapshots: snapshots.filter(
-      (snapshot) => snapshot['key-id'] === undefined,
+      (snapshot) => snapshot['key-id'] === undefined &&
+        snapshot['encrypted-key-metadata'] === undefined,
     ),
   };
 }
@@ -389,6 +391,8 @@ function sameSnapshotPaths(
     snapshot['manifest-list'] === previous['manifest-list'] &&
     snapshot['root-manifest'] === previous['root-manifest'] &&
     snapshot['key-id'] === previous['key-id'] &&
+    snapshot['encrypted-key-metadata'] === previous['encrypted-key-metadata'] &&
+    snapshot['encrypted-by-id'] === previous['encrypted-by-id'] &&
     paths.length === previousPaths.length &&
     paths.every((path, index) => path === previousPaths[index]);
 }

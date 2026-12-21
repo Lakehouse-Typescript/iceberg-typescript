@@ -12,12 +12,11 @@ import type {
   removeExpiredSnapshots,
   SnapshotExpirationPlan,
 } from '../../../maintenance/expiration/index.js';
-import type {
-  SnapshotCleanupLevel,
-} from '../../../maintenance/expiration/files.js';
 import {
-  planLocalSnapshotCleanup,
+  assertSnapshotCleanupEnabled, planLocalSnapshotCleanup,
 } from '../../../table/local/snapshot-cleanup.js';
+import { snapshotCleanupLevel }
+  from '../../../maintenance/expiration/cleanup-level.js';
 import { isMissingFile } from '../../../io/files/file-error.js';
 import { isWritableFileIO } from '../../../io/files/file-io.js';
 import type { WritableFileIO } from '../../../io/files/file-io.js';
@@ -42,17 +41,6 @@ import { WriteControl } from '../../../write/control.js';
 import { CatalogSnapshotRefs } from './snapshot-refs.js';
 import { snapshotWriteAttempt, writableRestStorage } from './publication.js';
 
-function restSnapshotCleanupLevel(value: unknown): SnapshotCleanupLevel {
-  const level = value ?? 'all';
-  if (level === 'none' || level === 'metadata-only' || level === 'all') {
-    return level;
-  }
-  throw catalogError(
-    'INVALID_ARGUMENT',
-    'Snapshot cleanupLevel must be none, metadata-only, or all',
-  );
-}
-
 function referencesExpiredSnapshotStatistics(
   metadata: TableMetadata,
   expired: ReadonlySet<bigint>,
@@ -68,7 +56,6 @@ function referencesExpiredSnapshotStatistics(
 interface PreparedSnapshotExpiration extends SnapshotExpirationPlan {
   schemaIds: number[];
   specIds: number[];
-  cleanupLevel: SnapshotCleanupLevel;
   expiredFiles: string[];
   cleanupIO: WritableFileIO | undefined;
 }
@@ -164,7 +151,7 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
   }
 
   /**
-   * Expires snapshots, prunes requested metadata, and removes expired files.
+   * Expires snapshots and optionally prunes metadata or removes files.
    */
   async expireSnapshots(
     id: TableIdentifier,
@@ -223,7 +210,8 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
       );
     }
     const plan = expirationPlan(metadata, settings);
-    const cleanupLevel = restSnapshotCleanupLevel(settings.cleanupLevel);
+    const cleanupLevel = snapshotCleanupLevel(settings.cleanupLevel);
+    assertSnapshotCleanupEnabled(metadata, cleanupLevel);
     if (
       settings.cleanExpiredMetadata ||
       (cleanupLevel !== 'none' && plan.snapshotIds.length > 0)
@@ -294,7 +282,7 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
       }
     }
     return {
-      ...plan, schemaIds, specIds, cleanupLevel, expiredFiles, cleanupIO,
+      ...plan, schemaIds, specIds, expiredFiles, cleanupIO,
     };
   }
 

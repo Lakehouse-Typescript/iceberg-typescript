@@ -1,3 +1,4 @@
+import type { LineageFields } from '../../metadata/schema/schema.js';
 import { decimalParts, lineageFields } from '../../metadata/index.js';
 import { parquetNativeColumns } from '../../metadata/name-mapping.js';
 import { columnSelection } from '../output/index.js';
@@ -123,12 +124,11 @@ function variantProjection(
 }
 
 function sameFieldNames(
-  [firstId, firstSequence]: [Field, Field],
-  [secondId, secondSequence]: [Field, Field],
+  first: LineageFields,
+  second: LineageFields,
 ): boolean {
-  return (
-    firstId.name === secondId.name && firstSequence.name === secondSequence.name
-  );
+  return first.length === second.length &&
+    first.every((field, index) => field.name === second[index]?.name);
 }
 
 export function requiredReadFields<T, Task extends ScanSourceTask>(
@@ -214,7 +214,7 @@ export function taskReadProjection<T, Task extends ScanSourceTask>(
     residual: BoundPredicate | undefined;
     equalityIds: ReadonlySet<number>;
     equalityDeletes: readonly EqualityDelete[];
-    readLineage: [Field, Field] | undefined;
+    readLineage: LineageFields | undefined;
   },
 ): ReadProjection {
   const { options, output, restrictions, projection, metadataColumns } = scan;
@@ -293,13 +293,13 @@ export function taskLineageFields<T, Task extends ScanSourceTask>(
   scan: ScanContext<T, Task>,
   task: Task,
   fields: Field[],
-  outputLineage: [Field, Field] | undefined,
+  outputLineage: LineageFields | undefined,
 ) {
   const { options, metadataColumns, projection, restrictions, output } = scan;
   const { file } = task;
   const readLineage =
     options.lineage || metadataColumns?.lineageFields.length
-      ? lineageFields(fields)
+      ? lineageFields(fields, scan.metadata['format-version'])
       : undefined;
   const alreadyProjected =
     fields === projection &&
@@ -323,7 +323,7 @@ export function taskColumnSelection<T, Task extends ScanSourceTask>(
   scan: ScanContext<T, Task>,
   task: Task,
   fields: readonly Field[],
-  readLineage: [Field, Field] | undefined,
+  readLineage: LineageFields | undefined,
   equalityDeletes: readonly EqualityDelete[],
   predicate: BoundPredicate | undefined,
   residual: BoundPredicate | undefined,
@@ -372,7 +372,7 @@ export function taskColumnSelection<T, Task extends ScanSourceTask>(
 function projectedLineageColumns<T, Task extends ScanSourceTask>(
   scan: ScanContext<T, Task>,
   task: Task,
-  readLineage: [Field, Field] | undefined,
+  readLineage: LineageFields | undefined,
   position: { row: bigint },
   predicate: BoundPredicate | undefined,
   residual: BoundPredicate | undefined,
@@ -409,7 +409,10 @@ function columnLineageProjection<T, Task extends ScanSourceTask>(
   const { options, outputProjection, schema } = scan;
   if (options.lineage) {
     if (!metadata) {
-      return [...outputProjection, ...lineageFields(schema.fields)];
+      return [
+        ...outputProjection,
+        ...lineageFields(schema.fields, scan.metadata['format-version']),
+      ];
     }
   } else if (metadata && metadata.ids.size === metadata.lineageFields.length) {
     return outputProjection;
@@ -476,7 +479,7 @@ export function configureNativeTaskRead(
 export function trackTaskPositions<T, Task extends ScanSourceTask>(
   scan: ScanContext<T, Task>,
   file: ContentFileDescriptor,
-  readLineage: [Field, Field] | undefined,
+  readLineage: LineageFields | undefined,
   hasPositionDeletes: boolean,
 ): boolean {
   return (

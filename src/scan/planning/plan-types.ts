@@ -18,6 +18,7 @@ export interface PlannedFile<
   dataSequenceNumber: bigint;
   /** Null when the originating file sequence is absent in legacy metadata. */
   fileSequenceNumber: bigint | null;
+  snapshotTimestamp?: bigint | null;
 }
 export interface FileScanRange {
   start: bigint;
@@ -51,6 +52,7 @@ export interface ScanSourceTask {
   snapshotId?: bigint | null;
   deletes: readonly { file: ContentFileDescriptor }[];
   dataSequenceNumber?: bigint;
+  snapshotTimestamp?: bigint | null;
   residual?: Predicate;
   range?: FileScanRange;
 }

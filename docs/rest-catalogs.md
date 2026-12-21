@@ -10,18 +10,41 @@ in Amazon S3 or another S3-compatible service.
 - Install `iceberg-typescript` and `@aws-sdk/client-s3` in your app. If the
   catalog signs storage requests for you, also install
   `@smithy/protocol-http`.
+- For Databricks Unity Catalog, install `@databricks/sdk-auth` to use its
+  credential providers.
 - Have the catalog URL, table name, and permission to read the table ready.
   Use HTTPS when you connect to a remote catalog.
 
 On this page
 
 - [Start your script](#start-your-script)
+- [Databricks Unity Catalog](#databricks-unity-catalog)
 - [Polaris](#polaris)
 - [Project Nessie](#project-nessie)
 - [Gravitino](#gravitino)
 - [Lakekeeper](#lakekeeper)
 - [List and scan](#list-and-scan)
+- [Choose storage access](#choose-storage-access)
 - [Build a REST catalog server](#build-a-rest-catalog-server)
+
+## Choose storage access
+
+Use `accessDelegation: 'vended-credentials'` when the catalog issues temporary
+storage credentials. Configure the matching `s3`, `gcs`, or `azure` client
+options for the table's storage provider.
+
+For an S3 catalog that signs storage requests, use
+`accessDelegation: 'remote-signing'` and configure `s3`. A client can request
+both with `accessDelegation: ['vended-credentials', 'remote-signing']`.
+Use `accessDelegation: 'none'` with a configured `fileIO` when your app supplies
+its own storage access.
+
+When a request returns HTTP 406, check the catalog's response message and the
+requested access mode. A server built with this package can issue credentials
+through `loadStorageCredentials` and sign S3 requests through
+`signStorageRequest`. Confirm that the vendor covers the table's storage
+location and that the caller has the required data grant. Keep temporary
+credentials out of logs.
 
 ## Start your script
 
@@ -44,6 +67,38 @@ const s3 = {
 For custom S3 storage, set `ICEBERG_S3_ENDPOINT` to the endpoint advertised by
 the catalog and reachable from your app. Set `ICEBERG_S3_REGION` if your
 deployment needs a region override.
+
+## Databricks Unity Catalog
+
+Use `UnityCatalog.connect` with the workspace URL, a Unity Catalog catalog name,
+and credentials from the Databricks TypeScript SDK. The credential provider
+supplies fresh request headers while the existing Iceberg REST client handles
+table operations and storage access.
+
+```ts
+import { defaultCredentials } from '@databricks/sdk-auth/credentials';
+import { UnityCatalog } from 'iceberg-typescript/unity-catalog';
+
+const workspaceUrl = process.env.DATABRICKS_HOST;
+if (!workspaceUrl) {
+  throw new Error('Set DATABRICKS_HOST to your Databricks workspace URL.');
+}
+
+const catalog = await UnityCatalog.connect({
+  workspaceUrl,
+  catalog: process.env.ICEBERG_WAREHOUSE ?? 'main',
+  credentials: defaultCredentials(),
+  accessDelegation: 'vended-credentials',
+  s3: {},
+});
+```
+
+Set `DATABRICKS_HOST` to your workspace URL and configure authentication with a
+Databricks profile or the `DATABRICKS_*` environment variables. Set
+`ICEBERG_WAREHOUSE` to the Unity Catalog catalog name when it differs from
+`main`. Grant the principal `EXTERNAL USE SCHEMA` on the target schema. For
+managed Iceberg table creation, grant `USE CATALOG`, `USE SCHEMA`, and
+`CREATE TABLE` as well.
 
 ## Polaris
 

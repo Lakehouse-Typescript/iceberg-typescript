@@ -17,6 +17,7 @@ import type {
   TableLocationIndexEntry,
 } from '../../locations/table-location.js';
 import { SQLiteCatalogCommitPointers } from '../pointers/commit.js';
+import { isSQLiteAsyncTransactionActive } from '../async-transaction.js';
 
 /** SQLite lock codes and the canonical lock messages returned by Deno. */
 function isSQLiteLockError(error: unknown): boolean {
@@ -83,14 +84,15 @@ export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {
   /**
    * Repairing the index while listing is only an optimization: the results
    * above are already correct, and writes maintain the index themselves. When
-   * another connection holds the write lock, skip the repair at once instead
-   * of failing or blocking a read; a later read or write repairs the index.
+   * a transaction holds the write lock, skip the repair at once instead of
+   * failing or blocking a read. A later read or write repairs the index.
    */
   private tryUpdateTableLocationIndex(
     toIndex: readonly TableLocationIndexEntry[],
     toClean: readonly TableLocationCleanupEntry[],
   ): void {
-    if (!toIndex.length && !toClean.length) {
+    if ((!toIndex.length && !toClean.length) || this.storageTransaction ||
+      isSQLiteAsyncTransactionActive(this.db)) {
       return;
     }
     const setting = this.db.prepare('PRAGMA busy_timeout').get();

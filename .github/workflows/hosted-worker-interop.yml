@@ -1,0 +1,36 @@
+name: Hosted Worker interoperability
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    environment: iceberg-cloudflare-interop
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm run build:web
+      - name: Install Wrangler
+        run: >-
+          npm install --prefix "$RUNNER_TEMP/worker-cli" --no-save
+          --no-audit --no-fund 'wrangler@>=4.102.0'
+      - name: Verify a temporary Worker against the sandbox R2 bucket
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_R2_BUCKET: ${{ vars.CLOUDFLARE_R2_BUCKET }}
+          CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}
+          WRANGLER_BIN: ${{ runner.temp }}/worker-cli/node_modules/.bin/wrangler
+        run: bash scripts/run-hosted-worker-check.sh

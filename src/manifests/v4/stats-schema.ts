@@ -1,14 +1,17 @@
 import { nonnegative } from '../field-validation.js';
-import { rowIdField, sequenceField } from '../../metadata/schema/columns.js';
+import { rowIdField, sequenceField, timestampField }
+  from '../../metadata/schema/columns.js';
 import { IcebergError } from '../../errors.js';
 import { geospatialType } from '../../geospatial/index.js';
 import { object } from '../../metadata/index.js';
 import type { Field, IcebergType } from '../../metadata/index.js';
+import { isVectorType } from '../../metadata/schema/vector.js';
 import {
   columnStatsEndId,
   columnStatsStartId,
   rowIdStatsBaseId,
   sequenceStatsBaseId,
+  timestampStatsBaseId,
   statsFieldIdWidth,
 } from '../../metadata/schema/v4-field-ids.js';
 import { storedParquetType } from '../../parquet/read/file/layout.js';
@@ -38,6 +41,9 @@ function baseId(id: number): number | undefined {
   if (id === rowIdField.id) {
     return rowIdStatsBaseId;
   }
+  if (id === timestampField.id) {
+    return timestampStatsBaseId;
+  }
   const base = columnStatsStartId + statsFieldIdWidth * id;
   if (Number.isInteger(id) && id > 0 && base < columnStatsEndId) {
     return base;
@@ -50,6 +56,9 @@ function tableId(id: number): number | undefined {
   }
   if (id === rowIdStatsBaseId) {
     return rowIdField.id;
+  }
+  if (id === timestampStatsBaseId) {
+    return timestampField.id;
   }
   const offset = id - columnStatsStartId;
   if (
@@ -88,7 +97,8 @@ function storedBound(
   if (child.element.logical_type?.type === 'VARIANT') {
     return v4Field(id, name, 'variant');
   }
-  if (child.element.logical_type?.type === 'FILE') {
+  if (child.element.logical_type?.type === 'FILE' ||
+    child.element.logical_type?.type === 'FINITE_VECTOR') {
     return;
   }
   if (child.children.length) {
@@ -176,14 +186,16 @@ export function v4StatsWriteLayout(fields: readonly Field[]): StatsLayout {
     }
     if (typeof type === 'string' && type !== 'unknown' && type !== 'file') {
       const geo = geospatialType(type);
-      fields.unshift(
-        v4Field(
-          base + 1,
-          'lower_bound',
-          geo ? geoPointType(base, false) : type,
-        ),
-        v4Field(base + 2, 'upper_bound', geo ? geoPointType(base, true) : type),
-      );
+      if (!isVectorType(type)) {
+        fields.unshift(
+          v4Field(
+            base + 1, 'lower_bound', geo ? geoPointType(base, false) : type,
+          ),
+          v4Field(
+            base + 2, 'upper_bound', geo ? geoPointType(base, true) : type,
+          ),
+        );
+      }
       if (type === 'float' || type === 'double') {
         fields.push(v4Field(base + 5, 'nan_value_count', 'long'));
       }

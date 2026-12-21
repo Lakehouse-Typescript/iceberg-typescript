@@ -32,9 +32,9 @@ const schema = {
   'schema-id': 0,
 };
 const userRows = [
-  { id: 1, price: 15, address: { city: 'Berlin', street: 'A' } },
+  { id: 1, price: 15, address: { city: 'City02', street: 'A' } },
   { id: 2, price: 20, address: null },
-  { id: 3, price: 25, address: { city: 'Paris', street: 'C' } },
+  { id: 3, price: 25, address: { city: 'City12', street: 'C' } },
 ];
 
 test(

@@ -15,6 +15,10 @@ import {
 import type {
   PartitionFieldInput, PartitionSpec, TableMetadata,
 } from '../metadata/index.js';
+import type { PartitionFieldUpdate }
+  from '../metadata/partitioning/partition-by.js';
+import { resolvePartitionDefinition }
+  from '../metadata/partitioning/partition-by.js';
 import { defaultPartitionSpec, validateSpec } from '../partition/spec.js';
 import type { TransformResolver } from '../partition/runtime-transform.js';
 
@@ -103,13 +107,16 @@ function validateVersionOnePartitionChange(
 
 export function planPartitionSpecChange(
   table: TableMetadata,
-  input: readonly PartitionFieldInput[],
+  fields: readonly PartitionFieldUpdate[],
   resolve?: TransformResolver,
 ) {
   const current = defaultPartitionSpec(table);
   const specs = specsFor(table);
   const version = table['format-version'];
   const schema = schemaFor(table);
+  const input = fields.map((field) => 'column' in field
+    ? resolvePartitionDefinition(schema, field)
+    : field);
   const historical = specs.flatMap((spec) => spec.fields);
   const last = lastAssignedPartitionFieldId(table, historical);
   validateVersionOnePartitionChange(version, current, input);

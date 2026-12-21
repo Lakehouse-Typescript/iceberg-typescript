@@ -9,7 +9,8 @@ test('finalizes a v4 head with both legacy delete types and preserves history',
     const [{ file }] = await table.planFiles();
     table = await table.deletePositions([{ path: file.path, position: 0n }]);
     table = await table.deleteEqual(['id'], [{ id: 2 }]);
-    const historical = current(table)['snapshot-id'];
+    const previous = current(table);
+    const historical = previous['snapshot-id'];
     table = await table.upgrade(4);
 
     const finalized = await table.finalizeV4Upgrade();
@@ -24,7 +25,8 @@ test('finalizes a v4 head with both legacy delete types and preserves history',
     assert.equal(task.file.firstRowId, 0n);
     assert.equal(task.file.deletionVector?.cardinality, 2n);
     assert.deepEqual(await Array.fromAsync(finalized.scan({ lineage: true })), [
-      { id: 3, _row_id: 2n, _last_updated_sequence_number: 1n },
+      { id: 3, _row_id: 2n, _last_updated_sequence_number: 1n,
+        _last_updated_timestamp: BigInt(previous['timestamp-ms']) * 1000n },
     ]);
     assert.equal(
       (await finalized.finalizeV4Upgrade()).metadataLocation,

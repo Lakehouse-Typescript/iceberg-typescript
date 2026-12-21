@@ -32,8 +32,9 @@ import {
 } from '../metadata/partitioning/layout.js';
 import { schemaFor, sortOrderKey, specsFor } from '../metadata/index.js';
 import { schemaDefinition } from '../metadata/schema/wire-schema.js';
+import { cloneSchema } from '../metadata/schema/schema.js';
 import type {
-  PartitionFieldInput, Schema, SortOrder, TableMetadata,
+  PartitionFieldUpdate, SchemaInput, SortOrder, TableMetadata,
 } from '../metadata/index.js';
 import type { SchemaEdit } from '../schema-update/index.js';
 import { widenRetainedFloatDefaults } from '../schema-update/defaults.js';
@@ -161,7 +162,7 @@ export abstract class LocalTableEvolution extends LocalTableStorage {
   }
 
   async updateSchema(
-    input: Schema | SchemaEdit,
+    input: SchemaInput | SchemaEdit,
     options: WriteOptions = {},
   ): Promise<LocalTable> {
     const control = new WriteControl(options);
@@ -175,7 +176,7 @@ export abstract class LocalTableEvolution extends LocalTableStorage {
         ? (await import('../schema-update/index.js'))
           .proposeSchemaEdit(base, input)
         : {
-          schema: structuredClone(input),
+          schema: cloneSchema(input),
           allowIncompatibleChanges: false,
         };
     control.signal?.throwIfAborted();
@@ -344,7 +345,7 @@ export abstract class LocalTableEvolution extends LocalTableStorage {
   }
 
   async updatePartitionSpec(
-    fields: readonly PartitionFieldInput[],
+    fields: readonly PartitionFieldUpdate[],
     settings: PartitionSpecUpdateOptions = {},
   ): Promise<LocalTable> {
     const control = new WriteControl(settings);

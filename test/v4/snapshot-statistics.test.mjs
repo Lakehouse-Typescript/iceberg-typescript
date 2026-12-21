@@ -23,6 +23,20 @@ import {
   values,
 } from './snapshot-fixture.mjs';
 
+test('refreshes statistics even when a v4 manifest is within the target',
+  async (t) => {
+    let table = await create(t, 4);
+    table = await table.append(values([1, 2]));
+    assert.equal(await table.rewriteManifests({ skipIfOptimal: true }), table);
+    const refreshed = await table.rewriteManifests({
+      skipIfOptimal: true, refreshStatistics: true,
+    });
+    assert.notEqual(
+      current(refreshed)['snapshot-id'], current(table)['snapshot-id'],
+    );
+    assert.deepEqual(await ids(refreshed), [1, 2]);
+  });
+
 for (const legacy of [false, true]) {
   test(`limits v4 leaf reads with legacy deletes ${legacy}`, async (t) => {
     let table = await create(t, legacy ? 2 : 4);

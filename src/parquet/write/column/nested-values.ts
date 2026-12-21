@@ -21,6 +21,9 @@ function container(
   element: SchemaElement | undefined,
 ): 'LIST' | 'MAP' | undefined {
   const kind = element?.logical_type?.type ?? element?.converted_type;
+  if (kind === 'FINITE_VECTOR') {
+    return 'LIST';
+  }
   return kind === 'LIST' || kind === 'MAP' ? kind : undefined;
 }
 
@@ -175,7 +178,7 @@ export function encodeNestedValues(
   const kind = container(rootColumn);
   if (
     path.length === 4 &&
-    (kind === 'MAP' || rootColumn.logical_type?.type === 'LIST') &&
+    (kind === 'MAP' || kind === 'LIST') &&
     child?.repetition_type === 'REPEATED' && item?.type &&
     item.repetition_type !== 'REPEATED'
   ) {

@@ -1,6 +1,7 @@
 import { requiredValue } from '../required-value.js';
 import { IcebergError } from '../errors.js';
 import { INT_MAX } from '../metadata/schema/values.js';
+import { bytesPerMebibyte } from '../units/bytes.js';
 import type { DecodedArray } from './types.js';
 import type { ByteWriter as Writer } from './write/pages/byte-writer.js';
 import { packUnsigned32 } from './hybrid-encoding.js';
@@ -393,6 +394,63 @@ export function writeDeltaBytes(
   }
 }
 
+// Packing keeps prefix comparisons and suffix copies in byte buffers.
+function writePackedDeltaAscii(
+  writer: Writer,
+  values: readonly (string | null | undefined)[],
+  start: number,
+  end: number,
+  count: number,
+): boolean {
+  let size = 0;
+  for (let row = start; row < end; row++) {
+    size += values[row]?.length ?? 0;
+    // Keep the temporary buffers bounded for unusually large pages.
+    if (size > 4 * bytesPerMebibyte) {
+      return false;
+    }
+  }
+  const rows = start === 0 && end === values.length
+    ? values : values.slice(start, end);
+  const input = Buffer.from(rows.join(''), 'latin1');
+  const suffixes = Buffer.allocUnsafe(size);
+  const prefixes = new Int32Array(count);
+  const lengths = new Int32Array(count);
+  let previousStart = 0;
+  let previousLength = 0;
+  let position = 0;
+  let output = 0;
+  let index = 0;
+  for (let row = start; row < end; row++) {
+    const value = values[row];
+    if (value == null) {
+      continue;
+    }
+    const length = value.length;
+    const limit = Math.min(length, previousLength);
+    let prefix = 0;
+    while (
+      prefix < limit &&
+      input[position + prefix] === input[previousStart + prefix]
+    ) {
+      prefix++;
+    }
+    prefixes[index] = prefix;
+    lengths[index++] = length - prefix;
+    const stop = position + length;
+    const suffix = input.subarray(position + prefix, stop);
+    suffixes.set(suffix, output);
+    output += suffix.length;
+    previousStart = position;
+    previousLength = length;
+    position += length;
+  }
+  writeDeltaInt32(writer, prefixes);
+  writeDeltaInt32(writer, lengths);
+  writer.appendBytes(suffixes.subarray(0, output));
+  return true;
+}
+
 export function writeDeltaAscii(
   writer: Writer,
   values: readonly (string | null | undefined)[],
@@ -400,6 +458,13 @@ export function writeDeltaAscii(
   end: number,
   count: number,
 ): void {
+  if (
+    count >= 1_024 &&
+    end - start <= 65_536 &&
+    writePackedDeltaAscii(writer, values, start, end, count)
+  ) {
+    return;
+  }
   const prefixes = new Int32Array(count);
   const lengths = new Int32Array(count);
   const suffixes = new Array<string>(count);

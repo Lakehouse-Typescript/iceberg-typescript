@@ -9,11 +9,13 @@ import type {
 } from '../../../metadata/initial-metadata.js';
 import { validateSchemaVersion, validateWriteTypes }
   from '../../../metadata/schema/field-values.js';
+import { cloneSchema, validateSchema }
+  from '../../../metadata/schema/schema.js';
 import {
   validateLegacyTableLayout,
 } from '../../../metadata/schema/schema-json.js';
 import { selectSnapshot } from '../../../metadata/index.js';
-import type { Schema, TableMetadata } from '../../../metadata/index.js';
+import type { SchemaInput, TableMetadata } from '../../../metadata/index.js';
 import { legacyAbsoluteMetadataPath } from '../../../metadata/location.js';
 import {
   tableStatisticsEntries,
@@ -142,7 +144,7 @@ async function replacementMetadata(
     await import('../../replace-table.js');
   const state = planTableReplacement(
     base,
-    options.schema,
+    cloneSchema(options.schema),
     {
       ...options,
       formatVersion: version ?? base['format-version'],
@@ -173,7 +175,7 @@ export abstract class CatalogTransactions extends CatalogViews {
 
   async createTable(
     id: TableIdentifier,
-    schema: Schema,
+    schema: SchemaInput,
     settings: RestCreateTableOptions = {},
   ): Promise<RestTable> {
     const identifier = { namespace: [...id.namespace], name: id.name };
@@ -203,6 +205,7 @@ export abstract class CatalogTransactions extends CatalogViews {
     options: RestCreateTable,
     signal?: AbortSignal,
   ): Promise<RestTableResponse> {
+    const schema = cloneSchema(options.schema);
     restPathSegment(id.name);
     const { properties, version: requestedVersion } =
       restCreationSettings(this.properties, options);
@@ -212,22 +215,25 @@ export abstract class CatalogTransactions extends CatalogViews {
     const javaCompatible = requiresJavaCompatibleTruncate({
       'format-version': version, ...(properties && { properties }),
     });
-    validateWriteTypes(options.schema, version);
+    validateSchema(schema);
+    validateWriteTypes(schema, version);
+    if (requestedVersion !== undefined && requestedVersion <= 2) {
+      validateSchemaVersion(schema, requestedVersion);
+    }
     if (requestedVersion === 1) {
-      validateSchemaVersion(options.schema, requestedVersion);
       validateLegacyTableLayout(
-        options.schema, requestedVersion, options.partitionSpec,
+        schema, requestedVersion, options.partitionSpec,
         options.sortOrder,
       );
     } else {
       if (options.partitionSpec) {
         validatePartitionWrite(
-          options.schema, options.partitionSpec, version, undefined,
+          schema, options.partitionSpec, version, undefined,
           javaCompatible,
         );
       }
       if (options.sortOrder) {
-        validateSortOrderWrite(options.schema, options.sortOrder, version);
+        validateSortOrderWrite(schema, options.sortOrder, version);
       }
     }
     if (resolve) {
@@ -239,7 +245,7 @@ export abstract class CatalogTransactions extends CatalogViews {
       }
       if (options.partitionSpec) {
         validateSpec(
-          options.schema,
+          schema,
           options.partitionSpec,
           requestedVersion ?? 3,
           false,
@@ -249,7 +255,7 @@ export abstract class CatalogTransactions extends CatalogViews {
       }
       if (options.sortOrder) {
         const { rowOrdering } = await import('../../../write/sort.js');
-        rowOrdering(options.schema, options.sortOrder, resolve);
+        rowOrdering(schema, options.sortOrder, resolve);
       }
     }
     signal?.throwIfAborted();
@@ -261,7 +267,7 @@ export abstract class CatalogTransactions extends CatalogViews {
         {},
         {
           name: id.name,
-          schema: wireSchema(options.schema),
+          schema: wireSchema(schema),
           location: options.location,
           'partition-spec': options.partitionSpec,
           'write-order': options.sortOrder,

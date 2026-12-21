@@ -1,6 +1,7 @@
 import { IcebergError } from '../../errors.js';
 import type { EncryptionWriter } from '../../encryption/index.js';
-import type { Schema } from '../../metadata/index.js';
+import type { Schema, SchemaInput } from '../../metadata/index.js';
+import { cloneSchema } from '../../metadata/schema/schema.js';
 import type { ColumnMetrics } from '../../metrics/index.js';
 import { awaitWithSignal } from '../../runtime/abort.js';
 import { bytesPerKibibyte, bytesPerMebibyte } from '../../units/bytes.js';
@@ -49,12 +50,14 @@ export {
 export { waitForIdleParquetWriteWorkers } from './column/pool.js';
 
 export function encodeParquet(
-  schema: Schema,
+  schema: SchemaInput,
   input: unknown[],
   properties: Readonly<Record<string, string>> = {},
   deleteFile = false,
 ): Uint8Array {
-  return encodeParquetForRoll(schema, input, properties, deleteFile).bytes;
+  return encodeParquetForRoll(
+    cloneSchema(schema), input, properties, deleteFile,
+  ).bytes;
 }
 
 export function encodeParquetMetadata(

@@ -15,7 +15,8 @@ import type { OrcRowWindow, OrcStream } from './row-groups.js';
 import { getIcebergErrorCode, IcebergError } from '../../errors.js';
 import { checkOrcStreamLength, orcReadLimits } from '../read-limits.js';
 import type { OrcStreamFormat } from '../read-limits.js';
-import type { Schema } from '../../metadata/index.js';
+import type { Schema, SchemaInput } from '../../metadata/index.js';
+import { cloneSchema } from '../../metadata/schema/schema.js';
 import type { OrcReadProjection } from '../../io/read/projection.js';
 import type { OrcReadLimitOptions, RangeReadLimitOptions }
   from '../../io/read/limits.js';
@@ -330,14 +331,16 @@ export type OrcFileReadOptions =
 
 export function decodeOrcFile(
   file: RangeFile,
-  requested: Schema,
+  requested: SchemaInput,
   projection: OrcFileReadOptions = {},
 ): AsyncGenerator<Row, void, unknown> {
   const bounded = withRangeReadBudget(
     file, projection.readLimits?.inFlightReadBytes,
   );
   return rowsFromBatches(
-    decodeOrcFileBatches(bufferRangeFile(bounded), requested, projection),
+    decodeOrcFileBatches(
+      bufferRangeFile(bounded), cloneSchema(requested), projection,
+    ),
   );
 }
 

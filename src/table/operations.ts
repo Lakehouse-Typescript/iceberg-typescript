@@ -7,7 +7,8 @@ import type { FileIO } from '../io/files/file-io.js';
 import type {
   IncrementalAppendPlanOptions,
 } from '../scan/changes/incremental.js';
-import type { Schema, TableMetadata } from '../metadata/index.js';
+import type { SchemaInput, TableMetadata } from '../metadata/index.js';
+import { cloneSchema } from '../metadata/schema/schema.js';
 import type {
   MetadataScanOptions,
   MetadataTableRows,
@@ -29,13 +30,14 @@ export async function describeDataFile(
 }
 
 export async function encodeEncryptedOrc(
-  schema: Schema,
+  schema: SchemaInput,
   rows: readonly unknown[],
   options: OrcColumnEncryptionOptions,
   properties?: Readonly<Record<string, string>>,
 ) {
+  const requested = cloneSchema(schema);
   const { encodeEncryptedOrc } = await import('../orc/write/index.js');
-  return encodeEncryptedOrc(schema, rows, options, properties);
+  return encodeEncryptedOrc(requested, rows, options, properties);
 }
 
 export async function planAppendFiles(

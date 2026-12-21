@@ -230,6 +230,7 @@ function snapshotManifestCache(
 ) {
   return !capture && !options.verifyManifests &&
     snapshot['key-id'] === undefined &&
+    snapshot['encrypted-key-metadata'] === undefined &&
     options.encryption === undefined &&
     !hasAvroReadLimits(options.readLimits)
       ? scanManifestCacheFor(metadata)

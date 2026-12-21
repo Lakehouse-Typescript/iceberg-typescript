@@ -6,8 +6,12 @@ import { fileValue } from '../../../values/file-value.js';
 import { mapWriteEntries } from '../../../values/map-write.js';
 import { jsonDefault } from '../../../metadata/schema/field-values.js';
 import { decimalParts } from '../../../metadata/schema/schema.js';
+import { isVectorType, requireVectorParts }
+  from '../../../metadata/schema/vector.js';
+import { float16Bits, vectorValue } from '../../../values/vector.js';
 import { isArray, object } from '../../../metadata/schema/values.js';
-import type { Field, IcebergType, Schema } from '../../../metadata/index.js';
+import type { Field, IcebergType, Schema, VectorType }
+  from '../../../metadata/index.js';
 import {
   decimalValue, primitiveValue, uuidBytes,
 } from '../../../values/index.js';
@@ -25,6 +29,20 @@ interface RecordShape {
   template: Record<string, undefined>;
 }
 type RecordShapes = WeakMap<Field[], RecordShape>;
+
+function encodeVector(type: VectorType, value: unknown): unknown {
+  const vector = vectorValue(type, value);
+  if (requireVectorParts(type).element !== 'float16') {
+    return vector;
+  }
+  return vector.map((item) => {
+    const bits = float16Bits(Number(item));
+    if (bits === undefined) {
+      throw new IcebergError('INVALID_ARGUMENT', 'Invalid float16 element');
+    }
+    return Uint8Array.of(bits & 255, bits >> 8);
+  });
+}
 
 function encodeValue(
   type: IcebergType,
@@ -44,6 +62,9 @@ function encodeValue(
   }
   if (type === 'int' && typeof value === 'number' && (value | 0) === value) {
     return value | 0;
+  }
+  if (typeof type === 'string' && isVectorType(type)) {
+    return encodeVector(type, value);
   }
   if (typeof type !== 'string') {
     if (type.type === 'struct') {

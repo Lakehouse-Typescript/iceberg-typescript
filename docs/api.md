@@ -67,7 +67,10 @@ On this page
 
 `Catalog` describes table operations. Catalogs that support namespace and view
 operations also implement `SupportsNamespaces` and `ViewCatalog`, so adapters
-can expose those capabilities independently.
+can expose those capabilities independently. Use `TableReaderCatalog` for
+discovery and loading. Capability checks such as `isRegisterableCatalog()`
+and `isTransactionalCatalog()` expose registration and atomic transactions
+when a catalog supports them.
 Namespace, table, and view metadata reads and mutations accept an optional
 `{ signal }` to cancel work in flight.
 
@@ -83,6 +86,8 @@ either value before editing it, for example with
 `const metadata = structuredClone(table.metadata)`.
 Use `currentSnapshot()`, `spec()`, `properties()`, `location()`, `uuid()`, and
 `refs()` for typed access to frequently used table metadata.
+Run Node with `--enable-source-maps` to show TypeScript locations in stack
+traces from the published package.
 
 Use `RestCatalog.loadTableMetadata(id)` for the REST response and its ETag.
 Pass that ETag to `loadTableMetadataIfChanged()` to check a cached response.
@@ -253,6 +258,17 @@ first. REST scans apply filters with signed-zero literals on the client.
 - **`aggregate(requests, options)`**. Results in request order for `count`,
   `count-null`, `min`, and `max`
 
+For example, use column names in aggregate requests and read the current
+snapshot ID from the table metadata.
+
+```ts
+const [minimum] = await table.aggregate([{ op: 'min', column: 'id' }]);
+const snapshotId = table.currentSnapshot()?.['snapshot-id'];
+if (snapshotId !== undefined) {
+  const rows = await Array.fromAsync(table.scan().useSnapshot(snapshotId));
+}
+```
+
 Refine a scan before choosing its output. Each fluent method returns a scan
 with updated options. `where()` adds an Iceberg predicate, `select()` sets the
 returned columns, and `limit()` caps visible rows. Repeated `where()` calls
@@ -268,16 +284,21 @@ Server-planned REST scans request more task pages as needed. Use
 `minRowsRequested(n)` to suggest a row target for the REST planner's first
 task response. This hint does not change the number of rows returned.
 
-In TypeScript, `SchemaRow<typeof schema>` derives a row type from a schema
-created with `defineSchema()`. Pass this type to `scan()` to type the rows and
-the custom `filter` callback. `select()` narrows the output to the chosen
-fields. Nested struct paths, list elements, and map values keep their types.
-The filter callback still receives the full source row.
+In TypeScript, bind a table to a schema created with `defineSchema()` to type
+its rows and custom `filter` callbacks. The binding checks the table's fields
+and tracks their Iceberg IDs across schema changes. Bound scans check column
+names in `select()`, `where()`, and scan options using the schema's spelling.
+`select()` narrows the output to the chosen fields. Nested struct paths, list
+elements, and map values keep
+their types. Use a path tuple for a field name containing a dot. The filter
+callback receives the full source row. For names supplied at runtime, use the
+underlying table's `scan()` method.
 
 ```ts
-import type { SchemaRow } from 'iceberg-typescript';
+import { bindTable } from 'iceberg-typescript';
 
-const scan = table.scan<SchemaRow<typeof schema>>({
+const events = bindTable(table, schema);
+const scan = events.scan({
   filter: (row) => row.id >= 10n,
 })
   .where({ op: 'gte', column: 'id', value: 10n })
@@ -292,8 +313,14 @@ for await (const rows of scan.rowBatches()) {
   console.log(rows.length);
 }
 
+// For a local IcebergTable, plan the files for this scan.
 const files = await scan.planFiles();
 ```
+
+Writable table handles also expose `events.append(rows)`. It returns an updated
+bound handle. Scans and appends check the fields used by the binding, including
+when selecting a historical snapshot or retrying a write. Use `refresh()` to
+load the latest table state and check the binding against it.
 
 To scan or count with `RestCatalog`, pass the table identifier first. An
 open table can use statistics from manifests or values from partitions when
@@ -595,12 +622,23 @@ with `appendFiles()`, import `DataFileDescriptor` from `iceberg-typescript`.
   Avro data manifests or native v4 Parquet leaf manifests. Native v4 tables
   can reuse the Parquet leaf and assign its snapshot and row IDs in the root
   manifest. V1 manifests are rewritten to assign the new snapshot ID.
+  Automatic merging may rewrite imported Avro manifests. Supplied files remain
+  untouched when rewritten. Files reused directly become part of the table's
+  snapshot metadata and must remain available until they expire.
 - **`overwriteFiles(where, files, options)`**. Replace whole files proven to
   match the predicate with prewritten files.
 - **`rowDelta(files, options)` or `rewriteFiles(files, options)`**. Publish
   changes to prewritten files or equivalent replacements in one snapshot.
 - **`removeFiles(paths, options)`**. Remove live data files from a branch's
   snapshot.
+
+Encode values for a v3 `variant` column with `encodeVariant()` before writing:
+
+```ts
+import { encodeVariant } from 'iceberg-typescript/variant';
+
+await table.append([{ id: 1n, payload: encodeVariant({ source: 'web' }) }]);
+```
 
 Pass `snapshotSummary` on a snapshot-producing write to add custom string
 properties to the new snapshot. These properties are combined with the
@@ -690,6 +728,23 @@ A custom v3 partition or sort transform needs a deterministic
 Use paths such as `items.element` and `attributes.value` to promote list
 elements and map values or make them optional. Use a nonnegative decimal scale
 in schemas you create or update for v2 tables.
+
+Pass the complete desired partition spec to `updatePartitionSpec()`. This
+keeps region partitioning and adds a day transform:
+
+```ts
+import { day, identity } from 'iceberg-typescript/metadata';
+
+const partitioned = await table.updatePartitionSpec([
+  identity('region'),
+  day('occurred_at', 'occurred_day'),
+]);
+```
+
+Helpers resolve column names against the current schema. You can also pass
+Iceberg partition fields with `source-id`, `name`, and `transform` directly.
+Matching fields retain their partition field IDs. Writes through `partitioned`
+use the new spec. Existing files remain readable with their original specs.
 
 After another handle or client changes the schema, reload the table or call
 `refresh()` before scanning with a newly added or renamed column. `refresh()`
@@ -819,7 +874,12 @@ with your references in place, scan a specific snapshot. [Snapshot scans]
   V4 row count repairs verify attached column file counts and deletion vector
   positions before applying the correction.
 - **`rewriteManifests()`**. Consolidate live manifest entries by partition spec.
-  Select data, deletes, or both with `content`.
+  Select data, deletes, or both with `content`. Set `skipIfOptimal: true` to
+  retain clean manifests that cannot be combined with adjacent manifests of
+  the same content and spec within the target size. If all selected manifests
+  are retained, the current snapshot is unchanged. Explicit clustering,
+  statistics refreshes, encryption settings, and snapshot annotations still
+  run the rewrite. Omit the option to rewrite for metadata repair.
 - **`removeDanglingDeletes()`**. Clean up unused delete entries on the
   selected branch. Older snapshots keep their references.
 
@@ -917,14 +977,14 @@ both blob readers validate the payload when accessed.
 
 1. Preview retention with `planSnapshotExpiration()`. Account for branches,
    tags, and the snapshots readers still need.
-2. Run `expireSnapshots()` to commit the retention changes. Local expiration
-   defaults to `cleanupLevel: 'none'`. Select `'metadata-only'` to reclaim
-   expired manifest and statistics files or `'all'` to also reclaim eligible
-   data and delete files. REST expiration defaults to `'all'` and uses writable
-   storage access to remove eligible files. Set `cleanupLevel: 'none'` to
-   defer file cleanup. Set `cleanExpiredMetadata: true` to prune schema and
-   partition-spec definitions that retained snapshots no longer use. REST
-   expiration refreshes metadata and replans after commit conflicts.
+2. Run `expireSnapshots()` to commit the retention changes. Local, SQL catalog,
+   and REST expiration preserve files by default with `cleanupLevel: 'none'`.
+   Select `'metadata-only'` to reclaim expired manifest and statistics files
+   or `'all'` to also reclaim eligible data and delete files. File cleanup
+   requires `gc.enabled=true` and writable storage access. Set
+   `cleanExpiredMetadata: true` to prune schema and partition-spec definitions
+   that retained snapshots no longer use. REST expiration refreshes metadata
+   and replans after commit conflicts.
 3. Preview unreferenced files with `removeOrphanFiles()`. The default is a dry
    run with a three-day age cutoff. Review the candidates and choose a cutoff
    that gives active writers time to publish. To remove the files, enable

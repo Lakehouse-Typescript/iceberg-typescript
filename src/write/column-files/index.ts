@@ -106,7 +106,7 @@ export async function prepareColumnFileUpdate(
     where,
     ignoreResiduals: true,
   });
-  const sequence = lineageFields(schema.fields)[1];
+  const [, sequence, timestamp] = lineageFields(schema.fields, 4);
   const specs = partitionSpecsById(table);
   const encryption = assertWritableMetadata(table, options.encryption);
   const now = Date.now();
@@ -116,10 +116,12 @@ export async function prepareColumnFileUpdate(
   const columnUpdates = new Map<string, ContentFileDescriptor>();
   const vectors: ColumnDeleteVectors = [];
   const reader = {
-    io, table, patch, read, predicate, fields, protectedNames, sequence,
+    io, table, patch, read, predicate, fields, protectedNames,
+    sequence, timestamp,
   };
   const writer: OverlayWriter = {
-    io, table, schema, sequence, requiredNames, format, fileFormat, options,
+    io, table, schema, sequence, timestamp, requiredNames,
+    format, fileFormat, options,
     encryption, location, now, derivedDependencies, created,
   };
 

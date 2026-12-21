@@ -65,6 +65,7 @@ export async function liveFiles(
         specId: manifest.partitionSpecId,
         sequence: entry.dataSequenceNumber ?? 0n,
         snapshotId: entry.snapshotId,
+        snapshotTimestamp: entry.snapshotTimestamp ?? null,
         ...(historicalLayout && { historicalLayout }),
       };
       files.set(fileIdentity(item.file), item);

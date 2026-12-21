@@ -9,7 +9,7 @@ import {
 } from '../../../commit/retry.js';
 import { commitStatusPolicy } from '../../../commit/status.js';
 import { partitionSpecKey, schemaFor } from '../../../metadata/index.js';
-import type { PartitionFieldInput, Schema, SortField }
+import type { PartitionFieldUpdate, SchemaInput, SortField }
   from '../../../metadata/index.js';
 import { legacyAbsoluteMetadataPath } from '../../../metadata/location.js';
 import {
@@ -38,7 +38,7 @@ type RestTableEditOptions =
 export abstract class CatalogMetadataEdits extends CatalogTransactions {
   async updateSchema(
     id: TableIdentifier,
-    schema: Schema | SchemaEdit,
+    schema: SchemaInput | SchemaEdit,
     options: RestTableEditOptions = {},
   ): Promise<RestTableResponse> {
     const input =
@@ -183,7 +183,7 @@ export abstract class CatalogMetadataEdits extends CatalogTransactions {
 
   async updatePartitionSpec(
     id: TableIdentifier,
-    fields: readonly PartitionFieldInput[],
+    fields: readonly PartitionFieldUpdate[],
     settings: PartitionSpecUpdateOptions & RestTableEditOptions = {},
   ): Promise<RestTableResponse> {
     const { namespace, name } = id;

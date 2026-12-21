@@ -1,3 +1,4 @@
+import type { LineageFields } from '../../metadata/schema/schema.js';
 import type { ScanSourceTask, FileScanRange } from '../planning/index.js';
 import type { Field, Snapshot } from '../../metadata/index.js';
 import type { ReadProjection } from '../../io/read/projection.js';
@@ -36,7 +37,7 @@ export interface PreparedReadTask<Task extends ScanSourceTask> {
   task: Task;
   range: FileScanRange | undefined;
   fields: Field[];
-  readLineage: [Field, Field] | undefined;
+  readLineage: LineageFields | undefined;
   alreadyProjected: boolean;
   deletes: TaskDeleteFiles;
   predicate: import('../../predicate/index.js').BoundPredicate | undefined;

@@ -12,6 +12,7 @@ import {
   ColumnOrderField,
   DecimalTypeField,
   FileMetaDataField,
+  FiniteVectorTypeField,
   GeographyTypeField,
   GeometryTypeField,
   GeospatialStatisticsField,
@@ -91,6 +92,12 @@ function logicalType(
       return { [LogicalTypeField.map]: {} };
     case 'LIST':
       return { [LogicalTypeField.list]: {} };
+    case 'FINITE_VECTOR':
+      return {
+        [LogicalTypeField.finiteVector]: {
+          [FiniteVectorTypeField.numElements]: logical.numElements,
+        },
+      };
     case 'ENUM':
       return { [LogicalTypeField.enum]: {} };
     case 'DECIMAL':

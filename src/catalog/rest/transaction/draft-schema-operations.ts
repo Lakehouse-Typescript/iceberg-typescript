@@ -1,10 +1,12 @@
 import type {
-  PartitionFieldInput,
+  PartitionFieldUpdate,
   Schema,
+  SchemaInput,
   SortField,
   TableMetadata,
   UpgradeFormatVersion,
 } from '../../../metadata/index.js';
+import { cloneSchema } from '../../../metadata/schema/schema.js';
 import type { SnapshotWriteOptions } from '../../../write/control.js';
 import {
   proposeSchemaEdit,
@@ -33,13 +35,13 @@ export class RestDraftSchemaOperations<Location extends string | undefined> {
     private readonly recordOperations: boolean,
   ) {}
 
-  updateSchema(input: Schema | SchemaEdit): void {
+  updateSchema(input: SchemaInput | SchemaEdit): void {
     this.assertReady();
     const before = this.metadata.state;
     const proposed = typeof input === 'function'
       ? proposeSchemaEdit(before, input)
       : {
-        schema: structuredClone(input),
+        schema: cloneSchema(input),
         allowIncompatibleChanges: false,
       };
     if (!proposed) {
@@ -84,7 +86,7 @@ export class RestDraftSchemaOperations<Location extends string | undefined> {
   }
 
   updatePartitionSpec(
-    fields: readonly PartitionFieldInput[],
+    fields: readonly PartitionFieldUpdate[],
     settings?: Pick<SnapshotWriteOptions, 'transformResolver'>,
   ): void {
     this.assertReady();

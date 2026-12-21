@@ -1,4 +1,4 @@
-import type { Schema } from '../../metadata/index.js';
+import type { FormatVersion, Schema } from '../../metadata/index.js';
 import type { ColumnScanOptions } from '../planning/options.js';
 import type { ScanOutput } from './index.js';
 
@@ -10,6 +10,7 @@ export const catalogScanOutput =
 export type ColumnOutput<T> = (
   schema: Schema,
   options: ColumnScanOptions<object>,
+  version: FormatVersion,
 ) => ScanOutput<T>;
 
 export interface LazyColumnOutput<T> {

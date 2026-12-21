@@ -15,10 +15,8 @@ export type {
 export {
   countRows,
   planFiles,
-  scanColumns,
-  scanRowBatches,
-  scanRows,
 } from '../scan/index.js';
+export { scanColumns, scanRowBatches, scanRows } from '../scan/public.js';
 export { aggregateRows } from '../scan/aggregates.js';
 export type { ScanAggregate, ScanAggregateValue } from '../scan/aggregates.js';
 export type {

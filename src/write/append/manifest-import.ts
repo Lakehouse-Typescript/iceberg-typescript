@@ -298,7 +298,6 @@ function prewrittenManifestCopy(
         unassigned,
         types,
       ),
-      entries,
     };
   }
   if (version !== 1 && container.metadata['schema-id'] === undefined) {
@@ -306,7 +305,6 @@ function prewrittenManifestCopy(
       bytes: updateAvroHeaderMetadata(bytes, {
         'schema-id': Buffer.from(String(schema['schema-id'])),
       }),
-      entries,
     };
   }
 }

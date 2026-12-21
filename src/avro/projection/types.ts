@@ -1,6 +1,8 @@
 import { fileFields } from '../../values/file-value.js';
 import { IcebergError } from '../../errors.js';
 import { geospatialType } from '../../geospatial/index.js';
+import { isVectorType, requireVectorParts }
+  from '../../metadata/schema/vector.js';
 import type { Field } from '../../metadata/index.js';
 import { firstMappedField, type NameMappingField }
   from '../../metadata/name-mapping.js';
@@ -11,6 +13,7 @@ import {
   type ReadField,
 } from '../../io/read/types.js';
 import { avroPrimitiveType } from '../schema/primitive-type.js';
+import { avroVectorElement } from '../schema/vector.js';
 import type { AvroNode, avroNodeResolver } from '../schema/index.js';
 import {
   fieldsById,
@@ -54,6 +57,13 @@ function avroReadType(node: AvroNode, target: ReadField['type']): string {
       }
       return target === 'file' ? 'file' : 'struct';
     case 'array':
+      if (typeof target === 'string' && isVectorType(target)) {
+        const element = requireVectorParts(target).element;
+        const expected = avroVectorElement(element);
+        if (node.items === expected) {
+          return target;
+        }
+      }
       return node.logicalType === 'map' ? 'map' : 'list';
     case 'map':
       return 'map';

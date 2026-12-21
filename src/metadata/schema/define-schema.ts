@@ -2,8 +2,10 @@ import { IcebergError } from '../../errors.js';
 import { columnPath } from './fields.js';
 import type { ColumnReference } from './fields.js';
 import { validateSchema } from './schema.js';
+import { freezeOwnedSnapshot } from '../snapshot/frozen.js';
 import type {
-  Field, IcebergType, ListType, MapType, Primitive, Schema,
+  DeepReadonly, Field, IcebergType, ListType, MapType, Primitive, Schema,
+  VectorType,
 } from '../types.js';
 import type { FunctionReference } from '../../expressions/function.js';
 import type { Row } from '../../rows/index.js';
@@ -113,10 +115,32 @@ export interface FieldDefinition<
 }
 
 declare const schemaRow: unique symbol;
+declare const schemaFields: unique symbol;
+declare class DefinedSchema {
+  protected readonly schemaIdentity: void;
+}
 
-export type SchemaWithRow<TRow extends object> = Schema & {
-  readonly [schemaRow]: (row: TRow) => TRow;
+const definedSchema = Symbol.for('iceberg-typescript.defined-schema');
+
+/** An immutable schema whose row type is inferred by defineSchema. */
+export type SchemaWithRow<
+  TRow extends object,
+  Fields extends readonly FieldDefinition[] = readonly FieldDefinition[],
+> =
+  DeepReadonly<Schema> & DefinedSchema & {
+    readonly [schemaRow]: (row: TRow) => TRow;
+    readonly [schemaFields]: Fields;
 };
+
+export function assertDefinedSchema(schema: object): void {
+  if (!schema || typeof schema !== 'object' ||
+    Object.getOwnPropertyDescriptor(schema, definedSchema)?.value !== schema) {
+    throw new IcebergError(
+      'INVALID_ARGUMENT',
+      'Binding requires the original schema returned by defineSchema()',
+    );
+  }
+}
 
 type RequiredFields<Fields extends readonly FieldDefinition[]> = Extract<
   Fields[number], { required: true; name: string }
@@ -163,7 +187,9 @@ type PrimitiveValue<Type extends Primitive> =
               : Type extends 'variant' ? Variant
                 : Type extends 'file' ? FileValue
                   : Type extends 'unknown' ? null
-                    : unknown;
+                    : Type extends `vector(int64,${number})`
+                        | `vector(int64, ${number})` ? bigint[]
+                      : Type extends VectorType ? number[] : unknown;
 
 type IcebergValue<Type extends TypeDefinition> =
   Type extends Primitive ? PrimitiveValue<Type>
@@ -188,7 +214,7 @@ type IcebergValue<Type extends TypeDefinition> =
           : unknown;
 
 /** Infers the row fields and values for a schema returned by `defineSchema`. */
-export type SchemaRow<TSchema extends Schema> =
+export type SchemaRow<TSchema extends DeepReadonly<Schema>> =
   TSchema extends SchemaWithRow<infer TRow> ? TRow : Row;
 
 export interface SchemaOptions {
@@ -221,11 +247,11 @@ export function optional<
 export function defineSchema<const Fields extends readonly FieldDefinition[]>(
   fields: Fields,
   options?: SchemaOptions,
-): SchemaWithRow<RowFromFields<Fields>>;
+): SchemaWithRow<RowFromFields<Fields>, Fields>;
 export function defineSchema(
   fields: readonly FieldDefinition[],
   options: SchemaOptions = {},
-): Schema {
+): DeepReadonly<Schema> {
   const used = new Set<number>();
   const assign: ((id: number) => void)[] = [];
 
@@ -314,5 +340,8 @@ export function defineSchema(
     });
   }
   validateSchema(schema);
+  // Keep identity across package entry points without copying it on spread.
+  Object.defineProperty(schema, definedSchema, { value: schema });
+  freezeOwnedSnapshot(schema);
   return schema;
 }

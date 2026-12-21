@@ -6,7 +6,8 @@ import {
   cancellableReadIterator,
 } from '../../../io/files/file-io.js';
 import { withRangeReadBudget } from '../../../io/read/budget.js';
-import type { LongLike, Schema } from '../../../metadata/index.js';
+import type { LongLike, Schema, SchemaInput } from '../../../metadata/index.js';
+import { cloneSchema } from '../../../metadata/schema/schema.js';
 import type {
   ParquetReadAheadLimitOptions, ParquetReadLimitOptions, RangeReadLimitOptions,
 } from '../../../io/read/limits.js';
@@ -50,12 +51,13 @@ function appendParquetRows(
 
 export async function decodeParquet(
   bytes: Uint8Array,
-  schema: Schema,
+  schema: SchemaInput,
   options: ParquetReadOptions = {},
 ): Promise<Row[]> {
+  const requested = cloneSchema(schema);
   const { decodeParquetBatches } = await readPlaintext();
   let rows: Row[] | undefined;
-  for await (const batch of decodeParquetBatches(bytes, schema, options)) {
+  for await (const batch of decodeParquetBatches(bytes, requested, options)) {
     if (!rows && Array.isArray(batch)) {
       rows = batch;
     } else {
@@ -114,9 +116,10 @@ async function* readBatches(
 /** Reads the requested rows from a range source into an array. */
 export async function decodeParquetFileRows(
   ranges: RangeFile,
-  schema: Schema,
+  schema: SchemaInput,
   options: ParquetFileReadOptions = {},
 ): Promise<Row[]> {
+  const requested = cloneSchema(schema);
   let prepared: AsyncIterable<RowBatch, void, unknown> | undefined;
   const { limit, ...projection } = options;
   const keys = Reflect.ownKeys(options);
@@ -135,7 +138,7 @@ export async function decodeParquetFileRows(
       await readPlaintext();
     if (ranges.size > parquetPrefixFooterWindow) {
       const result = await openParquetPrefixRows(
-        bufferRangeFile(ranges), schema, limit, projection,
+        bufferRangeFile(ranges), requested, limit, projection,
       );
       if (Array.isArray(result)) {
         return result;
@@ -146,7 +149,7 @@ export async function decodeParquetFileRows(
   const rows: Row[] = [];
   for await (const { [scanRowBatch]: batch } of readBatches(
     ranges,
-    schema,
+    requested,
     options,
     true,
     prepared,
@@ -158,11 +161,12 @@ export async function decodeParquetFileRows(
 
 export function decodeParquetFile(
   ranges: RangeFile,
-  schema: Schema,
+  schema: SchemaInput,
   options: ParquetFileReadOptions = {},
 ): AsyncGenerator<Row, void, unknown> {
+  const requested = cloneSchema(schema);
   const open = (projection: ParquetFileReadOptions) =>
-    iterateScanRows(readBatches(ranges, schema, projection), () => true);
+    iterateScanRows(readBatches(ranges, requested, projection), () => true);
   if (options.limit === undefined) {
     return open(options);
   }

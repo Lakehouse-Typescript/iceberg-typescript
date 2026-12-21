@@ -9,11 +9,10 @@ export type { ScanFunctionResolver } from '../scan/planning/index.js';
 export {
   countRows,
   planFiles,
-  scanColumns,
-  scanRowBatches,
-  scanRows,
   splitScanTasks,
 } from '../scan/index.js';
+export { scanAppends, scanColumns, scanRowBatches, scanRows }
+  from '../scan/public.js';
 export { aggregateRows } from '../scan/aggregates.js';
 export type { ScanAggregate, ScanAggregateValue } from '../scan/aggregates.js';
 export type {
@@ -38,7 +37,6 @@ export type {
   ScanPlanReport,
 } from '../scan/metadata/metrics.js';
 export { flushScanMetrics } from '../scan/metadata/metrics.js';
-export { scanAppends } from '../scan/changes/appends.js';
 export { scanChanges } from '../scan/changes/changelog.js';
 export type { ChangelogEntry, ChangelogScanOptions }
   from '../scan/changes/changelog.js';

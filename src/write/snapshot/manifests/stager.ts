@@ -8,6 +8,7 @@ import { checkUnassignedFileLineage }
   from '../../../io/checks/data-file-lineage.js';
 import { sealFile, type EncryptionWriter } from '../../../encryption/index.js';
 import {
+  decodeAvroManifest,
   encodeManifestEntries,
   EntryStatus,
   FileContent,
@@ -253,8 +254,14 @@ export class ManifestStager {
     }
     const path = childLocation(root, `${randomUUID()}-m0.avro`);
     const { bytes, keyMetadata } = sealFile(copy.bytes, encryption);
-    this.pending.set(path, { bytes, entries: copy.entries });
-    return [{ ...assigned, path, length: BigInt(bytes.length), keyMetadata }];
+    const staged = {
+      ...assigned, path, length: BigInt(bytes.length), keyMetadata,
+    };
+    const decoded = decodeAvroManifest(
+      copy.bytes, staged, this.spec(manifest.partitionSpecId), this.input.table,
+    );
+    this.pending.set(path, { bytes, ...decoded });
+    return [staged];
   }
 
   /**
@@ -366,7 +373,10 @@ export class ManifestStager {
             file.content === FileContent.Data &&
             file.firstRowId == null
           ) {
-            await checkUnassignedFileLineage(io, file, encryption?.kms);
+            await checkUnassignedFileLineage(
+              io, file, encryption?.kms, undefined, undefined,
+              table['format-version'],
+            );
           }
         }
       }

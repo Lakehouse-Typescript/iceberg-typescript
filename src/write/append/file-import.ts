@@ -82,6 +82,7 @@ async function validateAppendedLineage(
   for (const file of files) {
     await checkUnassignedFileLineage(
       source, file, options.encryption, projection, options.signal,
+      table['format-version'],
     );
   }
 }

@@ -320,7 +320,7 @@ test(
         fields: [field(4, 'label', 'string')],
       }),
     ];
-    const labels = [null, '', '東京', '\uFEFFé', '🙂', null, 'Łódź'];
+    const labels = [null, '', '花束', '\uFEFFé', '🙂', null, 'Łódź'];
     const rows = labels.map((label, id) => ({
       id,
       label,
@@ -625,7 +625,9 @@ test('Arrow nested decoded values retain list, map, and struct shapes', () => {
     ]),
     true,
   );
-  const people = [{ name: 'Ada', age: 37 }, null, { name: 'Lin', age: 42 }];
+  const people = [
+    { name: 'User01', age: 37 }, null, { name: 'User17', age: 42 },
+  ];
   const peopleData = arrowNestedData(
     structField,
     people,
@@ -633,7 +635,7 @@ test('Arrow nested decoded values retain list, map, and struct shapes', () => {
     read,
   );
   const peopleVector = new Vector([peopleData]);
-  assert.equal(peopleVector.get(0).name, 'Ada');
+  assert.equal(peopleVector.get(0).name, 'User01');
   assert.equal(peopleVector.get(1), null);
   assert.equal(peopleVector.get(2).age, 42);
 

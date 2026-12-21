@@ -57,6 +57,19 @@ async function json(...args) {
   return JSON.parse(await cli(...args, '--json'));
 }
 
+test('prints exact snapshot IDs as decimal text', async (t) => {
+  const { table } = await fixture(t);
+  const empty = await LocalTable.create(table, schema);
+  const written = await empty.append([{ id: 9007199254740993n }]);
+  const snapshotId = String(written.metadata['current-snapshot-id']);
+  const text = await cli('snapshots', table);
+  assert.ok(text.includes(snapshotId));
+  assert.ok(!text.includes(snapshotId + 'n'));
+  assert.equal((await json('snapshots', table))[0].snapshot_id, snapshotId);
+  assert.match(await cli('scan', table), /9007199254740993/);
+  assert.doesNotMatch(await cli('scan', table), /9007199254740993n/);
+});
+
 async function cliInput(input, ...args) {
   const child = spawn(process.execPath, cliArgs(executable, ...args));
   const chunks = [];
@@ -498,7 +511,7 @@ test('CLI scans a REST table and inspects catalog namespaces', async (t) => {
     const plan = await run(command, 'db.table');
     assert.deepEqual(plan, {
       snapshotIds: [], refNames: [],
-      cleanupLevel: 'all', cleanExpiredMetadata: false,
+      cleanupLevel: 'none', cleanExpiredMetadata: false,
     });
   }
   const plan = await run(
@@ -900,6 +913,19 @@ test('CLI rejects options that narrow snapshot validation', async (t) => {
   assert.equal((await json('validate', table)).dataFiles, 1);
 });
 
+test('CLI skips an optimal manifest rewrite when requested', async (t) => {
+  const { table } = await fixture(t);
+  const empty = await LocalTable.create(table, schema);
+  const written = await empty.append([{ id: 1n }]);
+  const snapshotId = written.metadata['current-snapshot-id'];
+  await json('rewrite-manifests', table, '--skip-if-optimal');
+  const skipped = await LocalTable.open(table);
+  assert.equal(skipped.metadata['current-snapshot-id'], snapshotId);
+  await json('rewrite-manifests', table);
+  const rewritten = await LocalTable.open(table);
+  assert.notEqual(rewritten.metadata['current-snapshot-id'], snapshotId);
+});
+
 test('CLI reports command options without a command as usage errors', async () => {
   await assert.rejects(cli('--where', '{}'), {
     code: 1,
@@ -931,6 +957,9 @@ test('CLI command help shows option values and defaults', async () => {
 
   const setRef = await cli('set-ref', '--help');
   assert.match(setRef, /--type <branch\|tag> \(default: branch\)/);
+
+  const rewrite = await cli('rewrite-manifests', '--help');
+  assert.match(rewrite, /--skip-if-optimal/);
 
   for (const command of [
     'info', 'columns', 'arrow', 'count', 'inspect', 'validate',

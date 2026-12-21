@@ -49,22 +49,22 @@ test('normalizes keyed mutation fingerprints and preserves the request body',
     const first = await prepareIdempotency(
       configured,
       mutationRequest(),
-      'alice',
+      'user03',
     );
     const equivalent = await prepareIdempotency(
       configured,
       mutationRequest({ query: 'a=0&b=2&a=1', token: 'rotated', trace: 'two' }),
-      'alice',
+      'user03',
     );
     const differentPrincipal = await prepareIdempotency(
       configured,
       mutationRequest(),
-      'bob',
+      'user06',
     );
     const differentHeader = await prepareIdempotency(
       configured,
       mutationRequest({ mediaType: 'application/problem+json' }),
-      'alice',
+      'user03',
     );
 
     assert.equal(first.idempotency.key, key);
@@ -75,7 +75,7 @@ test('normalizes keyed mutation fingerprints and preserves the request body',
     assert.notEqual(first.idempotency.scope, 'catalog-main');
     assert.equal(
       first.idempotency.scope,
-      'catalog-main:' + createHash('sha256').update('alice').digest('hex'),
+      'catalog-main:' + createHash('sha256').update('user03').digest('hex'),
     );
     assert.notEqual(first.idempotency.fingerprint,
       differentPrincipal.idempotency.fingerprint);
@@ -95,19 +95,19 @@ test('skips unkeyed and read requests, validates UUIDv7 keys and body limits',
     const get = new Request('https://catalog.invalid/v1/config', {
       headers: { 'idempotency-key': key },
     });
-    assert.deepEqual(await prepareIdempotency(configured, get, 'alice'), {
+    assert.deepEqual(await prepareIdempotency(configured, get, 'user03'), {
       request: get,
     });
     const noKey = new Request('https://catalog.invalid/v1/tables', {
       method: 'DELETE',
     });
-    assert.deepEqual(await prepareIdempotency(configured, noKey, 'alice'), {
+    assert.deepEqual(await prepareIdempotency(configured, noKey, 'user03'), {
       request: noKey,
     });
     const noStore = { maxRequestBytes: 10 };
     const noStoreRequest = mutationRequest();
     assert.deepEqual(
-      await prepareIdempotency(noStore, noStoreRequest, 'alice'),
+      await prepareIdempotency(noStore, noStoreRequest, 'user03'),
       { request: noStoreRequest },
     );
 
@@ -119,7 +119,7 @@ test('skips unkeyed and read requests, validates UUIDv7 keys and body limits',
           headers: { 'idempotency-key': 'not-a-uuid' },
           body: '{}',
         }),
-        'alice',
+        'user03',
       ),
       { icebergCode: 'INVALID_ARGUMENT' },
     );
@@ -127,7 +127,7 @@ test('skips unkeyed and read requests, validates UUIDv7 keys and body limits',
       prepareIdempotency(
         { ...configured, maxRequestBytes: 2 },
         mutationRequest({ body: '{"too":"large"}' }),
-        'alice',
+        'user03',
       ),
       { icebergCode: 'DATA_SIZE_LIMIT' },
     );
@@ -148,7 +148,7 @@ test('runs keyed mutations through the store and converts execution errors',
     const prepared = await prepareIdempotency(
       configured,
       mutationRequest(),
-      'alice',
+      'user03',
     );
     const response = await runIdempotentMutation(
       configured,

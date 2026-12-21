@@ -82,9 +82,10 @@ export function resolveWriteRoot(
     return localFileLocation(configured);
   }
   if (/^file:/i.test(configured)) {
-    return literalHadoopPath(configured) !== undefined
-      ? configured
-      : localFileLocation(fileURLToPath(configured));
+    if (literalHadoopPath(configured) === undefined) {
+      fileURLToPath(configured);
+    }
+    return configured;
   }
   if (hasLocationScheme(configured)) {
     return configured;

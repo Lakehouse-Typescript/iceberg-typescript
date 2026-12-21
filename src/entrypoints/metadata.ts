@@ -35,6 +35,7 @@ export {
 export type {
   BuiltInPartitionTransform,
   PartitionDefinition,
+  PartitionFieldUpdate,
 } from '../metadata/partitioning/partition-by.js';
 export { createMetadata } from '../metadata/schema/schema-json.js';
 export type {
@@ -52,7 +53,10 @@ export type {
   PartitionSpec,
   PartitionStatisticsFile,
   Primitive,
+  VectorElement,
+  VectorType,
   Schema,
+  SchemaInput,
   Snapshot,
   SnapshotReference,
   SnapshotSelection,

@@ -23,9 +23,7 @@ export const enum Module {
 export { plainMagic, encryptedMagic } from '../format.js';
 export const maxModuleCount = 32768;
 
-export class ParquetEncryptionSizeError extends Error {
-  readonly icebergCode = 'DATA_SIZE_LIMIT';
-}
+export { ParquetEncryptionSizeError } from '../../error-definitions.js';
 
 export interface CryptoContext {
   key: Uint8Array;

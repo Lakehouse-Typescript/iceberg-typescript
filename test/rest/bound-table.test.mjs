@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import {
+  bindTable, defineSchema, isRegisterableCatalog, isTransactionalCatalog,
+  isUnregisterableCatalog, parseIcebergJson, required, RestCatalog,
+  stringifyIcebergJson,
+} from '../../dist/index.js';
+import { applyTableCommit } from '../../dist/entrypoints/rest.js';
+import { localFileIO } from '../../dist/entrypoints/storage.js';
+import { LocalTable } from '../../dist/entrypoints/table.js';
+
+const schema = defineSchema([required('id', 'long')]);
+const id = { namespace: ['ns'], name: 'events' };
+const response = (body) => new Response(stringifyIcebergJson(body));
+
+async function fixture(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'iceberg-rest-bound-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const local = await LocalTable.create(directory, schema, {
+    formatVersion: 2,
+    properties: { 'commit.retry.min-wait-ms': '0' },
+  });
+  let current = local.metadata;
+  let replacement;
+  let commits = 0;
+  const catalog = await RestCatalog.connect('https://catalog.invalid', {
+    allowLocalFileIO: true,
+    fileIO: () => localFileIO,
+    async fetch(url, request) {
+      if (url.pathname === '/v1/config') {
+        return response({});
+      }
+      if (request.method === 'POST') {
+        commits++;
+        if (replacement) {
+          current = replacement;
+          return new Response(null, { status: 409 });
+        }
+        const commit = parseIcebergJson(request.body);
+        assert.ok(commit.requirements.some((requirement) =>
+          requirement.type === 'assert-current-schema-id'));
+        current = applyTableCommit(
+          current, commit.requirements, commit.updates,
+        );
+      }
+      return response({
+        metadata: current,
+        'metadata-location': current.location + '/metadata/current.json',
+      });
+    },
+  });
+  return {
+    catalog, local,
+    commits: () => commits,
+    replaceWith: (metadata) => { replacement = metadata; },
+  };
+}
+
+test('binds and appends through a REST table', async (t) => {
+  const { catalog, commits } = await fixture(t);
+  const bound = bindTable(await catalog.loadTable(id), schema);
+  const updated = await bound.append([{ id: 3n }], { format: 'avro' });
+  assert.deepEqual(await Array.fromAsync(updated.scan()), [{ id: 3n }]);
+  assert.equal(commits(), 1);
+});
+
+test('catalog capability checks use advertised REST endpoints', async () => {
+  for (const [endpoints, expected] of [
+    [undefined, [true, false, true]],
+    [[], [false, false, false]],
+    [[
+      'POST /v1/{prefix}/namespaces/{namespace}/register',
+      'POST /v1/{prefix}/namespaces/{namespace}/tables/{table}/unregister',
+      'POST /v1/{prefix}/transactions/commit',
+    ], [true, true, true]],
+  ]) {
+    const catalog = await RestCatalog.connect('https://catalog.invalid', {
+      fetch: async () => response({ endpoints }),
+    });
+    assert.deepEqual([
+      isRegisterableCatalog(catalog), isUnregisterableCatalog(catalog),
+      isTransactionalCatalog(catalog),
+    ], expected);
+  }
+});
+
+for (const transaction of [false, true]) {
+  test(`checks schema on REST ${transaction ? 'transaction' : 'append'} retry`,
+    async (t) => {
+      const { catalog, local, commits, replaceWith } = await fixture(t);
+      const bound = bindTable(await catalog.loadTable(id), schema);
+      const renamed = await local.updateSchema((edit) =>
+        edit.renameColumn('id', 'key'));
+      replaceWith(renamed.metadata);
+      const guard = structuredClone(schema);
+      const write = transaction
+        ? catalog.transaction(id, async (tx) => {
+            await tx.append([{ id: 3n }], {
+              format: 'avro', expectedSchema: guard,
+            });
+            guard.fields[0].name = 'key';
+          }, { retries: 1 })
+        : bound.append([{ id: 3n }], { format: 'avro', retries: 1 });
+      await assert.rejects(write, { icebergCode: 'SCHEMA_MISMATCH' });
+      assert.equal(commits(), 1);
+    });
+}

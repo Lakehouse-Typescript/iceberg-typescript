@@ -331,14 +331,20 @@ test('respects delegation, remote signing fallback, and vending failures', async
     actionState,
     identifier,
     metadata,
-  ), { icebergCode: 'UNSUPPORTED_FEATURE' });
+  ), {
+    icebergCode: 'UNSUPPORTED_FEATURE',
+    message: /vendor scope and storage location/u,
+  });
   await assert.rejects(loadVendedCredentials(
     ordinary,
     request('/v1/namespaces/db/tables/events/credentials'),
     actionState,
     identifier,
     metadata,
-  ), { icebergCode: 'UNSUPPORTED_FEATURE' });
+  ), {
+    icebergCode: 'UNSUPPORTED_FEATURE',
+    message: /Configure loadStorageCredentials/u,
+  });
 
   let receivedVendorContext;
   const plannedVendor = context({

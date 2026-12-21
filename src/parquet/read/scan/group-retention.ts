@@ -2,13 +2,8 @@ import { IcebergError } from '../../../errors.js';
 import { isArray, isRecord } from '../../../metadata/schema/values.js';
 import type { ReadAheadBufferBudget } from '../../../io/read/ahead-budget.js';
 import { deferredUtf8Backing } from '../../../rows/packed-utf8.js';
-
-export class ParquetReadAheadCapacityError
-  extends IcebergError<'DATA_SIZE_LIMIT'> {
-  constructor() {
-    super('DATA_SIZE_LIMIT', 'Parquet read-ahead buffer allowance exhausted');
-  }
-}
+import { ParquetReadAheadCapacityError } from '../../../error-definitions.js';
+export { ParquetReadAheadCapacityError } from '../../../error-definitions.js';
 
 export interface ParquetGroupRetention {
   speculative(): boolean;

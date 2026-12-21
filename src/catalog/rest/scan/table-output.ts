@@ -7,7 +7,7 @@ import { withReadBudget } from '../../../io/read/budget.js';
 import type { Schema, Snapshot, TableMetadata }
   from '../../../metadata/index.js';
 import { scanPlanningOptions } from './table-options.js';
-import { restFileLineage, restoreRestFirstRowIds } from './lineage.js';
+import { restFileLineage, restoreRestFileLineage } from './lineage.js';
 import type { RestMetricsReporter } from '../metrics.js';
 import type { bindReadRestrictions } from '../restrictions.js';
 import type { RestTableAccess, TableRoute } from '../table-access.js';
@@ -84,6 +84,8 @@ export async function readServerScan<Options extends RestScanOptions, T>(
 ): Promise<AsyncGenerator<T, void, unknown>> {
   const range = source.server?.range;
   const readLineage = settings.lineage || selected?.lineageFields.length;
+  const timestamps = table.metadata['format-version'] === 4 &&
+    source.snapshot['root-manifest'] !== undefined;
   try {
     if (readLineage && plan.deferredTasks) {
       for await (const task of plan.deferredTasks) {
@@ -142,8 +144,10 @@ export async function readServerScan<Options extends RestScanOptions, T>(
       schema,
       storageScanOptions(settings, authorized),
       output,
-      () => recoverFirstRowId
-        ? restoreRestFirstRowIds(plan.tasks, lookup)
+      () => recoverFirstRowId || (readLineage && timestamps)
+        ? restoreRestFileLineage(
+            plan.tasks, lookup, recoverFirstRowId, timestamps,
+          )
         : taskStream(),
       restrictions,
       lookup && (async (task) =>

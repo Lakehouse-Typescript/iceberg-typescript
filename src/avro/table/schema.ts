@@ -4,8 +4,11 @@ import { IcebergError } from '../../errors.js';
 import { fileStruct } from '../../values/file-value.js';
 import { geospatialType } from '../../geospatial/index.js';
 import { decimalParts, fixedSize } from '../../metadata/schema/schema.js';
+import { isVectorType, requireVectorParts }
+  from '../../metadata/schema/vector.js';
 import { decimalByteWidth } from '../../values/conversion.js';
 import { record, avroFieldNames, avroField } from '../records/schema.js';
+import { avroVectorElement } from '../schema/vector.js';
 
 type DefaultEncoder = (field: Field) => { value: unknown } | undefined;
 
@@ -15,6 +18,10 @@ export function avroType(
   name?: string,
   encodeDefault?: DefaultEncoder,
 ): AvroNonUnionSchema {
+  if (typeof type === 'string' && isVectorType(type)) {
+    const { element } = requireVectorParts(type);
+    return { type: 'array', items: avroVectorElement(element) };
+  }
   if (typeof type === 'string') {
     return avroValueType(type, id, name, encodeDefault);
   }

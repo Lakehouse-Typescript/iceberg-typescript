@@ -53,6 +53,7 @@ const booleans = new Set([
   'purge',
   'column-files',
   'refresh-statistics',
+  'skip-if-optimal',
   'compute-updates',
   'clean-expired-metadata',
   'verify-rows',

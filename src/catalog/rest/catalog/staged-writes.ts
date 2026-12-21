@@ -26,6 +26,22 @@ import type {
 } from '../../../write/index.js';
 import { CatalogSnapshots } from './snapshots.js';
 import { snapshotWriteAttempt, writableRestStorage } from './publication.js';
+import { snapshotSchemaGuard } from '../../../write/rows/schema-guard.js';
+import { assertExpectedSnapshot } from '../../../write/expected-snapshot.js';
+import type {
+  ExpectedSnapshotOptions,
+} from '../../../write/expected-snapshot.js';
+
+function assertExpectedHead(
+  metadata: TableMetadata,
+  branch: string,
+  options: ExpectedSnapshotOptions,
+  operation: string,
+): void {
+  assertExpectedSnapshot(
+    metadata, branch, options.expectedSnapshotId, operation,
+  );
+}
 
 export abstract class CatalogStagedWrites extends CatalogSnapshots {
   /** @internal */
@@ -91,13 +107,14 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
       signal: control.signal,
       expectedUuid: settings.expectedUuid,
     });
+    const branch = settings.branch ?? mainBranch;
+    assertExpectedHead(table.metadata, branch, settings, 'File append');
     const uuid = table.metadata['table-uuid'];
     const files = await collect(table.metadata, control.signal);
     if (!files.length) {
       return table;
     }
     const waitForRetry = commitRetryPolicy(table.metadata, settings);
-    const branch = settings.branch ?? mainBranch;
     const stageOnly = settings.stageOnly === true;
     return this.retrySnapshotPublication(
       id,
@@ -105,6 +122,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
       waitForRetry,
       async (current) => {
         const base = current.metadata;
+        assertExpectedHead(base, branch, settings, 'File append');
         if (base['table-uuid'] !== uuid) {
           throw catalogError(
             'COMMIT_BASE_REPLACED',
@@ -157,7 +175,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
 
   protected async applyRowChange(
     id: TableIdentifier,
-    options: RestTableWriteOptions<DeleteOptions>,
+    options: RestTableWriteOptions<DeleteOptions & ExpectedSnapshotOptions>,
     prepare: (
       io: WritableFileIO,
       table: TableMetadata,
@@ -193,6 +211,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
         table,
         waitForRetry,
         async (current, attempt) => {
+          assertExpectedHead(current.metadata, branch, options, 'Row change');
           if (attempt && !retained) {
             validateRowChangeRetry(initial, current.metadata);
           }
@@ -280,18 +299,18 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
     options: RestTableWriteOptions<ReplacePartitionsOptions>,
     operation: RowWriteOperation,
   ): Promise<RestTableResponse> {
-    options = { ...options };
+    options = snapshotSchemaGuard(options);
     const control = new WriteControl(options);
     const table = await this.loadTableForWrite(id, {
       signal: control.signal,
       expectedUuid: options.expectedUuid,
     });
     const branch = options.branch ?? mainBranch;
-    const kms = options.encryption;
+    assertExpectedHead(table.metadata, branch, options, operation);
     const initialAttempt = snapshotWriteAttempt(
       table,
       branch,
-      kms,
+      options.encryption,
       this.metadataLocationGuard !== undefined,
     );
     const initial = table.metadata;
@@ -327,6 +346,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
         waitForRetry,
         async (current, attempt) => {
           const base = current.metadata;
+          assertExpectedHead(base, branch, options, operation);
           if (base['table-uuid'] !== uuid) {
             throw catalogError(
               'COMMIT_BASE_REPLACED',
@@ -340,7 +360,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
               : snapshotWriteAttempt(
                   current,
                   branch,
-                  kms,
+                  options.encryption,
                   this.metadataLocationGuard !== undefined,
                 );
           const storage =
@@ -351,7 +371,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
                 );
           const io = control.fileIO(storage);
           const prior = parent
-            ? await loadSnapshotManifests(io, parent, base, kms)
+            ? await loadSnapshotManifests(io, parent, base, options.encryption)
             : [];
           const content = await plan.prepareContent(io, base, prior);
           if (!content) {

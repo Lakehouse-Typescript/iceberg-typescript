@@ -18,13 +18,14 @@ import {
 import { schemaFor, sortOrderKey, specsFor }
   from '../../../metadata/index.js';
 import type {
-  PartitionFieldInput, PartitionSpec, Schema, SortField, SortOrder,
-  TableMetadata,
+  PartitionFieldUpdate, PartitionSpec, Schema, SchemaInput, SortField,
+  SortOrder, TableMetadata,
 } from '../../../metadata/index.js';
 import {
   validateSortOrderWrite, validateV4LayoutChange, v4ManifestLayoutProperty,
 } from '../../../metadata/partitioning/layout.js';
 import { schemaDefinition } from '../../../metadata/schema/wire-schema.js';
+import { cloneSchema } from '../../../metadata/schema/schema.js';
 import { widenRetainedFloatDefaults } from '../../../schema-update/defaults.js';
 import type { TableUpdate } from '../types.js';
 import { snapshotUpdates, type stageSnapshot } from './stage-snapshot.js';
@@ -232,7 +233,7 @@ export class RestDraftMetadata {
   }
 
   updateSchema(
-    input: Schema | SchemaEdit,
+    input: SchemaInput | SchemaEdit,
     allowIncompatibleChanges = false,
   ) {
     const before = schemaFor(this.state);
@@ -241,7 +242,7 @@ export class RestDraftMetadata {
       typeof input === 'function'
         ? proposeSchemaEdit(this.state, input)
         : {
-          schema: structuredClone(input),
+          schema: cloneSchema(input),
           allowIncompatibleChanges: false,
         };
     if (!proposed) {
@@ -353,7 +354,7 @@ export class RestDraftMetadata {
   }
 
   updatePartitionSpec(
-    fields: readonly PartitionFieldInput[],
+    fields: readonly PartitionFieldUpdate[],
     settings: Pick<SnapshotWriteOptions, 'transformResolver'> = {},
   ): void {
     const base = this.state;

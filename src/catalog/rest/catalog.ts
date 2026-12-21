@@ -91,6 +91,17 @@ function catalogAuthSettings(
 export class RestCatalog extends CatalogStatistics
   implements Catalog<RestTable>, SupportsNamespaces, ViewCatalog
 {
+  get supportsTableRegistration(): boolean {
+    return this.supportsEndpoint(
+      'POST', '/namespaces/{namespace}/register', true,
+    );
+  }
+
+  get supportsTableUnregistration(): boolean {
+    return this.supportsEndpoint('POST',
+      '/namespaces/{namespace}/tables/{table}/unregister', false);
+  }
+
   private constructor(
     base: URL,
     options: RestCatalogOptions,

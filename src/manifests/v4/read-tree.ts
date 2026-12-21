@@ -1,6 +1,7 @@
 import { ManifestContent, TrackedContent } from '../wire.js';
 import { IcebergError } from '../../errors.js';
-import { readEncrypted, unwrapSnapshotKey } from '../../encryption/index.js';
+import { readEncrypted, unwrapRootManifestKey, unwrapSnapshotKey }
+  from '../../encryption/index.js';
 import type { EncryptionOptions } from '../../encryption/index.js';
 import type { FileIO } from '../../io/files/file-io.js';
 import type { ReadLimits } from '../../io/read/limits.js';
@@ -22,6 +23,7 @@ import {
   specsFor,
   transformSourceIds,
 } from '../../metadata/index.js';
+import { asLong } from '../../metadata/schema/values.js';
 import type {
   Field,
   Snapshot,
@@ -60,22 +62,39 @@ export async function readV4Root(
   }
   const path = resolveMetadataPath(table.location, root);
   const keyId = snapshot['key-id'];
-  const bytes =
-    keyId === undefined
-      ? await readWholeFile(io, path)
-      : await readEncrypted(
-          io,
-          path,
-          await unwrapSnapshotKey(table, keyId, encryption),
-        );
+  const encryptedMetadata = snapshot['encrypted-key-metadata'];
+  let bytes: Uint8Array;
+  if (encryptedMetadata !== undefined) {
+    const key = await unwrapRootManifestKey(
+      table, encryptedMetadata, snapshot['encrypted-by-id'], encryption,
+    );
+    bytes = await readEncrypted(io, path, key);
+  } else if (keyId !== undefined) {
+    bytes = await readEncrypted(
+      io, path, await unwrapSnapshotKey(table, keyId, encryption),
+    );
+  } else {
+    bytes = await readWholeFile(io, path);
+  }
   const manifest = await decodeV4Manifest(
     bytes, undefined, readLimits, statsFields,
   );
   for (const file of manifest.files) {
     validateRootTracking(file);
   }
+  const timestamp = asLong(
+    asLong(snapshot['timestamp-ms'], 'snapshot timestamp') * 1000n,
+    'snapshot timestamp',
+  );
   return {
     ...manifest,
+    files: manifest.files.map((file) => ({
+      ...file,
+      tracking: {
+        ...file.tracking,
+        snapshotTimestamp: file.tracking.snapshotTimestamp ?? timestamp,
+      },
+    })),
     path,
     length: BigInt(bytes.byteLength),
   };
@@ -114,13 +133,15 @@ function trackedManifestDescriptor(
 ): ManifestReadDescriptor {
   validateRootTracking(file);
   const info = file.manifestInfo;
-  const { snapshotId, dataSequenceNumber, firstRowId } = file.tracking;
+  const { snapshotId, dataSequenceNumber, firstRowId, snapshotTimestamp } =
+    file.tracking;
   const path = resolveMetadataPath(table.location, file.location);
   return {
     path,
     length: file.fileSize,
     partitionSpecId: specId,
     snapshotId,
+    ...(snapshotTimestamp !== undefined && { snapshotTimestamp }),
     content: file.contentType === TrackedContent.DataManifest
       ? ManifestContent.Data
       : ManifestContent.Deletes,

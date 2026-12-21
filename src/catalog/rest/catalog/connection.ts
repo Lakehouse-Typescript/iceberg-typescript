@@ -45,9 +45,7 @@ import type {
 const DEFAULT_SEPARATOR = '\x1f';
 
 export function namespaceParts(value: unknown): string[] {
-  return array(value, 'namespace').map((value) =>
-    string(value, 'namespace component'),
-  );
+  return array(value, 'namespace').map((v) => string(v, 'namespace component'));
 }
 
 const metricsProperty = 'rest-metrics-reporting-enabled';
@@ -77,8 +75,15 @@ export abstract class CatalogConnection {
     return this.#metrics;
   }
 
-  protected get supportsMultiTableCommit() {
+  /** Whether this catalog advertises atomic multi-table commits. */
+  get supportsMultiTableCommit(): boolean {
     return this.#supportsMultiTableCommit;
+  }
+
+  protected supportsEndpoint(method: 'POST', suffix: string, assumed: boolean) {
+    return !this.#hasExplicitEndpoints ? assumed
+      : this.endpoints.some((endpoint) =>
+        endpoint.startsWith(method + ' ') && endpoint.endsWith(suffix));
   }
 
   protected requireEndpoint(
@@ -87,11 +92,9 @@ export abstract class CatalogConnection {
     defaultSupported: boolean,
     operation: string,
   ): void {
-    const supported = this.#hasExplicitEndpoints
-      ? this.endpoints.some((endpoint) =>
-        endpoint.startsWith(method + ' ') && endpoint.endsWith(pathSuffix)
-      )
-      : defaultSupported;
+    const supported = this.supportsEndpoint(
+      method, pathSuffix, defaultSupported,
+    );
     if (!supported) {
       throw catalogError(
         'UNSUPPORTED_FEATURE',

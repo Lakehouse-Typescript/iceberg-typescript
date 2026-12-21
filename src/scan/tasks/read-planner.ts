@@ -1,3 +1,4 @@
+import type { LineageFields } from '../../metadata/schema/schema.js';
 import {
   configureNativeTaskRead,
   requiredReadFields,
@@ -67,7 +68,7 @@ export class TaskReadPlanner<T, Task extends ScanSourceTask> {
    * Output lineage field names, chosen to avoid the scan schema's own field
    * names.
    */
-  readonly outputLineage: [Field, Field] | undefined;
+  readonly outputLineage: LineageFields | undefined;
   /**
    * Fields every task reads: the projection with predicate and restriction
    * inputs, or all fields for a filter callback.
@@ -112,7 +113,7 @@ export class TaskReadPlanner<T, Task extends ScanSourceTask> {
       fields: readFields,
     });
     this.outputLineage = scan.options.lineage
-      ? lineageFields(scan.schema.fields)
+      ? lineageFields(scan.schema.fields, scan.metadata['format-version'])
       : undefined;
     this.specs = partitionSpecsById(scan.metadata);
     this.maskedOrc = maskedOrcOptions(scan);

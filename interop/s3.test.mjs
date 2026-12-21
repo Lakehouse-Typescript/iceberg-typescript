@@ -8,6 +8,7 @@ import { CreateBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import { IcebergTable, RestCatalog } from '../dist/index.js';
 import { createS3FileIO } from '../dist/entrypoints/s3.js';
 import { availablePort, startFixture } from './fixture-process.mjs';
+import { checkS3FileIO } from './s3-file-io-scenarios.mjs';
 
 const catalogJar = process.env.ICEBERG_REST_FIXTURE_JAR;
 const storageJar = process.env.ICEBERG_S3MOCK_JAR;
@@ -90,38 +91,13 @@ test(
     const options = { endpoint: objectEndpoint, pathStyle: true, region };
     const io = createS3FileIO({ ...options, credentials });
     t.after(io.destroy);
-    const immutable = `s3://${bucket}/immutable`;
-    await io.write(immutable, Uint8Array.of(1, 2, 3, 4));
-    assert.deepEqual(await io.readRange(immutable, 1n, 2), Uint8Array.of(2, 3));
-    await assert.rejects(
-      io.write(immutable, Uint8Array.of(0)),
-      (error) => error.$metadata?.httpStatusCode === 412,
-    );
-    assert.deepEqual(await io.read(immutable), Uint8Array.of(1, 2, 3, 4));
-    await io.delete(immutable);
-
     const multipart = createS3FileIO({
       ...options,
       credentials,
       multipart: { partSizeBytes: 5 * 1024 ** 2 },
     });
     t.after(multipart.destroy);
-    const stagedLocation = `s3://${bucket}/multipart`;
-    const staged = await multipart.createWriter(stagedLocation);
-    const part = Buffer.alloc(5 * 1024 ** 2, 8);
-    await staged.append(part);
-    await staged.append(Uint8Array.of(13, 21));
-    await assert.rejects(
-      io.size(stagedLocation),
-      (error) => error.$metadata?.httpStatusCode === 404,
-    );
-    await staged.finish();
-    assert.equal(await io.size(stagedLocation), BigInt(part.length + 2));
-    assert.deepEqual(
-      await io.readRange(stagedLocation, BigInt(part.length - 1), 3),
-      Uint8Array.of(8, 13, 21),
-    );
-    await io.delete(stagedLocation);
+    await checkS3FileIO(io, multipart, `s3://${bucket}/file-io`);
 
     const catalog = await RestCatalog.connect(catalogEndpoint, { s3: options });
     const namespace = ['s3_interop'];

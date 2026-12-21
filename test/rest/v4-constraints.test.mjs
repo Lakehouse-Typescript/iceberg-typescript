@@ -460,7 +460,14 @@ test('REST publishes a prepared manifest rewrite', async (t) => {
   const mock = server({ a: table });
   const id = identifier('a');
   const catalog = await connect(mock);
-  const rewritten = await catalog.rewriteManifests(id, { targetSizeBytes: 1 });
+  await catalog.rewriteManifests(id, { skipIfOptimal: true });
+  await catalog.transaction(id, (tx) =>
+    tx.rewriteManifests({ skipIfOptimal: true })
+  );
+  assert.equal(mock.commits.length, 0);
+  const rewritten = await catalog.rewriteManifests(id, {
+    skipIfOptimal: true, targetSizeBytes: 1,
+  });
   assert.equal(mock.commits.length, 1);
   assert.notEqual(
     rewritten.metadata['current-snapshot-id'],

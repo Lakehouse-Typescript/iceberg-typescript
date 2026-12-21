@@ -20,6 +20,8 @@ type BatchSelection = (
   maxMatches?: number,
 ) => number | undefined;
 
+const cancellationCheckInterval = 1024;
+
 export function bindBatchSelection(
   source: RowBatchColumns,
   selection: ColumnSelection,
@@ -58,7 +60,9 @@ function* selectedRows(
   const readSelected = source.readSelectedRow;
   const staged = !mask && selection.stages;
   for (let row = 0; row < count; row++) {
-    signal?.throwIfAborted();
+    if (row % cancellationCheckInterval === 0) {
+      signal?.throwIfAborted();
+    }
     if (staged && readSelected) {
       if (!readSelected.call(source, input, staged)) {
         continue;
@@ -71,13 +75,16 @@ function* selectedRows(
       }
     }
     if (++buffer.rowCount === buffer.capacity) {
+      signal?.throwIfAborted();
       yield buffer.flush(layout);
+      signal?.throwIfAborted();
       if (!buffer.remaining) {
         return targets;
       }
       targets = order.map((column) => column.values);
     }
   }
+  signal?.throwIfAborted();
   return targets;
 }
 

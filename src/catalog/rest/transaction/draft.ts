@@ -30,8 +30,9 @@ import { asLong, stringifyIcebergJson } from '../../../metadata/index.js';
 import type { CherryPickOptions } from '../../../table/cherry-pick/index.js';
 import type {
   LongLike,
-  PartitionFieldInput,
+  PartitionFieldUpdate,
   Schema,
+  SchemaInput,
   SortField,
   UpgradeFormatVersion,
 } from '../../../metadata/index.js';
@@ -68,6 +69,7 @@ import {
 } from './draft-lifecycle.js';
 import { RestDraftSchemaOperations } from './draft-schema-operations.js';
 import { prepareRowWrite } from './row-write.js';
+import { snapshotSchemaGuard } from '../../../write/rows/schema-guard.js';
 import type { RestTransaction } from './types.js';
 
 import { replayDraftWrite, writeDraftSnapshot } from './draft-write.js';
@@ -166,7 +168,7 @@ export class RestTransactionDraft<
     }
   }
 
-  updateSchema(input: Schema | SchemaEdit): void {
+  updateSchema(input: SchemaInput | SchemaEdit): void {
     this.schemaOperations.updateSchema(input);
   }
 
@@ -187,7 +189,7 @@ export class RestTransactionDraft<
   }
 
   updatePartitionSpec(
-    fields: readonly PartitionFieldInput[],
+    fields: readonly PartitionFieldUpdate[],
     settings?: Pick<SnapshotWriteOptions, 'transformResolver'>,
   ): void {
     this.schemaOperations.updatePartitionSpec(fields, settings);
@@ -295,14 +297,11 @@ export class RestTransactionDraft<
     );
   }
 
-  private async writeRows(
-    rows: Rows,
-    options: ReplacePartitionsOptions,
-    operation: RowWriteOperation,
+  private writeRows(
+    rows: Rows, options: ReplacePartitionsOptions, operation: RowWriteOperation,
   ): Promise<void> {
-    await this.writeOperation(
-      options, prepareRowWrite(rows, options, operation),
-    );
+    return this.writeOperation(snapshotSchemaGuard(options),
+      prepareRowWrite(rows, options, operation));
   }
 
   async deleteWhere(

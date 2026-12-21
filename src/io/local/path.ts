@@ -87,7 +87,7 @@ export async function readLocal<T>(
     if (!isMissingFile(error) || fallback === undefined) {
       throw normalizeFileError(error);
     }
-    // A standard single-slash file URI may also refer to an existing file.
+    // Single-slash file locations may also be standard encoded URLs.
     return readNormalized(fallback);
   }
 }

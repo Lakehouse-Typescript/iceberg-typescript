@@ -1,4 +1,5 @@
 import { requiredValue } from '../../required-value.js';
+import { appendColumnRange } from '../../rows/column-range.js';
 import type { Row } from '../../rows/index.js';
 import type {
   RowBatch,
@@ -117,17 +118,7 @@ function appendOrcColumns(
       targets[column],
       "appendOrcColumns targets element",
     );
-    if (!excluded) {
-      for (let index = offset; index < limit; index++) {
-        target.push(values[index]);
-      }
-    } else {
-      for (let index = offset; index < limit; index++) {
-        if (!excluded[index - offset]) {
-          target.push(values[index]);
-        }
-      }
-    }
+    appendColumnRange(target, values, offset, limit, excluded);
   }
 }
 

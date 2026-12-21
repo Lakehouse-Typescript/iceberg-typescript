@@ -305,7 +305,7 @@ function inspectionProjection(
   const verify = options.verifyPartition === true;
   const sources = verify ? partitionSourcePaths(schema, spec) : [];
   const lineage = verify || options.verifyImport
-    ? [] : lineageFields(schema.fields);
+    ? [] : lineageFields(schema.fields, table['format-version']);
   const partitionOnly = table['format-version'] === 2 && verify &&
     options.metrics === false && !options.sortOrder;
   let fields: Field[];

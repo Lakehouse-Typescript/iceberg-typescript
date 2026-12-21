@@ -242,6 +242,29 @@ The suite runs both web quickstarts against one authenticated REST fixture.
 A Worker writes to local R2 and a browser reads the committed row over
 cross-origin byte ranges.
 
+Run `npm run analyze:web` to report the browser bundle's gzip size, contributing
+packages, and duplicate package installations. Package contributions use
+esbuild's output sizes before the final minification pass.
+
+The December 2026 local build measured 563,284 gzip bytes against a 565,000-byte
+budget. Its retained package graph had one copy of each dependency. Brotli and
+Pako supplied the largest third-party contributions at 89,540 and 43,343 bytes
+before final minification.
+
+The [hosted Worker workflow](../.github/workflows/hosted-worker-interop.yml)
+can also run against Cloudflare on demand. Configure the
+`iceberg-cloudflare-interop` environment with `CLOUDFLARE_ACCOUNT_ID`,
+`CLOUDFLARE_R2_BUCKET`, and `CLOUDFLARE_WORKERS_SUBDOMAIN` as variables and
+`CLOUDFLARE_API_TOKEN` as a secret. Use a dedicated R2 sandbox bucket and an
+account-owned token with permission to create and delete temporary Workers and
+bind that bucket. The account needs a `workers.dev` subdomain.
+
+The workflow deploys the current Worker bundle under a random name, checks an
+Iceberg write and scan through the R2 binding, removes objects in its unique
+`interop/` prefix, and deletes the Worker. Cleanup failures report the prefix
+and Worker name for follow-up. Environment protection can require review before
+the workflow starts.
+
 To exercise large writes, concurrent scans, and snapshot history, set
 `ICEBERG_WEB_STRESS_ROWS` to the number of rows per format. Set
 `ICEBERG_WEB_STRESS_FILE_ROWS` to control file fan-out. The suite checks every
@@ -360,6 +383,26 @@ and requests purge during cleanup.
   `ICEBERG_GLUE_TEST_LOCATION` (sandbox S3 prefix). The AWS SDK uses its default
   credential chain for catalog requests. Configure the namespace to vend S3
   credentials.
+
+The [AWS cloud workflow](../.github/workflows/cloud-interop.yml) runs the
+Glue and signed S3 checks on demand. The S3 check writes and deletes two
+uniquely named objects under `ICEBERG_GLUE_TEST_LOCATION`, including a
+multipart upload. Run it locally with `npm run test:s3:cloud` and set
+`ICEBERG_S3_TEST_REGION` and `ICEBERG_S3_TEST_LOCATION` to your sandbox values.
+The credentials need `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`,
+`s3:AbortMultipartUpload`, and `s3:ListBucket` for the missing-object check.
+Use a disposable prefix with lifecycle rules for incomplete uploads and
+noncurrent versions when bucket versioning is enabled.
+
+Create the `iceberg-cloud-interop`
+GitHub environment and set the four Glue variables above plus
+`ICEBERG_AWS_INTEROP_ROLE_ARN`. Configure the role for
+[GitHub OIDC](https://github.com/aws-actions/configure-aws-credentials)
+with trust scoped to this repository and environment. Grant access to the
+disposable Glue namespace, Lake Formation credential vending, and the sandbox
+S3 prefix, including table cleanup. Environment protection rules can require
+review before the workflow starts.
+
 - **S3 Tables through Glue**. `ICEBERG_S3TABLES_TEST_WAREHOUSE` (the federated
   Glue catalog ID), `ICEBERG_S3TABLES_TEST_REGION`, and
   `ICEBERG_S3TABLES_TEST_NAMESPACE` (the S3 Tables namespace).

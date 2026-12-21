@@ -26,6 +26,8 @@ const initial = [
 ];
 const eq = (id) => ({ op: 'eq', column: 'id', value: id });
 const lineageSequenceId = 2147483539;
+const lineageTimestampId = 2147483538;
+const timestamp = (snapshot) => BigInt(snapshot['timestamp-ms']) * 1000n;
 
 async function create(t, options = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'iceberg-column-update-'));
@@ -64,19 +66,21 @@ test(
     assert.equal(after.file.deletionVector.cardinality, 1n);
     assert.deepEqual(
       after.file.columnFiles.map((column) => column.fieldIds),
-      [[2, lineageSequenceId]],
+      [[2, lineageSequenceId, lineageTimestampId]],
     );
     assert.deepEqual(await Array.fromAsync(updated.scan({ lineage: true })), [
       {
         ...initial[0],
         _row_id: 0n,
         _last_updated_sequence_number: origin['sequence-number'],
+        _last_updated_timestamp: timestamp(origin),
       },
       {
         ...initial[2],
         value: 300n,
         _row_id: 2n,
         _last_updated_sequence_number: snapshot['sequence-number'],
+        _last_updated_timestamp: timestamp(snapshot),
       },
     ]);
     assert.deepEqual(
@@ -115,7 +119,7 @@ test(
     const [next] = await reopened.planFiles();
     assert.deepEqual(
       next.file.columnFiles.map((column) => column.fieldIds),
-      [[2], [3, lineageSequenceId]],
+      [[2], [3, lineageSequenceId, lineageTimestampId]],
     );
     assert.deepEqual(await Array.fromAsync(reopened.scan({ lineage: true })), [
       {
@@ -125,12 +129,16 @@ test(
         _last_updated_sequence_number: selectSnapshot(updatedAgain.metadata)[
           'sequence-number'
         ],
+        _last_updated_timestamp: timestamp(
+          selectSnapshot(updatedAgain.metadata),
+        ),
       },
       {
         ...initial[2],
         value: 300n,
         _row_id: 2n,
         _last_updated_sequence_number: snapshot['sequence-number'],
+        _last_updated_timestamp: timestamp(snapshot),
       },
     ]);
   },
@@ -315,6 +323,7 @@ for (const format of ['parquet', 'avro', 'orc']) {
           _last_updated_sequence_number: selectSnapshot(start.metadata)[
             'sequence-number'
           ],
+          _last_updated_timestamp: timestamp(selectSnapshot(start.metadata)),
         },
         {
           ...initial[2],
@@ -323,6 +332,7 @@ for (const format of ['parquet', 'avro', 'orc']) {
           _last_updated_sequence_number: selectSnapshot(updated.metadata)[
             'sequence-number'
           ],
+          _last_updated_timestamp: timestamp(selectSnapshot(updated.metadata)),
         },
       ],
     );

@@ -40,7 +40,7 @@ const schema = {
   fields: [{ id: 1, name: 'id', type: 'long', required: true }],
 };
 const location = 'file:///warehouse/ns/table';
-const identifier = { namespace: ['sales', 'New York'], name: 'a+b' };
+const identifier = { namespace: ['sales', 'City One'], name: 'a+b' };
 const id = 9_223_372_036_854_775_807n;
 
 test('REST sends bearer tokens only over HTTPS or loopback HTTP', async () => {
@@ -190,7 +190,7 @@ const scanEndpoints = [
   'DELETE /v1/{prefix}/namespaces/{namespace}/tables/{table}/plan/{plan-id}',
   'POST /v1/{prefix}/namespaces/{namespace}/tables/{table}/tasks',
 ];
-const tablePath = '/v1/namespaces/sales%1FNew%20York/tables/a%2Bb';
+const tablePath = '/v1/namespaces/sales%1FCity%20One/tables/a%2Bb';
 const response = (body) => new Response(stringifyIcebergJson(body));
 
 test('REST sends typed storage delegation on table requests', async () => {
@@ -1408,7 +1408,7 @@ test(
       { prefix: 'memory://warehouse/', config: { bearer: 'storage-token' } },
     ];
     const path =
-      '/catalog/v1/sandbox/namespaces/sales%23New%20York/tables/a%2Bb';
+      '/catalog/v1/sandbox/namespaces/sales%23City%20One/tables/a%2Bb';
     const chain =
       '?referenced-by=a%2Bb%23c%2Ad,prod%23data%20lake%23view%2Cname';
     let credentialReads = 0;
@@ -1766,7 +1766,7 @@ test(
           }
           const prefix = '/v1/api%20tenant/namespaces/';
           assert.equal(request.method, head ? 'HEAD' : 'GET');
-          if (url.pathname === prefix + 'sales%23New%20York') {
+          if (url.pathname === prefix + 'sales%23City%20One') {
             return head
               ? new Response(null, { status: 204 })
               : response({ namespace: identifier.namespace, properties: {} });
@@ -1851,7 +1851,7 @@ test(
             },
           });
         }
-        assert.equal(url.pathname, '/v1/namespaces/sales%1FNew%20York/tables');
+        assert.equal(url.pathname, '/v1/namespaces/sales%1FCity%20One/tables');
         assert.equal(request.method, 'POST');
         const body = parseIcebergJson(request.body);
         requests.push(body);
@@ -2010,7 +2010,7 @@ test(
         }
         assert.equal(
           url.pathname,
-          '/v1/namespaces/sales%1FNew%20York/register',
+          '/v1/namespaces/sales%1FCity%20One/register',
         );
         assert.equal(request.method, 'POST');
         assert.equal(
@@ -2408,7 +2408,7 @@ test(
           });
         }
         assert.equal(url.pathname, '/v1/namespaces');
-        assert.equal(url.searchParams.get('parent'), 'sales#New York');
+        assert.equal(url.searchParams.get('parent'), 'sales#City One');
         const token = url.searchParams.get('pageToken');
         assert.ok(pages.has(token));
         requested.push([token, url.searchParams.get('pageSize')]);
@@ -2718,7 +2718,7 @@ test(
         return;
       }
       const path =
-        '/catalog/v1/api%20tenant/namespaces/sales%1FNew%20York/tables';
+        '/catalog/v1/api%20tenant/namespaces/sales%1FCity%20One/tables';
       if (url.pathname === path) {
         make(
           res,

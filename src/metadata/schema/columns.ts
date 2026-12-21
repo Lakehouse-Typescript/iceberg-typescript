@@ -11,8 +11,16 @@ export const sequenceField = Object.freeze({
   required: false,
 }) satisfies Field;
 
+export const timestampField = Object.freeze({
+  id: 2147483538,
+  name: '_last_updated_timestamp',
+  type: 'timestamptz',
+  required: false,
+}) satisfies Field;
+
 export function isLineageMetadataId(id: number): boolean {
-  return id === rowIdField.id || id === sequenceField.id;
+  return id === rowIdField.id || id === sequenceField.id ||
+    id === timestampField.id;
 }
 
 export const rowPositionField = Object.freeze({
@@ -34,6 +42,7 @@ export const scanMetadataFields: readonly Field[] = [
   partitionField,
   rowIdField,
   sequenceField,
+  timestampField,
 ];
 
 export const positionDeletePathField = Object.freeze({

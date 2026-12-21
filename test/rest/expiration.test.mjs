@@ -155,7 +155,7 @@ test('REST expiration publishes snapshots without a metadata location guard',
       BigInt(id) === 3n));
   });
 
-test('REST expiration removes files unique to expired snapshots by default',
+test('REST expiration removes files unique to expired snapshots when requested',
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'iceberg-rest-expiration-'));
     t.after(() => rm(root, { recursive: true, force: true }));
@@ -194,7 +194,7 @@ test('REST expiration removes files unique to expired snapshots by default',
     });
 
     const result = await catalog.expireSnapshots(identifier, {
-      olderThan: Date.now() + 1_000,
+      olderThan: Date.now() + 1_000, cleanupLevel: 'all',
     });
     assert.equal(result.metadata.snapshots.length, 1);
     await assert.rejects(access(fileURLToPath(expiredFile.file.path)), {
@@ -243,6 +243,7 @@ test('REST expiration tolerates files removed by another writer', async (t) => {
 
   const result = await catalog.expireSnapshots(identifier, {
     olderThan: Date.now() + 1_000,
+    cleanupLevel: 'all',
     signal: new AbortController().signal,
   });
   assert.equal(result.metadata.snapshots.length, 1);
@@ -295,7 +296,9 @@ test('REST expiration reports files that could not be deleted', async (t) => {
   });
 
   await assert.rejects(
-    catalog.expireSnapshots(identifier, { olderThan: Date.now() + 1_000 }),
+    catalog.expireSnapshots(identifier, {
+      olderThan: Date.now() + 1_000, cleanupLevel: 'all',
+    }),
     (error) => {
       assert.equal(error.icebergCode, 'SNAPSHOT_CLEANUP_INCOMPLETE');
       assert.ok(error.pendingFiles.length > 0);
@@ -352,6 +355,7 @@ test('REST expiration stops cleanup when the commit has no usable pointer',
       await assert.rejects(
         catalog.expireSnapshots(identifier, {
           olderThan: Date.now() + 1_000,
+          cleanupLevel: 'all',
         }),
         (error) => {
           assert.equal(error.icebergCode, 'SNAPSHOT_CLEANUP_INCOMPLETE');

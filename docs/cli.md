@@ -385,6 +385,11 @@ multi-table transactions.
 Run `iceberg-typescript --help` for the complete command list and
 `iceberg-typescript COMMAND --help` for each command's arguments and options.
 
+Use `rewrite-manifests TABLE --skip-if-optimal` to retain clean manifests that
+cannot be combined within the target size. Pass `--options FILE` to set
+`targetSizeBytes` or `content`. The `--refresh-statistics` flag still refreshes
+v4 statistics.
+
 Use `create-function FUNCTION --input DEFINITIONS` with a JSON array of
 overloads in SQLite or PostgreSQL. Each overload has `parameters`,
 `returnType`, and SQL `representations`.
@@ -402,11 +407,11 @@ support `--min-snapshots-to-keep` and `--max-snapshot-age-ms`.
 
 Preview compaction, snapshot expiration, and orphan cleanup by running them
 without flags. Add `--apply` to make the changes, and `--yes` when dropping a
-catalog object. Local snapshot expiration defaults to metadata-only updates.
-REST expiration defaults to `cleanupLevel: all`, which removes files used only
-by expired snapshots when the catalog provides writable storage access. Use
-`--options` to set `cleanupLevel` to `none`, `metadata-only`, or `all`. The
-expiration preview reports `cleanupLevel` and `cleanExpiredMetadata`. Use
+catalog object. Snapshot expiration preserves files by default for local, SQL,
+and REST catalogs. Use `--options` to set `cleanupLevel` to `metadata-only`
+or `all` to reclaim eligible files with writable storage access and garbage
+collection enabled. The expiration preview reports `cleanupLevel` and
+`cleanExpiredMetadata`. Use
 `--clean-expired-metadata` to prune unused schema and partition spec
 definitions from table metadata. REST expiration commits these removals with
 the retained snapshot changes and replans them after commit conflicts.

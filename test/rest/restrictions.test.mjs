@@ -157,6 +157,10 @@ test(
     );
     await assert.rejects(catalog.openTable(identifier), /read restrictions/);
     await assert.rejects(
+      Array.fromAsync(loaded.scanMetadata('snapshots')),
+      /read restrictions/,
+    );
+    await assert.rejects(
       catalog.planTableScan(identifier),
       /read restrictions/,
     );

@@ -5,6 +5,8 @@ import { INT_MAX, INT_MIN } from '../../metadata/schema/values.js';
 import { dateToTimestamp, int32, primitiveValue } from '../../values/index.js';
 import type { Row } from '../../rows/index.js';
 import type { BoundValue } from './types.js';
+import { isVectorType } from '../../metadata/schema/vector.js';
+import { vectorValue } from '../../values/vector.js';
 
 export type ComparablePrimitive = Exclude<
   Primitive,
@@ -87,6 +89,9 @@ export function promoteValue(
   }
   if (from === 'date' && (type === 'timestamp' || type === 'timestamp_ns')) {
     return dateToTimestamp(int32(value, 'date'), type);
+  }
+  if (isVectorType(type)) {
+    return vectorValue(type, value);
   }
   return primitiveValue(type, value);
 }

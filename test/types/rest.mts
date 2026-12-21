@@ -1,4 +1,7 @@
 import {
+  bindTable,
+  defineSchema,
+  required,
   type Catalog,
   type RestCatalog,
   type RestCatalogOptions,
@@ -170,15 +173,18 @@ export function typedRestScanOutputs(
   catalog: RestCatalog,
   table: RestTable,
 ) {
-  const scan = table.scan<Event>({ filter: (row) => row.id > 0n });
+  const bound = bindTable(table, defineSchema([
+    required('id', 'long'), required('label', 'string'),
+  ]));
+  const scan = bound.scan({ filter: (row) => row.id > 0n });
   const iterable: AsyncIterable<Event, unknown, unknown> = scan;
   const next: Promise<IteratorResult<Event, unknown>> = scan.next();
   const rows: AsyncGenerator<Event, unknown, unknown> = scan.rows();
   const batches: AsyncGenerator<Event[], void, unknown> = scan.rowBatches();
   const directBatches: AsyncGenerator<Event[], void, unknown> =
-    table.scanRowBatches<Event>();
+    bound.scan().rowBatches();
   const appends: AsyncGenerator<Row, unknown, unknown> =
-    catalog.scanAppends<Event>(commit.identifier);
+    catalog.scanAppends(commit.identifier);
   // @ts-expect-error REST scans do not expose file planning.
   scan.planFiles();
   return [iterable, next, rows, batches, directBatches, appends];

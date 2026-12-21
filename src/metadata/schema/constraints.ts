@@ -13,6 +13,7 @@ import {
   stringValues,
 } from './values.js';
 import { indexSchema, schemaFor } from './schema.js';
+import { isVectorType } from './vector.js';
 import { parseIcebergJson, stringifyIcebergJson } from '../json.js';
 import type { Field, LongLike, Schema, TableMetadata } from '../index.js';
 import {
@@ -70,6 +71,7 @@ function constraintFields(
     if (
       !path ||
       typeof type !== 'string' ||
+      isVectorType(type) ||
       ['float', 'double', 'unknown', 'variant', 'file'].includes(type) ||
       geospatialType(type) ||
       (primary && path.some((field) => !field.required)) ||

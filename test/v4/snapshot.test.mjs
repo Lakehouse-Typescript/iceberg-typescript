@@ -341,8 +341,9 @@ test(
       snapshotId: planned.snapshotId,
       dataSequenceNumber: planned.dataSequenceNumber,
       fileSequenceNumber: planned.fileSequenceNumber,
+      snapshotTimestamp: planned.snapshotTimestamp,
     });
-    assert.ok(current(table)['key-id']);
+    assert.ok(current(table)['encrypted-key-metadata']);
     assert.deepEqual(await ids(table, { encryption }), [1, 3]);
     const reader = IcebergTable.fromMetadataJson(
       stringifyIcebergJson(table.metadata),

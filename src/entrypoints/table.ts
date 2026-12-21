@@ -4,8 +4,11 @@ export { parseNameMapping } from '../metadata/name-mapping.js';
 export type { NameMappingField } from '../metadata/name-mapping.js';
 export { getCachedTableMetadata } from '../table/local/metadata-cache.js';
 export { IcebergTable } from '../table/iceberg-table.js';
+export { bindTable } from '../table/bind-table.js';
+export type { BindableTable, BoundScanOptions, BoundTable, BoundTableReader }
+  from '../table/bind-table.js';
 export { IcebergTableScan, TableScan } from '../scan/builder.js';
-export { LocalTable } from '../table/local-table-entry.js';
+export { LocalTable } from '../table/local-table.js';
 export type { LocalTable as LocalTableInstance, LocalTableOptions }
   from '../table/local-table.js';
 export type { FileIO, WritableFileIO } from '../io/files/file-io.js';
@@ -97,7 +100,8 @@ export type {
 export type { EqualityDeleteOptions } from '../write/delete/equality.js';
 export type { CherryPickOptions } from '../table/cherry-pick/index.js';
 export type { RowUpdate, UpdateOptions } from '../write/update.js';
-export type { MergeAction, MergeOptions } from '../write/merge/index.js';
+export type { MergeAction, MergeOptions, MergeSourceIndex, SourceRow }
+  from '../write/merge/index.js';
 export type {
   MetadataEntryRow,
   MetadataFileRow,

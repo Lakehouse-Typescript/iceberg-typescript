@@ -81,5 +81,6 @@ export interface LiveFile {
   specId: number;
   sequence: bigint;
   snapshotId?: bigint | null;
+  snapshotTimestamp?: bigint | null;
   historicalLayout?: HistoricalPartitionLayout;
 }

@@ -8,7 +8,8 @@ import {
   stripePruning, stripeRecordReader, stripeWindowBatch,
 } from './stripe-read.js';
 import type { OrcStripeRead, StripeStatisticsInput } from './stripe-read.js';
-import type { Schema } from '../../metadata/index.js';
+import type { Schema, SchemaInput } from '../../metadata/index.js';
+import { cloneSchema } from '../../metadata/schema/schema.js';
 import type { OrcReadProjection } from '../../io/read/projection.js';
 import type { OrcReadLimitOptions } from '../../io/read/limits.js';
 import type { RowBatch } from '../../rows/batches.js';
@@ -245,10 +246,10 @@ export type OrcBufferReadOptions = OrcReadProjection<OrcReadLimitOptions>;
 
 export function decodeOrc(
   input: Uint8Array,
-  requested: Schema,
+  requested: SchemaInput,
   projection: OrcBufferReadOptions = {},
 ): Iterable<Row, unknown, unknown> {
-  const batches = decodeOrcBatches(input, requested, projection);
+  const batches = decodeOrcBatches(input, cloneSchema(requested), projection);
   return {
     *[Symbol.iterator](): Generator<Row, void, unknown> {
       for (const batch of batches) {

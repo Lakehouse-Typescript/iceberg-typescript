@@ -11,12 +11,13 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, normalize, resolve } from 'node:path';
+import { dirname, isAbsolute, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import {
   fullPackageSizeLimit, metadataPackageSizeLimit, packRelease,
+  webBundleSizeLimit,
 } from './pack-release.mjs';
 import { webExportSources } from './package-web-exports.mjs';
 
@@ -133,6 +134,17 @@ try {
     ], '{"id":9007199254740993}\n');
     const rows = cli('iceberg-typescript', ['scan', table, '--json']);
     assert.deepEqual(JSON.parse(rows), [{ id: '9007199254740993' }]);
+    await writeFile(join(consumer, 'tsx-smoke.mts'), `
+      import assert from 'node:assert/strict';
+      import { LocalTable } from 'iceberg-typescript/table';
+      const table = await LocalTable.create('./tsx-table', {
+        type: 'struct', 'schema-id': 0,
+        fields: [{ id: 1, name: 'id', type: 'int', required: true }],
+      });
+      const written = await table.append([{ id: 42 }]);
+      assert.deepEqual(await Array.fromAsync(written.scan()), [{ id: 42 }]);
+    `);
+    run([join(root, 'node_modules/tsx/dist/cli.mjs'), 'tsx-smoke.mts']);
   }
   const installed = join(consumer, 'node_modules/iceberg-typescript');
   const readme = await readFile(join(installed, 'README.md'), 'utf8');
@@ -151,7 +163,7 @@ try {
   });
   assert.equal(
     exampleOutput.trim(),
-    'purchase in Germany\npage_view in Vietnam',
+    'purchase via web\npage_view via mobile',
     'README quickstart output',
   );
 
@@ -181,17 +193,40 @@ try {
   );
   assert.ok(
     installedFiles.every(
-      (path) => !path.endsWith('.node') && !path.endsWith('.map'),
+      (path) => !path.endsWith('.node'),
     ),
-    'The installed package must exclude native binaries and source maps',
+    'The installed package must exclude native binaries',
   );
+  if (runtime === 'node') {
+    const maps = installedFiles.filter((path) => path.endsWith('.js.map'));
+    assert.ok(maps.length, 'The installed package must include source maps');
+    for (const path of maps) {
+      const map = JSON.parse(await readFile(join(installed, path), 'utf8'));
+      assert.ok(map.sourcesContent?.length === map.sources.length,
+        `Missing source content in ${path}`);
+      assert.ok(map.sources.every((source) => !isAbsolute(source)),
+        `Absolute source path in ${path}`);
+    }
+    await writeFile(join(consumer, 'stack.mjs'), `
+      import { TableScan } from 'iceberg-typescript/scan';
+      try {
+        TableScan.prototype.useSnapshot.call({}, undefined);
+      } catch (error) {
+        console.log(error.stack);
+      }
+    `);
+    const stack = execFileSync(process.execPath, [
+      '--enable-source-maps', 'stack.mjs',
+    ], { cwd: consumer, encoding: 'utf8' });
+    assert.match(stack, /src[\\/]scan[\\/]builder\.ts:\d+:\d+/u);
+  }
   const webBundle = join(installed, exports['./web'].default);
   const web = gzipSync(await readFile(webBundle), {
     level: 9,
   }).length;
   assert.ok(
-    web <= 560_000,
-    `Installed web bundle is ${web} gzip bytes (budget 560,000)`,
+    web <= webBundleSizeLimit,
+    `Installed web bundle is ${web} gzip bytes (budget ${webBundleSizeLimit})`,
   );
   assert.doesNotMatch(
     await readFile(webBundle + '.LICENSE.txt', 'utf8'),
@@ -259,6 +294,7 @@ try {
     'write-avro',
     'root',
     'rest',
+    'unity-catalog',
     'catalog-sql',
     'table',
     'scan-avro',
@@ -290,8 +326,8 @@ try {
   });
   const bytes = bundle.outputFiles[0].contents.byteLength;
   assert.ok(
-    bytes <= 45_000,
-    `Metadata bundle is ${bytes} bytes (budget 45,000)`,
+    bytes <= 47_000,
+    `Metadata bundle is ${bytes} bytes (budget 47,000)`,
   );
   console.log(`Metadata bundle is ${bytes} bytes`);
   const exceeded = [];

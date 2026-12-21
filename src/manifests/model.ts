@@ -237,6 +237,7 @@ export interface ManifestEntry<
   [legacyFileSequence]?: bigint | null;
   file: File;
   modifiedSnapshotId?: bigint;
+  snapshotTimestamp?: bigint | null;
 }
 
 export type NormalizedManifestEntry = ManifestEntry<ContentFile>;
@@ -288,6 +289,7 @@ interface ManifestCounts {
 }
 
 interface ManifestReadState {
+  snapshotTimestamp?: bigint | null;
   partitions: PartitionSummary[] | null;
   keyMetadata: Uint8Array | null;
   firstRowId: bigint | null;
@@ -307,6 +309,8 @@ export interface ManifestFile
 
 export interface ManifestReadDescriptor extends ManifestFile {
   decoded?: LoadedManifest;
+  /** A v4 leaf contains a position mask or tracked position changes. */
+  hasPositionChanges?: true;
 }
 
 export function manifestKey(manifest: ManifestFile): string {

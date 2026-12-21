@@ -5,6 +5,11 @@ import {
   type JsonWebKey,
 } from 'node:crypto';
 import { isArray, isRecord } from '../../metadata/schema/values.js';
+import {
+  OidcJwksAmbiguous,
+  OidcJwksUnavailable,
+} from '../../error-definitions.js';
+
 
 const supportedAlgorithms = new Set([
   'RS256',
@@ -55,19 +60,9 @@ export interface VerifiedOidcJwt {
   payload: Record<string, unknown>;
 }
 
-export class OidcJwksUnavailable extends Error {
-  constructor() {
-    super('OIDC signing keys are unavailable');
-    this.name = 'OidcJwksUnavailable';
-  }
-}
+export { OidcJwksUnavailable } from '../../error-definitions.js';
 
-export class OidcJwksAmbiguous extends Error {
-  constructor() {
-    super('OIDC signing key is ambiguous');
-    this.name = 'OidcJwksAmbiguous';
-  }
-}
+export { OidcJwksAmbiguous } from '../../error-definitions.js';
 
 export function isSupportedOidcJwtAlgorithm(algorithm: string): boolean {
   return supportedAlgorithms.has(algorithm);

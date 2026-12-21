@@ -155,6 +155,9 @@ For server-only lineage scans, the catalog must supply `first-row-id` and
 `data-sequence-number` for v3 files that inherit lineage. It can return
 `data-sequence-number` on the data file or its scan task. Snapshots from
 before a v3 upgrade return null lineage.
+
+For v4 timestamp lineage, allow reads of the root and leaf manifests so the
+client can recover each file's inherited timestamp.
 [Draft v4 scan planning](#scan-planning)
 
 Use SQLite or PostgreSQL to share JDBC table registrations with Java.
@@ -183,6 +186,21 @@ equality deletes stay readable after an upgrade. Native snapshots use Parquet
 root and leaf manifests. When a new row-level delete uses a Puffin deletion
 vector, the same manifest entry tracks both the data file and its vector.
 [Pinned v4 draft]
+
+### Vectors and row lineage
+
+Use a type such as `vector(float32, 3)` for a fixed-length sequence of finite,
+non-null numbers. The supported element types are `int8`, `int16`, `int32`,
+`int64`, `float16`, `float32`, and `float64`. Pass an array of the declared
+length when writing. Use bigint values for 64-bit integers.
+
+Avro and Parquet support vector fields. Equality filters compare their
+elements. Draft v4 scans with `{ lineage: true }` also return
+`_last_updated_timestamp` alongside the row ID and sequence number. The
+timestamp is expressed in microseconds.
+
+Encrypted v4 snapshots store root key metadata on the snapshot. Pass the
+table's encryption options when reading or writing encrypted snapshots.
 
 ### Table location
 
@@ -299,7 +317,7 @@ snapshots.
 The Java preview round trip runs as part of `npm run test:java`.
 
 [Pinned v4 draft]:
-https://github.com/apache/iceberg/blob/6cf1f6e4e6cf/format/spec.md#L60-L72
+https://github.com/apache/iceberg/blob/1206dce6e7ce/format/spec.md
 
 [Native v4 Java]:
 https://github.com/apache/iceberg/tree/cfc80db65bff096bc52e580d1fee9f3a78febb34

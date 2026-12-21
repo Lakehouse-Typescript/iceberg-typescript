@@ -440,6 +440,61 @@ test(
 );
 
 test(
+  'the hosted Worker check scopes and cleans its R2 objects',
+  { timeout },
+  async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'iceberg-hosted-worker-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const scriptPath = join(directory, 'worker.mjs');
+    const builder = new URL(
+      '../../scripts/build-hosted-worker-check.mjs', import.meta.url,
+    );
+    const workerBundle = fileURLToPath(new URL('worker/bundle.js', dist));
+    execFileSync(process.execPath, [fileURLToPath(builder), scriptPath], {
+      env: { ...process.env, ICEBERG_WORKER_BUNDLE: workerBundle },
+    });
+    const runtime = new Miniflare({
+      modules: true,
+      script: await readFile(scriptPath, 'utf8'),
+      compatibilityDate: '2026-07-30',
+      r2Buckets: { DATA: 'hosted-worker-test' },
+      bindings: { TEST_TOKEN: 'local-test-token' },
+    });
+    t.after(() => runtime.dispose());
+    const bucket = await runtime.getR2Bucket('DATA');
+    const run = 'a'.repeat(32);
+    const headers = {
+      authorization: 'Bearer local-test-token', 'x-interop-run': run,
+    };
+    await bucket.put('interop/other/keep', 'keep');
+    const unauthorized = await runtime.dispatchFetch('http://localhost/run', {
+      method: 'POST',
+    });
+    assert.equal(unauthorized.status, 401);
+    const invalid = await runtime.dispatchFetch('http://localhost/run', {
+      method: 'POST', headers: { ...headers, 'x-interop-run': '../other' },
+    });
+    assert.equal(invalid.status, 400);
+    const response = await runtime.dispatchFetch('http://localhost/run', {
+      method: 'POST', headers,
+    });
+    const body = await response.text();
+    assert.equal(response.status, 200, body);
+    assert.deepEqual(JSON.parse(body), {
+      count: 1, id: '9007199254740993', name: '雪', range: [2, 3],
+    });
+    const remaining = await bucket.list({ prefix: `interop/${run}/` });
+    assert.equal(remaining.objects.length, 0);
+    await bucket.put(`interop/${run}/leftover`, 'leftover');
+    const cleanup = await runtime.dispatchFetch('http://localhost/cleanup', {
+      method: 'POST', headers,
+    });
+    assert.deepEqual(await cleanup.json(), { deleted: 1 });
+    assert.ok(await bucket.head('interop/other/keep'));
+  },
+);
+
+test(
   'workerd commits and scans through REST and R2 with no compatibility flags',
   { timeout },
   async (t) => {

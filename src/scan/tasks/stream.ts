@@ -1,8 +1,9 @@
+import type { LineageFields } from '../../metadata/schema/schema.js';
 import { hrtime } from 'node:process';
 import type { ScanSourceTask } from '../planning/index.js';
 import type { FileIO } from '../../io/files/file-io.js';
 import { withReadObserver } from '../../io/read/observer.js';
-import type { Field, TableMetadata } from '../../metadata/index.js';
+import type { TableMetadata } from '../../metadata/index.js';
 import type { ScanOptions } from '../planning/options.js';
 import type { ScanOutputInput } from '../output/index.js';
 import {
@@ -131,7 +132,7 @@ function readsWholeParquetTask<T, Task extends ScanSourceTask>(
 
 function hasNoTaskFilters<T, Task extends ScanSourceTask>(
   read: TaskRead<T, Task>,
-  lineage: [Field, Field] | undefined,
+  lineage: LineageFields | undefined,
 ): boolean {
   const { deletes, selection } = read;
   return !selection && !read.predicate && !read.residual &&
@@ -155,7 +156,7 @@ function hasNoScanConstraints<T, Task extends ScanSourceTask>(
 function hasNativeParquetOutput<T, Task extends ScanSourceTask>(
   read: TaskRead<T, Task>,
   scan: ScanContext<T, Task>,
-  lineage: [Field, Field] | undefined,
+  lineage: LineageFields | undefined,
   sequenceFor: ((task: Task) => Promise<bigint | undefined>) | undefined,
   rowLimit: ScanRowLimit | undefined,
 ): boolean {
@@ -202,7 +203,7 @@ async function* emitNativeParquetBatches<T, Task extends ScanSourceTask>(
 async function* emitTaskBatches<T, Task extends ScanSourceTask>(
   read: TaskRead<T, Task>,
   scan: ScanContext<T, Task>,
-  lineage: [Field, Field] | undefined,
+  lineage: LineageFields | undefined,
   sequenceFor: ((task: Task) => Promise<bigint | undefined>) | undefined,
   rowLimit: ScanRowLimit | undefined,
 ): AsyncGenerator<T, boolean, unknown> {

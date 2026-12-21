@@ -9,6 +9,7 @@ import {
   parseIcebergJson,
   stringifyIcebergJson,
 } from '../../dist/index.js';
+import { CommitConflictError } from '../../dist/entrypoints/table.js';
 import { PartialCompactionError } from '../../dist/entrypoints/maintenance.js';
 import { commitPartialCompaction } from
   '../../dist/maintenance/compaction/index.js';
@@ -266,6 +267,52 @@ test('cleans staged files from earlier compaction groups on failure', async (
   const reopened = await table.refresh();
   assert.equal(reopened.metadataLocation, table.metadataLocation);
 });
+
+test(
+  'preserves a concurrent append when compaction loses the commit race',
+  { timeout: 5_000 },
+  async (t) => {
+    let table = await createTable(t, 3);
+    table = await table.append([row(1)]);
+    table = await table.append([row(2)]);
+    const outputStarted = Promise.withResolvers();
+    const releaseOutput = Promise.withResolvers();
+    t.after(() => releaseOutput.resolve());
+    const originalWrite = localFileIO.write;
+    let pauseOutput = true;
+    mockMethod(t, localFileIO, 'write', async (path, bytes, signal) => {
+      if (path.endsWith('.parquet') && pauseOutput) {
+        pauseOutput = false;
+        outputStarted.resolve();
+        await releaseOutput.promise;
+      }
+      return originalWrite(path, bytes, signal);
+    });
+
+    const compacting = table.compact({
+      selection: { rewriteAll: true },
+    });
+    const rejected = assert.rejects(compacting, CommitConflictError);
+    await outputStarted.promise;
+    const appended = await table.append([row(3)]);
+    const expectedPaths = (await appended.planFiles())
+      .map(({ file }) => file.path)
+      .sort();
+    releaseOutput.resolve();
+    await rejected;
+
+    const refreshed = await table.refresh();
+    assert.equal(refreshed.metadataLocation, appended.metadataLocation);
+    assert.deepEqual(
+      (await Array.fromAsync(refreshed.scan())).sort(compare),
+      [row(1), row(2), row(3)],
+    );
+    assert.deepEqual(
+      (await refreshed.planFiles()).map(({ file }) => file.path).sort(),
+      expectedPaths,
+    );
+  },
+);
 
 test(
   'stages compaction metadata early and preserves an existing output on write failure',

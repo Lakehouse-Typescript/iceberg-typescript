@@ -38,8 +38,12 @@ export function copyPatchedRow(
   row: Readonly<Row>,
   patch: Readonly<Row>,
   sequence: string | undefined,
+  timestamp?: string,
 ): Row {
-  return { ...row, ...patch, ...(sequence && { [sequence]: null }) };
+  return {
+    ...row, ...patch, ...(sequence && { [sequence]: null }),
+    ...(timestamp && { [timestamp]: null }),
+  };
 }
 
 export function patchScannedRow(
@@ -47,6 +51,7 @@ export function patchScannedRow(
   patch: Readonly<Row>,
   names: readonly string[],
   sequence?: string,
+  timestamp?: string,
 ): Row {
   for (const name of names) {
     const value = patch[name];
@@ -63,6 +68,9 @@ export function patchScannedRow(
   }
   if (sequence) {
     row[sequence] = null;
+  }
+  if (timestamp) {
+    row[timestamp] = null;
   }
   return row;
 }

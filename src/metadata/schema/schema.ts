@@ -1,7 +1,8 @@
-import { rowIdField, sequenceField } from './columns.js';
+import { rowIdField, sequenceField, timestampField } from './columns.js';
 import { IcebergError } from '../../errors.js';
 import { fileFields } from '../../values/file-value.js';
 import { geospatialType } from '../../geospatial/index.js';
+import { isVectorType, sameVectorType, vectorParts } from './vector.js';
 import {
   isStoredValueExpression,
   INT_MAX,
@@ -13,7 +14,8 @@ import {
   string,
 } from './values.js';
 import type {
-  DeepReadonly, Field, IcebergType, Primitive, Schema, TableMetadata,
+  DeepReadonly, Field, FormatVersion, IcebergType, Primitive, Schema,
+  TableMetadata,
 } from '../types.js';
 
 const maxDecimalPrecision = 38;
@@ -63,11 +65,23 @@ export function fixedSize(type: string): number | undefined {
 export function isIcebergPrimitive(type: string): type is Primitive {
   return (
     Object.hasOwn(icebergPrimitiveNames, type) ||
-    Boolean(decimalParts(type) || fixedSize(type) || geospatialType(type))
+    Boolean(vectorParts(type) || decimalParts(type) ||
+      fixedSize(type) || geospatialType(type))
   );
 }
 
-export function lineageFields(fields: readonly Field[]): [Field, Field] {
+export type LineageFields = [Field, Field] | [Field, Field, Field];
+
+export function lineageFields(
+  fields: readonly Field[], version: 4,
+): [Field, Field, Field];
+export function lineageFields(
+  fields: readonly Field[], version?: FormatVersion,
+): LineageFields;
+export function lineageFields(
+  fields: readonly Field[],
+  version: FormatVersion = 3,
+): LineageFields {
   const names = new Set(fields.map((field) => field.name));
   const available = (name: string): string => {
     while (names.has(name)) {
@@ -75,10 +89,13 @@ export function lineageFields(fields: readonly Field[]): [Field, Field] {
     }
     return name;
   };
-  return [
+  const lineage: [Field, Field] = [
     { ...rowIdField, name: available(rowIdField.name) },
     { ...sequenceField, name: available(sequenceField.name) },
   ];
+  return version === 4
+    ? [...lineage, { ...timestampField, name: available(timestampField.name) }]
+    : lineage;
 }
 
 export function validateIcebergType(
@@ -95,6 +112,9 @@ export function sameIcebergType(
     return true;
   }
   if (typeof left === 'string' && typeof right === 'string') {
+    if (left.startsWith('vector')) {
+      return sameVectorType(left, right);
+    }
     const width = fixedSize(left);
     if (width !== undefined) {
       return width === fixedSize(right);
@@ -318,6 +338,7 @@ function checkTypeFields(
       identifier &&
       required &&
       typeof type === 'string' &&
+      !isVectorType(type) &&
       !['unknown', 'float', 'double', 'variant'].includes(type)
     ) {
       identifiers.add(id);
@@ -385,7 +406,7 @@ function walkType(
   ) => void,
 ): void {
   if (typeof value === 'string') {
-    if (!isIcebergPrimitive(value)) {
+    if (!vectorParts(value) && !isIcebergPrimitive(value)) {
       throw new IcebergError(
         'INVALID_METADATA',
         `Unknown Iceberg type ${value}`,

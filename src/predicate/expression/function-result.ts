@@ -6,6 +6,8 @@ import { array, object } from '../../metadata/schema/values.js';
 import { mapEntries, mapValue } from '../../values/map.js';
 import { primitiveValue } from '../../values/primitive.js';
 import { variantForWrite } from '../../variant/decode.js';
+import { isVectorType } from '../../metadata/schema/vector.js';
+import { vectorValue } from '../../values/vector.js';
 
 function resultType(
   declared: FunctionDataType,
@@ -67,6 +69,9 @@ function resultValue(
     return null;
   }
   if (typeof type === 'string') {
+    if (isVectorType(type)) {
+      return vectorValue(type, value);
+    }
     return type === 'variant'
       ? variantForWrite(value) : primitiveValue(type, value);
   }

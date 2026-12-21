@@ -33,6 +33,10 @@ import type { LocalTable } from './local-table.js';
 import type { LocalTableInternal } from './local-table-internal.js';
 import { LocalTableStorage } from './storage.js';
 import { cleanupFailedCommit } from './setup.js';
+import {
+  assertExpectedSnapshot,
+  type ExpectedSnapshotOptions,
+} from '../write/expected-snapshot.js';
 
 export abstract class LocalTableRowChanges extends LocalTableStorage {
   async overwriteFiles(
@@ -119,7 +123,7 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
 
   async applyRowChange(
     this: LocalTableInternal,
-    options: DeleteOptions,
+    options: DeleteOptions & ExpectedSnapshotOptions,
     prepare: (
       io: WritableFileIO,
       base: TableMetadata,
@@ -131,6 +135,10 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
     const control = new WriteControl(options);
     control.signal?.throwIfAborted();
     const initial = await this.writeBase(control.signal);
+    const branch = options.branch ?? mainBranch;
+    assertExpectedSnapshot(
+      initial, branch, options.expectedSnapshotId, 'Row change',
+    );
     if (options.branch !== undefined && options.branch !== mainBranch) {
       assertSnapshotRefsWritable(initial);
     }
@@ -154,6 +162,9 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
         waitForRetry,
         async (table, attempt) => {
           const active = table[metadataState];
+          assertExpectedSnapshot(
+            active, branch, options.expectedSnapshotId, 'Row change',
+          );
           if (attempt) {
             if (retained) {
               const { rebaseRowChange } =

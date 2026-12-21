@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import {
+  bindTable, defineSchema, isRegisterableCatalog, isRegisterableViewCatalog,
+  isRenamableViewCatalog, isTransactionalCatalog, isUnregisterableCatalog,
+  optional, required,
+} from '../../dist/index.js';
+import { LocalTable } from '../../dist/entrypoints/table.js';
+
+const schema = defineSchema([
+  required('id', 'long', { id: 11 }),
+  optional('detail', { type: 'struct', fields: [
+    required('name', 'string', { id: 15 }),
+    optional('tags', { type: 'list', element: 'string', elementId: 18 }),
+  ] }),
+  optional('attributes', {
+    type: 'map', key: 'string', value: 'int', keyId: 20, valueId: 21,
+  }),
+]);
+
+const contract = defineSchema([
+  required('id', 'long', { id: 1 }),
+  optional('detail', { type: 'struct', fields: [
+    required('name', 'string'),
+    optional('tags', { type: 'list', element: 'string' }),
+  ] }),
+  optional('attributes', { type: 'map', key: 'string', value: 'int' }),
+]);
+
+async function create(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'iceberg-bound-table-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  return LocalTable.create(directory, schema, {
+    formatVersion: 3,
+    properties: { 'commit.retry.min-wait-ms': '0' },
+  });
+}
+
+test('defined schemas own and freeze nested values', () => {
+  const defaultValue = ['one'];
+  const definition = defineSchema([
+    optional('tags', { type: 'list', element: 'string' }, {
+      initialDefault: defaultValue,
+    }),
+  ]);
+  defaultValue.push('two');
+  assert.deepEqual(definition.fields[0]['initial-default'], ['one']);
+  assert.ok(Object.isFrozen(definition));
+  assert.ok(Object.isFrozen(definition.fields));
+  assert.ok(Object.isFrozen(definition.fields[0].type));
+  assert.ok(Object.isFrozen(definition.fields[0]['initial-default']));
+  assert.throws(() => { definition.fields[0].name = 'renamed'; }, TypeError);
+});
+
+test('binds names to table IDs and preserves operations', async (t) => {
+  const table = await create(t);
+  assert.throws(() => bindTable(table, { ...contract }), {
+    icebergCode: 'INVALID_ARGUMENT',
+  });
+  const bound = bindTable(table, contract);
+  const rows = [{ id: 7n, detail: { name: 'a', tags: ['x'] },
+    attributes: new Map([['count', 2]]) }];
+  const written = await bound.append(rows, { format: 'avro' });
+  assert.deepEqual(await Array.fromAsync(written.scan()), rows);
+  assert.deepEqual(await Array.fromAsync(written.scan().select(['id'])), [
+    { id: 7n },
+  ]);
+  assert.deepEqual(await Array.fromAsync(written.scan().rowBatches()), [rows]);
+  assert.equal((await written.scan().planFiles()).length, 1);
+  assert.ok((await Array.fromAsync(written.scan().columns())).length > 0);
+  assert.strictEqual(written.table.schema.fields[0].id, 11);
+});
+
+test('binds schemas from another package entry point', async (t) => {
+  const table = await create(t);
+  const other = await import(
+    '../../dist/metadata/schema/define-schema.js?copy'
+  );
+  const foreign = other.defineSchema([other.required('id', 'long')]);
+  assert.doesNotThrow(() => bindTable(table, foreign));
+  assert.throws(() => bindTable(table, structuredClone(foreign)), {
+    icebergCode: 'INVALID_ARGUMENT',
+  });
+});
+
+test('checks nested types and requiredness when binding', async (t) => {
+  const table = await create(t);
+  const wrong = defineSchema([
+    required('id', 'long'),
+    optional('detail', { type: 'struct', fields: [required('name', 'int')] }),
+  ]);
+  assert.throws(() => bindTable(table, wrong), {
+    icebergCode: 'SCHEMA_MISMATCH',
+  });
+  const requiredDetail = defineSchema([
+    required('detail', {
+      type: 'struct', fields: [required('name', 'string')],
+    }),
+  ]);
+  assert.throws(() => bindTable(table, requiredDetail), {
+    icebergCode: 'SCHEMA_MISMATCH',
+  });
+});
+
+test('accepts additions and rejects renames on refresh and scan', async (t) => {
+  let table = await create(t);
+  table = await table.append([{ id: 1n }], { format: 'avro' });
+  const oldSnapshot = table.metadata['current-snapshot-id'];
+  const bound = bindTable(table, contract);
+  const extended = await table.updateSchema((edit) =>
+    edit.addColumn('region', 'string'));
+  const refreshed = await bound.refresh();
+  assert.equal(refreshed.table.schema.fields.at(-1).name, 'region');
+  const renamed = await extended.updateSchema((edit) =>
+    edit.renameColumn('id', 'key'));
+  await assert.rejects(bound.refresh(), { icebergCode: 'SCHEMA_MISMATCH' });
+  const renamedBound = bindTable(renamed, defineSchema([
+    required('key', 'long'),
+  ]));
+  await assert.rejects(
+    Array.fromAsync(renamedBound.scan().useSnapshot(oldSnapshot)),
+    { icebergCode: 'SCHEMA_MISMATCH' },
+  );
+  assert.deepEqual(
+    await Array.fromAsync(renamedBound.scan().useSnapshot(oldSnapshot)
+      .withOptions({ useSnapshotSchema: false }).select(['key'])),
+    [{ key: 1n }],
+  );
+});
+
+test('cleans a stale append when a bound field changes', async (t) => {
+  const table = await create(t);
+  const bound = bindTable(table, contract);
+  const renamed = await table.updateSchema((edit) =>
+    edit.renameColumn('id', 'key'));
+  const before = (await readdir(table.directory, { recursive: true })).sort();
+  await assert.rejects(bound.append([{ id: 1n }], {
+    format: 'avro', retries: 1,
+  }), { icebergCode: 'SCHEMA_MISMATCH' });
+  const after = (await readdir(table.directory, { recursive: true })).sort();
+  assert.deepEqual(after.filter((path) => !path.startsWith('data')),
+    before.filter((path) => !path.startsWith('data')));
+  assert.equal((await LocalTable.open(table.directory)).metadataLocation,
+    renamed.metadataLocation);
+});
+
+test('rejects a dropped and re-added field with the same name', async (t) => {
+  const table = await create(t);
+  const bound = bindTable(table, contract);
+  const dropped = await table.updateSchema((edit) =>
+    edit.deleteColumn('detail'));
+  await dropped.updateSchema((edit) =>
+    edit.addColumn('detail', schema.fields[1].type));
+  await assert.rejects(bound.refresh(), { icebergCode: 'SCHEMA_MISMATCH' });
+});
+
+test('catalog capabilities are discoverable independently', () => {
+  const catalog = {
+    registerTable() {}, unregisterTable() {},
+    registerView() {}, renameView() {},
+    transaction() {},
+  };
+  for (const check of [isRegisterableCatalog, isUnregisterableCatalog,
+    isRegisterableViewCatalog, isRenamableViewCatalog,
+    isTransactionalCatalog]) {
+    assert.equal(check(catalog), true);
+    assert.equal(check({}), false);
+  }
+});

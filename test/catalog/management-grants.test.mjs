@@ -139,7 +139,7 @@ test('rejects invalid grant resource filters and page sizes', async () => {
 test('applies grants for each subject and resource type', async () => {
   const value = fixture();
   const writes = [
-    grant({ type: 'principal', id: 'alice' }, { type: 'catalog' }),
+    grant({ type: 'principal', id: 'user03' }, { type: 'catalog' }),
     grant(
       { type: 'role', id: 'reader' },
       { type: 'namespace', namespace: ['events'] },
@@ -203,29 +203,29 @@ test('handles empty changes and rejects malformed grant bodies', async () => {
     writes: [null],
   }, 'INVALID_ARGUMENT');
   await rejectsRoute(value.route, '/catalog/main/grants', 'POST', {
-    writes: [grant({ type: 'unknown', id: 'alice' }, { type: 'catalog' })],
+    writes: [grant({ type: 'unknown', id: 'user03' }, { type: 'catalog' })],
   }, 'INVALID_ARGUMENT');
   await rejectsRoute(value.route, '/catalog/main/grants', 'POST', {
     writes: [grant(
-      { type: 'principal', id: 'alice' },
+      { type: 'principal', id: 'user03' },
       { type: 'namespace', namespace: 'events' },
     )],
   }, 'INVALID_ARGUMENT');
   await rejectsRoute(value.route, '/catalog/main/grants', 'POST', {
     writes: [grant(
-      { type: 'principal', id: 'alice' },
+      { type: 'principal', id: 'user03' },
       { type: 'namespace', namespace: ['events', 1] },
     )],
   }, 'INVALID_ARGUMENT');
   await rejectsRoute(value.route, '/catalog/main/grants', 'POST', {
     writes: [grant(
-      { type: 'principal', id: 'alice' },
+      { type: 'principal', id: 'user03' },
       { type: 'function', identifier: { namespace: ['events'] } },
     )],
   }, 'INVALID_ARGUMENT');
   await rejectsRoute(value.route, '/catalog/main/grants', 'POST', {
     writes: [grant(
-      { type: 'principal', id: 'alice' },
+      { type: 'principal', id: 'user03' },
       { type: 'unknown' },
     )],
   }, 'INVALID_ARGUMENT');

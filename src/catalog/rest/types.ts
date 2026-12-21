@@ -13,7 +13,7 @@ import type { FunctionMetadata } from '../../function-metadata/index.js';
 import type {
   TableDefinitionOptions,
 } from '../../metadata/initial-metadata.js';
-import type { Schema, TableMetadata } from '../../metadata/index.js';
+import type { SchemaInput, TableMetadata } from '../../metadata/index.js';
 import type { RestAzureOptions } from './providers/azure.js';
 import type { RestGcsOptions } from './providers/gcs.js';
 import type { RestOAuth2Options } from './oauth2-session.js';
@@ -57,7 +57,7 @@ export type RestTableWriteOptions<Options> =
 
 export interface RestSnapshotExpirationOptions
   extends SnapshotExpirationOptions, RestLoadOptions {
-  /** File cleanup level; defaults to `all` for REST tables. */
+  /** File cleanup level. Defaults to `none`. */
   cleanupLevel?: SnapshotCleanupLevel | undefined;
   /**
    * Prune schema and partition spec definitions not referenced by retained
@@ -210,7 +210,7 @@ interface RestTableDefinition extends TableDefinitionOptions {
   location?: string | undefined;
 }
 export interface RestCreateTable extends RestTableDefinition {
-  schema: Schema;
+  schema: SchemaInput;
   stageCreate?: boolean;
 }
 export interface RestCreateTableOptions extends RestTableDefinition {

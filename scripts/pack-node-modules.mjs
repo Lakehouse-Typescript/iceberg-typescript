@@ -145,6 +145,7 @@ export async function packNodeModules(dist, exports, minify) {
     }],
   });
   const outputs = new Set(Object.keys(metafile.outputs)
+    .filter((path) => path.endsWith('.js'))
     .map((path) => resolve(dist, path)));
   const merged = await mergeNodeChunks(
     dist,

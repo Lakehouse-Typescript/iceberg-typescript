@@ -190,18 +190,21 @@ test('exchanges native v4 roots, Parquet rows, and deletion vectors', async (
   );
   const reader = await IcebergTable.fromMetadata(location);
   assert.ok(reader.metadata.snapshots.at(-1)['root-manifest']);
-  const lineage = (id, rowId) => ({
+  const timestamp = (table) =>
+    BigInt(table.metadata.snapshots.at(-1)['timestamp-ms']) * 1000n;
+  const lineage = (id, rowId, table) => ({
     id, _row_id: rowId, _last_updated_sequence_number: 1n,
+    _last_updated_timestamp: timestamp(table),
   });
   assert.deepEqual(await Array.fromAsync(reader.scan({ lineage: true })), [
-    lineage(7, 0n), lineage(8, 1n),
+    lineage(7, 0n, reader), lineage(8, 1n, reader),
   ]);
   const vectorLocation = await completeJavaRootManifestSizes(
     join(javaDirectory, 'vector-metadata-location.txt'), javaDirectory,
   );
   const withVector = await IcebergTable.fromMetadata(vectorLocation);
   assert.deepEqual(await Array.fromAsync(withVector.scan({ lineage: true })), [
-    lineage(8, 1n),
+    lineage(8, 1n, withVector),
   ]);
   const upgradedDirectory = join(javaDirectory, 'upgraded');
   const upgradedLocation = await completeJavaRootManifestSizes(
@@ -211,7 +214,8 @@ test('exchanges native v4 roots, Parquet rows, and deletion vectors', async (
   assert.ok(javaUpgrade.metadata.snapshots.at(-1)['root-manifest']);
   const visible = await Array.fromAsync(javaUpgrade.scan({ lineage: true }));
   assert.deepEqual(visible.sort((a, b) => a.id - b.id), [
-    lineage(12, 1n),
-    { id: 13, _row_id: 2n, _last_updated_sequence_number: 3n },
+    lineage(12, 1n, javaUpgrade),
+    { id: 13, _row_id: 2n, _last_updated_sequence_number: 3n,
+      _last_updated_timestamp: timestamp(javaUpgrade) },
   ]);
 });

@@ -1,5 +1,6 @@
 import type { Row } from '../../rows/index.js';
-import type { Schema } from '../../metadata/index.js';
+import type { Schema, SchemaInput } from '../../metadata/index.js';
+import { cloneSchema } from '../../metadata/schema/schema.js';
 import { onFileRowCount, type AvroReadProjection }
   from '../../io/read/projection.js';
 import type { RowBatch } from '../../rows/batches.js';
@@ -213,13 +214,15 @@ export type AvroFileReadOptions =
 
 export function decodeAvroFile(
   file: RangeFile,
-  schema: Schema,
+  schema: SchemaInput,
   options: AvroFileReadOptions = {},
 ): AsyncGenerator<Row, void, unknown> {
   const bounded = withRangeReadBudget(
     file, options.readLimits?.inFlightReadBytes,
   );
   return rowsFromBatches(
-    decodeAvroFileBatches(bufferRangeFile(bounded), schema, options),
+    decodeAvroFileBatches(
+      bufferRangeFile(bounded), cloneSchema(schema), options,
+    ),
   );
 }

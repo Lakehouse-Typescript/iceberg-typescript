@@ -20,8 +20,7 @@ import { rowTemplate, wideRowFactory } from '../../../rows/wide-row-factory.js';
 import { validBitmap, copyNullBits } from '../../../rows/validity-bitmap.js';
 import { object, isArray } from '../../../metadata/index.js';
 import { readFileValue } from '../../../values/file-value.js';
-import { parquetVariant } from '../../../variant/shredded.js';
-import { parquetPrimitiveReader } from '../values/index.js';
+import { parquetPrimitiveProjection } from './primitives.js';
 import { projectParquetMap } from '../columns/primitive-maps.js';
 import {
   type ParquetValueReader,
@@ -407,10 +406,9 @@ function parquetValueReader(
     );
   }
   if (typeof target === 'string') {
-    return target === 'variant'
-      ? (value) =>
-          value == null ? null : parquetVariant(source, value, options.aliases)
-      : parquetPrimitiveReader(source.element, target, unscaled);
+    return parquetPrimitiveProjection(
+      source, target, options.aliases, unscaled,
+    );
   }
   let convert: ParquetValueReader | undefined;
   return (value) =>

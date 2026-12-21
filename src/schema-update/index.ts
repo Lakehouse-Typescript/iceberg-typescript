@@ -3,6 +3,7 @@ import { fieldDefaultKeys } from '../metadata/schema/field-values.js';
 import { IcebergError } from '../errors.js';
 import { allowsPrimitivePromotion } from '../values/index.js';
 import { namedField } from '../metadata/schema/fields.js';
+import { cloneSchema } from '../metadata/schema/schema.js';
 import type { ColumnReference } from '../metadata/schema/fields.js';
 import {
   MAX_USER_FIELD_ID,
@@ -15,6 +16,7 @@ import type {
   IcebergType,
   Primitive,
   Schema,
+  SchemaInput,
   TableMetadata,
 } from '../metadata/index.js';
 import { rekeyDefault } from './defaults.js';
@@ -155,11 +157,11 @@ export class SchemaUpdate {
   #allowIncompatibleChanges = false;
 
   constructor(
-    schema: Schema,
+    schema: SchemaInput,
     lastId: number,
     private readonly version: FormatVersion,
   ) {
-    this.#schema = structuredClone(schema);
+    this.#schema = cloneSchema(schema);
     this.#lastId = lastId;
   }
 
@@ -380,8 +382,8 @@ export class SchemaUpdate {
     return this;
   }
 
-  unionByNameWith(schema: Schema): this {
-    const input = structuredClone(schema);
+  unionByNameWith(schema: SchemaInput): this {
+    const input = cloneSchema(schema);
     validateSchema(input);
     const start = this.#lastId;
     try {

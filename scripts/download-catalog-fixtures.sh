@@ -12,18 +12,11 @@ verify() {
   printf '%s  %s\n' "$1" "$2" | "$3" --check
 }
 
-source='https://archive.apache.org/dist/polaris/1.9.0'
-source+='/polaris-bin-1.9.0.tgz'
-download polaris.tgz "$source"
+bash "$(dirname "${BASH_SOURCE[0]}")/download-polaris-fixtures.sh"
 
 source='https://github.com/lakekeeper/lakekeeper/releases/download/v0.15.1'
 source+='/lakekeeper-x86_64-unknown-linux-gnu.tar.gz'
 download lakekeeper.tar.gz "$source"
-
-source='https://github.com/pgsty/silo/releases/download'
-source+='/RELEASE.2026-09-03T13-18-01Z'
-source+='/silo_20260903131801.0.0_linux_amd64.tar.gz'
-download silo.tar.gz "$source"
 
 source='https://github.com/projectnessie/nessie/releases/download'
 source+='/nessie-0.110.1'
@@ -42,17 +35,9 @@ download gravitino-aws.jar "$source"
 source='https://repo.maven.apache.org/maven2/org/postgresql/postgresql/42.7.13'
 download postgresql.jar "$source/postgresql-42.7.13.jar"
 
-checksum='22cc37ebc8b7bd4288cd937cb5b332fbfb83e3b5bbf36a3a9c4326d48b37b5d4'
-checksum+='7d2a1d3aa83e9071b508ac68cc802ef84e4ad647081839675082cfd48422341f'
-verify "$checksum" polaris.tgz sha512sum
-
 verify \
   '450da6b37afce87a6e40ee94467def0664b5e879f5a8a2296b43c5a3e1796c33' \
   lakekeeper.tar.gz sha256sum
-
-verify \
-  'cbe5c01eac0a97ccb22fa252eafa432e8608bfde7e3ea27a324cb5ed625a1e96' \
-  silo.tar.gz sha256sum
 
 verify \
   '7261e12b156360341735adee19c5bf3c96b28ad8444101cc946e78ddbbc17687' \
@@ -71,6 +56,4 @@ verify \
   postgresql.jar sha256sum
 
 tar -xzf gravitino.tgz
-tar -xzf polaris.tgz polaris-bin-1.9.0/bin polaris-bin-1.9.0/server
 tar -xzf lakekeeper.tar.gz lakekeeper
-tar -xzf silo.tar.gz silo

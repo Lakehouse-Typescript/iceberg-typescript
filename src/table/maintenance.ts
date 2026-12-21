@@ -3,7 +3,8 @@ import { writeBranchSnapshot } from '../metadata/snapshot/index.js';
 import { usesV4RootManifests } from '../metadata/partitioning/layout.js';
 import { resolveMetadataPath } from '../metadata/location.js';
 import { mainBranch } from '../metadata/schema/values.js';
-import { GC_ENABLED } from './properties.js';
+import { snapshotCleanupLevel } from
+  '../maintenance/expiration/cleanup-level.js';
 import { IcebergError } from '../errors.js';
 import { commitRetryPolicy } from '../commit/retry.js';
 import type {
@@ -29,7 +30,9 @@ import { metadataState } from './iceberg-table.js';
 import { isLocalFileIO } from '../io/local/file-io.js';
 import { CommitConflictError } from './local/metadata.js';
 import { isMissingFile } from '../io/local/path.js';
-import { planLocalSnapshotCleanup } from './local/snapshot-cleanup.js';
+import {
+  assertSnapshotCleanupEnabled, planLocalSnapshotCleanup,
+} from './local/snapshot-cleanup.js';
 import type {
   OrphanFileCleanupOptions,
   OrphanFileCleanupResult,
@@ -330,6 +333,7 @@ export abstract class LocalTableMaintenance extends LocalTableStorage {
         return published;
       },
       control,
+      commitRetryPolicy(self[metadataState], settings),
     );
   }
 
@@ -337,17 +341,9 @@ export abstract class LocalTableMaintenance extends LocalTableStorage {
     this: LocalTableInternal,
     options: LocalSnapshotExpirationOptions,
   ) {
-    const level = options.cleanupLevel ?? 'none';
+    const level = snapshotCleanupLevel(options.cleanupLevel);
     const base = this[metadataState];
-    if (
-      level !== 'none' &&
-      (base.properties?.[GC_ENABLED] ?? 'true').toLowerCase() !== 'true'
-    ) {
-      throw new IcebergError(
-        'INVALID_OPERATION',
-        'Snapshot file cleanup requires gc.enabled=true',
-      );
-    }
+    assertSnapshotCleanupEnabled(base, level);
     const { planSnapshotExpiration } =
       await import('../maintenance/expiration/index.js');
     const { snapshotIds, refNames } = planSnapshotExpiration(base, options);

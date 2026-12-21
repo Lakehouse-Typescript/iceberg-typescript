@@ -1,9 +1,8 @@
 import { isAbsolute, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { IcebergError } from '../errors.js';
 
 const uriScheme = /^[a-z][a-z\d+.-]*:/i;
-const fileScheme = /^file:/i;
 const navigationSegment = /(?:^|[/\\])(?:\.|%2e){1,2}(?=[/\\]|$)/i;
 export const externalTableLocation = Symbol('externalTableLocation');
 
@@ -100,28 +99,7 @@ export function relativizeMetadataPath(
   if (absolute.startsWith(prefix)) {
     return relativeOrAbsolute(absolute.slice(prefix.length));
   }
-  if (!fileScheme.test(tableLocation) || !fileScheme.test(absolute)) {
-    return absolute;
-  }
-  try {
-    const base =
-      literalHadoopPath(tableLocation) ?? fileURLToPath(tableLocation);
-    const local = literalHadoopPath(absolute) ?? fileURLToPath(absolute);
-    if (!local.startsWith(base + sep)) {
-      return absolute;
-    }
-    if (literalHadoopPath(tableLocation) !== undefined) {
-      return relativeOrAbsolute(
-        local.slice(base.length + 1).split(sep).join('/'),
-      );
-    }
-    const canonical = pathToFileURL(local).href;
-    return canonical.startsWith(prefix)
-      ? relativeOrAbsolute(canonical.slice(prefix.length))
-      : absolute;
-  } catch {
-    return absolute;
-  }
+  return absolute;
 }
 
 export function retainedMetadataPath(

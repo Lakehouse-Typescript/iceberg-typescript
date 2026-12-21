@@ -162,6 +162,10 @@ export const enum IntTypeField {
   isSigned = 'field_2',
 }
 
+export const enum FiniteVectorTypeField {
+  numElements = 'field_1',
+}
+
 export const enum KeyValueField {
   key = 'field_1',
   value = 'field_2',

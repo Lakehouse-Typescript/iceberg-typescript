@@ -35,6 +35,15 @@ for (const format of ['avro', 'parquet', 'orc']) {
       const refreshed = await table.refresh();
       assert.equal(refreshed.metadataLocation, table.metadataLocation);
     }
+    for (const plain of [{ nested: [1] }, { metadata: Uint8Array.of(1) }]) {
+      await assert.rejects(
+        table.append([{ id: 1n, payload: plain }], { format }),
+        { icebergCode: 'INVALID_ARGUMENT', message: /encodeVariant/ },
+      );
+      assert.equal(
+        (await table.refresh()).metadataLocation, table.metadataLocation,
+      );
+    }
     const appended = await table.append([{ id: 1n, payload }], { format });
     const [result] = await Array.fromAsync(appended.scan());
     assert.deepEqual(decodeVariant(result.payload), { nested: [0n, 'value'] });

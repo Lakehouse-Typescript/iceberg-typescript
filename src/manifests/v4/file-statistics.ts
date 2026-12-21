@@ -1,5 +1,6 @@
 import { isLiveTrackingStatus } from '../wire.js';
-import { rowIdField, sequenceField } from '../../metadata/schema/columns.js';
+import { rowIdField, sequenceField, timestampField }
+  from '../../metadata/schema/columns.js';
 import { geospatialType } from '../../geospatial/index.js';
 import { encodeGeospatialBound } from '../../geospatial/metrics.js';
 import type { ContentFileDescriptor } from '../index.js';
@@ -183,6 +184,7 @@ export class V4FileStatistics {
     }
     this.fields.set(sequenceField.id, { ...sequenceField });
     this.fields.set(rowIdField.id, { ...rowIdField });
+    this.fields.set(timestampField.id, { ...timestampField });
     for (const stat of table['stats-fields'] ?? []) {
       const id = stat['field-id'];
       const type = statsOnlyFieldType(table, stat, transformResolver);

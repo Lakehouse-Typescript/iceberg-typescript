@@ -25,6 +25,9 @@ export function toPlannedFile<File extends ContentFileDescriptor>(
     snapshotId: entry.snapshotId,
     dataSequenceNumber: plannedSequenceNumber(entry),
     fileSequenceNumber: entry.fileSequenceNumber,
+    ...(entry.snapshotTimestamp != null && {
+      snapshotTimestamp: entry.snapshotTimestamp,
+    }),
   };
 }
 
@@ -37,6 +40,9 @@ export function toBoundScanTask(
     snapshotId: entry.snapshotId,
     dataSequenceNumber: plannedSequenceNumber(entry),
     fileSequenceNumber: entry.fileSequenceNumber,
+    ...(entry.snapshotTimestamp != null && {
+      snapshotTimestamp: entry.snapshotTimestamp,
+    }),
     deletes: [],
     scanContext,
   };

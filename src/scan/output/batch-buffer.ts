@@ -2,6 +2,7 @@ import { requiredValue } from '../../required-value.js';
 import { IcebergError } from '../../errors.js';
 import type { LongLike } from '../../metadata/index.js';
 import type { NativeColumnPart } from '../../rows/batches.js';
+import { appendColumnRange } from '../../rows/column-range.js';
 import { checkBatchSize, ScanRowLimit } from '../planning/options.js';
 
 export interface ColumnBatch {
@@ -122,9 +123,7 @@ export class ColumnBatchBuffer {
       );
       if (Array.isArray(values)) {
         const decoded: readonly unknown[] = values;
-        for (const value of decoded) {
-          column.values.push(value);
-        }
+        appendColumnRange(column.values, decoded, 0, decoded.length);
       } else {
         const parts = (column.parts ??= []);
         if (column.values.length) {

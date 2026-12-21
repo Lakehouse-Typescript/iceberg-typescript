@@ -183,6 +183,9 @@ export function dataManifests(
             Buffer.from(replacedPositions).toString('base64'),
         ],
       ]),
+      ...((mask || deletedPositions || replacedPositions) && {
+        hasPositionChanges: true,
+      }),
       ...(parent?.columnFiles?.length && {
         columnFilePaths: parent.columnFiles.map((column) =>
           resolveMetadataPath(table.location, column.location),

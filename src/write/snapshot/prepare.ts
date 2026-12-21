@@ -39,6 +39,7 @@ import {
   type SnapshotManifestInput,
 } from './prepare-manifest-list.js';
 import { snapshotSummary } from './summary.js';
+import { setSnapshotEncryption } from './encryption.js';
 import { positionDeleteSummary } from '../delete/summary.js';
 import { isStoredValueExpression }
   from '../../expressions/stored-expression.js';
@@ -464,7 +465,7 @@ export async function assignSnapshotKey(
     return;
   }
   const keys = await wrapSnapshotKey(table, keyMetadata, encryption);
-  snapshot['key-id'] = keys.keyId;
+  setSnapshotEncryption(snapshot, keys);
   return keys;
 }
 

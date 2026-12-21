@@ -160,6 +160,7 @@ export abstract class CatalogTables extends CatalogTableOperations {
     }
     const id = structuredClone(identifier);
     const uuid = table.metadata['table-uuid'];
+    const catalog = this;
     const writes = this.bindTableWrites(id, uuid, (response) =>
       this.tableHandle(id, response, {
         ...(referencedBy && { referencedBy }),
@@ -194,6 +195,19 @@ export abstract class CatalogTables extends CatalogTableOperations {
           signal,
         }),
       writes,
+      (type, options) => cancellableReadIterator(
+        options.signal,
+        async function* (signal) {
+          signal.throwIfAborted();
+          const scope = catalog.loadScope({
+            ...(referencedBy && { referencedBy }), signal,
+          });
+          const opened = await catalog.openLoadedTable(
+            catalog.table(id), table, scope,
+          );
+          yield* opened.scanMetadata(type, { ...options, signal });
+        },
+      ),
     );
   }
 
@@ -400,15 +414,15 @@ export abstract class CatalogTables extends CatalogTableOperations {
     return (await this.scans()).planTableTaskGroups(id, options);
   }
 
-  scanPlannedTaskGroup<TRow extends object = Row>(
+  scanPlannedTaskGroup(
     id: TableIdentifier,
     group: RestScanTaskGroup,
-    options?: RestBatchScanOptions<TRow>,
-  ): TableScan<TRow, RestBatchScanOptions<TRow>> {
+    options?: RestBatchScanOptions,
+  ): TableScan<Row, RestBatchScanOptions> {
     const reader = new RestTableReader(async (settings, output) =>
       (await this.scans()).scanPlannedTaskGroup(id, group, settings, output),
     );
-    return reader.scan<TRow>(options);
+    return reader.scan(options);
   }
 
   async planTableAppendScan(
@@ -424,18 +438,18 @@ export abstract class CatalogTables extends CatalogTableOperations {
     );
   }
 
-  scan<TRow extends object = Row>(
+  scan(
     id: TableIdentifier,
-    options?: RestBatchScanOptions<TRow>,
-  ): TableScan<TRow, RestBatchScanOptions<TRow>> {
-    return this.tableReader(id).scan<TRow>(options);
+    options?: RestBatchScanOptions,
+  ): TableScan<Row, RestBatchScanOptions> {
+    return this.tableReader(id).scan(options);
   }
 
-  scanRowBatches<TRow extends object = Row>(
+  scanRowBatches(
     id: TableIdentifier,
-    options?: RestBatchScanOptions<TRow>,
-  ): RowBatchStream<TRow> {
-    return this.tableReader(id).scanRowBatches<TRow>(options);
+    options?: RestBatchScanOptions,
+  ): RowBatchStream {
+    return this.tableReader(id).scanRowBatches(options);
   }
 
   scanColumns(
@@ -461,9 +475,9 @@ export abstract class CatalogTables extends CatalogTableOperations {
     return this.tableReader(id).countRows(options);
   }
 
-  scanAppends<TRow extends object = Row>(
+  scanAppends(
     id: TableIdentifier,
-    options: RestIncrementalAppendOptions<TRow> = {},
+    options: RestIncrementalAppendOptions = {},
   ): RowStream {
     return deferredRead(
       options,

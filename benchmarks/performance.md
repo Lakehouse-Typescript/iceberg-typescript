@@ -1,0 +1,66 @@
+# Local scan and append performance
+
+Build the project and run these commands from the repository root.
+
+```sh
+npm run build
+node benchmarks/scan-performance.mjs --rows 1000000 --files 32 \
+  --table /tmp/iceberg-performance --filter range --metrics
+node benchmarks/scan-performance.mjs --rows 1000000 \
+  --table /tmp/iceberg-performance --filter equality --columns id --metrics
+node benchmarks/arrow-dictionary-performance.mjs --rows 100000 --runs 5
+node benchmarks/append-performance.mjs --rows 1000000 --runs 3
+```
+
+The scan benchmark creates a table when the supplied path is new and reuses it
+when it exists. Use a fresh path when changing the fixture shape, file count,
+partitioning or row-group size. Omit `--table` for a temporary table.
+`--partitioned` creates identity partitions on service. `--row-group-bytes`
+sets the Parquet row-group target. The filters include `all`, `equality`,
+`partition`, `selective`, `range`, `dense` and `none`.
+
+Select `--modes columns,arrow,utf8,rows` and `--consume none`, `values` or
+`both`. Read time includes output construction. Consumption time measures
+value access and checksums. The optional metrics pass reports planned files,
+observed storage bytes and returned rows separately from the timed runs.
+`--build` selects a saved build directory for comparisons.
+
+The layout pass also counts row groups skipped by footer statistics and rows
+in the remaining candidate groups. Candidate rows provide an upper bound on
+rows that may need decoding. Page indexes, dictionaries and Bloom filters can
+reduce the actual work further.
+
+The Arrow dictionary benchmark measures construction and value consumption
+separately for packed UTF-8 and string arrays. Use `--compare-build` to
+interleave two builds, and `--shape high`, `low`, `unicode` or `surrogates`
+to select a data shape. Each build's output is checked against the input.
+
+The append benchmark prepares input before timing and verifies each committed
+table afterward. It reports elapsed time and CPU time for each run. Use
+`--durability buffered` for buffered writes and
+`--directory` to select a filesystem for temporary tables. Reported file
+sizes cover Parquet data files.
+
+## Engineering options
+
+The scores are design judgments on a 0–100 scale. The total weights
+specification fit, Java design alignment and practical value in a
+100:60:40 ratio. Arrow output
+is a library interface, so Java alignment is an architectural judgment.
+
+| Approach | Specification | Java | Practical value | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Build Arrow dictionaries from packed UTF-8 | 100 | 85 | 95 | 95 |
+| Reuse physical Parquet dictionaries | 100 | 90 | 78 | 93 |
+| Specialize delta string decoding | 100 | 80 | 72 | 88 |
+| Add a native decoding backend | 100 | 65 | 60 | 82 |
+
+## String write options
+
+The same specification, Java and practical-value weights apply here.
+
+| Approach | Specification | Java | Practical value | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Pack ASCII delta pages into byte buffers | 100 | 95 | 90 | 96 |
+| Build and encode individual string suffixes | 100 | 70 | 65 | 84 |
+| Add a native string encoder | 100 | 65 | 60 | 82 |

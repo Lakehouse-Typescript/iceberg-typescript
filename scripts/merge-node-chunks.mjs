@@ -1,5 +1,5 @@
-import { writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { transform } from 'esbuild';
 import { rollup } from 'rollup';
 
@@ -129,6 +129,22 @@ export async function mergeNodeChunks(
     // Package imports carry the lazy and import.meta boundaries.
     external: (path) => !path.startsWith('.') && !isAbsolute(path),
     plugins: [{
+      name: 'input-source-maps',
+      async load(id) {
+        if (!id.startsWith(dist + sep) || !id.endsWith('.js')) {
+          return;
+        }
+        const [code, map] = await Promise.all([
+          readFile(id, 'utf8'),
+          readFile(id + '.map', 'utf8').catch((error) => {
+            if (error.code !== 'ENOENT') {
+              throw error;
+            }
+          }),
+        ]);
+        return { code, map: map ? JSON.parse(map) : null };
+      },
+    }, {
       name: 'original-module-url',
       resolveImportMeta(property, { moduleId, chunkId }) {
         const output = join(dist, chunkId);
@@ -156,6 +172,7 @@ export async function mergeNodeChunks(
       entryFileNames: '[name].js',
       chunkFileNames: `${chunkDirectory}/part-[hash].js`,
       hashCharacters: 'hex',
+      sourcemap: true,
       hoistTransitiveImports: false,
       manualChunks(id, { getModuleInfo }) {
         readChunks ??= readPathChunks(dist, chunkDirectory, getModuleInfo);
@@ -169,12 +186,23 @@ export async function mergeNodeChunks(
       },
       onlyExplicitManualChunks: true,
     });
-    return new Set(await Promise.all(output.map(async (part) => {
-      const path = join(dist, part.fileName);
-      const { code } = await transform(part.code, { ...minify, format: 'esm' });
-      await writeFile(path, code);
-      return path;
-    })));
+    return new Set(await Promise.all(output
+      .filter((part) => part.type === 'chunk')
+      .map(async (part) => {
+        const path = join(dist, part.fileName);
+        const map = Buffer.from(part.map.toString()).toString('base64');
+        const source = part.code +
+          '\n//# sourceMappingURL=data:application/json;base64,' + map;
+        const result = await transform(source, {
+          ...minify, format: 'esm', sourcefile: path, sourcemap: 'external',
+        });
+        await Promise.all([
+          writeFile(path, result.code + '//# sourceMappingURL=' +
+            basename(path) + '.map\n'),
+          writeFile(path + '.map', result.map),
+        ]);
+        return path;
+      })));
   } finally {
     await bundle.close();
   }

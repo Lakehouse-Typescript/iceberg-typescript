@@ -44,7 +44,7 @@ test(
     for (const [root, prefix] of [
       ['relative/metadata', tableLocation + '/relative/metadata'],
       [absoluteRoot, literalRoot],
-      [qualifiedRoot, literalRoot],
+      [qualifiedRoot, qualifiedRoot],
       ['file:/literal%20directory', 'file:/literal%20directory'],
       ['s3://bucket/metadata%20directory', 's3://bucket/metadata%20directory'],
     ]) {
@@ -119,6 +119,23 @@ test(
     );
     const table = await catalog.openTable(id);
     assert.deepEqual(await Array.fromAsync(table.scan()), [{ id: 42 }]);
+    const loaded = await catalog.loadTable(id);
+    const snapshots = await Array.fromAsync(loaded.scanMetadata('snapshots'));
+    assert.deepEqual(
+      snapshots.map((snapshot) => snapshot.snapshot_id),
+      loaded.metadata.snapshots.map((snapshot) => snapshot['snapshot-id']),
+    );
+    const files = await Array.fromAsync(loaded.scanMetadata('files'));
+    assert.equal(files.length, 1);
+    assert.equal(files[0].record_count, 1n);
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(
+      Array.fromAsync(loaded.scanMetadata('files', {
+        signal: controller.signal,
+      })),
+      { name: 'AbortError' },
+    );
   },
 );
 

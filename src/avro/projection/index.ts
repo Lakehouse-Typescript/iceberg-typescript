@@ -4,8 +4,9 @@ import {
   type AvroNode,
   avroNodeResolver,
 } from '../schema/index.js';
-import type { Schema, Field, IcebergType, Primitive }
+import type { Schema, SchemaInput, Field, IcebergType, Primitive }
   from '../../metadata/index.js';
+import { cloneSchema, decimalParts } from '../../metadata/schema/schema.js';
 import type { NameMappingField } from '../../metadata/name-mapping.js';
 import { avroImportSchema, type AvroReadProjection }
   from '../../io/read/projection.js';
@@ -13,7 +14,8 @@ import { missingRequiredFieldError } from '../../io/read/types.js';
 import { IcebergError } from '../../errors.js';
 import { missingValue } from '../../metadata/schema/field-values.js';
 import { object, isArray, asLong } from '../../metadata/schema/values.js';
-import { decimalParts } from '../../metadata/schema/schema.js';
+import { isVectorType } from '../../metadata/schema/vector.js';
+import { vectorValue } from '../../values/vector.js';
 import { fileFields, readFileValue } from '../../values/file-value.js';
 import { mapValue, type MapEntry } from '../../values/map.js';
 import {
@@ -317,6 +319,10 @@ function primitiveProjector(
   from: AvroNode,
   target: Primitive,
 ): (value: unknown) => unknown {
+  if (isVectorType(target)) {
+    return (value) =>
+      value == null ? null : vectorValue(target, value, 'CORRUPT_DATA');
+  }
   if (target === 'uuid') {
     return (value) => formatUuid(binary(value));
   }
@@ -385,10 +391,12 @@ function storedAvroLayout(
 
 export function decodeRows(
   container: AvroContainer,
-  schema: Schema,
+  schema: SchemaInput,
   options: Omit<AvroReadProjection, 'readLimits'> = {},
 ): Iterable<Row, unknown, unknown> {
-  const project = avroRowProjector(container.schema, schema, options);
+  const project = avroRowProjector(
+    container.schema, cloneSchema(schema), options,
+  );
   if (!project) {
     return [];
   }

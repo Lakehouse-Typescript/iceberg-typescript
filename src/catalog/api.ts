@@ -1,13 +1,14 @@
 import type {
   DeepReadonly,
   LongLike,
-  PartitionFieldInput,
   PartitionSpec,
   Schema,
+  SchemaInput,
   Snapshot,
   SnapshotReference,
   ValidatedTableMetadata,
 } from '../metadata/types.js';
+import type { PartitionFieldUpdate } from '../metadata/index.js';
 import type {
   CatalogListOptions,
   CatalogOperationOptions,
@@ -47,13 +48,13 @@ import type { ViewDefinition, ViewMetadata } from './view.js';
 import type { TableDefinitionOptions } from '../metadata/initial-metadata.js';
 import type { ColumnScanOptions } from '../scan/planning/options.js';
 import type { ColumnBatch } from '../scan/output/index.js';
-import type { Row, RowStream } from '../rows/index.js';
+import type { Row, RowBatchStream, RowStream } from '../rows/index.js';
 import type { SchemaEdit } from '../schema-update/index.js';
 import type { TransformResolver } from '../partition/runtime-transform.js';
+import type { WriteOptions } from '../write/control.js';
 
-/** Shared metadata, scans, and writes for catalog-backed tables. */
-export interface CatalogTable
-  extends TableWrites<CatalogTable>, TableMetadataUpdates<CatalogTable> {
+/** Metadata and scans available on a catalog-backed table. */
+export interface ReadableCatalogTable {
   readonly metadata: DeepReadonly<ValidatedTableMetadata>;
   readonly schema: DeepReadonly<Schema>;
   readonly metadataLocation: string | undefined;
@@ -63,13 +64,17 @@ export interface CatalogTable
   location(): string;
   uuid(): string | undefined;
   refs(): DeepReadonly<Record<string, SnapshotReference>>;
-  refresh(options?: CatalogOperationOptions): Promise<CatalogTable>;
-  scan<TRow extends object = Row>(
-    options?: CatalogScanOptions<TRow>,
-  ): CatalogScan<TRow>;
-  scanColumns<TRow extends object = Row>(
-    options?: CatalogScanOptions<TRow>,
+  refresh(options?: CatalogOperationOptions): Promise<ReadableCatalogTable>;
+  scan(options?: CatalogScanOptions): CatalogScan;
+  scanColumns(
+    options?: CatalogScanOptions,
   ): AsyncIterable<ColumnBatch, unknown, unknown>;
+}
+
+/** A catalog-backed table that also supports writes and metadata updates. */
+export interface CatalogTable extends ReadableCatalogTable,
+  TableWrites<CatalogTable>, TableMetadataUpdates<CatalogTable> {
+  refresh(options?: CatalogOperationOptions): Promise<CatalogTable>;
 }
 
 export interface PartitionSpecUpdateOptions extends CatalogOperationOptions {
@@ -80,7 +85,7 @@ export interface PartitionSpecUpdateOptions extends CatalogOperationOptions {
 /** Metadata changes that return the table at its updated state. */
 export interface TableMetadataUpdates<TTable = CatalogTable> {
   updateSchema(
-    schema: Schema | SchemaEdit,
+    schema: SchemaInput | SchemaEdit,
     options?: CatalogOperationOptions,
   ): Promise<TTable>;
   updateProperties(
@@ -89,7 +94,7 @@ export interface TableMetadataUpdates<TTable = CatalogTable> {
     options?: CatalogOperationOptions,
   ): Promise<TTable>;
   updatePartitionSpec(
-    fields: readonly PartitionFieldInput[],
+    fields: readonly PartitionFieldUpdate[],
     options?: PartitionSpecUpdateOptions,
   ): Promise<TTable>;
 }
@@ -104,6 +109,7 @@ export type CatalogScanOptions<TRow extends object = Row> = Omit<
 export interface CatalogScan<TRow extends object = Row>
   extends AsyncIterable<TRow, unknown, unknown> {
   rows(): RowStream<TRow>;
+  rowBatches(): RowBatchStream<TRow>;
   where(predicate: Predicate): CatalogScan<TRow>;
   filter(predicate: (row: TRow) => boolean): CatalogScan<TRow>;
   limit(limit: LongLike): CatalogScan<TRow>;
@@ -191,7 +197,10 @@ export interface CatalogCreateTableOptions
   location?: string | undefined;
 }
 
-export interface TableCatalog<TTable extends CatalogTable = CatalogTable> {
+/** Read-only table discovery and loading. */
+export interface TableReaderCatalog<
+  TTable extends ReadableCatalogTable = ReadableCatalogTable,
+> {
   listTables(
     namespace: Namespace,
     options?: CatalogListOptions,
@@ -208,20 +217,16 @@ export interface TableCatalog<TTable extends CatalogTable = CatalogTable> {
     identifier: TableIdentifier,
     options?: CatalogOperationOptions,
   ): Promise<TTable>;
+}
+
+export interface TableCatalog<
+  TTable extends ReadableCatalogTable = CatalogTable,
+> extends TableReaderCatalog<TTable> {
   createTable(
     identifier: TableIdentifier,
-    schema: Schema,
+    schema: SchemaInput,
     options?: CatalogCreateTableOptions,
   ): Promise<TTable>;
-  registerTable(
-    identifier: TableIdentifier,
-    metadataLocation: string | URL,
-    options?: CatalogRegisterTableOptions,
-  ): Promise<TTable>;
-  unregisterTable?(
-    identifier: TableIdentifier,
-    options?: CatalogOperationOptions,
-  ): Promise<CatalogUnregisterTableResult>;
   renameTable(
     from: TableIdentifier,
     to: TableIdentifier,
@@ -232,6 +237,51 @@ export interface TableCatalog<TTable extends CatalogTable = CatalogTable> {
     identifier: TableIdentifier,
     options?: DropTableOptions,
   ): Promise<boolean>;
+}
+
+/** Optional registration of an existing table's metadata. */
+export interface RegisterableCatalog<
+  TTable extends ReadableCatalogTable = CatalogTable,
+> {
+  registerTable(
+    identifier: TableIdentifier,
+    metadataLocation: string | URL,
+    options?: CatalogRegisterTableOptions,
+  ): Promise<TTable>;
+}
+
+/** Optional removal of a catalog entry while retaining its files. */
+export interface UnregisterableCatalog {
+  unregisterTable(
+    identifier: TableIdentifier,
+    options?: CatalogOperationOptions,
+  ): Promise<CatalogUnregisterTableResult>;
+}
+
+/** Table operations that can be staged in a catalog transaction. */
+export interface CatalogTransactionTable {
+  append(rows: Rows, options?: AppendOptions): Promise<unknown>;
+  updateSchema(schema: SchemaInput | SchemaEdit): void | Promise<unknown>;
+  updateProperties(
+    updates: Record<string, string>,
+    removals?: readonly string[],
+  ): void | Promise<unknown>;
+  updatePartitionSpec(
+    fields: readonly PartitionFieldUpdate[],
+  ): void | Promise<unknown>;
+}
+
+export interface CatalogTransaction {
+  table(identifier: TableIdentifier): CatalogTransactionTable;
+}
+
+/** Optional atomic publication of changes to multiple tables. */
+export interface TransactionalCatalog {
+  transaction(
+    identifiers: readonly TableIdentifier[],
+    work: (transaction: CatalogTransaction) => void | Promise<void>,
+    options?: WriteOptions,
+  ): Promise<readonly unknown[]>;
 }
 
 /** A catalog view with its metadata and metadata file location. */
@@ -262,24 +312,32 @@ export interface ViewCatalog<TView extends CatalogView = CatalogView> {
     definition: ViewDefinition,
     options?: CatalogOperationOptions,
   ): Promise<TView>;
-  registerView(
-    identifier: TableIdentifier,
-    metadataLocation: string | URL,
-    options?: CatalogOperationOptions,
-  ): Promise<TView>;
-  renameView(
-    from: TableIdentifier,
-    to: TableIdentifier,
-    options?: CatalogOperationOptions,
-  ): Promise<void>;
   dropView(
     identifier: TableIdentifier,
     options?: CatalogOperationOptions,
   ): Promise<boolean>;
 }
 
+export interface RegisterableViewCatalog<
+  TView extends CatalogView = CatalogView,
+> {
+  registerView(
+    identifier: TableIdentifier,
+    metadataLocation: string | URL,
+    options?: CatalogOperationOptions,
+  ): Promise<TView>;
+}
+
+export interface RenamableViewCatalog {
+  renameView(
+    from: TableIdentifier,
+    to: TableIdentifier,
+    options?: CatalogOperationOptions,
+  ): Promise<void>;
+}
+
 /** Common table catalog operations. Namespace and view support are opt-in. */
-export interface Catalog<TTable extends CatalogTable = CatalogTable>
+export interface Catalog<TTable extends ReadableCatalogTable = CatalogTable>
   extends TableCatalog<TTable> {}
 
 export interface DropTableOptions extends CatalogOperationOptions {

@@ -42,6 +42,7 @@ export type {
   FormatVersion,
   IcebergType,
   Schema,
+  SchemaInput,
   TableMetadata,
   TableStatisticsFile,
   ValidatedTableMetadata,
@@ -63,14 +64,27 @@ export type {
   CatalogScanOptions,
   CatalogView,
   CatalogTable,
+  CatalogTransaction,
+  CatalogTransactionTable,
   DropTableOptions,
   PartitionSpecUpdateOptions,
+  ReadableCatalogTable,
+  RegisterableCatalog,
+  RegisterableViewCatalog,
+  RenamableViewCatalog,
   SupportsNamespaces,
   TableCatalog,
+  TableReaderCatalog,
   TableMetadataUpdates,
   TableWrites,
+  TransactionalCatalog,
+  UnregisterableCatalog,
   ViewCatalog,
 } from './catalog/api.js';
+export {
+  isRegisterableCatalog, isRegisterableViewCatalog, isRenamableViewCatalog,
+  isTransactionalCatalog, isUnregisterableCatalog,
+} from './catalog/capabilities.js';
 export type { FileIO, ScanOptions, WritableFileIO } from './scan/index.js';
 export type {
   ScanExecutionMetricsReporter,
@@ -80,6 +94,9 @@ export type {
 export { flushScanMetrics } from './scan/metadata/metrics.js';
 export type { FileVersion } from './io/files/file-version.js';
 export { IcebergTable } from './table/iceberg-table.js';
+export { bindTable } from './table/bind-table.js';
+export type { BindableTable, BoundScanOptions, BoundTable, BoundTableReader }
+  from './table/bind-table.js';
 export { IcebergTableScan, TableScan } from './scan/builder.js';
 export type { ReadLimits } from './io/read/limits.js';
 export {

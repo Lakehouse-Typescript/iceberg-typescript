@@ -447,3 +447,90 @@ test(
     assert.deepEqual(progress, [1, 2]);
   },
 );
+
+test('append pins an empty or existing branch head', async (t) => {
+  let table = await LocalTable.create(await directory(t), schema);
+  table = await table.append([{ id: 1n }], { expectedSnapshotId: null });
+  const firstSnapshotId = table.metadata['current-snapshot-id'];
+  assert.ok(firstSnapshotId !== undefined && firstSnapshotId !== -1n);
+
+  await assert.rejects(
+    table.append([{ id: 2n }], { expectedSnapshotId: null }),
+    (error) => error instanceof CommitConflictError,
+  );
+  table = await table.append([{ id: 2n }], {
+    expectedSnapshotId: firstSnapshotId,
+  });
+  assert.equal(await table.countRows(), 2n);
+});
+
+test('REST append does not rebase a checkpoint onto a newer snapshot', async (t) => {
+  const path = await directory(t);
+  let table = await (
+    await LocalTable.create(path, schema, {
+      properties: { 'commit.retry.min-wait-ms': '0' },
+    })
+  ).append([{ id: 1n }]);
+  let metadata = structuredClone(table.metadata);
+  const expectedSnapshotId = metadata['current-snapshot-id'];
+  const identifier = { namespace: ['test'], name: 'writes' };
+  let posts = 0;
+  const catalog = await RestCatalog.connect('http://catalog.invalid', {
+    allowLocalFileIO: true,
+    async fetch(url, request) {
+      if (url.pathname === '/v1/config') {
+        return json({});
+      }
+      if (request.method === 'GET') {
+        return json({ metadata, 'metadata-location': table.metadataLocation });
+      }
+      posts++;
+      if (posts === 1) {
+        table = await table.append([{ id: 2n }]);
+        metadata = structuredClone(table.metadata);
+        return new Response(
+          JSON.stringify({
+            error: {
+              type: 'CommitFailedException',
+              message: 'concurrent append advanced the table',
+            },
+          }),
+          { status: 409 },
+        );
+      }
+      assert.fail('append should stop after the expected snapshot changes');
+    },
+  });
+
+  await assert.rejects(
+    catalog.append(identifier, [{ id: 3n }], {
+      expectedSnapshotId,
+      retries: 1,
+    }),
+    (error) => error instanceof CommitConflictError,
+  );
+  assert.equal(posts, 1);
+  assert.deepEqual(
+    (await Array.fromAsync(table.scan()))
+      .map((row) => row.id)
+      .sort((left, right) => Number(left - right)),
+    [1n, 2n],
+  );
+});
+
+test('merge refuses a stale expected branch head', async (t) => {
+  let table = await (
+    await LocalTable.create(await directory(t), schema)
+  ).append([{ id: 1n }]);
+  const expectedSnapshotId = table.metadata['current-snapshot-id'];
+  table = await table.append([{ id: 2n }]);
+
+  await assert.rejects(
+    table.mergeInto([{ id: 1n }], {
+      keys: ['id'],
+      expectedSnapshotId,
+    }),
+    (error) => error instanceof CommitConflictError,
+  );
+  assert.equal(await table.countRows(), 2n);
+});

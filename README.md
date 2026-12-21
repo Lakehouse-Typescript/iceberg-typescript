@@ -10,6 +10,9 @@ Iceberg v1–v3 tables, with opt-in support for the pinned v4 draft.
 It runs in Node.js, Bun, Deno, browsers, and Cloudflare Workers. See the
 [feature guide](docs/feature-status.md) for examples and feature details.
 
+[Quick start](#quickstart) · [Guides](#guides) ·
+[Development](#development) · [License](#license)
+
 ## Quickstart
 
 This example needs Node.js 22.15 or later. Bun 1.4.5 and Deno 2.9.6 are also
@@ -23,7 +26,7 @@ npm install iceberg-typescript
 ```
 
 Save this as `example.mjs`. It creates an analytics table, writes two events,
-and prints each event with its country.
+and prints each event with its channel.
 
 ```js
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -37,16 +40,16 @@ const directory = await mkdtemp(join(tmpdir(), 'iceberg-'));
 try {
   const schema = defineSchema([
     required('event', 'string'),
-    required('country', 'string'),
+    required('channel', 'string'),
   ]);
   let table = await LocalTable.create(directory, schema);
   table = await table.append([
-    { event: 'purchase', country: 'Germany' },
-    { event: 'page_view', country: 'Vietnam' },
+    { event: 'purchase', channel: 'web' },
+    { event: 'page_view', channel: 'mobile' },
   ]);
 
-  for await (const row of table.scan({ columns: ['event', 'country'] })) {
-    console.log(row.event + ' in ' + row.country);
+  for await (const row of table.scan({ columns: ['event', 'channel'] })) {
+    console.log(row.event + ' via ' + row.channel);
   }
 } finally {
   await rm(directory, { recursive: true, force: true });
@@ -56,8 +59,8 @@ try {
 Run it with `node example.mjs`. It prints:
 
 ```text
-purchase in Germany
-page_view in Vietnam
+purchase via web
+page_view via mobile
 ```
 
 See the [API guide](docs/api.md) for more examples.

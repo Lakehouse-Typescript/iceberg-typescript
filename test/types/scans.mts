@@ -1,8 +1,9 @@
 import type { ArrowBatch } from 'iceberg-typescript/arrow';
-import { defineSchema, optional, required } from 'iceberg-typescript';
+import { bindTable, defineSchema, optional, required }
+  from 'iceberg-typescript';
 import { LocalTable } from 'iceberg-typescript/table';
 import type {
-  Catalog, DeepReadonly, IcebergTable, Row, Schema, SchemaRow,
+  Catalog, DeepReadonly, IcebergTable, MapValue, Row, Schema, SchemaRow,
   TableIdentifier,
 } from 'iceberg-typescript';
 import type {
@@ -27,6 +28,9 @@ export type ScanCompletionIsUnknown = Expect<
 >;
 
 type TypedRow = { id: number; name?: string | null };
+const typedSchema = defineSchema([
+  required('id', 'int'), optional('name', 'string'),
+]);
 declare const typedTable: IcebergTable;
 declare const readOnlySchema: DeepReadonly<Schema>;
 
@@ -53,14 +57,16 @@ export async function catalogColumnBatches(
 }
 
 export function typedScanFilters() {
+  const table = bindTable(typedTable, typedSchema);
   return [
-    typedTable.scan<TypedRow>({ filter: (row) => row.id > 0 }),
-    typedTable.scanRowBatches<TypedRow>({ filter: (row) => row.id > 0 }),
+    table.scan({ filter: (row) => row.id > 0 }),
+    table.scan({ filter: (row) => row.id > 0 }).rowBatches(),
   ];
 }
 
 export async function typedScanOutputs() {
-  const scan = typedTable.scan<TypedRow>({
+  const table = bindTable(typedTable, typedSchema);
+  const scan = table.scan({
     filter: (row) => row.id > 0,
   }).select(['id']).filter((row) => row.name !== null);
   const iterable: AsyncIterable<{ id: number }, unknown, unknown> = scan;
@@ -69,11 +75,11 @@ export async function typedScanOutputs() {
   const batches: AsyncGenerator<{ id: number }[], void, unknown> =
     scan.rowBatches();
   const fullRows: AsyncGenerator<TypedRow, unknown, unknown> =
-    typedTable.scan<TypedRow>().rows();
+    table.scan().rows();
   const directBatches: AsyncGenerator<TypedRow[], void, unknown> =
-    typedTable.scanRowBatches<TypedRow>();
+    table.scan().rowBatches();
   const appends: AsyncGenerator<Row, unknown, unknown> =
-    typedTable.scanAppends<TypedRow>();
+    typedTable.scanAppends();
   type Projected = OutputRow<typeof scan>;
   const projectionOnlyHasId: Expect<
     'id' extends keyof Projected ? true : false
@@ -91,10 +97,10 @@ const eventSchema = defineSchema([
   required('id', 'long'),
   optional('message', 'string'),
 ]);
-type EventRow = SchemaRow<typeof eventSchema>;
+export type EventRow = SchemaRow<typeof eventSchema>;
 
 export function schemaDerivedScanTypes() {
-  const scan = typedTable.scan<EventRow>({
+  const scan = bindTable(typedTable, eventSchema).scan({
     filter: (row) => row.id >= 10n,
   }).select(['id', 'message']);
   const projectedEvent = {
@@ -116,35 +122,46 @@ export function schemaDerivedScanTypes() {
   return [rows, batches, planned, projectedEvent];
 }
 
-type NestedRow = {
-  id: number;
-  profile?: { name: string; city: string; zip: number };
-  scores: { label: string; value: number }[];
-  attributes: Map<string, { enabled: boolean; note: string }>;
-  'source.name': string;
-};
+const nestedSchema = defineSchema([
+  required('id', 'int'),
+  optional('profile', { type: 'struct', fields: [
+    required('name', 'string'), required('city', 'string'),
+    required('zip', 'int'),
+  ] }),
+  required('scores', { type: 'list', elementRequired: true, element: {
+    type: 'struct', fields: [
+      required('label', 'string'), required('value', 'int'),
+    ],
+  } }),
+  required('attributes', { type: 'map', key: 'string', valueRequired: true,
+    value: { type: 'struct', fields: [
+      required('enabled', 'boolean'), required('note', 'string'),
+    ] },
+  }),
+  required('source.name', 'string'),
+]);
 
 export function projectedScanTypes() {
-  const table = typedTable;
-  const nested = table.scan<NestedRow>().select(['profile.city']);
+  const table = bindTable(typedTable, nestedSchema);
+  const nested = table.scan().select(['profile.city']);
   const nestedRows: AsyncGenerator<
-    { profile?: { city: string } }, unknown, unknown
+    { profile?: { city: string } | null }, unknown, unknown
   > = nested.rows();
-  const list = table.scan<NestedRow>()
+  const list = table.scan()
     .select(['scores.element.label']);
   const listRows: AsyncGenerator<
     { scores: { label: string }[] }, unknown, unknown
   > = list.rows();
-  const map = table.scan<NestedRow>()
+  const map = table.scan()
     .select(['attributes.value.enabled']);
   const mapRows: AsyncGenerator<
-    { attributes: Map<string, { enabled: boolean }> }, unknown, unknown
+    { attributes: MapValue<string, { enabled: boolean }> }, unknown, unknown
   > = map.rows();
-  const dotted = table.scan<NestedRow>().select(['source.name']);
+  const dotted = table.scan().select(['source.name']);
   const dottedRows: AsyncGenerator<
     { 'source.name': string }, unknown, unknown
   > = dotted.rows();
-  const changedSelection = table.scan<NestedRow>()
+  const changedSelection = table.scan()
     .withOptions({ columns: ['id'] });
   const changedRows: AsyncGenerator<
     { id: number }, unknown, unknown

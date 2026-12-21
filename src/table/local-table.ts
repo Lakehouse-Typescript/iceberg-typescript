@@ -25,7 +25,6 @@ import { LocalTableStatistics } from './statistics.js';
 import { LocalTableEvolution } from './evolution.js';
 import { LocalTableRefs } from './refs.js';
 import { LocalTableMaintenance } from './maintenance.js';
-import { publishLocalTable } from './local-table-entry.js';
 import {
   assertLocalTableInternal,
   localTableInternalBrand,
@@ -87,6 +86,8 @@ type LocalTableCapabilities =
 // Capability methods are installed on this prototype after the class body.
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging
 export class LocalTable extends LocalTableStorage {
+  readonly supportsEqualSignedZeroMergeKeys = true;
+
   static async create(
     location: string | URL,
     schema: Schema | DeepReadonly<Schema>,
@@ -239,7 +240,6 @@ for (const capability of localTableCapabilities) {
   }
 }
 
-publishLocalTable(LocalTable);
 Object.defineProperty(LocalTable.prototype, localTableInternalBrand, {
   value: true,
 });

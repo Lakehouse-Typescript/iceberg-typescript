@@ -189,6 +189,12 @@ export function scanMetadataColumns(
         `Metadata column ${field.name} requires format version 3`,
       );
     }
+    if (field.name === '_last_updated_timestamp' &&
+      table['format-version'] < 4) {
+      throw new IcebergError(
+        'UNSUPPORTED_FEATURE', 'Timestamp lineage requires format version 4',
+      );
+    }
     (selected ??= new Map()).set(field.name, field);
     return true;
   };

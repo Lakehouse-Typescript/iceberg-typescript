@@ -18,12 +18,13 @@ import type {
 } from '../../../scan/planning/index.js';
 
 type LineageTask = Pick<
-  ScanSourceTask, 'file' | 'specId' | 'dataSequenceNumber'
+  ScanSourceTask, 'file' | 'specId' | 'dataSequenceNumber' | 'snapshotTimestamp'
 >;
 
 interface FileLineage {
   firstRowId: bigint | null;
   dataSequenceNumber: bigint | null;
+  snapshotTimestamp: bigint | null;
 }
 
 type LineageLookup = (task: LineageTask) => Promise<FileLineage | undefined>;
@@ -54,7 +55,8 @@ function matchLineage(
     }
     if (match && (!appends ||
       match.firstRowId !== candidate.firstRowId ||
-      match.dataSequenceNumber !== candidate.dataSequenceNumber)) {
+      match.dataSequenceNumber !== candidate.dataSequenceNumber ||
+      match.snapshotTimestamp !== candidate.snapshotTimestamp)) {
       return;
     }
     match = candidate;
@@ -77,9 +79,11 @@ export function restFileLineage(
     const wantedPaths = new Set<string>();
     const wantedSpecs = new Set<number>();
     for (const task of tasks) {
-      if (task.file.firstRowId == null
+      const needsTimestamp = metadata['format-version'] === 4 &&
+        task.file.firstRowId != null && task.snapshotTimestamp === undefined;
+      if (!needsTimestamp && (task.file.firstRowId == null
         ? !recoverFirstRowId
-        : task.dataSequenceNumber !== undefined) {
+        : task.dataSequenceNumber !== undefined)) {
         continue;
       }
       wanted.add(identityKey(task.file, task.specId));
@@ -91,6 +95,7 @@ export function restFileLineage(
       file: ContentFileDescriptor,
       specId: number,
       sequence: bigint | null,
+      timestamp: bigint | null | undefined,
     ): void => {
       if (!wantedPaths.has(file.path)) {
         return;
@@ -102,6 +107,7 @@ export function restFileLineage(
       const entry = {
         firstRowId: file.firstRowId ?? null,
         dataSequenceNumber: sequence,
+        snapshotTimestamp: timestamp ?? null,
       };
       const previous = lineage.get(key);
       if (previous) {
@@ -119,7 +125,10 @@ export function restFileLineage(
       for (const item of await appends()) {
         if (item.file.firstRowId != null ||
           (item.snapshotId !== null && legacySnapshots.has(item.snapshotId))) {
-          remember(item.file, item.specId, item.dataSequenceNumber);
+          remember(
+            item.file, item.specId, item.dataSequenceNumber,
+            item.snapshotTimestamp,
+          );
         }
       }
     } else {
@@ -157,6 +166,7 @@ export function restFileLineage(
             entry.file.firstRowId != null) {
             remember(
               entry.file, manifest.partitionSpecId, entry.dataSequenceNumber,
+              entry.snapshotTimestamp,
             );
           }
         }
@@ -175,32 +185,40 @@ export function restFileLineage(
   };
 }
 
-export async function restoreRestFirstRowIds(
+export async function restoreRestFileLineage(
   tasks: readonly ScanSourceTask[],
   lookup: LineageLookup | undefined,
+  recoverFirstRowId: boolean,
+  timestamps: boolean,
 ): Promise<readonly ScanSourceTask[]> {
   let restored: ScanSourceTask[] | undefined;
   for (const [index, task] of tasks.entries()) {
     const { file } = task;
-    if (file.firstRowId != null || file.recordCount === 0n) {
+    const needsId = recoverFirstRowId && file.firstRowId == null;
+    const needsTimestamp = timestamps &&
+      file.firstRowId != null && task.snapshotTimestamp === undefined;
+    if ((!needsId && !needsTimestamp) || file.recordCount === 0n) {
       continue;
     }
     const lineage = await lookup?.(task);
     if (!lineage) {
+      const missing = needsId
+        ? 'the first row ID needed for row lineage'
+        : 'the snapshot timestamp needed for row lineage';
       throw catalogError(
         'INVALID_RESPONSE',
-        `Remote scan plan omitted the first row ID needed for row lineage in ${
-          file.path}`,
+        `Remote scan plan omitted ${missing} in ${file.path}`,
       );
     }
     if (lineage.firstRowId === null) {
       continue;
     }
-    const { firstRowId, dataSequenceNumber } = lineage;
+    const { firstRowId, dataSequenceNumber, snapshotTimestamp } = lineage;
     (restored ??= tasks.slice())[index] = {
       ...task,
       file: { ...file, firstRowId },
       ...(dataSequenceNumber !== null && { dataSequenceNumber }),
+      ...(timestamps && { snapshotTimestamp }),
     };
   }
   return restored ?? tasks;

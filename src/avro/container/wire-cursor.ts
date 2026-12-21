@@ -1,6 +1,8 @@
 import { requiredValue } from '../../required-value.js';
 import { IcebergError } from '../../errors.js';
 import { bytesPerKibibyte } from '../../units/bytes.js';
+import { TruncatedAvroRecord } from '../../error-definitions.js';
+export { TruncatedAvroRecord } from '../../error-definitions.js';
 
 export interface AvroCachedText {
   /** Triples of wire start, wire end, and end in the joined string. */
@@ -48,12 +50,6 @@ export class RootTextCapture {
       text: this.parts.join(''),
       bytes: this.offsets.byteLength + this.textLength * 2 + 128,
     };
-  }
-}
-
-export class TruncatedAvroRecord extends IcebergError<'CORRUPT_DATA'> {
-  constructor() {
-    super('CORRUPT_DATA', 'Truncated Avro record');
   }
 }
 

@@ -9,8 +9,11 @@ import {
   Decimal,
   Dictionary,
   FixedSizeBinary,
+  Float16,
   Float32,
   Float64,
+  Int8,
+  Int16,
   Int32,
   Int64,
   List,
@@ -35,11 +38,13 @@ import {
 } from '../metadata/schema/schema.js';
 import type {
   Field as IcebergField,
+  FormatVersion,
   IcebergType,
   Schema as IcebergSchema,
 } from '../metadata/index.js';
 import type { ColumnScanOptions } from '../scan/planning/options.js';
 import { projectedFields } from '../scan/projection.js';
+import { isVectorType, requireVectorParts } from '../metadata/schema/vector.js';
 
 export interface ArrowValueType extends DataType<Type, ArrowColumns> {
   readonly TArray: unknown;
@@ -90,9 +95,23 @@ class ScanArrowSchema extends Schema<ArrowColumns> {
   }
 }
 
-function arrowType(type: IcebergType): ArrowValueType {
-  if (typeof type !== 'string') {
-    switch (type.type) {
+function arrowVectorType(type: string): ArrowValueType {
+  const { element } = requireVectorParts(type);
+  let physical: ArrowValueType;
+  switch (element) {
+    case 'int8': physical = new Int8(); break;
+    case 'int16': physical = new Int16(); break;
+    case 'int32': physical = new Int32(); break;
+    case 'int64': physical = new Int64(); break;
+    case 'float16': physical = new Float16(); break;
+    case 'float32': physical = new Float32(); break;
+    case 'float64': physical = new Float64(); break;
+  }
+  return new List(new Field('element', physical, false));
+}
+
+function arrowNestedType(type: Exclude<IcebergType, string>): ArrowValueType {
+  switch (type.type) {
       case 'struct':
         return new Struct<ArrowColumns>(
           type.fields.map((field) => arrowField(field)),
@@ -130,7 +149,15 @@ function arrowType(type: IcebergType): ArrowValueType {
           ),
         );
       }
-    }
+  }
+}
+
+function arrowType(type: IcebergType): ArrowValueType {
+  if (typeof type !== 'string') {
+    return arrowNestedType(type);
+  }
+  if (isVectorType(type)) {
+    return arrowVectorType(type);
   }
   switch (type) {
     case 'boolean':
@@ -233,6 +260,7 @@ function arrowField(
 export function scanArrowLayout(
   schema: IcebergSchema,
   options: ColumnScanOptions,
+  version: FormatVersion = 3,
 ) {
   const projection = projectedFields(
     schema,
@@ -242,6 +270,7 @@ export function scanArrowLayout(
   const additional = options.lineage
     ? lineageFields(
         schema.fields.filter((field) => !isLineageMetadataId(field.id)),
+        version,
       ).filter((field) => !projection.some((item) => item.id === field.id))
     : [];
   let dictionaryId = 0;

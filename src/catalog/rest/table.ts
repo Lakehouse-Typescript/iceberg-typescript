@@ -8,8 +8,10 @@ import { parseMetadataObject, schemaFor } from '../../metadata/index.js';
 import { frozenSnapshot } from '../../metadata/snapshot/frozen.js';
 import type {
   DeepReadonly,
-  PartitionFieldInput,
+  FormatVersion,
+  PartitionFieldUpdate,
   Schema,
+  SchemaInput,
   TableMetadata,
   ValidatedTableMetadata,
 }
@@ -18,6 +20,9 @@ import type { RestScanOptions } from './scan/index.js';
 import { scanNeedsCancellation } from '../../scan/planning/options.js';
 import { TableScan } from '../../scan/builder.js';
 import type { ColumnBatch, ScanOutput } from '../../scan/output/index.js';
+import type {
+  MetadataScanOptions, MetadataTableRows, MetadataTableType,
+} from '../../metadata-tables/index.js';
 import type { Row, RowBatchStream, RowStream } from '../../rows/index.js';
 import {
   currentPartitionSpec,
@@ -60,8 +65,13 @@ import type {
 
 type SnapshotReader = <T>(
   options: RestScanOptions<object>,
-  output: (schema: Schema) => ScanOutput<T>,
+  output: (schema: Schema, version: FormatVersion) => ScanOutput<T>,
 ) => Promise<AsyncGenerator<T, void, unknown>>;
+
+type MetadataReader = <K extends MetadataTableType>(
+  type: K,
+  options: MetadataScanOptions,
+) => AsyncGenerator<MetadataTableRows[K], void, unknown>;
 
 export type RestTableWrites =
   TableWrites<RestTable> & TableMetadataUpdates<RestTable>;
@@ -73,16 +83,16 @@ export class RestTableReader {
     this.#read = read;
   }
 
-  scan<TRow extends object = Row>(
-    options: RestBatchScanOptions<TRow> = {},
-  ): TableScan<TRow, RestBatchScanOptions<TRow>> {
+  scan(
+    options: RestBatchScanOptions = {},
+  ): TableScan<Row, RestBatchScanOptions> {
     return new TableScan({
-      rows: <TOutput extends object = TRow>(
-        settings: RestBatchScanOptions<TRow>,
-      ) => this.scanRows<TRow, TOutput>(settings),
-      rowBatches: <TOutput extends object = TRow>(
-        settings: RestBatchScanOptions<TRow>,
-      ) => this.scanRowBatches<TRow, TOutput>(settings),
+      rows: <TOutput extends object = Row>(
+        settings: RestBatchScanOptions,
+      ) => this.scanRows<Row, TOutput>(settings),
+      rowBatches: <TOutput extends object = Row>(
+        settings: RestBatchScanOptions,
+      ) => this.scanRowsBatched<TOutput>(settings),
       columns: (settings) => this.scanColumns(settings),
     }, options);
   }
@@ -109,18 +119,21 @@ export class RestTableReader {
     );
   }
 
-  scanRowBatches<
-    TRow extends object = Row,
-    TOutput extends object = TRow,
-  >(
-    options: RestBatchScanOptions<TRow> = {},
+  scanRowBatches(
+    options: RestBatchScanOptions = {},
+  ): RowBatchStream {
+    return this.scanRowsBatched<Row>(options);
+  }
+
+  private scanRowsBatched<TOutput extends object>(
+    options: RestBatchScanOptions,
   ): RowBatchStream<TOutput> {
     return deferredRead(
       options,
       async (settings) => {
         const { streamScanRowBatches } = await import('../../scan/index.js');
         const read = this.#read;
-        return streamScanRowBatches<TRow, TOutput>(
+        return streamScanRowBatches<Row, TOutput>(
           settings,
           async function* <T>(output: ScanOutput<T>) {
             yield* await read(settings, () => output);
@@ -131,8 +144,8 @@ export class RestTableReader {
     );
   }
 
-  scanColumns<TRow extends object = Row>(
-    options: RestBatchScanOptions<TRow> = {},
+  scanColumns(
+    options: RestBatchScanOptions = {},
   ): AsyncGenerator<ColumnBatch, void, unknown> {
     return deferredRead(
       options,
@@ -157,7 +170,8 @@ export class RestTableReader {
     return deferredRead(options, async (settings) => {
       const makeOutput = typeof output === 'function'
         ? output : await output.load();
-      return this.#read(settings, (schema) => makeOutput(schema, settings));
+      return this.#read(settings, (schema, version) =>
+        makeOutput(schema, settings, version));
     });
   }
 
@@ -174,10 +188,12 @@ export class RestTableReader {
 }
 
 export class RestTable extends RestTableReader {
+  readonly supportsEqualSignedZeroMergeKeys = true;
   readonly #metadataSnapshot: DeepReadonly<ValidatedTableMetadata>;
   readonly #schemaSnapshot: DeepReadonly<Schema>;
   readonly #reload: (signal?: AbortSignal) => Promise<RestTable>;
   readonly #writes: RestTableWrites;
+  readonly #readMetadata: MetadataReader;
 
   constructor(
     read: SnapshotReader,
@@ -185,6 +201,7 @@ export class RestTable extends RestTableReader {
     readonly metadataLocation: string,
     reload: (signal?: AbortSignal) => Promise<RestTable>,
     writes: RestTableWrites,
+    readMetadata: MetadataReader,
   ) {
     super(read);
     this.#metadataSnapshot = frozenSnapshot(parseMetadataObject(state));
@@ -194,6 +211,7 @@ export class RestTable extends RestTableReader {
       : frozenSnapshot(schema);
     this.#reload = reload;
     this.#writes = writes;
+    this.#readMetadata = readMetadata;
   }
 
   /** Cached metadata snapshot. Clone it before making edits. */
@@ -230,6 +248,13 @@ export class RestTable extends RestTableReader {
     return tableRefs(this.#metadataSnapshot);
   }
 
+  scanMetadata<K extends MetadataTableType>(
+    type: K,
+    options: MetadataScanOptions = {},
+  ): AsyncGenerator<MetadataTableRows[K], void, unknown> {
+    return this.#readMetadata(type, { ...options });
+  }
+
   refresh(
     options: { signal?: AbortSignal | undefined } = {},
   ): Promise<RestTable> {
@@ -237,7 +262,7 @@ export class RestTable extends RestTableReader {
   }
 
   updateSchema(
-    schema: Schema | SchemaEdit,
+    schema: SchemaInput | SchemaEdit,
     options?: CatalogOperationOptions,
   ): Promise<RestTable> {
     return this.#writes.updateSchema(schema, options);
@@ -252,7 +277,7 @@ export class RestTable extends RestTableReader {
   }
 
   updatePartitionSpec(
-    fields: readonly PartitionFieldInput[],
+    fields: readonly PartitionFieldUpdate[],
     options?: PartitionSpecUpdateOptions,
   ): Promise<RestTable> {
     return this.#writes.updatePartitionSpec(fields, options);

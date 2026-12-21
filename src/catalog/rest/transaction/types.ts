@@ -13,7 +13,7 @@ import type {
   FileDelta, RewriteFilesOptions, RowDeltaOptions,
 } from '../../../write/file-delta/index.js';
 import type { IcebergTable } from '../../../table/iceberg-table.js';
-import type { LongLike, PartitionFieldInput, Schema, SortField }
+import type { LongLike, PartitionFieldUpdate, SchemaInput, SortField }
   from '../../../metadata/index.js';
 import type { MergeOptions } from '../../../write/merge/index.js';
 import type { OverwriteFilesOptions } from '../../../write/overwrite-files.js';
@@ -34,13 +34,13 @@ import type {
 import type { CherryPickOptions } from '../../../table/cherry-pick/index.js';
 
 interface TransactionMetadataEdits {
-  updateSchema(schema: Schema | SchemaEdit): void;
+  updateSchema(schema: SchemaInput | SchemaEdit): void;
   updateProperties(
     updates: Record<string, string>,
     removals?: readonly string[],
   ): void;
   updatePartitionSpec(
-    fields: readonly PartitionFieldInput[],
+    fields: readonly PartitionFieldUpdate[],
     settings?: Pick<SnapshotWriteOptions, 'transformResolver'>,
   ): void;
   updateSortOrder(

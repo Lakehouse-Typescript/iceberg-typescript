@@ -1,4 +1,4 @@
-import type { Schema } from '../metadata/index.js';
+import type { FormatVersion, Schema } from '../metadata/index.js';
 import type { ColumnScanOptions } from '../scan/planning/options.js';
 import { columnScanOutput } from '../scan/output/index.js';
 import type { NativeColumnBatch, ScanOutput } from '../scan/output/index.js';
@@ -8,8 +8,9 @@ import { scanArrowLayout, type ArrowBatch } from './schema.js';
 export function arrowScanOutput(
   schema: Schema,
   options: ColumnScanOptions,
+  version: FormatVersion = 3,
 ): ScanOutput<ArrowBatch> {
-  const layout = scanArrowLayout(schema, options);
+  const layout = scanArrowLayout(schema, options, version);
   const { fields, uniqueFields } = layout;
   const columns = columnScanOutput(
     options.batchSize,

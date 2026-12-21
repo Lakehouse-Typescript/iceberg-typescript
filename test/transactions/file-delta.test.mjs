@@ -119,7 +119,7 @@ test('v4 file rewrites preserve visible rows and lineage', async (t) => {
   async function write(name, records) {
     const path = join(dir, name + '.avro');
     const bytes = encodeRows({
-      ...schema, fields: [...schema.fields, ...lineageFields([])],
+      ...schema, fields: [...schema.fields, ...lineageFields([], 4)],
     }, records);
     await writeFile(path, bytes);
     return { path, format: 'AVRO', fileSize: bytes.length,
@@ -1215,7 +1215,7 @@ test(
     async function prewritten(name, value) {
       const path = pathToFileURL(join(dir, name + '.avro'));
       const bytes = encodeRows(
-        { ...schema, fields: [...schema.fields, ...lineageFields([])] },
+        { ...schema, fields: [...schema.fields, ...lineageFields([], 4)] },
         [{ ...row, id: value }],
       );
       await writeFile(path, bytes);

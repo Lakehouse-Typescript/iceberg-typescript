@@ -98,6 +98,9 @@ function readTracking(raw: unknown): V4Tracking {
     ),
     deletedPositions: optional(tracking.deleted_positions, binary),
     replacedPositions: optional(tracking.replaced_positions, binary),
+    snapshotTimestamp: optional(tracking.snapshot_timestamp, (value) =>
+      asLong(value, 'snapshot timestamp'),
+    ),
   };
 }
 

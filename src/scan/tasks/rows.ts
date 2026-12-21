@@ -1,7 +1,7 @@
+import type { LineageFields } from '../../metadata/schema/schema.js';
 import { requiredValue } from '../../required-value.js';
 import type { Row } from '../../rows/index.js';
 import type { ScanSourceTask } from '../planning/index.js';
-import type { Field } from '../../metadata/index.js';
 import type { EqualityDelete } from '../delete-files/equality.js';
 import { projectRow } from '../output/index.js';
 import { IcebergError } from '../../errors.js';
@@ -66,7 +66,7 @@ export class TaskRows<T, Task extends ScanSourceTask> {
   constructor(
     private readonly read: TaskRead<T, Task>,
     private readonly scan: ScanContext<T, Task>,
-    private readonly outputLineage: [Field, Field] | undefined,
+    private readonly outputLineage: LineageFields | undefined,
     private readonly sequenceFor:
       ((task: Task) => Promise<bigint | undefined>) | undefined,
   ) {
@@ -193,6 +193,7 @@ export class TaskRows<T, Task extends ScanSourceTask> {
       firstRowId: this.firstRowId,
       firstPosition: this.batchStart,
       dataSequence: this.dataSequence,
+      snapshotTimestamp: this.read.task.snapshotTimestamp,
     });
   }
 
@@ -302,12 +303,14 @@ export class TaskRows<T, Task extends ScanSourceTask> {
         this.firstRowId,
         this.rowPosition,
         this.dataSequence,
+        this.read.task.snapshotTimestamp,
       );
       if (metadataColumns?.lineageFields.length) {
         for (const field of metadataColumns.lineageFields) {
-          const source =
-            field.id === readLineage[0].id ? readLineage[0] : readLineage[1];
-          visible[field.name] = row[source.name];
+          const source = readLineage.find((item) => item.id === field.id);
+          if (source) {
+            visible[field.name] = row[source.name];
+          }
         }
         if (predicate && predicate.evaluate(visible) !== true) {
           return;
@@ -380,11 +383,12 @@ function selectBatchRows<Task>(
     selectRow:
       | ((row: Row) => Row | undefined)
       | undefined;
-    readLineage: [Field, Field] | undefined;
-    outputLineage: [Field, Field] | undefined;
+    readLineage: LineageFields | undefined;
+    outputLineage: LineageFields | undefined;
     firstRowId: bigint | null | undefined;
     firstPosition: bigint;
     dataSequence: bigint | undefined;
+    snapshotTimestamp: bigint | null | undefined;
   },
 ): RowBatch {
   const {
@@ -397,6 +401,7 @@ function selectBatchRows<Task>(
     firstRowId,
     firstPosition,
     dataSequence,
+    snapshotTimestamp,
   } = settings;
   const select: RowBatchSelector | undefined =
     map || readLineage
@@ -416,6 +421,7 @@ function selectBatchRows<Task>(
               firstRowId,
               position,
               dataSequence,
+              snapshotTimestamp,
             );
             if (visible !== row) {
               copyLineage(visible, row, readLineage, outputLineage);
@@ -432,6 +438,7 @@ function selectBatchRows<Task>(
   if (
     settings.rewriteColumns &&
     readLineage &&
+    readLineage.length === 2 &&
     firstRowId != null &&
     dataSequence !== undefined &&
     !map &&
@@ -459,31 +466,39 @@ function selectBatchRows<Task>(
  */
 function inheritRowLineage(
   row: Row,
-  [id, sequence]: [Field, Field],
+  [id, sequence, timestamp]: LineageFields,
   firstRowId: bigint | null | undefined,
   position: bigint,
   dataSequence: bigint | undefined,
+  snapshotTimestamp: bigint | null | undefined,
 ): void {
   row[id.name] ??=
     firstRowId == null
       ? null
       : asLong(firstRowId + position, 'inherited row ID');
   row[sequence.name] ??= firstRowId == null ? null : dataSequence;
+  if (timestamp) {
+    row[timestamp.name] ??= snapshotTimestamp ?? null;
+  }
 }
 
 function copyLineage(
   target: Row,
   row: Row,
-  readLineage: [Field, Field],
-  outputLineage: [Field, Field],
+  readLineage: LineageFields,
+  outputLineage: LineageFields,
 ): void {
-  target[outputLineage[0].name] = row[readLineage[0].name];
-  target[outputLineage[1].name] = row[readLineage[1].name];
+  for (const [index, field] of outputLineage.entries()) {
+    const source = readLineage[index];
+    if (source) {
+      target[field.name] = row[source.name];
+    }
+  }
 }
 
 function lineageRewriteColumns(
   source: RowBatchColumns,
-  fields: [Field, Field],
+  fields: LineageFields,
   firstRowId: bigint,
   firstPosition: bigint,
   dataSequence: bigint,

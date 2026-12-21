@@ -190,6 +190,8 @@ export function v4DataEntry(
     snapshotId,
     dataSequenceNumber,
     fileSequenceNumber,
+    snapshotTimestamp:
+      tracking.snapshotTimestamp ?? parent?.tracking.snapshotTimestamp ?? null,
     file: v4DataFile(
       table, file, spec, firstRowId, manifestSchemaId, snapshotId,
     ),

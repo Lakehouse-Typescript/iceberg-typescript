@@ -1,3 +1,4 @@
+import type { LineageFields } from '../../metadata/schema/schema.js';
 import type { Row } from '../../rows/index.js';
 import type { Schema, Snapshot, Field, TableMetadata }
   from '../../metadata/index.js';
@@ -63,7 +64,7 @@ interface TaskPositions {
    * or non-Parquet reads.
    */
   trackPositions: boolean;
-  readLineage: [Field, Field] | undefined;
+  readLineage: LineageFields | undefined;
 }
 
 export interface TaskDeleteFiles {

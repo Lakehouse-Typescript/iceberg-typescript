@@ -261,6 +261,9 @@ export function* manifestEntries(
       snapshotId: snapshotId ?? descriptor.snapshotId,
       dataSequenceNumber,
       fileSequenceNumber,
+      ...(descriptor.snapshotTimestamp != null && {
+        snapshotTimestamp: descriptor.snapshotTimestamp,
+      }),
       ...(version >= 2 && fileSequenceNumber === null && {
         [legacyFileSequence]: status === EntryStatus.Existing
           ? snapshotId : null,

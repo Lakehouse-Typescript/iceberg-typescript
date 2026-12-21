@@ -46,6 +46,65 @@ function wireFile({ file, specId }, content) {
   };
 }
 
+for (const inline of [0, 10]) {
+  test(`recovers v4 timestamps from root manifests with inline limit ${inline}`,
+    async (t) => {
+      const dir = await mkdtemp(join(tmpdir(), 'iceberg-rest-v4-lineage-'));
+      t.after(() => rm(dir, { recursive: true, force: true }));
+      let table = await LocalTable.create(dir, schema, {
+        formatVersion: 4,
+        properties: { 'commit.v4.root-inline-max-files': String(inline) },
+      });
+      table = await table.append([{ id: 1n }]);
+      table = await table.append([{ id: 2n }]);
+      const tasks = await table.planFiles();
+      const reads = [];
+      let serverOnly = false;
+      const catalog = await RestCatalog.connect('http://catalog.invalid', {
+        fileIO: () => ({
+          read(path, signal) {
+            reads.push(path);
+            return localFileIO.read(path, signal);
+          },
+        }),
+        async fetch(url) {
+          if (url.pathname === '/v1/config') {
+            return response({ endpoints: [
+              'POST /v1/{prefix}/namespaces/{namespace}/tables/{table}/plan',
+            ] });
+          }
+          if (url.pathname === tablePath) {
+            return response({
+              metadata: table.metadata,
+              'metadata-location': table.metadataLocation,
+              config: serverOnly ? { 'scan-planning-mode': 'server' } : {},
+            });
+          }
+          assert.equal(url.pathname, tablePath + '/plan');
+          return response({
+            status: 'completed',
+            'file-scan-tasks': tasks.map((task) => ({
+              'data-file': {
+                ...wireFile(task, 'data'),
+                'data-sequence-number': task.dataSequenceNumber,
+                'column-files': [],
+              },
+            })),
+          });
+        },
+      });
+      const expected = (await Array.fromAsync(table.scan({ lineage: true })))
+        .sort(byId);
+      const scan = () => Array.fromAsync(catalog.scan(identifier, {
+        planning: 'server', lineage: true,
+      }));
+      assert.deepEqual((await scan()).sort(byId), expected);
+      assert.ok(reads.some((path) => path.includes('/metadata/')));
+      serverOnly = true;
+      await assert.rejects(scan(), /omitted the snapshot timestamp/);
+    });
+}
+
 test('server plans use a vector in place of a shared legacy delete', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'iceberg-rest-shared-delete-'));
   t.after(() => rm(dir, { recursive: true, force: true }));

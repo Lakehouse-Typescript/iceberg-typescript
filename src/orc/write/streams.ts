@@ -15,21 +15,14 @@ import {
   nanosecondsPerMinute,
   nanosecondsPerSecond,
 } from '../../units/time.js';
+import { OrcStripeTimezoneError } from '../../error-definitions.js';
+
 
 const orcEpochSeconds = 1_420_070_400n;
 const timestampGap = -999_000_000n;
 const maxTimezoneMinutes = 1439;
 
-export class OrcStripeTimezoneError extends Error {
-  readonly icebergCode = 'INVALID_ARGUMENT';
-
-  constructor() {
-    super(
-      'No fixed ORC writer timezone can represent all local timestamps ' +
-        'in this stripe',
-    );
-  }
-}
+export { OrcStripeTimezoneError } from '../../error-definitions.js';
 
 export interface OrcWriteStripe {
   data: Uint8Array[];

@@ -439,7 +439,7 @@ async function* scanChangeSnapshots(
       : undefined;
   const projection = projectedFields(schema, columns, options.caseSensitive);
   const output = options.lineage
-    ? [...projection, ...lineageFields(schema.fields)]
+    ? [...projection, ...lineageFields(schema.fields, table['format-version'])]
     : projection;
   const planning = changePlanning(
     options, readOptions, Boolean(restrictions), Boolean(updateKeyFor),

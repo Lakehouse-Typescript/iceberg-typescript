@@ -111,6 +111,7 @@ test('validates each policy configuration family', () => {
       'target-size-bytes': 1024,
       content: 'deletes',
       'refresh-statistics': true,
+      'skip-if-optimal': true,
     }],
     ['system.position-delete-rewrite', {
       'interval-ms': 60_000,
@@ -196,6 +197,9 @@ test('rejects invalid policy content and settings', () => {
   }).config, { 'max-snapshot-age-ms': 1, 'disable-min-age-check': true });
   invalid(() => normalizeMaintenancePolicyContent('system.manifest-rewrite', {
     version: '1', enabled: true, config: { content: 'metadata' },
+  }));
+  invalid(() => normalizeMaintenancePolicyContent('system.manifest-rewrite', {
+    version: '1', enabled: true, config: { 'skip-if-optimal': 'yes' },
   }));
 
   let reads = 0;

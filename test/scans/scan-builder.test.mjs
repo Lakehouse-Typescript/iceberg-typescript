@@ -21,6 +21,22 @@ function createScan(rows) {
   };
 }
 
+test('explicit snapshot selections require a signed 64-bit integer', () => {
+  const { scan } = createScan([]);
+  for (const id of [
+    undefined, null, '1', NaN, Infinity, 1.5,
+    Number.MAX_SAFE_INTEGER + 1, 1n << 63n, -(1n << 63n) - 1n,
+  ]) {
+    assert.throws(() => scan.useSnapshot(id), {
+      icebergCode: 'INVALID_ARGUMENT',
+      message: /snapshotId/u,
+    });
+  }
+  for (const id of [0, 42, 42n, -(1n << 63n), (1n << 63n) - 1n]) {
+    assert.doesNotThrow(() => scan.useSnapshot(id));
+  }
+});
+
 test('a table scan gets a fresh row stream for each async iteration', async () => {
   const expected = [{ id: 1 }, { id: 2 }];
   const { scan, rowStreamCount } = createScan(expected);

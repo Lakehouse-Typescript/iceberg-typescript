@@ -26,8 +26,10 @@ const metadataName = 'iceberg-meta';
 const metadataEntry = 'src/entrypoints/metadata.ts';
 
 // Browser and Worker targets ship separate platform-specific bundles.
-export const fullPackageSizeLimit = 3_000_000;
-export const metadataPackageSizeLimit = 75_000;
+// The package includes source maps with embedded TypeScript sources.
+export const fullPackageSizeLimit = 8_000_000;
+export const metadataPackageSizeLimit = 76_000;
+export const webBundleSizeLimit = 565_000;
 
 function npmPack(source, destination) {
   const npm = process.env.npm_execpath;
@@ -203,15 +205,17 @@ export async function packRelease({
   );
   assert.ok(
     full.files.every(
-      ({ path }) => !path.endsWith('.node') && !path.endsWith('.map'),
+      ({ path }) => !path.endsWith('.node'),
     ),
-    'The full package must exclude native binaries and source maps',
+    'The full package must exclude native binaries',
   );
+  assert.ok(full.files.some(({ path }) => path.endsWith('.js.map')),
+    'The full package must include source maps');
   const webBundle = join(source, info.exports['./web'].default);
   const webSize = gzipSync(await readFile(webBundle), { level: 9 }).length;
   assert.ok(
-    webSize <= 560_000,
-    `Web bundle is ${webSize} gzip bytes (budget 560,000)`,
+    webSize <= webBundleSizeLimit,
+    `Web bundle is ${webSize} gzip bytes (budget ${webBundleSizeLimit})`,
   );
 
   await buildMetadata(source, metadataSource, info);

@@ -1,7 +1,7 @@
 import { stdout } from 'node:process';
-import { inspect } from 'node:util';
 import type { Arguments } from './arguments.js';
 import { invalid } from './arguments.js';
+import { inspectText } from './text-output.js';
 import { isOrderedMap, type MapEntry } from '../values/map.js';
 
 type OutputFormat = 'text' | 'json' | 'ndjson';
@@ -69,11 +69,7 @@ export class Output {
     const text =
       typeof value === 'string'
         ? value
-        : inspect(value, {
-            depth: null,
-            maxArrayLength: null,
-            maxStringLength: null,
-          });
+        : inspectText(value);
     return write(text + '\n');
   }
 

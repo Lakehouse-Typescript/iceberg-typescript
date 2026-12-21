@@ -154,7 +154,8 @@ function metadataWithAllowedSnapshots(
   const snapshots = options.allowEncryptedSnapshots === true &&
       options.encryption === undefined
     ? (state.snapshots ?? []).filter(
-      (snapshot) => snapshot['key-id'] === undefined,
+      (snapshot) => snapshot['key-id'] === undefined &&
+        snapshot['encrypted-key-metadata'] === undefined,
     )
     : state.snapshots;
   return snapshots === undefined || snapshots === state.snapshots

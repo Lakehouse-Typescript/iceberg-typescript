@@ -213,7 +213,7 @@ Create or update a policy with
 }
 ```
 
-The worker supports three actions. A policy must enable an action before
+The worker supports maintenance actions. A policy must enable an action before
 the worker runs it. The default interval is one day; the shortest interval is
 one minute.
 
@@ -227,6 +227,10 @@ one minute.
 - `system.data-compaction` rewrites data files. Use `min-input-files` and
   `max-files-to-rewrite` to control the work. Set `target-file-size-bytes` for
   a policy override; the table's Iceberg property supplies the fallback.
+- `system.manifest-rewrite` consolidates manifests. Set `skip-if-optimal` to
+  `true` to retain clean manifests that cannot be combined within the target
+  size. Use `target-size-bytes` for a policy override and `content` to select
+  `data`, `deletes`, or `all`.
 
 Snapshot retention ages have a 24-hour minimum. Set
 `disable-min-age-check: true` to use a shorter period. Cleanup policies also

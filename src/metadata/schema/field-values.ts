@@ -19,6 +19,8 @@ import { equalKey } from '../../values/equality-key.js';
 import { floatingFromInteger } from '../../values/floating.js';
 import { mapValue, type MapEntry } from '../../values/map.js';
 import { primitiveValue } from '../../values/primitive.js';
+import { isVectorType, vectorParts } from './vector.js';
+import { vectorValue } from '../../values/vector.js';
 import { dateToTimestamp, parseDate } from '../../values/temporal.js';
 import {
   isStoredValueExpression,
@@ -53,6 +55,11 @@ export function validateSchemaVersion(
   }
   for (const field of fields) {
     const { type } = field;
+    if (typeof type === 'string' && vectorParts(type) && version < 4) {
+      throw new IcebergError(
+        'UNSUPPORTED_FEATURE', 'Vectors require format version 4',
+      );
+    }
     if (type === 'file' && version < 4) {
       throw new IcebergError(
         'UNSUPPORTED_FEATURE',
@@ -112,7 +119,8 @@ type FieldDefault = (typeof fieldDefaultKeys)[number];
 type DefaultMode = FieldDefault | 'expression literal';
 
 function acceptsOnlyNullDefault(type: Primitive): boolean {
-  return type === 'file' || type === 'unknown' || type === 'variant' ||
+  return vectorParts(type) !== undefined ||
+    type === 'file' || type === 'unknown' || type === 'variant' ||
     geospatialType(type) !== undefined;
 }
 
@@ -141,6 +149,11 @@ function validateFieldDefault(
   }
   const stored =
     expression && value.type === 'literal' ? value.value : value;
+  if (typeof type === 'string' && vectorParts(type) && stored !== null) {
+    throw new IcebergError(
+      'INVALID_METADATA', 'Vectors only support null defaults',
+    );
+  }
   if (field.required && stored === null) {
     throw new IcebergError(
       'INVALID_METADATA',
@@ -376,6 +389,14 @@ function readPrimitiveDefault(
   value: unknown,
   mode: DefaultMode,
 ): unknown {
+  if (isVectorType(type)) {
+    if (mode === 'expression literal') {
+      return vectorValue(type, value);
+    }
+    throw new IcebergError(
+      'INVALID_METADATA', 'Vectors only support null defaults',
+    );
+  }
   if (acceptsOnlyNullDefault(type)) {
     throw new IcebergError(
       'INVALID_METADATA',

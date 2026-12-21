@@ -25,6 +25,8 @@ import type { Snapshot, TableMetadata } from '../metadata/index.js';
 import { LocalTableStorage } from './storage.js';
 import { cleanupFailedCommit } from './setup.js';
 import type { LocalSnapshotPublication } from './setup.js';
+import { snapshotSchemaGuard } from '../write/rows/schema-guard.js';
+import { assertExpectedSnapshot } from '../write/expected-snapshot.js';
 
 function recordSnapshot(
   metadata: TableMetadata,
@@ -80,6 +82,10 @@ export abstract class LocalTableWrites extends LocalTableStorage {
     const control = new WriteControl(settings);
     const io = control.fileIO(self.io);
     const starting = await self.writeBase(control.signal);
+    const branch = settings.branch ?? mainBranch;
+    assertExpectedSnapshot(
+      starting, branch, settings.expectedSnapshotId, 'File append',
+    );
     const { collectDataFiles, prepareFileAppend } =
       await import('../write/append/file-import.js');
     const files = await collectDataFiles(starting, data, settings.signal);
@@ -87,11 +93,13 @@ export abstract class LocalTableWrites extends LocalTableStorage {
       return self;
     }
     const waitForRetry = commitRetryPolicy(starting, settings);
-    const branch = settings.branch ?? mainBranch;
     return self.retryWriteCommit(
       waitForRetry,
       (table) => {
         const base = table[metadataState];
+        assertExpectedSnapshot(
+          base, branch, settings.expectedSnapshotId, 'File append',
+        );
         return prepareFileAppend(
           io,
           base,
@@ -126,18 +134,25 @@ export abstract class LocalTableWrites extends LocalTableStorage {
     const settings = { ...options };
     const control = new WriteControl(settings);
     const io = control.fileIO(self.io);
+    const starting = await self.writeBase(control.signal);
+    const branch = settings.branch ?? mainBranch;
+    assertExpectedSnapshot(
+      starting, branch, settings.expectedSnapshotId, 'Manifest append',
+    );
     const { collectManifestPaths, prepareManifestAppend } =
       await import('../write/append/manifest-import.js');
     const paths = await collectManifestPaths(data, control.signal);
     if (!paths.length) {
       return self;
     }
-    const waitForRetry = commitRetryPolicy(self[metadataState], settings);
-    const branch = settings.branch ?? mainBranch;
+    const waitForRetry = commitRetryPolicy(starting, settings);
     return self.retryWriteCommit(
       waitForRetry,
       (table) => {
         const base = table[metadataState];
+        assertExpectedSnapshot(
+          base, branch, settings.expectedSnapshotId, 'Manifest append',
+        );
         return prepareManifestAppend(
           io,
           base,
@@ -157,6 +172,7 @@ export abstract class LocalTableWrites extends LocalTableStorage {
           },
         ),
       control,
+      starting,
     );
   }
 
@@ -174,7 +190,7 @@ export abstract class LocalTableWrites extends LocalTableStorage {
     options: ReplacePartitionsOptions,
     operation: RowWriteOperation,
   ): Promise<LocalTableInternal> {
-    options = { ...options };
+    options = snapshotSchemaGuard(options);
     const control = new WriteControl(options);
     const io = control.fileIO(this.io);
     const base = await this.writeBase(control.signal);
@@ -184,6 +200,9 @@ export abstract class LocalTableWrites extends LocalTableStorage {
       await import('../write/index.js');
     const staging = stagedWriteSummary(options);
     const branch = options.branch ?? mainBranch;
+    assertExpectedSnapshot(
+      base, branch, options.expectedSnapshotId, operation,
+    );
     if (branch !== mainBranch) {
       assertSnapshotRefsWritable(base);
     }
@@ -224,6 +243,9 @@ export abstract class LocalTableWrites extends LocalTableStorage {
         waitForRetry,
         async (table) => {
           const active = table[metadataState];
+          assertExpectedSnapshot(
+            active, branch, options.expectedSnapshotId, operation,
+          );
           plan.validateMetadata(base, active);
           const parent = overwrite
             ? writeBranchSnapshot(active, branch)

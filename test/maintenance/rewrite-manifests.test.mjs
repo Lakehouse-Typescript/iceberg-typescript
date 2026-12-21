@@ -313,6 +313,215 @@ test(
   },
 );
 
+test('skips clean manifests within the target only when requested', async (t) => {
+  for (const formatVersion of [1, 2, 3, 4]) {
+    let table = await create(t, { formatVersion });
+    await assert.rejects(
+      table.rewriteManifests({ skipIfOptimal: 'yes' }),
+      { icebergCode: 'INVALID_ARGUMENT' },
+    );
+    table = await table.append([row(1), row(2)], { format: 'avro' });
+    const original = await manifests(table);
+    assert.equal(original.length, 1);
+    assert.equal(await table.rewriteManifests({ skipIfOptimal: true }), table);
+    assert.deepEqual(await manifests(table), original);
+
+    const rewritten = await table.rewriteManifests();
+    assert.notEqual(rewritten.metadata['current-snapshot-id'],
+      table.metadata['current-snapshot-id']);
+    assert.deepEqual((await Array.fromAsync(rewritten.scan())).sort(byId), [
+      row(1), row(2),
+    ]);
+  }
+});
+
+test('rewrites selected groups when merging or splitting is needed', async (t) => {
+  let table = await create(t, {
+    formatVersion: 2,
+    partitionSpec,
+    properties: { 'commit.manifest-merge.enabled': 'false' },
+  });
+  table = await table.append([row(1), row(2, 'b')], { format: 'avro' });
+  const original = (await manifests(table))[0];
+  table = await table.setRef('draft', table.metadata['current-snapshot-id']);
+  table = await table.append([row(3)], { branch: 'draft', format: 'avro' });
+  let selected = 0;
+  assert.equal(await table.rewriteManifests({
+    branch: 'draft', skipIfOptimal: true,
+    rewriteIf: (manifest) => {
+      selected++;
+      return manifest.path === original.path;
+    },
+  }), table);
+  assert.equal(selected, 2);
+
+  const merged = await table.rewriteManifests({
+    branch: 'draft', skipIfOptimal: true,
+  });
+  assert.equal((await manifests(merged, 'draft')).length, 1);
+  assert.deepEqual(await manifests(merged), [original]);
+  const split = await merged.rewriteManifests({
+    branch: 'draft', skipIfOptimal: true, targetSizeBytes: 1,
+  });
+  assert.equal((await manifests(split, 'draft')).length, 3);
+  const rows = (await Array.fromAsync(split.scan({ ref: 'draft' }))).sort(byId);
+  assert.deepEqual(rows, [
+    row(1), row(2, 'b'), row(3),
+  ]);
+});
+
+test('retains clean manifests that cannot be combined within the target',
+  async (t) => {
+    for (const formatVersion of [2, 4]) {
+      let table = await create(t, {
+        formatVersion,
+        properties: { 'commit.manifest-merge.enabled': 'false' },
+      });
+      table = await table.append([row(1)], { format: 'avro' });
+      table = await table.append([row(2)], { format: 'avro' });
+      const original = await manifests(table);
+      assert.equal(original.length, 2);
+      const targetSizeBytes = Number(original.reduce((max, manifest) =>
+        manifest.length > max ? manifest.length : max, 0n,
+      ));
+      assert.equal(await table.rewriteManifests({
+        skipIfOptimal: true, targetSizeBytes,
+      }), table);
+    }
+  });
+
+test('merges a size bin while retaining another manifest', async (t) => {
+  for (const formatVersion of [2, 4]) {
+    let table = await create(t, {
+      formatVersion,
+      properties: { 'commit.manifest-merge.enabled': 'false' },
+    });
+    table = await table.append([row(1)], { format: 'avro' });
+    table = await table.append([row(2)], { format: 'avro' });
+    table = await table.append(
+      Array.from({ length: 12 }, (_, i) => row(i + 3)),
+      { format: 'avro', maxRowsPerFile: 1 },
+    );
+    const original = await manifests(table);
+    const [large] = original.filter((manifest) => manifest.addedFilesCount > 1);
+    const small = original.filter((manifest) => manifest !== large);
+    assert.ok(large);
+    assert.equal(small.length, 2);
+    const targetSizeBytes = Number(small[0].length + small[1].length);
+    assert.ok(large.length <= BigInt(targetSizeBytes));
+    assert.ok(small.every((manifest) =>
+      large.length + manifest.length > BigInt(targetSizeBytes)
+    ));
+
+    const rewritten = await table.rewriteManifests({
+      skipIfOptimal: true, targetSizeBytes,
+    });
+    const after = await manifests(rewritten);
+    assert.ok(after.some(({ path }) => path === large.path));
+    assert.ok(small.every(({ path }) => !after.some((m) => m.path === path)));
+    assert.deepEqual((await Array.fromAsync(rewritten.scan())).sort(byId),
+      (await Array.fromAsync(table.scan())).sort(byId));
+  }
+});
+
+test('retains an optimal spec while rewriting another spec', async (t) => {
+  for (const formatVersion of [2, 4]) {
+    let table = await create(t, {
+      formatVersion,
+      partitionSpec,
+      properties: { 'commit.manifest-merge.enabled': 'false' },
+    });
+    table = await table.append([row(1)], { format: 'avro' });
+    table = await table.append([row(2)], { format: 'avro' });
+    table = await table.updatePartitionSpec([
+      {
+        'source-id': 1, 'field-id': 1001, name: 'by_id', transform: 'identity',
+      },
+    ]);
+    table = await table.append([row(3)], { format: 'avro' });
+    const original = await manifests(table);
+    const [optimal] = original.filter(({ partitionSpecId }) =>
+      partitionSpecId === 1
+    );
+    assert.ok(optimal);
+    const rewritten = await table.rewriteManifests({ skipIfOptimal: true });
+    const after = await manifests(rewritten);
+    assert.equal(after.length, 2);
+    assert.ok(after.some(({ path }) => path === optimal.path));
+    assert.ok(after.some(({ partitionSpecId }) => partitionSpecId === 0));
+    assert.deepEqual((await Array.fromAsync(rewritten.scan())).sort(byId), [
+      row(1), row(2), row(3),
+    ]);
+  }
+});
+
+test('honors explicit clustering and snapshot metadata with optimization enabled',
+  async (t) => {
+    let table = await create(t, { formatVersion: 2, partitionSpec });
+    table = await table.append([row(1), row(2, 'b')], { format: 'avro' });
+    const annotated = await table.rewriteManifests({
+      skipIfOptimal: true,
+      snapshotSummary: { reason: 'maintenance' },
+    });
+    assert.equal(
+      selectSnapshot(annotated.metadata).summary.reason, 'maintenance',
+    );
+    const clustered = await annotated.rewriteManifests({
+      skipIfOptimal: true,
+      clusterBy: (file) => file.partition.part,
+    });
+    assert.equal((await manifests(clustered)).length, 2);
+  });
+
+test('removes deleted entries even when a manifest is within the target',
+  async (t) => {
+    let table = await create(t, { formatVersion: 2 });
+    table = await table.append([row(1), row(2)], {
+      format: 'avro', maxRowsPerFile: 1,
+    });
+    const [file] = await table.planFiles();
+    table = await table.removeFiles([file.file.path]);
+    assert.ok((await manifests(table)).some((manifest) =>
+      manifest.deletedFilesCount > 0
+    ));
+    const rewritten = await table.rewriteManifests({ skipIfOptimal: true });
+    assert.notEqual(rewritten.metadata['current-snapshot-id'],
+      table.metadata['current-snapshot-id']);
+    assert.ok((await manifests(rewritten)).every((manifest) =>
+      manifest.deletedFilesCount === 0
+    ));
+    assert.deepEqual((await Array.fromAsync(rewritten.scan())).sort(byId),
+      (await Array.fromAsync(table.scan())).sort(byId));
+  });
+
+test('rewrites masked and inline v4 manifests with optimization enabled',
+  async (t) => {
+    let table = await create(t, { formatVersion: 4 });
+    table = await table.append([row(1), row(2), row(3)], {
+      format: 'avro', maxRowsPerFile: 1,
+    });
+    const [file] = await table.planFiles();
+    table = await table.removeFiles([file.file.path]);
+    assert.ok((await manifests(table)).some((manifest) =>
+      manifest.hasPositionChanges
+    ));
+    const rewritten = await table.rewriteManifests({ skipIfOptimal: true });
+    assert.notEqual(rewritten.metadata['current-snapshot-id'],
+      table.metadata['current-snapshot-id']);
+    assert.deepEqual((await Array.fromAsync(rewritten.scan())).sort(byId),
+      (await Array.fromAsync(table.scan())).sort(byId));
+
+    let inline = await create(t, {
+      formatVersion: 4,
+      properties: { 'commit.v4.root-inline-max-files': '4' },
+    });
+    inline = await inline.append([row(4)], { format: 'avro' });
+    const external = await inline.rewriteManifests({ skipIfOptimal: true });
+    assert.notEqual(external.metadata['current-snapshot-id'],
+      inline.metadata['current-snapshot-id']);
+    assert.deepEqual(await Array.fromAsync(external.scan()), [row(4)]);
+  });
+
 test(
   'rewrites retained manifests after their partition source schema expires',
   async (t) => {

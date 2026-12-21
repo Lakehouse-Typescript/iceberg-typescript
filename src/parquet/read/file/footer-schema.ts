@@ -1,5 +1,6 @@
 import {
   DecimalTypeField,
+  FiniteVectorTypeField,
   GeographyTypeField,
   GeometryTypeField,
   IntTypeField,
@@ -33,6 +34,16 @@ function timeUnit(value: unknown): TimeUnit {
   throw new IcebergError('CORRUPT_DATA', 'Missing Parquet time unit');
 }
 
+function finiteVectorType(vector: WireStruct): SchemaElement['logical_type'] {
+  const numElements = number(
+    vector[FiniteVectorTypeField.numElements], 'vector element count',
+  );
+  if (numElements <= 0 || numElements > 0x7fffffff) {
+    throw new IcebergError('CORRUPT_DATA', 'Invalid Parquet vector dimension');
+  }
+  return { type: 'FINITE_VECTOR', numElements };
+}
+
 function logicalType(value: unknown): SchemaElement['logical_type'] {
   const type = wireStruct(value);
   if (!type) {
@@ -49,6 +60,10 @@ function logicalType(value: unknown): SchemaElement['logical_type'] {
   }
   if (type[LogicalTypeField.list]) {
     return { type: 'LIST' };
+  }
+  const vector = wireStruct(type[LogicalTypeField.finiteVector]);
+  if (vector) {
+    return finiteVectorType(vector);
   }
   if (type[LogicalTypeField.enum]) {
     return { type: 'ENUM' };
@@ -180,11 +195,15 @@ export function schemaElement(wire: WireStruct): SchemaElement {
   const annotation = wire[SchemaElementField.logicalType];
   const logical = logicalType(annotation);
   const unsupportedLogicalType = annotation !== undefined && !logical;
+  const convertedType = converted ??
+    (logical?.type === 'FINITE_VECTOR' ? 'LIST' : undefined);
   return {
     name: string(wire[SchemaElementField.name], 'schema name'),
     ...(type && { type }),
     ...(repetition && { repetition_type: repetition }),
-    ...(converted && !unsupportedLogicalType && { converted_type: converted }),
+    ...(convertedType && !unsupportedLogicalType && {
+      converted_type: convertedType,
+    }),
     ...(unsupportedLogicalType && { unsupportedLogicalType: true }),
     ...(logical && { logical_type: logical }),
     type_length: optionalNumber(wire[SchemaElementField.typeLength]),

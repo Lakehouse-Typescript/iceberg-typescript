@@ -27,6 +27,7 @@ import {
   transformSourceIds,
 } from '../../metadata/index.js';
 import type { TableMetadata } from '../../metadata/index.js';
+import { assertSchemaFields } from '../../metadata/schema/binding.js';
 import { compareValues, decodeSingleValue, hasBounds }
   from '../../metrics/index.js';
 import { requiresJavaCompatibleTruncate, validatePartitionWrite }
@@ -113,6 +114,9 @@ export class RowWritePlan {
   ) {}
 
   validateMetadata(initial: TableMetadata, active: TableMetadata): void {
+    if (this.options.expectedSchema) {
+      assertSchemaFields(this.options.expectedSchema, schemaFor(active));
+    }
     if (active === initial) {
       return;
     }

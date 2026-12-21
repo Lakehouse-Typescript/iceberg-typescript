@@ -11,7 +11,9 @@ export function encryptionWriter(
   if (
     masterKeyId === undefined &&
     !metadata['encryption-keys']?.length &&
-    !metadata.snapshots?.some((snapshot) => snapshot['key-id'] !== undefined)
+    !metadata.snapshots?.some((snapshot) =>
+      snapshot['key-id'] !== undefined ||
+      snapshot['encrypted-key-metadata'] !== undefined)
   ) {
     return;
   }

@@ -28,7 +28,8 @@ import {
 import type { ScanMetadataColumns } from '../../../scan/metadata/columns.js';
 import type { ScanOutput } from '../../../scan/output/index.js';
 import { ScanRowLimit } from '../../../scan/planning/options.js';
-import type { Schema, Snapshot } from '../../../metadata/index.js';
+import type { FormatVersion, Schema, Snapshot }
+  from '../../../metadata/index.js';
 import {
   requireTablePlanningMode,
   snapshotPlanningMode,
@@ -43,7 +44,7 @@ export class RestScanExecution {
     table: RestTableResponse,
     schema: Schema,
     settings: Options,
-    outputForSchema: (schema: Schema) => ScanOutput<T>,
+    outputForSchema: (schema: Schema, version: FormatVersion) => ScanOutput<T>,
     source: CatalogScan<Options> | undefined,
     planned?: DeferredRestScanPlan,
   ): AsyncGenerator<T, void, unknown> {
@@ -59,7 +60,10 @@ export class RestScanExecution {
     );
     const { limit, selected } = selectScanOutput(table, schema, settings);
     const makeOutput = (columns?: ScanMetadataColumns) =>
-      outputForSchema(columns?.hasProjection ? columns.schema : schema);
+      outputForSchema(
+        columns?.hasProjection ? columns.schema : schema,
+        table.metadata['format-version'],
+      );
     if (limit === 0 || !source) {
       if (limit !== 0 && settings.where) {
         bindScanPredicate(

@@ -11,8 +11,8 @@ import {
   stringifyIcebergJson,
 } from '../../dist/index.js';
 
-const id = { namespace: ['sales', 'New York'], name: 'a+b' };
-const path = '/v1/namespaces/sales%1FNew%20York/tables/a%2Bb';
+const id = { namespace: ['sales', 'City One'], name: 'a+b' };
+const path = '/v1/namespaces/sales%1FCity%20One/tables/a%2Bb';
 const metricsEndpoint =
   'POST /v1/{prefix}/namespaces/{namespace}/tables/{table}/metrics';
 const planEndpoint =
@@ -38,7 +38,7 @@ const schema = {
 const exact = 9_223_372_036_854_775_807n;
 const explicitCommit = {
   'report-type': 'commit-report',
-  'table-name': 'sales.New York.a+b',
+  'table-name': 'sales.City One.a+b',
   'snapshot-id': exact,
   'sequence-number': 2n,
   operation: 'append',
@@ -241,7 +241,7 @@ test(
     for (const report of sent.slice(0, 2)) {
       assert.equal(report['report-type'], 'scan-report');
       assert.equal(BigInt(report['snapshot-id']), snapshot['snapshot-id']);
-      assert.equal(report['table-name'], 'sales.New York.a+b');
+      assert.equal(report['table-name'], 'sales.City One.a+b');
       assert.deepEqual(report['projected-field-ids'], [3]);
       assert.deepEqual(report['projected-field-names'], ['details.label']);
       assert.deepEqual(report.filter, {

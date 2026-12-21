@@ -53,7 +53,7 @@ interface NormalizedStorageLocationBase {
   readonly indexOrigins?: readonly string[];
   /** Possible local paths for Hadoop-style and ordinary file URIs. */
   readonly localPaths?: readonly string[];
-  /** Alternate decoded path used by legacy Hadoop-style file URI reads. */
+  /** Decoded alternative for a single-slash file URI. */
   readonly localFallbackPath?: string;
   /** Encoded parent segments that could escape the local or object root. */
   readonly hasEncodedParentSegment: boolean;
@@ -78,7 +78,18 @@ export type NormalizedStorageLocation =
 export function normalizeStorageLocation(
   input: string | URL,
 ): NormalizedStorageLocation | undefined {
-  const source = input instanceof URL ? input.href : input;
+  let source: string;
+  if (input instanceof URL && input.protocol === 'file:') {
+    try {
+      // URL objects carry standard URI encoding. Metadata strings use Hadoop
+      // path semantics, where percent signs are literal.
+      source = fileURLToPath(input);
+    } catch {
+      return;
+    }
+  } else {
+    source = input instanceof URL ? input.href : input;
+  }
   const cacheable = input instanceof URL || isAbsolute(source) ||
     uriScheme.test(source);
   if (cacheable && normalizedLocationCache.has(source)) {
@@ -110,10 +121,7 @@ function normalizeStorageLocationUncached(
   const localPaths = localPathCandidates(source);
   if (localPaths) {
     const primary = requiredValue(localPaths[0], 'Primary local storage path');
-    const literal = literalHadoopPath(source);
-    const fallback = literal && localPaths.length > 1
-      ? localPaths[1]
-      : undefined;
+    const fallback = literalHadoopPath(source) ? localPaths[1] : undefined;
     return {
       kind: 'local',
       storage: 'file:',
@@ -429,6 +437,14 @@ function localPathCandidates(
     try {
       return [resolve(fileURLToPath(location))];
     } catch {
+      // Hadoop paths may contain literal encoded separators, which a file
+      // URL cannot decode. Preserve those characters for local I/O.
+      if (/^file:\/\/\//iu.test(location)) {
+        const literal = literalHadoopPath('file:' + location.slice(7));
+        if (literal !== undefined) {
+          return [resolve(literal)];
+        }
+      }
       return;
     }
   }

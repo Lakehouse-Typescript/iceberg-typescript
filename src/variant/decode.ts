@@ -97,6 +97,17 @@ export function decodeVariant(input: Variant): VariantValue {
 }
 
 export function variantForWrite(input: unknown): Variant {
+  if (
+    input === null || typeof input !== 'object' ||
+    !('metadata' in input) || !(input.metadata instanceof Uint8Array) ||
+    !('value' in input) || !(input.value instanceof Uint8Array)
+  ) {
+    throw new IcebergError(
+      'INVALID_ARGUMENT',
+      'Variant writes require encoded metadata and value bytes. ' +
+        'Use encodeVariant(value) from iceberg-typescript/variant.',
+    );
+  }
   const variant = variantBytes(input);
   readVariant(variant, false);
   return variant;

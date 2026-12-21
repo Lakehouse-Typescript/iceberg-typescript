@@ -6,7 +6,10 @@ import {
 } from '../../../metadata/schema/constraints.js';
 import { writeBranchSnapshot } from '../../../metadata/snapshot/index.js';
 import { mainBranch } from '../../../metadata/schema/values.js';
-import type { Snapshot, TableMetadata } from '../../../metadata/index.js';
+import { schemaFor } from '../../../metadata/index.js';
+import type { SchemaInput, Snapshot, TableMetadata }
+  from '../../../metadata/index.js';
+import { assertSchemaFields } from '../../../metadata/schema/binding.js';
 import { WriteControl } from '../../../write/control.js';
 import type { DeleteOptions } from '../../../write/delete/index.js';
 import { assertWritableMetadata, cleanupFiles } from '../../../write/index.js';
@@ -86,10 +89,13 @@ export function replayDraftWrite(
   base: TableMetadata,
   parent: Snapshot | undefined,
   planned: PreparedOperation,
-  options: DeleteOptions,
+  options: DeleteOptions & { expectedSchema?: SchemaInput },
 ): PrepareDraftWrite {
   const branch = options.branch ?? mainBranch;
   return async (io, refreshed, newParent) => {
+    if (options.expectedSchema) {
+      assertSchemaFields(options.expectedSchema, schemaFor(refreshed));
+    }
     const { prior: _prior, loaded: _loaded, ...change } = planned;
     const from = writeBranchSnapshot(initial, branch);
     const head = writeBranchSnapshot(latest, branch);

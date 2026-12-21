@@ -1,6 +1,8 @@
 import { IcebergError } from '../errors.js';
 import { geospatialType, projJsonProperty } from '../geospatial/index.js';
 import { decimalParts, fixedSize } from '../metadata/schema/schema.js';
+import { sameVectorType } from '../metadata/schema/vector.js';
+import { fixedDecimalCoefficient } from './decimal-parse.js';
 import { integer, isUuid, string } from '../metadata/schema/values.js';
 import type { FormatVersion } from '../metadata/index.js';
 import {
@@ -28,6 +30,9 @@ export function allowsPrimitivePromotion(
   }
   if (before === 'unknown') {
     return after !== 'file' || version >= 4;
+  }
+  if (before.startsWith('vector')) {
+    return sameVectorType(before, after);
   }
   if (before === 'file' || after === 'file') {
     return false;
@@ -139,8 +144,16 @@ export function signedValue(value: Uint8Array): bigint {
   );
 }
 
+const decimalTypeCache = new Map<string, [number, number]>();
+
 export function decimalValue(type: string, value: unknown): bigint {
-  const parts = decimalParts(type);
+  let parts = decimalTypeCache.get(type);
+  if (!parts) {
+    parts = decimalParts(type);
+    if (parts && type.length <= 32 && decimalTypeCache.size < 128) {
+      decimalTypeCache.set(type, parts);
+    }
+  }
   if (!parts) {
     throw new IcebergError(
       'INVALID_ARGUMENT',
@@ -148,6 +161,12 @@ export function decimalValue(type: string, value: unknown): bigint {
     );
   }
   const [precision, scale] = parts;
+  if (typeof value === 'string') {
+    const coefficient = fixedDecimalCoefficient(value, precision, scale);
+    if (coefficient !== undefined) {
+      return coefficient;
+    }
+  }
   const text =
     typeof value === 'bigint' ? value.toString() : string(value, type);
   const match = /^([+-]?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(text);

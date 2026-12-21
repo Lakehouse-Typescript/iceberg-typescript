@@ -347,10 +347,10 @@ test('maintenance operation policies validate settings and format gates',
     );
 
     await processManifestRewrite(table, {
-      content: 'all', 'refresh-statistics': false,
+      content: 'all', 'refresh-statistics': false, 'skip-if-optimal': true,
     }, signal);
     assert.deepEqual(calls.at(-1)[1], {
-      content: 'all', refreshStatistics: false, signal,
+      content: 'all', refreshStatistics: false, skipIfOptimal: true, signal,
     });
     await assert.rejects(
       processManifestRewrite(table, { content: 'unknown' }, signal),
@@ -358,6 +358,10 @@ test('maintenance operation policies validate settings and format gates',
     );
     await assert.rejects(
       processManifestRewrite(table, { 'refresh-statistics': 'yes' }, signal),
+      { icebergCode: 'INVALID_METADATA' },
+    );
+    await assert.rejects(
+      processManifestRewrite(table, { 'skip-if-optimal': 'yes' }, signal),
       { icebergCode: 'INVALID_METADATA' },
     );
     assert.deepEqual(await processManifestRewrite(table, {
@@ -471,12 +475,14 @@ test('maintenance worker runs manifest and delete maintenance policies', async (
     'target-size-bytes': 4096,
     content: 'deletes',
     'refresh-statistics': false,
+    'skip-if-optimal': true,
   }, { version: 4 });
   const manifestCall = manifests.events.find(([kind]) => kind === 'manifests');
   assert.deepEqual(manifestCall[1], {
     targetSizeBytes: 4096,
     content: 'deletes',
     refreshStatistics: false,
+    skipIfOptimal: true,
     signal: manifestCall[1].signal,
   });
   assert.equal(manifests.failures.length, 0);
@@ -496,6 +502,10 @@ test('maintenance worker runs manifest and delete maintenance policies', async (
     'refresh-statistics': 'yes',
   });
   assert.equal(invalidRefresh.failures[0][1].icebergCode, 'INVALID_METADATA');
+  const invalidSkip = await runTask('system.manifest-rewrite', {
+    'skip-if-optimal': 'yes',
+  });
+  assert.equal(invalidSkip.failures[0][1].icebergCode, 'INVALID_METADATA');
 
   const deletes = await runTask('system.position-delete-rewrite', {
     'min-input-files': 2,

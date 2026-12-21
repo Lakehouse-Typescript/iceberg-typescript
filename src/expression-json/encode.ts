@@ -18,6 +18,8 @@ import type {
   ColumnPredicate, LiteralExpression,
 } from '../predicate/expression/types.js';
 import { comparisons, isComparison } from './operators.js';
+import { UnsupportedIcebergWireExpression } from '../error-definitions.js';
+
 
 export type WirePredicate = boolean | Record<string, unknown>;
 
@@ -32,9 +34,7 @@ interface ExpressionEncoding {
   ): WirePredicate | undefined;
 }
 
-export class UnsupportedIcebergWireExpression extends Error {
-  readonly icebergCode = 'UNSUPPORTED_FEATURE';
-}
+export { UnsupportedIcebergWireExpression } from '../error-definitions.js';
 
 function currentLiteral(
   expression: LiteralExpression,

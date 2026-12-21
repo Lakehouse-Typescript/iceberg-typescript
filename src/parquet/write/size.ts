@@ -20,22 +20,13 @@ import type { ParquetWriter } from './file-writer.js';
 import type { ParquetColumnData } from './column/nested-values.js';
 import { parquetSchema } from '../schema.js';
 import { bytesPerMebibyte } from '../../units/bytes.js';
+import { ParquetDataSizeLimitError } from '../../error-definitions.js';
+
 
 export { parquetLeafGroupWriter } from './column/leaf-group-writer.js';
 export { canEncodeWholeFlatGroup } from './row-group-probes.js';
 
-export class ParquetDataSizeLimitError extends Error {
-  readonly icebergCode = 'DATA_SIZE_LIMIT';
-
-  constructor(
-    readonly rows: number,
-    readonly bytes: number,
-    readonly rowsBeforeGroup: number,
-    readonly bytesBeforeGroup: number,
-  ) {
-    super('Parquet data pages exceed the file size target');
-  }
-}
+export { ParquetDataSizeLimitError } from '../../error-definitions.js';
 
 export function writeSinglePageOffsetIndexes(
   writer: ParquetWriter,

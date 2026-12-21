@@ -19,7 +19,7 @@ const schema = {
   'schema-id': 0,
   fields: [{ id: 1, name: 'id', type: 'long', required: true }],
 };
-const identifier = { namespace: ['sales', 'New York'], name: 'count+daily' };
+const identifier = { namespace: ['sales', 'City One'], name: 'count+daily' };
 const uuid = '11111111-2222-4333-8444-aabbeeffeedd';
 const stamp = 9_223_372_036_854_775_002n;
 const representation = (sql, dialect = 'spark') => ({
@@ -126,7 +126,7 @@ test(
   'REST views use paginated catalog paths, scoped commits, and exact version sentinels',
   async () => {
     const listPath =
-      '/catalog/v1/team%20space/namespaces/sales%1FNew%20York/views';
+      '/catalog/v1/team%20space/namespaces/sales%1FCity%20One/views';
     const viewPath = listPath + '/count%2Bdaily';
     const changeSchema = {
       ...schema,

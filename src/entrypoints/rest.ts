@@ -30,14 +30,27 @@ export type {
   CatalogScanOptions,
   CatalogView,
   CatalogTable,
+  CatalogTransaction,
+  CatalogTransactionTable,
   DropTableOptions,
   PartitionSpecUpdateOptions,
+  ReadableCatalogTable,
+  RegisterableCatalog,
+  RegisterableViewCatalog,
+  RenamableViewCatalog,
   SupportsNamespaces,
   TableCatalog,
+  TableReaderCatalog,
   TableMetadataUpdates,
   TableWrites,
+  TransactionalCatalog,
+  UnregisterableCatalog,
   ViewCatalog,
 } from '../catalog/api.js';
+export {
+  isRegisterableCatalog, isRegisterableViewCatalog, isRenamableViewCatalog,
+  isTransactionalCatalog, isUnregisterableCatalog,
+} from '../catalog/capabilities.js';
 export type {
   RestMultiTableTransaction,
   RestTransaction,

@@ -24,7 +24,7 @@ import {
 } from '../../../scan/changes/incremental.js';
 import { assertTableUuid, schemaFor, selectSnapshot }
   from '../../../metadata/index.js';
-import type { Schema }
+import type { FormatVersion, Schema }
   from '../../../metadata/index.js';
 import { bindScanPredicate } from '../../../predicate/index.js';
 import { bindReadRestrictions } from '../restrictions.js';
@@ -253,7 +253,7 @@ export class RestTableScan {
   async *snapshot<T>(
     id: TableIdentifier,
     options: RestScanOptions,
-    output: (schema: Schema) => ScanOutput<T>,
+    output: (schema: Schema, version: FormatVersion) => ScanOutput<T>,
     bound?: RestTableResponse,
   ): AsyncGenerator<T, void, unknown> {
     const settings = { ...options };
@@ -312,7 +312,7 @@ export class RestTableScan {
     id: TableIdentifier,
     group: RestScanTaskGroup,
     options: RestScanOptions,
-    output: (schema: Schema) => ScanOutput<T>,
+    output: (schema: Schema, version: FormatVersion) => ScanOutput<T>,
   ): AsyncGenerator<T, void, unknown> {
     const settings = { ...options, snapshotId: group.snapshotId };
     const route = this.access.tableRoute(id);

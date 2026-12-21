@@ -13,6 +13,7 @@ export interface V4Tracking {
   fileSequenceNumber?: bigint | undefined;
   firstRowId?: bigint | undefined;
   modifiedSnapshotId?: bigint | undefined;
+  snapshotTimestamp?: bigint | undefined;
   deletedPositions?: Uint8Array | undefined;
   replacedPositions?: Uint8Array | undefined;
 }

@@ -203,12 +203,12 @@ export class IcebergTable<Location extends string | undefined = string> {
     const snapshot = this.state.snapshots?.findLast(
       (item) => item['snapshot-id'] === snapshotId,
     );
-    if (snapshot && snapshot['key-id'] === undefined) {
-      const cache = (this.scanManifestCache ??= scanManifestCacheFor(
-        this.state,
-      ));
-      cache?.rememberList(snapshot, manifests, bytes);
+    if (!snapshot || snapshot['key-id'] !== undefined ||
+      snapshot['encrypted-key-metadata'] !== undefined) {
+      return;
     }
+    const cache = (this.scanManifestCache ??= scanManifestCacheFor(this.state));
+    cache?.rememberList(snapshot, manifests, bytes);
   }
 
   async planFiles(options?: PlanOptions): Promise<FileScanTask[]> {
@@ -266,19 +266,19 @@ export class IcebergTable<Location extends string | undefined = string> {
     );
   }
 
-  scan<TRow extends object = Row>(
-    options: ColumnScanOptions<TRow> = {},
+  scan(
+    options: ColumnScanOptions = {},
     tasks?: readonly FileScanTask[],
-  ): IcebergTableScan<TRow, ColumnScanOptions<TRow>, TRow> {
+  ): IcebergTableScan<Row, ColumnScanOptions, Row> {
     return new IcebergTableScan({
-      rows: <TOutput extends object = TRow>(
-        settings: ColumnScanOptions<TRow>,
+      rows: <TOutput extends object = Row>(
+        settings: ColumnScanOptions,
       ) =>
-        this.scanRows<TRow, TOutput>(settings, tasks),
-      rowBatches: <TOutput extends object = TRow>(
-        settings: ColumnScanOptions<TRow>,
+        this.scanRows<Row, TOutput>(settings, tasks),
+      rowBatches: <TOutput extends object = Row>(
+        settings: ColumnScanOptions,
       ) =>
-        this.scanRowBatches<TRow, TOutput>(settings, tasks),
+        this.scanRowsBatched<TOutput>(settings, tasks),
       columns: (settings) => this.scanColumns(settings, tasks),
       planFiles: (settings) => this.planFiles(settings),
       planTasks: (settings) => this.planTasks(settings),
@@ -305,34 +305,35 @@ export class IcebergTable<Location extends string | undefined = string> {
     );
   }
 
-  scanRowBatches<
-    TRow extends object = Row,
-    TOutput extends object = TRow,
-  >(
-    options: RowBatchScanOptions<TRow> = {},
+  scanRowBatches(
+    options: RowBatchScanOptions = {},
+    tasks?: readonly FileScanTask[],
+  ): RowBatchStream {
+    return this.scanRowsBatched<Row>(options, tasks);
+  }
+
+  private scanRowsBatched<TOutput extends object>(
+    options: RowBatchScanOptions,
     tasks?: readonly FileScanTask[],
   ): RowBatchStream<TOutput> {
     return deferredRead(
       options,
       async (settings) =>
-        (await import('../scan/index.js')).scanRowBatches<TRow, TOutput>(
-          this.io,
-          this.state,
-          settings,
-          tasks,
+        (await import('../scan/index.js')).scanRowBatches<Row, TOutput>(
+          this.io, this.state, settings, tasks,
         ),
       this.needsScanCancellation(options),
     );
   }
 
-  scanColumns<TRow extends object = Row>(
-    options: ColumnScanOptions<TRow> = {},
+  scanColumns(
+    options: ColumnScanOptions = {},
     tasks?: readonly FileScanTask[],
   ): AsyncGenerator<ColumnBatch, void, unknown> {
     return deferredRead(
       options,
       async (settings) =>
-        (await import('../scan/index.js')).scanColumns<TRow>(
+        (await import('../scan/index.js')).scanColumns<Row>(
           this.io,
           this.state,
           settings,
@@ -440,11 +441,11 @@ export class IcebergTable<Location extends string | undefined = string> {
     return planAppendFiles(this.io, this.state, options);
   }
 
-  scanAppends<TRow extends object = Row>(
-    options: IncrementalAppendScanOptions<TRow> = {},
+  scanAppends(
+    options: IncrementalAppendScanOptions = {},
   ): RowStream {
     return deferredRead(options, async (settings) =>
-      (await import('../scan/changes/incremental.js')).scanAppends<TRow>(
+      (await import('../scan/changes/incremental.js')).scanAppends<Row>(
         this.io,
         this.state,
         settings,

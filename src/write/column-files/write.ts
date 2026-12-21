@@ -33,6 +33,7 @@ export interface OverlayWriter {
   table: TableMetadata;
   schema: Schema;
   sequence: Field;
+  timestamp: Field;
   requiredNames: ReadonlySet<string>;
   format: NonNullable<UpdateOptions['format']>;
   fileFormat: DataFormat;
@@ -117,13 +118,15 @@ export async function writeOverlay(
   rows: readonly (ReadonlyRow | null)[],
 ): Promise<ContentFileDescriptor> {
   const {
-    io, table, schema, sequence, requiredNames, format, fileFormat, options,
+    io, table, schema, sequence, timestamp, requiredNames,
+    format, fileFormat, options,
     location, now, derivedDependencies, created,
   } = writer;
   const updated = schema.fields.filter((field) => changed.has(field.name));
   const fields: Field[] = [
     ...updated.map((field) => ({ ...field, required: false })),
     sequence,
+    timestamp,
   ];
   const overlaySchema = { ...schema, fields };
   const defaults = prepareWriteDefaults(
@@ -145,7 +148,7 @@ export async function writeOverlay(
   descriptors.push({
     location: path,
     fileFormat,
-    fieldIds: [...updated.map((field) => field.id), sequence.id],
+    fieldIds: [...updated.map((field) => field.id), sequence.id, timestamp.id],
     fileSize: BigInt(physical.bytes.byteLength),
     ...(physical.keyMetadata && { keyMetadata: physical.keyMetadata }),
   });

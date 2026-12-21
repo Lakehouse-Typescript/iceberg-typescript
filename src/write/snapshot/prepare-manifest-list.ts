@@ -158,7 +158,9 @@ export async function prepareSnapshotManifests(
     manifests.push(...prior);
   }
   const merged =
-    mergeEnabled && !imported?.length && manifests.length > 1
+    mergeEnabled &&
+    (!imported?.length || table['format-version'] < 4) &&
+    manifests.length > 1
       ? await mergeSmallManifests(
           stager,
           manifests,

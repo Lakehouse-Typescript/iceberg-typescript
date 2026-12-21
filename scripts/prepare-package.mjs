@@ -6,6 +6,7 @@ import { rollup } from 'rollup';
 import { dts } from 'rollup-plugin-dts';
 import { minify as minifyWeb } from 'terser';
 import { webExportSources } from './package-web-exports.mjs';
+import { finalizeSourceMaps } from './finalize-source-maps.mjs';
 import { isNodeChunk, packNodeModules } from './pack-node-modules.mjs';
 import {
   isParquetReaderChunk, packParquetReader,
@@ -66,6 +67,8 @@ const minify = {
   minifySyntax: true,
   minifyWhitespace: true,
   minifyIdentifiers: true,
+  sourcemap: 'linked',
+  sourcesContent: true,
 };
 await packParquetReader(dist, entryPoints, minify);
 await packNodeModules(dist, exports, minify);
@@ -86,3 +89,5 @@ await Promise.all(files
   .filter((path) => path.startsWith(`web${sep}`) && path.endsWith('.js') &&
     !webEntrypoints.has(path))
   .map((path) => rm(join(dist, path))));
+
+await finalizeSourceMaps(dist, root);

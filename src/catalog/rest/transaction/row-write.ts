@@ -9,12 +9,14 @@ import {
   cleanupFiles, stagedWriteSummary, writeDataFiles,
 } from '../../../write/index.js';
 import type { ReplacePartitionsOptions, Rows } from '../../../write/index.js';
+import { snapshotSchemaGuard } from '../../../write/rows/schema-guard.js';
 
 export function prepareRowWrite(
   rows: Rows,
   options: ReplacePartitionsOptions,
   operation: RowWriteOperation,
 ) {
+  options = snapshotSchemaGuard(options);
   const staging = stagedWriteSummary(options);
   return async (
     io: WritableFileIO,

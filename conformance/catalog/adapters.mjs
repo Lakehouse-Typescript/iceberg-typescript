@@ -148,6 +148,8 @@ export async function createRestClientCatalog(options = {}) {
   const catalog = await RestCatalog.connect(baseUrl, {
     warehouse: store.warehouse,
     allowLocalFileIO: true,
+    allowCrossNamespaceRegistration:
+      options.allowCrossNamespaceRegistration,
     fetch: (input, init) => handler(new Request(input, init)),
   });
 

@@ -209,7 +209,9 @@ export function runCatalogLifecycleTests({
       if (supportsCrossNamespaceRename) {
         test('RenameTableAcrossNamespaces updates both listings', async (t) => {
           const { catalog, createNamespace, createTable, renameTable } =
-            await fixture(t, createCatalog);
+            await fixture(t, () => createCatalog({
+              allowCrossNamespaceRegistration: true,
+            }));
           const sourceNamespace = namespace();
           const destinationNamespace = namespace();
           const source = identifier(sourceNamespace, 'records');

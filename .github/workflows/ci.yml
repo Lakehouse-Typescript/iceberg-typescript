@@ -292,30 +292,6 @@ jobs:
       - run: npm run build
       - run: node --test interop/s3-public.test.mjs
 
-  polaris:
-    name: Polaris interoperability
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: *co
-        with: *read-only
-      - uses: ./.github/actions/setup
-      - uses: *java
-        with:
-          distribution: temurin
-          java-version: '21'
-      - name: Download catalog fixtures
-        working-directory: ${{ runner.temp }}
-        run: bash "$GITHUB_WORKSPACE/scripts/download-polaris-fixtures.sh"
-      - run: npm run build
-      - name: Verify Polaris with S3-compatible storage
-        env:
-          ICEBERG_POLARIS_BIN: ${{ runner.temp }}/polaris-bin-1.9.0/bin/server
-          ICEBERG_SILO_BIN: ${{ runner.temp }}/silo
-        run: >-
-          node --test --test-name-pattern='Apache Polaris'
-          interop/rest-catalogs.test.mjs
-
   rest-catalogs:
     name: REST catalog interoperability
     needs: archives
@@ -621,7 +597,6 @@ jobs:
       - duckdb-interop
       - readme-installs
       - s3-public
-      - polaris
       - rest-catalogs
       - runtimes
       - archives

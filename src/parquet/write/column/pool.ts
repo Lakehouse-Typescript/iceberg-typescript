@@ -47,11 +47,13 @@ export function hasIdleParquetWriteWorkers(requested: number): boolean {
     }
     const slot: WriterThread = { worker, ready: false };
     workers.push(slot);
+    // Keep startup alive until the worker reports readiness.
     worker.on(
       'message',
       (message: ParquetWriteResult | { ready: true } | undefined) => {
         if (message && 'ready' in message) {
           slot.ready = true;
+          worker.unref();
           notifyWorkerState();
           return;
         }
@@ -75,7 +77,6 @@ export function hasIdleParquetWriteWorkers(requested: number): boolean {
       slot.resolve?.(undefined);
       notifyWorkerState();
     });
-    worker.unref();
   }
   return workers.some((slot) => slot.ready && !slot.resolve);
 }

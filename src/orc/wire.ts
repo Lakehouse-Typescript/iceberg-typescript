@@ -9,6 +9,7 @@ import { lzoBlock } from '../compression/lzo.js';
 import { decompressSnappyBounded } from '../compression/snappy.js';
 import { decodeUtf8 } from '../values/index.js';
 import { isRecord } from '../metadata/schema/values.js';
+import { isInvalidCompressedData } from '../compression/native-errors.js';
 import { checkReadLimit } from '../io/read/limits.js';
 import {
   checkOrcStreamLength, defaultOrcDecodedStreamBytes,
@@ -291,6 +292,11 @@ export function orcDecompress(
         throw new IcebergError(
           'DATA_SIZE_LIMIT', 'ORC stream exceeds the decoded byte limit',
           { cause },
+        );
+      }
+      if (isInvalidCompressedData(cause)) {
+        throw new IcebergError(
+          'CORRUPT_DATA', 'Invalid compressed ORC block', { cause },
         );
       }
       throw cause;

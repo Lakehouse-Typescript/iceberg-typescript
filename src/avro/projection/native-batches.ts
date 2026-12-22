@@ -6,7 +6,6 @@ import type { AvroNode } from '../schema/index.js';
 import type { WireCursor } from '../container/wire-cursor.js';
 import type { RecordRead } from '../container/wire-read.js';
 import type { Schema } from '../../metadata/index.js';
-import { packUtf8 } from '../../rows/packed-utf8.js';
 import type { PackedUtf8 } from '../../rows/packed-utf8.js';
 import type { NativeColumnPart } from '../../rows/batches.js';
 import { bytesPerMebibyte } from '../../units/bytes.js';
@@ -71,28 +70,7 @@ function packAvroText(
       if (start === end || isUtf8(data.subarray(start, end))) {
         continue;
       }
-      // Match the row reader's UTF-8 replacement behavior for malformed input.
-      const strings = Array.from(wireOffsets, (offset, index) => {
-        if (
-          nullBitmap &&
-          ((requiredValue(
-            nullBitmap[index >>> 3],
-            'Avro packed-text null-bitmap byte',
-          ) & (1 << (index & 7))) === 0)
-        ) {
-          return null;
-        }
-        const size =
-          requiredValue(
-            valueOffsets[index + 1],
-            'Avro packed-text row end offset',
-          ) - requiredValue(
-            valueOffsets[index],
-            'Avro packed-text row start offset',
-          );
-        return payload.toString('utf8', offset, offset + size);
-      });
-      return packUtf8(strings, 'Avro');
+      throw new IcebergError('CORRUPT_DATA', 'Invalid UTF-8 in Avro string');
     }
   }
   return {

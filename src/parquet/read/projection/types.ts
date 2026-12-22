@@ -25,9 +25,6 @@ function legacyPrimitive(
     return 'uuid';
   }
   if (type === 'BYTE_ARRAY') {
-    if (target === 'string' && !logical && !converted) {
-      return 'string';
-    }
     const geo = geospatialType(target);
     if (geo && (logical?.type === geo.type || (!logical && !converted))) {
       return target;

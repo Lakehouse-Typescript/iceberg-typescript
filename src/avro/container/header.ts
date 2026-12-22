@@ -7,6 +7,7 @@ import {
 } from '../schema/type.js';
 import { parseIcebergJson } from '../../metadata/json.js';
 import { object } from '../../metadata/schema/values.js';
+import { decodeAvroText } from '../text.js';
 import {
   IcebergError, getIcebergErrorCode, withIcebergErrorCode,
 } from '../../errors.js';
@@ -121,11 +122,12 @@ export function parseAvroHeader(
   }
   let decoded: AvroHeaderSchema;
   try {
-    decoded = headerSchema(schemaBytes.toString('utf8'), cacheType, true);
+    decoded = headerSchema(decodeAvroText(schemaBytes), cacheType, true);
   } catch (error) {
     return corruptData(error);
   }
-  const codec = metadata['avro.codec']?.toString('utf8') ?? 'null';
+  const codec = metadata['avro.codec']
+    ? decodeAvroText(metadata['avro.codec']) : 'null';
   const sync = Buffer.from(bytes.subarray(header.offset, offset));
   return {
     metadata, schema: decoded.schema, codec, sync, offset,

@@ -135,7 +135,7 @@ test(
   },
 );
 
-test('Avro Arrow repairs invalid UTF-8 separately within each value', async (
+test('Avro row and Arrow scans reject invalid UTF-8 in each value', async (
   t) => {
   const directory = await mkdtemp(join(tmpdir(), 'iceberg-avro-invalid-text-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -157,13 +157,12 @@ test('Avro Arrow repairs invalid UTF-8 separately within each value', async (
   bytes[tail + rows[0].text.length - 1] = 0xc2;
   bytes[head] = 0x80;
   await writeFile(path, bytes);
-  const expected = ['broken-tail\ufffd', '\ufffdbroken-head'];
-  assert.deepEqual(
-    (await Array.fromAsync(table.scan())).map((row) => row.text),
-    expected,
-  );
-  const [batch] = await Array.fromAsync(scanArrow(table, { batchSize: 2 }));
-  assert.deepEqual(Array.from(batch.getChild('text')), expected);
+  await assert.rejects(Array.fromAsync(table.scan()), {
+    icebergCode: 'CORRUPT_DATA',
+  });
+  await assert.rejects(Array.fromAsync(scanArrow(table, { batchSize: 2 })), {
+    icebergCode: 'CORRUPT_DATA',
+  });
 });
 
 test('scans mixed Avro integers with exact signed 64-bit values', async (t) => {

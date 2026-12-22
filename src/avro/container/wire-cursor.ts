@@ -2,6 +2,7 @@ import { requiredValue } from '../../required-value.js';
 import { IcebergError } from '../../errors.js';
 import { bytesPerKibibyte } from '../../units/bytes.js';
 import { TruncatedAvroRecord } from '../../error-definitions.js';
+import { decodeAvroText } from '../text.js';
 export { TruncatedAvroRecord } from '../../error-definitions.js';
 
 export interface AvroCachedText {
@@ -211,7 +212,7 @@ export class WireCursor {
   text(): string {
     const length = this.int();
     const start = this.skip(length);
-    return this.bytes.toString('utf8', start, start + length);
+    return decodeAvroText(this.bytes.subarray(start, start + length));
   }
 
   rootText(): string {

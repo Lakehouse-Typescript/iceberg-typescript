@@ -13,6 +13,7 @@ import { decompressSnappyBounded } from '../../compression/snappy.js';
 import { decompressBzip2, decompressXz }
   from '../../compression/avro-optional-codecs.js';
 import { bytesPerMebibyte } from '../../units/bytes.js';
+import { isInvalidCompressedData } from '../../compression/native-errors.js';
 
 export const MAX_BLOCK_BYTES = 256 * bytesPerMebibyte;
 export type AvroCodec = 'null' | 'deflate' | 'snappy' | 'zstandard';
@@ -95,6 +96,11 @@ export function decompress(codec: string, data: Buffer, limit: number): Buffer {
         'DATA_SIZE_LIMIT',
         `Avro decoded block exceeds the ${limit}-byte limit`,
         { cause: error },
+      );
+    }
+    if (isInvalidCompressedData(error)) {
+      throw new IcebergError(
+        'CORRUPT_DATA', `Invalid Avro ${codec} block`, { cause: error },
       );
     }
     throw error;

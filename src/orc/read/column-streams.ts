@@ -50,10 +50,17 @@ function timezoneOffset(zone: string | undefined): (millis: bigint) => bigint {
       (fixed[1] === '-' ? -1n : 1n);
     return () => offset;
   }
-  const formatter = new Intl.DateTimeFormat('en', {
-    timeZone: zone,
-    timeZoneName: 'longOffset',
-  });
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat('en', {
+      timeZone: zone,
+      timeZoneName: 'longOffset',
+    });
+  } catch (cause) {
+    throw new IcebergError(
+      'CORRUPT_DATA', `Invalid ORC writer time zone ${zone}`, { cause },
+    );
+  }
   return (millis) => {
     const raw = formatter
       .formatToParts(Number(millis))

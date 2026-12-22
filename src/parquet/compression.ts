@@ -20,6 +20,8 @@ export type ParquetColumnCompression = (
   name: string,
 ) => ParquetWriteCompression | undefined;
 
+const defaultBrotliQuality = 4;
+
 function parquetCompression(
   codecValue: string,
   level?: string,
@@ -38,11 +40,11 @@ function parquetCompression(
       };
     }
     case 'BROTLI': {
-      const quality = compressionLevel(levelKey, level, 0, 11);
-      const settings =
-        quality === undefined
-          ? undefined
-          : { params: { [constants.BROTLI_PARAM_QUALITY]: quality } };
+      const quality = compressionLevel(levelKey, level, 0, 11) ??
+        defaultBrotliQuality;
+      const settings = {
+        params: { [constants.BROTLI_PARAM_QUALITY]: quality },
+      };
       return {
         codec,
         compressors: { BROTLI: (bytes) => brotliCompressSync(bytes, settings) },

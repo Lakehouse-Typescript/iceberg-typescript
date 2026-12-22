@@ -41,7 +41,51 @@ export function parquetFileRows(
   ) {
     throw new IcebergError('CORRUPT_DATA', 'Invalid Parquet row groups');
   }
+  validateColumnRanges(metadata);
   return { count, groups };
+}
+
+function validateColumnRanges(metadata: FileMetaData): void {
+  const files = new Map<string, { start: bigint; end: bigint }[]>();
+  for (const group of metadata.row_groups) {
+    for (const chunk of group.columns) {
+      const column = chunk.meta_data;
+      if (!column || column.total_compressed_size === 0n) {
+        continue;
+      }
+      const start = column.dictionary_page_offset || column.data_page_offset;
+      const end = start + column.total_compressed_size;
+      if (start < 4n || end <= start) {
+        throw new IcebergError('CORRUPT_DATA', 'Invalid Parquet byte range');
+      }
+      const path = chunk.file_path ?? '';
+      const ranges = files.get(path) ?? [];
+      ranges.push({ start, end });
+      files.set(path, ranges);
+    }
+  }
+  for (const ranges of files.values()) {
+    // Columns are often stored in metadata order, but the format also permits
+    // other physical orders.
+    if (ranges.some(({ start }, index) =>
+      index > 0 && start < (ranges[index - 1]?.start ?? 0n))) {
+      ranges.sort((a, b) => {
+        if (a.start === b.start) {
+          return 0;
+        }
+        return a.start < b.start ? -1 : 1;
+      });
+    }
+    let previousEnd = 0n;
+    for (const { start, end } of ranges) {
+      if (start < previousEnd) {
+        throw new IcebergError(
+          'CORRUPT_DATA', 'Overlapping Parquet column ranges',
+        );
+      }
+      previousEnd = end;
+    }
+  }
 }
 
 export function parquetPrefixGroups(

@@ -975,15 +975,17 @@ test('preserves decoded Parquet Unicode and rejects malformed UTF-8', async (
   }
 
   const payload = Buffer.of(2, 0, 0, 0, 2, 1, 3, 0, 0, 0, 0xed, 0xa0, 0x80);
-  for (const annotation of [{}, { field_6: 0, field_10: { field_1: {} } }]) {
+  for (const [annotation, code] of [
+    [{}, 'INVALID_ARGUMENT'],
+    [{ field_6: 0, field_10: { field_1: {} } }, 'CORRUPT_DATA'],
+  ]) {
     const bytes = parquetFixture(
       [{ field_1: 6, field_3: 1, field_4: 'text', field_9: 1, ...annotation }],
       [{ path: ['text'], type: 6, pages: [parquetV1Page(payload, 1)] }],
       1,
     );
     await assert.rejects(decodeParquet(bytes, definition), {
-      name: 'TypeError',
-      message: /not valid/i,
+      icebergCode: code,
     });
   }
 });

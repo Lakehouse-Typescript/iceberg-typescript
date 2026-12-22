@@ -44,6 +44,7 @@ import org.apache.iceberg.PartitionStatsHandler;
 import org.apache.iceberg.Partitioning;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.SortOrderComparators;
+import org.apache.iceberg.StaticTableOperations;
 import org.apache.iceberg.Table;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.TableOperations;
@@ -70,6 +71,7 @@ import org.apache.iceberg.expressions.ExpressionParser;
 import org.apache.iceberg.expressions.Expressions;
 import org.apache.iceberg.formats.FormatModelRegistry;
 import org.apache.iceberg.geospatial.GeospatialBound;
+import org.apache.iceberg.hadoop.HadoopFileIO;
 import org.apache.iceberg.hadoop.HadoopTables;
 import org.apache.iceberg.io.CloseableIterable;
 import org.apache.iceberg.io.DataWriter;
@@ -171,6 +173,15 @@ public final class Interop {
     Path path = Path.of(args[1]);
     String root = path.toUri().toString();
     switch (args[0]) {
+      case "read-metadata-location" -> {
+        var operations = new StaticTableOperations(
+          args[2], new HadoopFileIO(configuration)
+        );
+        var table = new BaseTable(operations, "fixture");
+        try (var rows = IcebergGenerics.read(table).build()) {
+          for (var row : rows) System.out.println(row.getField("id"));
+        }
+      }
       case "read-local-literal-path" -> {
         String literal = new org.apache.hadoop.fs.Path(
           "file", null, path.toAbsolutePath().toString()
@@ -1702,6 +1713,70 @@ public final class Interop {
             System.out.println(actual + "\t" + expected);
           }
         }
+      }
+      case "format-partition-values" -> {
+        var floats = Transforms.<Float>identity(Types.FloatType.get());
+        var doubles = Transforms.<Double>identity(Types.DoubleType.get());
+        for (String bits : java.nio.file.Files.readAllLines(path)) {
+          if (bits.startsWith("f")) {
+            float value = Float.intBitsToFloat(
+              Integer.parseUnsignedInt(bits.substring(1), 16)
+            );
+            System.out.println(
+              floats.toHumanString(Types.FloatType.get(), value)
+            );
+          } else {
+            double value = Double.longBitsToDouble(
+              Long.parseUnsignedLong(bits.substring(1), 16)
+            );
+            System.out.println(
+              doubles.toHumanString(Types.DoubleType.get(), value)
+            );
+          }
+        }
+      }
+      case "append-partition-paths" -> {
+        var table = catalog.load(root);
+        var format = FileFormat.valueOf(
+          args[2].toUpperCase(java.util.Locale.ROOT)
+        );
+        var factory = new GenericFileWriterFactory.Builder(table)
+          .dataFileFormat(format)
+          .build();
+        var provider = LocationProviders.locationsFor(
+          table.location(), table.properties()
+        );
+        var append = table.newFastAppend();
+        long id = 100;
+        for (int i = 3; i < args.length; i++) {
+          var row = GenericRecord.create(table.schema());
+          row.setField("id", id++);
+          Object value = switch (args[i].charAt(0)) {
+            case 'N' -> null;
+            case 'F' -> Float.valueOf(args[i].substring(1));
+            case 'D' -> Double.valueOf(args[i].substring(1));
+            default -> args[i].substring(1);
+          };
+          row.setField("message", value);
+          var partition = new PartitionKey(table.spec(), table.schema());
+          partition.partition(row);
+          var location = provider.newDataLocation(
+            table.spec(), partition,
+            UUID.randomUUID() + "." +
+            format.name().toLowerCase(java.util.Locale.ROOT)
+          );
+          var writer = factory.newDataWriter(
+            EncryptedFiles.plainAsEncryptedOutput(
+              table.io().newOutputFile(location)
+            ),
+            table.spec(), partition
+          );
+          try (writer) {
+            writer.write(row);
+          }
+          append.appendFile(writer.toDataFile());
+        }
+        append.commit();
       }
       case "append-with-location-provider" -> {
         var table = catalog.load(root);

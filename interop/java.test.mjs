@@ -21,6 +21,8 @@ import {
 } from '../test/parquet/parquet-fixtures.mjs';
 import { readCompactStruct } from '../dist/parquet/thrift.js';
 import { parquetSchema } from '../dist/parquet/schema.js';
+import { SQLiteCatalog } from '../dist/entrypoints/sql.js';
+import { partitionValueString } from '../dist/values/partition.js';
 import {
   EntryStatus,
   FileContent,
@@ -85,6 +87,7 @@ const javaCommand = process.env.JAVA_HOME
 const root = fileURLToPath(new URL('.', import.meta.url));
 let classpath;
 let javaBuild;
+let javaMajor;
 
 const shard = process.env.ICEBERG_JAVA_TEST_SHARD ?? '1/1';
 const match = /^([1-9]\d*)\/([1-9]\d*)$/u.exec(shard);
@@ -109,6 +112,7 @@ before(async () => {
       `Set JAVA_HOME to a supported JDK (found ${major ?? 'unknown'}).`,
     );
   }
+  javaMajor = major;
   javaBuild = await createJavaInteropBuild(root);
   try {
     await execFile(
@@ -206,6 +210,164 @@ test('Java reads a local table under a path with literal characters', async (
     assert.deepEqual(await Array.fromAsync(reopened.scan()), [
       { id: 1n, message: null },
     ]);
+  }
+});
+
+test('Java reads a catalog table with a percent name and explicit location',
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'iceberg-java-catalog-path-'));
+    t.after(() => rm(root, { force: true, recursive: true }));
+    const warehouse = join(root, 'warehouse');
+    const catalog = await SQLiteCatalog.open(join(root, 'catalog.db'), {
+      warehouse,
+    });
+    t.after(() => catalog.close());
+    await catalog.createNamespace(['events']);
+    const table = await catalog.createTable(
+      { namespace: ['events'], name: '%41' }, schema,
+      { location: join(warehouse, 'events', 'safe_table') },
+    );
+    const appended = await table.append([{ id: 42n }], { format: 'avro' });
+    assert.deepEqual(
+      await java('read-metadata-location', root, appended.metadataLocation),
+      ['42'],
+    );
+  },
+);
+
+test('Java partition formatting at floating-point boundaries', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-java-float-paths-'));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const view = new DataView(new ArrayBuffer(8));
+  const cases = [];
+  for (let exponent = 0; exponent <= 255; exponent++) {
+    for (const fraction of [0, 1, 0x7fffff]) {
+      for (const sign of [0, 0x80000000]) {
+        const bits = (sign + exponent * 0x800000 + fraction) >>> 0;
+        view.setUint32(0, bits);
+        cases.push({
+          bits: 'f' + bits.toString(16).padStart(8, '0'),
+          type: 'float', value: view.getFloat32(0),
+        });
+      }
+    }
+  }
+  for (let exponent = 0; exponent <= 2047; exponent++) {
+    for (const fraction of [0n, 1n, (1n << 52n) - 1n]) {
+      for (const sign of [0n, 1n << 63n]) {
+        const bits = sign + (BigInt(exponent) << 52n) + fraction;
+        view.setBigUint64(0, bits);
+        cases.push({
+          bits: 'd' + bits.toString(16).padStart(16, '0'),
+          type: 'double', value: view.getFloat64(0),
+        });
+      }
+    }
+  }
+  const input = join(root, 'values.txt');
+  await writeFile(input, cases.map(({ bits }) => bits).join('\n'));
+  const expected = await java('format-partition-values', input);
+  assert.equal(expected.length, cases.length);
+  for (const [index, { bits, type, value }] of cases.entries()) {
+    const actual = partitionValueString(type, 'identity', value);
+    // Java 17 uses an older decimal formatting algorithm.
+    if (javaMajor === '21') {
+      assert.equal(actual, expected[index], bits);
+    }
+    const parsed = Number(actual);
+    const javaParsed = Number(expected[index]);
+    assert.equal(type === 'float' ? Math.fround(parsed) : parsed, value, bits);
+    assert.equal(
+      type === 'float' ? Math.fround(javaParsed) : javaParsed, value, bits,
+    );
+  }
+});
+
+test('Java and TypeScript exchange floating-point partitions', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-java-float-tables-'));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  for (const type of ['float', 'double']) {
+    const values = type === 'float'
+      ? [2 ** -96, -(2 ** 87), Math.fround(1.2), -0, 0, NaN, Infinity, null]
+      : [2 ** -1017, -(2 ** -958), 1.2, -0, 0, NaN, -Infinity, null];
+    const numericSchema = {
+      ...schema,
+      fields: [schema.fields[0], { ...schema.fields[1], type }],
+    };
+    const rows = values.map((message, index) => ({
+      id: BigInt(index + 1), message,
+    }));
+    const javaRows = values.map((message, index) => ({
+      id: BigInt(index + 100), message,
+    }));
+    const dir = join(root, type);
+    let table = await LocalTable.create(dir, numericSchema, {
+      formatVersion: 3,
+      partitionSpec: {
+        'spec-id': 0,
+        fields: [{ 'source-id': 2, 'field-id': 1000,
+          name: 'message', transform: 'identity' }],
+      },
+    });
+    table = await table.append(rows, { format: 'avro' });
+    const [, , ...observed] = await java('inspect', dir);
+    assert.deepEqual(observed.map((line) => {
+      const [id, text] = line.split('\t');
+      const value = text === 'null' ? null : Number(text);
+      return { id: BigInt(id), message: type === 'float' && value !== null
+        ? Math.fround(value) : value };
+    }), rows);
+    const prefix = type === 'float' ? 'F' : 'D';
+    await java('append-partition-paths', dir, 'avro', ...values.map((value) =>
+      value === null ? 'N' : prefix + (Object.is(value, -0) ? '-0.0' : value),
+    ));
+    table = await table.refresh();
+    assert.deepEqual((await Array.fromAsync(table.scan())).sort(compare),
+      [...rows, ...javaRows]);
+    if (javaMajor === '21') {
+      for (const line of await java('check-data-locations', dir)) {
+        const [actual, expected] = line.split('\t')
+          .map(value => value.replace(/^file:\/+/, 'file:/'));
+        assert.equal(actual, expected);
+      }
+    }
+  }
+});
+
+test('Java and TypeScript exchange partition paths with Unicode and URI characters', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-java-partition-paths-'));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const values = ['Ålesund', '🍵雪', 'a/b', 'a%2Fb', 'a b', 'a+b',
+    'x#y?z', 'x=y', null, 'null'];
+  const rows = values.map((message, index) => ({
+    id: BigInt(index + 1), message,
+  }));
+  const javaRows = values.map((message, index) => ({
+    id: BigInt(index + 100), message,
+  }));
+  for (const version of [1, 2, 3]) {
+    for (const format of ['avro', 'parquet', 'orc']) {
+      const dir = join(root, `${version}-${format}`);
+      let table = await LocalTable.create(dir, schema, {
+        formatVersion: version,
+      });
+      table = await table.updatePartitionSpec([{
+        'source-id': 2, name: 'message', transform: 'identity',
+      }]);
+      table = await table.append(rows, { format });
+      const scanned = await Array.fromAsync(table.scan());
+      assert.deepEqual(scanned.sort(compare), rows);
+      const [actualVersion, , ...actual] = await java('inspect', dir);
+      assert.equal(Number(actualVersion), version);
+      assert.deepEqual(actual, rows.map(row => `${row.id}\t${row.message}`));
+      await java(
+        'append-partition-paths', dir, format,
+        ...values.map(value => value === null ? 'N' : `S${value}`),
+      );
+      table = await table.refresh();
+      const refreshed = await Array.fromAsync(table.scan());
+      assert.deepEqual(refreshed.sort(compare), [...rows, ...javaRows]);
+    }
   }
 });
 

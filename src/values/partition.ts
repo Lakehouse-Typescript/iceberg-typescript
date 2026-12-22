@@ -106,8 +106,9 @@ function floatingPartitionValue(value: number, single: boolean): string {
       // The rounding interval above a binary power is wider than below it.
       const digits = String(BigInt(coefficient.replace('.', '')) + 1n);
       const nextExponent = exponent + (digits.length > precision ? 1 : 0);
+      const firstDigit = digits.charAt(0);
       const nextCoefficient = precision === 1
-        ? digits[0]! : `${digits[0]}.${digits.slice(1, precision)}`;
+        ? firstDigit : `${firstDigit}.${digits.slice(1, precision)}`;
       const next = Number(`${nextCoefficient}e${nextExponent}`);
       if (matches(next)) {
         coefficient = nextCoefficient;

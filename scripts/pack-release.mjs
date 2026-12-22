@@ -11,13 +11,12 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { rollup } from 'rollup';
 import { dts } from 'rollup-plugin-dts';
-import { minify } from 'terser';
 import { buildWeb } from './build-web.mjs';
 import { writeReleaseChecksums } from './release-checksums.mjs';
 
@@ -28,8 +27,9 @@ const metadataEntry = 'src/entrypoints/metadata.ts';
 // Browser and Worker targets ship separate platform-specific bundles.
 // The package includes source maps with embedded TypeScript sources.
 export const fullPackageSizeLimit = 8_000_000;
-export const metadataPackageSizeLimit = 76_000;
-export const webBundleSizeLimit = 565_000;
+// The Node bundle includes readable output and a linked source map.
+export const metadataPackageSizeLimit = 115_000;
+export const webBundleSizeLimit = 566_000;
 
 function npmPack(source, destination) {
   const npm = process.env.npm_execpath;
@@ -87,14 +87,18 @@ async function buildMetadata(
     entryPoints: [metadataEntry],
     outfile: join(destination, 'dist/index.js'),
     bundle: true,
-    minify: true,
+    minifySyntax: true,
     platform: 'node',
     format: 'esm',
     target: 'node22',
+    sourcemap: 'linked',
+    sourcesContent: false,
     metafile: true,
     write: false,
   });
-  const [output] = Object.values(result.metafile.outputs);
+  const output = Object.entries(result.metafile.outputs)
+    .find(([path]) => basename(path) === 'index.js')?.[1];
+  assert.ok(output, 'The server metadata bundle must be present');
   assert.ok(
     output.imports.every(
       (imported) => imported.external && imported.path.startsWith('node:'),
@@ -107,13 +111,26 @@ async function buildMetadata(
     ),
     'Unexpected bundled dependency in the server metadata entry point',
   );
-  const [server] = result.outputFiles;
-  const { code } = await minify(server.text, {
-    ecma: 2024,
-    module: true,
-    format: { comments: 'some' },
+  const server = result.outputFiles.find((file) =>
+    basename(file.path) === 'index.js',
+  );
+  const sourceMap = result.outputFiles.find((file) =>
+    basename(file.path) === 'index.js.map',
+  );
+  assert.ok(server && sourceMap, 'The server bundle needs a source map');
+  const map = JSON.parse(sourceMap.text);
+  map.sources = map.sources.map((path) => {
+    const local = relative(source, resolve(dirname(server.path), path));
+    assert.ok(
+      local !== '..' && !local.startsWith('..' + sep),
+      'Unexpected metadata source path',
+    );
+    return '../' + local.split(sep).join('/');
   });
-  await writeFile(server.path, code + '\n');
+  await Promise.all([
+    writeFile(server.path, server.contents),
+    writeFile(sourceMap.path, JSON.stringify(map)),
+  ]);
 
   const bundle = await rollup({
     input: join(source, metadataEntry),

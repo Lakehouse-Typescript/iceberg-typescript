@@ -46,10 +46,10 @@ const catalog = await SQLiteCatalog.open('catalog.db', {
 
 Call `catalog.close()` when you're done with the SQLite catalog.
 
-File-backed catalogs use write-ahead log (WAL) mode. The default
-`busyTimeoutMs` is `0`, so a competing writer returns right away. Set a
-positive timeout if your app should wait for another writer before reporting
-a conflict.
+File-backed catalogs use write-ahead log (WAL) mode. `busyTimeoutMs` defaults
+to `0` for writes. Set a positive value to wait for another writer before
+reporting a conflict. Opening a catalog waits up to 1,000 ms for initialization
+by default. Set `busyTimeoutMs` to choose the opening wait as well.
 
 ### PostgreSQL
 
@@ -528,7 +528,9 @@ field. For a wider order, new files are written as unsorted. Use
 `updateSortOrder()` to select a Java-compatible order for subsequent files.
 
 Set `write.<format>.compression-codec` to choose a codec for Avro, Parquet, or
-ORC. Parquet also accepts per-leaf overrides for compression, encoding,
+ORC. Parquet Brotli uses quality 4 by default. Set
+`write.parquet.compression-level` to a quality from 0 through 11 to tune it.
+Parquet also accepts per-leaf overrides for compression, encoding,
 dictionaries, and statistics. Use Iceberg paths such as `details.code`,
 `items.element`, and `lookup.value`. Use `write.metadata.metrics.default` or
 `write.metadata.metrics.column.<path>` to choose manifest metrics.

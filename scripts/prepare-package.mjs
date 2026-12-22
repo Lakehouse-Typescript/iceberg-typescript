@@ -65,8 +65,8 @@ const minify = {
   platform: 'node',
   target: 'node22.15',
   minifySyntax: true,
-  minifyWhitespace: true,
-  minifyIdentifiers: true,
+  minifyWhitespace: false,
+  minifyIdentifiers: false,
   sourcemap: 'linked',
   sourcesContent: true,
 };

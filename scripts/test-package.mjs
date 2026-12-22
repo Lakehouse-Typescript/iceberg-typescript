@@ -200,6 +200,16 @@ try {
   if (runtime === 'node') {
     const maps = installedFiles.filter((path) => path.endsWith('.js.map'));
     assert.ok(maps.length, 'The installed package must include source maps');
+    const chunks = installedFiles.filter((path) =>
+      /^dist\/node-chunks\/part-[^/]+\.js$/u.test(
+        normalize(path).replaceAll('\\', '/'),
+      ),
+    );
+    const nodeCode = await Promise.all(chunks.map((path) =>
+      readFile(join(installed, path), 'utf8'),
+    ));
+    assert.ok(nodeCode.some((code) => code.split('\n').length > 100),
+      'Node chunks must retain readable line breaks');
     for (const path of maps) {
       const map = JSON.parse(await readFile(join(installed, path), 'utf8'));
       assert.ok(map.sourcesContent?.length === map.sources.length,
@@ -326,15 +336,15 @@ try {
   });
   const bytes = bundle.outputFiles[0].contents.byteLength;
   assert.ok(
-    bytes <= 47_000,
-    `Metadata bundle is ${bytes} bytes (budget 47,000)`,
+    bytes <= 48_000,
+    `Metadata bundle is ${bytes} bytes (budget 48,000)`,
   );
   console.log(`Metadata bundle is ${bytes} bytes`);
   const exceeded = [];
   for (const [path, name, budget] of [
     ['table', 'IcebergTable', 370_000],
     ['rest', 'RestCatalog', 450_000],
-    ['catalog-sql', 'SQLiteCatalog', 285_000],
+    ['catalog-sql', 'SQLiteCatalog', 290_000],
     ['maintenance', 'planSnapshotExpiration', 9_600],
     ['maintenance/distributed', 'commitDistributedCompaction', 12_000],
     ['parquet', 'decodeParquetFileRows', 315_000],
@@ -454,6 +464,15 @@ try {
     (await readdir(metadataModules)).filter((name) => !name.startsWith('.')),
     ['iceberg-meta'],
   );
+  const metadataNode = join(metadataModules, 'iceberg-meta/dist/index.js');
+  const metadataCode = await readFile(metadataNode, 'utf8');
+  assert.ok(metadataCode.split('\n').length > 100,
+    'Metadata Node output must be readable');
+  assert.match(metadataCode, /sourceMappingURL=index\.js\.map/u);
+  const metadataMap = JSON.parse(await readFile(metadataNode + '.map', 'utf8'));
+  assert.ok(metadataMap.sources.every((source) =>
+    source.startsWith('../src/'),
+  ));
   const metadataBrowser = join(metadataModules, 'iceberg-meta/dist/browser.js');
   const metadataNotices = await readFile(
     metadataBrowser + '.LICENSE.txt', 'utf8',

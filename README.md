@@ -129,6 +129,10 @@ see the [browser setup guide](docs/configuration.md).
 
 ## Development
 
+Published Node.js modules retain readable line breaks and include linked source
+maps. Run Node with `--enable-source-maps` to see TypeScript locations in
+stack traces.
+
 From a local copy of the repository, run `npm ci` to install dependencies
 and `npm test` to run the checks. See the
 [development guide](docs/development.md) for builds and interoperability.

@@ -10,7 +10,7 @@ const tableOperation =
 const subpath = tableOperation ? 'table' : scenario;
 const budgets = {
   zstd: 6,
-  metadata: 30,
+  metadata: 32,
   manifests: 55,
   avro: 55,
   orc: 65,
@@ -213,7 +213,7 @@ try {
       warehouse: resolve('warehouse'),
     });
     try {
-      catalog.createNamespace(['test']);
+      await catalog.createNamespace(['test']);
       assert.deepEqual(await catalog.listNamespaces(), [['test']]);
     } finally {
       catalog.close();

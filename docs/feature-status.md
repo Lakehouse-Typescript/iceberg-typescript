@@ -95,6 +95,13 @@ use Puffin.
   Iceberg spec, including `truncate[10]`. Set
   `write.partition.truncate-mode=java-compatible` for the power-of-two width
   checks used by the previous Java range compatibility mode.
+- Floating-point partition paths use Java 21 decimal formatting. Java 17 may
+  use alternate spellings for some values. Both runtimes read the file paths
+  recorded in Iceberg manifests.
+- Tables created with `LocalTable.create` preserve literal percent characters
+  in local manifest paths for Hadoop readers. File URLs are also accepted.
+- For Java Hadoop readers of SQL catalog tables, choose an explicit local
+  table location without percent characters when the identifier contains `%`.
 - Use Avro or Parquet for UTC instants within 999 ms before the Unix epoch
   when exchanging data with Java readers. This applies to every Iceberg
   table format version.

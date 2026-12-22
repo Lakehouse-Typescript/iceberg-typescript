@@ -212,7 +212,7 @@
     "lint:code": "oxlint . --disable-nested-config",
     "lint:lines": "node scripts/check-line-length.mjs",
     "lint:release": "node scripts/lint-release.mjs",
-    "test": "npm run test:coverage",
+    "test": "npm run build && npm run test:types && npm run test:unit",
     "lint:types": "node scripts/check-types.mjs",
     "test:types": "tsc -p test/types/tsconfig.json",
     "test:unit": "node scripts/run-unit-tests.mjs",

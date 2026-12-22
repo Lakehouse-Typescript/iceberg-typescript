@@ -326,7 +326,8 @@ To scan or count with `RestCatalog`, pass the table identifier first. An
 open table can use statistics from manifests or values from partitions when
 they give an exact answer. A count reads rows when it needs to check a filter
 or apply a delete. If `min` or `max` returns `null`, either no rows matched or
-all matching values were null.
+all matching values were null. Floating-point `max` returns `NaN` when any
+matching value is `NaN`.
 
 ### Set scan options
 
@@ -795,12 +796,30 @@ cleaning up so a published snapshot can still use its files. If the status is
 unclear, leave the staged files in place, reload the table, and check whether
 the change is visible before retrying.
 
+Use `onTiming` on a snapshot write to measure its stages.
+
+```ts
+await table.append(rows, {
+  onTiming({ stage, durationMs, outcome }) {
+    console.log(stage, durationMs, outcome);
+  },
+});
+```
+
+The stages are `data-files`, `manifest-prepare`, `manifest-write`, and `commit`.
+Each attempt reports its elapsed wall time and outcome. Stages can overlap,
+especially for local writes. A local commit can include manifest persistence.
+REST commit timing covers the catalog request. Reporting is best-effort, and
+asynchronous reporters run independently of publication. In a transaction, pass
+`onTiming` to each snapshot operation to observe its staging work.
+
 ### Retry a write
 
 `retries` sets the number of extra commit attempts. If an operation accepts
 this option, `retries: 0` disables commit retries. An explicit count takes
 precedence over `commit.retry.num-retries`. Append, predicate deletes, direct
-file overwrites, merges, and deletes default to four retries. Commit retry
+file overwrites, merges, deletes, local updates, and compaction default to four
+retries. Commit retry
 waits use jittered exponential backoff with a 100 ms minimum, capped at
 60 seconds. With four default retries, the largest possible waits are 200 ms,
 400 ms, 800 ms, and 1.6 seconds; increasing the retry count can reach the
@@ -812,8 +831,8 @@ retry policy.
 These operations retry a conflict only when the changed files do not overlap
 the prepared operation. Predicate deletes can rebase a prepared change when it
 is still valid. With `conflict: 'delete-latest'`, they can evaluate the
-predicate against a newer snapshot. `LocalTable.updateWhere()` makes one
-attempt by default; set `retries` to enable commit retries. A table returned by
+predicate against a newer snapshot. `LocalTable.updateWhere()` rebases a
+prepared update when concurrent changes are disjoint. A table returned by
 a SQL catalog uses the same local behavior. `RestTable.updateWhere()` re-plans
 the update against the latest snapshot after a conflict and defaults to four
 retries. The per-call `retries` option takes precedence over the
@@ -853,7 +872,11 @@ with your references in place, scan a specific snapshot. [Snapshot scans]
 - **`planCompaction()`**. Preview groups, input sizes, and eligible deletes
   before writing.
 - **`compact()`**. Rewrite data files under the output partition spec and sort
-  order. It applies deletes and preserves existing v3 lineage.
+  order. It applies deletes and preserves existing v3 lineage. A compaction
+  commit creates a snapshot with its own summary. To recover checkpoints,
+  follow the branch's `parent-snapshot-id` chain to the checkpoint summary, or
+  save the checkpoint in table properties with the data commit. Retain the
+  snapshots needed for recovery.
 
 - **`rewritePositionDeleteFiles()`**. Consolidate v2 position deletes or migrate
   legacy position deletes to Puffin deletion vectors after a v3 upgrade.

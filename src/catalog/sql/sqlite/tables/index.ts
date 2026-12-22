@@ -3,6 +3,8 @@ import {
   metadataCodec,
 } from '../../../../table/local/metadata.js';
 import { readTableMetadata } from '../../../../table/local/metadata-cache.js';
+import { readRegistrationMetadata } from '../../catalog/registration.js';
+import { assertCrossNamespaceRenameAllowed } from '../../catalog/rename.js';
 import type { LocalTransaction } from '../../../../table/local/transaction.js';
 import type { SchemaInput, TableMetadata } from '../../../../metadata/index.js';
 import { cloneSchema } from '../../../../metadata/schema/schema.js';
@@ -252,7 +254,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTablePurging {
       this.warehouse, location, 'INVALID_METADATA',
     );
     const read = async () => {
-      const state = await readTableMetadata(this.io, location);
+      const state = await readRegistrationMetadata(this.io, location);
       const { reclaimableTableReservation, registrationRecoverySource } =
         await import('../../locations/unregistered-reservation.js');
       const reclaimReservation = await reclaimableTableReservation(
@@ -435,7 +437,10 @@ export class SQLiteCatalogTables extends SQLiteCatalogTablePurging {
     } = options;
     signal?.throwIfAborted();
     const crossNamespace = this.objectKey(from)[1] !== this.objectKey(to)[1];
-    if (!crossNamespace || !this.crossNamespaceRegistration) {
+    assertCrossNamespaceRenameAllowed(
+      crossNamespace, this.crossNamespaceRegistration,
+    );
+    if (!crossNamespace) {
       this.renameObject(from, to, 'table', undefined, moveResourceGrants);
       return;
     }

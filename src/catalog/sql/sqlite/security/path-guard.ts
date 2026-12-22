@@ -15,6 +15,9 @@ import {
 import type { CatalogObjectKey } from '../database.js';
 import { SQLiteCatalogPointers } from '../pointers/pointers.js';
 import {
+  hasIncompleteSQLiteLocationIndex,
+} from '../catalog/location-tracking.js';
+import {
   assertLocationStrictlyWithinRoot,
   assertLocationWithinRoot,
   createStorageLocationPathCache,
@@ -306,53 +309,7 @@ export class SQLiteCatalogPathGuard extends SQLiteCatalogPointers {
           'AND dirty.table_name = ?) LIMIT 1',
         'no such column: iceberg_type',
       ).get(...key);
-      const unindexed = this.prepareTableWrite(
-        'SELECT 1 FROM iceberg_tables AS t LEFT JOIN ' +
-          'iceberg_catalog_table_locations AS locations ON ' +
-          'locations.catalog_name = t.catalog_name AND ' +
-          'locations.table_namespace = t.table_namespace AND ' +
-          'locations.table_name = t.table_name WHERE ' +
-          'NOT (t.catalog_name = ? AND t.table_namespace = ? AND ' +
-          't.table_name = ?) AND (t.metadata_location IS NULL OR ' +
-          'locations.metadata_location IS NOT t.metadata_location OR ' +
-          'locations.table_location IS NULL) AND ' +
-          "(t.iceberg_type = 'TABLE' OR t.iceberg_type IS NULL) LIMIT 1",
-        'SELECT 1 FROM iceberg_tables AS t LEFT JOIN ' +
-          'iceberg_catalog_table_locations AS locations ON ' +
-          'locations.catalog_name = t.catalog_name AND ' +
-          'locations.table_namespace = t.table_namespace AND ' +
-          'locations.table_name = t.table_name WHERE ' +
-          'NOT (t.catalog_name = ? AND t.table_namespace = ? AND ' +
-          't.table_name = ?) AND (t.metadata_location IS NULL OR ' +
-          'locations.metadata_location IS NOT t.metadata_location OR ' +
-          'locations.table_location IS NULL) LIMIT 1',
-        'no such column: iceberg_type',
-      ).get(...key);
-      if (dirty || unindexed) {
-        assertProbesDoNotOverlap(
-          probes,
-          await this.otherTableLocations(key),
-          pathCache,
-          tableLocationProbe,
-          tableLocationOverlapCode,
-        );
-        return;
-      }
-      const missingPrefixes = this.db.prepare(
-        'SELECT 1 FROM iceberg_catalog_table_locations AS locations WHERE ' +
-          'NOT (locations.catalog_name = ? AND ' +
-          'locations.table_namespace = ? AND locations.table_name = ?) ' +
-          'AND (NOT EXISTS (SELECT 1 FROM ' +
-          'iceberg_catalog_table_location_prefixes AS prefixes WHERE ' +
-          'prefixes.catalog_name = locations.catalog_name AND ' +
-          'prefixes.table_namespace = locations.table_namespace AND ' +
-          'prefixes.table_name = locations.table_name) OR NOT EXISTS (' +
-          'SELECT 1 FROM iceberg_catalog_table_metadata_prefixes AS prefixes ' +
-          'WHERE prefixes.catalog_name = locations.catalog_name AND ' +
-          'prefixes.table_namespace = locations.table_namespace AND ' +
-          'prefixes.table_name = locations.table_name)) LIMIT 1',
-      ).get(...key);
-      if (missingPrefixes) {
+      if (dirty || hasIncompleteSQLiteLocationIndex(this.db, key)) {
         assertProbesDoNotOverlap(
           probes,
           await this.otherTableLocations(key),

@@ -135,13 +135,17 @@ export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {
         'WITH candidate_keys AS (' +
         'SELECT catalog_name, table_namespace, table_name FROM ' +
         'iceberg_catalog_table_location_prefixes WHERE catalog_name = ? ' +
-        'AND ((is_table_root = 1 AND prefix_hash IN (' +
-        placeholders +
-        ')) ' +
-        'OR prefix_hash IN (' + rootPlaceholders +
-        ')) UNION SELECT catalog_name, table_namespace, ' +
+        'AND is_table_root = 1 AND prefix_hash IN (' + placeholders + ') ' +
+        'UNION SELECT catalog_name, table_namespace, table_name FROM ' +
+        'iceberg_catalog_table_location_prefixes WHERE catalog_name = ? ' +
+        'AND prefix_hash IN (' + rootPlaceholders + ') ' +
+        'UNION SELECT catalog_name, table_namespace, ' +
         'table_name FROM iceberg_catalog_table_location_dirty ' +
-        'WHERE catalog_name = ?) ' +
+        'WHERE catalog_name = ? ' +
+        'UNION SELECT catalog_name, table_namespace, ' +
+        'table_name FROM iceberg_catalog_table_locations ' +
+        'WHERE prefix_complete = 0 AND catalog_name = ? ' +
+        ') ' +
         tableLocationSelect(
           options.includeNamespaceLocation === true,
           '?',
@@ -152,7 +156,9 @@ export class SQLiteCatalogTableLocations extends SQLiteCatalogCommitPointers {
         parameters.length,
         this.name,
         ...prefixes.map((prefix) => prefix.hash),
+        this.name,
         ...rootHashes,
+        this.name,
         this.name,
         this.name,
       );

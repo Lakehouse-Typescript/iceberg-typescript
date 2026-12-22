@@ -19,12 +19,13 @@ async function openCatalog(t) {
   const root = await mkdtemp(join(tmpdir(), 'iceberg-sqlite-namespaces-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const database = join(root, 'catalog.db');
+  const warehouse = join(root, 'warehouse');
   const catalog = await SQLiteCatalog.open(database, {
     name: 'namespace-coverage',
-    warehouse: join(root, 'warehouse'),
+    warehouse,
   });
   t.after(() => catalog.close());
-  return { catalog, database };
+  return { catalog, database, warehouse };
 }
 
 function abortOn(call) {
@@ -40,12 +41,13 @@ function abortOn(call) {
 }
 
 test('covers empty namespace listings, limits, and abort checkpoints', async (t) => {
-  const { catalog, database } = await openCatalog(t);
+  const { catalog, database, warehouse } = await openCatalog(t);
   assert.deepEqual(catalog.listNamespaceLocations(), []);
   assert.deepEqual(catalog.listNamespaceLocations({ limit: 0 }), []);
   assert.deepEqual(catalog.listNamespaceLocationProperties(), []);
 
-  await catalog.createNamespace(['alpha'], { location: '/warehouse/alpha' });
+  const location = join(warehouse, 'alpha');
+  await catalog.createNamespace(['alpha'], { location });
   const db = new DatabaseSync(database);
   try {
     db.prepare(
@@ -74,7 +76,7 @@ test('covers empty namespace listings, limits, and abort checkpoints', async (t)
     /aborted at checkpoint/,
   );
   assert.deepEqual(catalog.listNamespaceLocationProperties(), [
-    { namespace: ['alpha'], location: '/warehouse/alpha' },
+    { namespace: ['alpha'], location },
   ]);
 });
 

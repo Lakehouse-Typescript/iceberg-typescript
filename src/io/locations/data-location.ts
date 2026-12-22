@@ -1,7 +1,7 @@
 import { DATA_PATH } from '../../table/properties.js';
 import { IcebergError } from '../../errors.js';
 import { isAbsolute, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Partition } from '../../manifests/model.js';
 import { partitionTypes } from '../../manifests/partition-layout.js';
 import { isUnpartitioned } from '../../metadata/index.js';
@@ -18,6 +18,8 @@ import {
 } from '../../metadata/location.js';
 import type { TransformResolver } from '../../partition/runtime-transform.js';
 import { murmur3, partitionValueString } from '../../values/index.js';
+
+const encodedByte = /%[\da-f]{2}/iu;
 
 function escapePartition(value: string): string {
   return encodeURIComponent(value)
@@ -96,9 +98,12 @@ export function resolveWriteRoot(
   if (/^file:/i.test(tableLocation)) {
     const literal = literalHadoopPath(tableLocation);
     const child = childLocation(tableLocation, configured);
-    return literal === undefined
-      ? localFileLocation(fileURLToPath(child))
-      : child;
+    if (literal !== undefined) {
+      return child;
+    }
+    const path = fileURLToPath(child);
+    return encodedByte.test(fileURLToPath(tableLocation))
+      ? pathToFileURL(path).href : localFileLocation(path);
   }
   if (hasLocationScheme(tableLocation)) {
     return childLocation(tableLocation, configured);
@@ -170,9 +175,12 @@ export function dataLocation(
       localRoot !== undefined &&
       (path.includes('%') || literalHadoopPath(root) || root.includes('%'))
     ) {
-      return literalHadoopPath(root) !== undefined
-        ? childLocation(root, path)
-        : localFileLocation(join(localRoot, path));
+      if (literalHadoopPath(root) !== undefined) {
+        return childLocation(root, path);
+      }
+      const native = join(localRoot, path);
+      return encodedByte.test(localRoot)
+        ? pathToFileURL(native).href : localFileLocation(native);
     }
     return `${root}/${path}`;
   };

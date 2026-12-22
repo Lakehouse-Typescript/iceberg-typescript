@@ -1,7 +1,9 @@
-import { catalogError } from '../../errors.js';
+import { catalogError, getIcebergErrorCode } from '../../errors.js';
 import type { CatalogNamespaceLocation, Namespace } from '../../types.js';
 import {
   locationsOverlap,
+  isLocationStrictlyWithinRoot,
+  isSameLocation,
   metastoreDirectory,
   metastoreLocation,
 } from './location.js';
@@ -9,6 +11,88 @@ import type { StorageLocationPathCache } from './location.js';
 import {
   normalizeStorageLocation,
 } from '../../../io/locations/storage-location.js';
+
+export function namespaceStorageLocation(
+  warehouse: string,
+  namespace: Namespace,
+  location: string | undefined,
+  remote: boolean,
+): string {
+  const root = metastoreDirectory(
+    location ?? metastoreLocation(warehouse, ...namespace), remote,
+  );
+  // Check the URI representation as well, including encoded navigation names.
+  metastoreDirectory(metastoreLocation(root), remote);
+  if (namespace.length === 0 ? !isSameLocation(warehouse, root)
+    : !isLocationStrictlyWithinRoot(warehouse, root)) {
+    throw catalogError(
+      'INVALID_ARGUMENT', 'Namespace locations must be inside the warehouse',
+    );
+  }
+  return root;
+}
+
+export function assertNamespaceLocationAvailable(
+  namespace: Namespace,
+  root: string,
+  existing: readonly CatalogNamespaceLocation[],
+  warehouse: string,
+  remote: boolean,
+): void {
+  for (const entry of existing) {
+    if (sameNamespace(namespace, entry.namespace)) {
+      continue;
+    }
+    const other = validNamespaceLocation(entry, warehouse, remote);
+    if (other === undefined || !locationsOverlap(root, other)) {
+      continue;
+    }
+    if (
+      (isNamespaceAncestor(entry.namespace, namespace) &&
+        isLocationStrictlyWithinRoot(other, root)) ||
+      (isNamespaceAncestor(namespace, entry.namespace) &&
+        isLocationStrictlyWithinRoot(root, other))
+    ) {
+      continue;
+    }
+    throw catalogError(
+      'INVALID_ARGUMENT', 'Namespace locations must not overlap',
+    );
+  }
+}
+
+export function assertNamespaceLocationAgainstTable(
+  namespace: Namespace,
+  root: string,
+  tableNamespace: Namespace,
+  tableLocation: string,
+): void {
+  const belongs = isNamespaceAncestor(namespace, tableNamespace);
+  const within = isLocationStrictlyWithinRoot(root, tableLocation);
+  if (sameNamespace(namespace, tableNamespace) && !within ||
+    locationsOverlap(root, tableLocation) && !(belongs && within)) {
+    throw catalogError(
+      'INVALID_ARGUMENT', 'Namespace locations must not overlap other tables',
+    );
+  }
+}
+
+function validNamespaceLocation(
+  entry: CatalogNamespaceLocation,
+  warehouse: string,
+  remote: boolean,
+): string | undefined {
+  try {
+    return namespaceStorageLocation(
+      warehouse, entry.namespace, entry.location, remote,
+    );
+  } catch (error) {
+    // Invalid locations in older catalogs cannot reserve the whole warehouse.
+    if (getIcebergErrorCode(error) !== 'INVALID_ARGUMENT') {
+      throw error;
+    }
+  }
+}
 
 /**
  * Returns namespace-name prefixes whose default locations could overlap a
@@ -75,11 +159,10 @@ export function assertTableLocationDoesNotOverlapOtherNamespaces(
     if (isNamespaceAncestor(entry.namespace, namespace)) {
       continue;
     }
-    const root = metastoreDirectory(
-      entry.location ??
-        metastoreLocation(warehouse, ...entry.namespace),
-      remote,
-    );
+    const root = validNamespaceLocation(entry, warehouse, remote);
+    if (root === undefined) {
+      continue;
+    }
     if (locationsOverlap(location, root, pathCache)) {
       throw catalogError(
         code,
@@ -95,4 +178,8 @@ function isNamespaceAncestor(
 ): boolean {
   return candidate.length <= namespace.length &&
     candidate.every((part, index) => part === namespace[index]);
+}
+
+function sameNamespace(left: Namespace, right: Namespace): boolean {
+  return left.length === right.length && isNamespaceAncestor(left, right);
 }

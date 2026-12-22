@@ -18,6 +18,7 @@ import {
 import { localFileIO } from '../../../../io/local/file-io.js';
 import type { WritableFileIO } from '../../../../io/files/file-io.js';
 import { metastoreLocation } from '../../locations/location.js';
+import { assertSQLiteNamespaceLocation } from './locations.js';
 import {
   beginSQLiteTransaction,
   hasPendingSQLiteAsyncTransaction,
@@ -40,6 +41,7 @@ import type { CatalogObjectKind, StorageTransactionKey } from '../database.js';
 import type { CatalogPageRequest } from '../../pagination/page-token.js';
 import {
   sqliteNamespaceExists,
+  sqliteNamespaceNames,
   sqliteNamespacesPage,
 } from './page.js';
 import { withSQLiteTransaction } from '../transaction.js';
@@ -109,10 +111,13 @@ export class SQLiteCatalogNamespaces {
     );
   }
 
-  protected async withTransactionAsync<T>(work: () => T): Promise<T> {
+  protected async withTransactionAsync<T>(
+    work: () => T,
+    busyTimeoutMs = this.busyTimeoutMs,
+  ): Promise<T> {
     return withSQLiteAsyncTransaction(this.db, async () => {
       this.assertStorageTransactionIdle();
-      await beginSQLiteTransaction(this.db, this.busyTimeoutMs);
+      await beginSQLiteTransaction(this.db, busyTimeoutMs);
       try {
         const result = work();
         this.db.exec('COMMIT');
@@ -213,36 +218,9 @@ export class SQLiteCatalogNamespaces {
   }
 
   protected namespaces(parent: string, limit?: number): string[] {
-    const prefix = parent ? parent + '.' : '';
-    const functions = this.hasFunctionRelation();
-    const parameters = [this.name, parent, prefix, prefix];
-    return this.db
-      .prepare(
-        'SELECT table_namespace AS name FROM iceberg_tables ' +
-          ('WHERE catalog_name = ? AND (table_namespace = ? OR ' +
-            'substr(table_namespace, 1, length(?)) = ?) ') +
-          'UNION SELECT table_namespace AS name FROM ' +
-          'iceberg_catalog_deleted_tabulars ' +
-          ('WHERE catalog_name = ? AND (table_namespace = ? OR ' +
-            'substr(table_namespace, 1, length(?)) = ?) ') +
-          'UNION SELECT namespace AS name FROM iceberg_namespace_properties ' +
-          ('WHERE catalog_name = ? AND (namespace = ? OR ' +
-            'substr(namespace, 1, length(?)) = ?) ') +
-          (functions
-            ? `UNION SELECT table_namespace AS name FROM ${functionRelation} ` +
-              ('WHERE catalog_name = ? AND (table_namespace = ? OR ' +
-                'substr(table_namespace, 1, length(?)) = ?) ')
-            : '') +
-          'ORDER BY name' + (limit === undefined ? '' : ' LIMIT ?'),
-      )
-      .all(
-        ...parameters,
-        ...parameters,
-        ...parameters,
-        ...(functions ? parameters : []),
-        ...(limit === undefined ? [] : [limit]),
-      )
-      .map((row) => string(row.name, 'namespace name'));
+    return sqliteNamespaceNames(
+      this.db, this.name, parent, this.hasFunctionRelation(), limit,
+    );
   }
 
   namespaceExists(namespace: Namespace): boolean {
@@ -344,13 +322,17 @@ export class SQLiteCatalogNamespaces {
     signal?.throwIfAborted();
     const key = namespaceName(namespace);
     const entries = namespaceProperties(properties);
-    this.withTransaction(() => {
+    await this.withStorageTransaction(async () => {
       if (this.namespaceExists(namespace)) {
         throw catalogError(
           'CATALOG_ALREADY_EXISTS',
           'SQLite catalog namespace already exists ' + key,
         );
       }
+      await this.assertNamespaceLocation(
+        namespace, properties.location, signal,
+      );
+    }, () => {
       const insert = this.db.prepare(
         'INSERT INTO iceberg_namespace_properties (catalog_name, ' +
           'namespace, property_key, property_value) VALUES (?, ?, ?, ?)',
@@ -359,6 +341,18 @@ export class SQLiteCatalogNamespaces {
       for (const [name, value] of entries) {
         insert.run(this.name, key, name, value);
       }
+    });
+  }
+
+  private assertNamespaceLocation(
+    namespace: Namespace,
+    location: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    return assertSQLiteNamespaceLocation({
+      db: this.db, io: this.io, warehouse: this.warehouse, catalog: this.name,
+      remote: this.storage !== undefined, typedRecords: this.hasRecordType(),
+      existing: this.listNamespaceLocations(), namespace, location, signal,
     });
   }
 
@@ -415,7 +409,7 @@ export class SQLiteCatalogNamespaces {
     const removals = validatedNamespacePropertyRemovals(
       updates, change.removals, 'SQLite',
     );
-    return this.withTransaction(() => {
+    const apply = () => {
       if (!this.namespaceExists(namespace)) {
         throw catalogError(
           'CATALOG_NOT_FOUND',
@@ -448,7 +442,21 @@ export class SQLiteCatalogNamespaces {
         result.updated.push(name);
       }
       return result;
-    });
+    };
+    const locationUpdate = updates.find(([name]) => name === 'location');
+    if (locationUpdate || removals.includes('location')) {
+      return this.withStorageTransaction(async () => {
+        if (!this.namespaceExists(namespace)) {
+          throw catalogError(
+            'CATALOG_NOT_FOUND', 'No such SQLite catalog namespace ' + key,
+          );
+        }
+        await this.assertNamespaceLocation(
+          namespace, locationUpdate?.[1], signal,
+        );
+      }, apply);
+    }
+    return this.withTransaction(apply);
   }
 
   async dropNamespace(

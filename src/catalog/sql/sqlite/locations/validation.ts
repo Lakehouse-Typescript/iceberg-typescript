@@ -6,11 +6,10 @@ import {
   assertTableLocationEmpty,
   createStorageLocationPathCache,
   locationsOverlap,
-  metastoreDirectory,
-  metastoreLocation,
 } from '../../locations/location.js';
 import {
   assertTableLocationDoesNotOverlapOtherNamespaces,
+  namespaceStorageLocation,
 } from '../../locations/namespace-boundary.js';
 import { createTableLocation } from '../../locations/create-table-location.js';
 import { SQLiteCatalogDeletedTabulars } from '../tables/deleted-tabulars.js';
@@ -101,12 +100,10 @@ export class SQLiteCatalogTableLocationValidation
     id: TableIdentifier,
   ): Promise<string> {
     const properties = this.namespacePropertiesForTable(id.namespace);
-    const location = properties.location ?? metastoreLocation(
-      this.warehouse, ...id.namespace,
+    return namespaceStorageLocation(
+      this.warehouse, id.namespace, properties.location,
+      this.storage !== undefined,
     );
-    const resolved = metastoreDirectory(location, this.storage !== undefined);
-    assertLocationWithinRoot(this.warehouse, resolved);
-    return resolved;
   }
 
   protected async resolveCreateTableLocation(

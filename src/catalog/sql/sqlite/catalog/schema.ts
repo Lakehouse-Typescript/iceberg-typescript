@@ -17,6 +17,7 @@ import {
   createSQLiteTableLocationTrackingTriggers,
   upgradeSQLiteLocationPrefixIndex,
 } from './location-index.js';
+import { initializeSQLiteLocationTracking } from './location-tracking.js';
 import {
   createSQLiteCatalogChangeEventTable,
   createSQLiteCatalogChangeEventTriggers,
@@ -45,6 +46,7 @@ export function initializeSQLiteCatalogSchema(
   createSQLiteTableLocationTrackingTriggers(db, typedRecords);
   createSQLiteCatalogChangeEventTriggers(db, typedRecords);
   upgradeSQLiteLocationPrefixIndex(db, name, typedRecords);
+  initializeSQLiteLocationTracking(db, typedRecords);
 }
 
 function enqueueMissingDeletedTabularTasks(db: DatabaseSync): void {

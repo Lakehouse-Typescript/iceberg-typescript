@@ -20,22 +20,22 @@ export function sqliteNamespaceExists(
   if (!name) {
     return true;
   }
-  const prefix = name + '.';
-  const parameters = [catalog, name, prefix, prefix];
+  // The range uses the catalog/namespace index for descendants.
+  const parameters = [catalog, name, name + '.', name + '/'];
   const sources = [
     'SELECT 1 AS found FROM iceberg_tables WHERE catalog_name = ? ' +
-      'AND (table_namespace = ? OR substr(table_namespace, 1, ' +
-      'length(?)) = ?)',
+      'AND (table_namespace = ? OR (table_namespace >= ? AND ' +
+      'table_namespace < ?))',
     'SELECT 1 AS found FROM iceberg_catalog_deleted_tabulars ' +
       'WHERE catalog_name = ? AND (table_namespace = ? OR ' +
-      'substr(table_namespace, 1, length(?)) = ?)',
+      '(table_namespace >= ? AND table_namespace < ?))',
     'SELECT 1 AS found FROM iceberg_namespace_properties ' +
       'WHERE catalog_name = ? AND (namespace = ? OR ' +
-      'substr(namespace, 1, length(?)) = ?)',
+      '(namespace >= ? AND namespace < ?))',
     ...(functions
       ? [`SELECT 1 AS found FROM ${functionRelation} ` +
         'WHERE catalog_name = ? AND (table_namespace = ? OR ' +
-        'substr(table_namespace, 1, length(?)) = ?)']
+        '(table_namespace >= ? AND table_namespace < ?))']
       : []),
   ].join(' UNION ALL ');
   return db.prepare(
@@ -46,6 +46,38 @@ export function sqliteNamespaceExists(
     ...parameters,
     ...(functions ? parameters : []),
   ) !== undefined;
+}
+
+/** Visits each distinct namespace through the catalog's covering indexes. */
+export function sqliteRootNamespaceNames(
+  db: DatabaseSync,
+  catalog: string,
+  functions: boolean,
+  limit?: number,
+): string[] {
+  const relations = [
+    ['iceberg_tables', 'table_namespace'],
+    ['iceberg_catalog_deleted_tabulars', 'table_namespace'],
+    ['iceberg_namespace_properties', 'namespace'],
+    ...(functions ? [[functionRelation, 'table_namespace']] : []),
+  ];
+  const sources = relations.map(([table, column], index) =>
+    `names${index}(name) AS (` +
+      `SELECT (SELECT min(${column}) FROM ${table} WHERE catalog_name = ?) ` +
+      `UNION ALL SELECT (SELECT min(${column}) FROM ${table} ` +
+      `WHERE catalog_name = ? AND ${column} > names${index}.name) ` +
+      `FROM names${index} WHERE name IS NOT NULL)`,
+  );
+  const union = relations.map((_relation, index) =>
+    `SELECT name FROM names${index} WHERE name IS NOT NULL`,
+  ).join(' UNION ');
+  return db.prepare(
+    'WITH RECURSIVE ' + sources.join(', ') + ' ' + union +
+      ' ORDER BY name' + (limit === undefined ? '' : ' LIMIT ?'),
+  ).all(
+    ...relations.flatMap(() => [catalog, catalog]),
+    ...(limit === undefined ? [] : [limit]),
+  ).map((row) => string(row.name, 'namespace name'));
 }
 
 export function sqliteNamespacesPage(
@@ -86,10 +118,9 @@ export function sqliteNamespacesPage(
         'substr(table_namespace, 1, length(?)) = ?)']
       : []),
   ].join(' UNION ');
-  const start = parentName ? parentName.length + 2 : 1;
   const rows = db.prepare(
     `WITH candidates(name) AS (${sources}), ` +
-      'tails(value) AS (SELECT substr(name, ?) FROM candidates ' +
+      'tails(value) AS (SELECT substr(name, length(?) + 1) FROM candidates ' +
       'WHERE name <> ?), children(name) AS (SELECT DISTINCT CASE ' +
       "WHEN instr(value, '.') > 0 THEN substr(value, 1, " +
       "instr(value, '.') - 1) ELSE value END FROM tails) " +
@@ -100,7 +131,7 @@ export function sqliteNamespacesPage(
     ...parameters,
     ...parameters,
     ...(functions ? parameters : []),
-    start,
+    prefix,
     parentName,
     after ?? null,
     after ?? null,
@@ -155,4 +186,39 @@ export function sqliteObjectsPage(
     scope,
     (value) => value.name,
   );
+}
+
+export function sqliteNamespaceNames(
+  db: DatabaseSync,
+  catalog: string,
+  parent: string,
+  functions: boolean,
+  limit?: number,
+): string[] {
+  if (!parent) {
+    return sqliteRootNamespaceNames(db, catalog, functions, limit);
+  }
+  const parameters = [catalog, parent, parent + '.', parent + '/'];
+  const sources = [
+    'SELECT table_namespace AS name FROM iceberg_tables ' +
+      'WHERE catalog_name = ? AND (table_namespace = ? OR ' +
+      '(table_namespace >= ? AND table_namespace < ?))',
+    'SELECT table_namespace AS name FROM iceberg_catalog_deleted_tabulars ' +
+      'WHERE catalog_name = ? AND (table_namespace = ? OR ' +
+      '(table_namespace >= ? AND table_namespace < ?))',
+    'SELECT namespace AS name FROM iceberg_namespace_properties ' +
+      'WHERE catalog_name = ? AND (namespace = ? OR ' +
+      '(namespace >= ? AND namespace < ?))',
+    ...(functions ? [
+      `SELECT table_namespace AS name FROM ${functionRelation} ` +
+      'WHERE catalog_name = ? AND (table_namespace = ? OR ' +
+      '(table_namespace >= ? AND table_namespace < ?))',
+    ] : []),
+  ].join(' UNION ');
+  return db.prepare(
+    sources + ' ORDER BY name' + (limit === undefined ? '' : ' LIMIT ?'),
+  )
+    .all(...parameters, ...parameters, ...parameters,
+      ...(functions ? parameters : []), ...(limit === undefined ? [] : [limit]))
+    .map((row) => string(row.name, 'namespace name'));
 }

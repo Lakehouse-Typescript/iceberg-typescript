@@ -19,26 +19,34 @@ function transactionState(db: DatabaseSync): AsyncTransactionState {
   return state;
 }
 
-export async function beginSQLiteTransaction(
-  db: DatabaseSync,
+export async function retrySQLiteBusy<T>(
+  work: () => T,
   busyTimeoutMs: number,
-): Promise<void> {
+): Promise<T> {
   const deadline = Date.now() + busyTimeoutMs;
   let waitMs = Math.min(10, busyTimeoutMs);
   for (;;) {
-    db.exec('PRAGMA busy_timeout = 0');
     try {
-      db.exec('BEGIN IMMEDIATE');
-      db.exec('PRAGMA busy_timeout = ' + busyTimeoutMs);
-      return;
+      return work();
     } catch (error) {
-      db.exec('PRAGMA busy_timeout = ' + busyTimeoutMs);
       if (!sqliteBusy(error) || Date.now() >= deadline) {
         throw error;
       }
       await delay(Math.min(waitMs, Math.max(1, deadline - Date.now())));
       waitMs = Math.min(waitMs * 2, 100);
     }
+  }
+}
+
+export async function beginSQLiteTransaction(
+  db: DatabaseSync,
+  busyTimeoutMs: number,
+): Promise<void> {
+  db.exec('PRAGMA busy_timeout = 0');
+  try {
+    await retrySQLiteBusy(() => db.exec('BEGIN IMMEDIATE'), busyTimeoutMs);
+  } finally {
+    db.exec('PRAGMA busy_timeout = ' + busyTimeoutMs);
   }
 }
 

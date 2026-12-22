@@ -36,6 +36,10 @@ import type {
 import type { TableMetadata } from '../../../../metadata/index.js';
 import { cleanupFiles } from '../../../../io/files/file-io.js';
 import { sqliteBusy } from '../database.js';
+import {
+  isSQLiteLocationIndexComplete,
+  markSQLiteLocationIndexComplete,
+} from '../catalog/location-tracking.js';
 import type { CatalogObjectKey, CatalogObjectKind } from '../database.js';
 import type {
   LocalTableCommitStore,
@@ -46,6 +50,16 @@ import { SQLiteCatalogPointerInserts } from './inserts.js';
 import { validateTablePaths } from '../../locations/table-paths.js';
 
 export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
+  private assertTableCommitHead(key: CatalogObjectKey, expected: string): void {
+    const current = this.readPointer(key, 'table');
+    if (!current) {
+      throw catalogError('CATALOG_NOT_FOUND', 'The table no longer exists');
+    }
+    if (current !== expected) {
+      throw catalogCommitConflictError();
+    }
+  }
+
   async commitTableMetadata(
     id: TableIdentifier,
     expectedMetadataLocation: string,
@@ -165,6 +179,7 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
         )
         .run(destination[1], destination[2], ...source);
       if (kind === 'table') {
+        const complete = isSQLiteLocationIndexComplete(this.db, source);
         if (approved) {
           this.setTableStorageApproval(destination, approved.metadata);
         }
@@ -208,6 +223,9 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
               'catalog_name = ? AND table_namespace = ? AND table_name = ?',
           )
           .run(destination[1], destination[2], ...source);
+        if (complete) {
+          markSQLiteLocationIndexComplete(this.db, destination);
+        }
         this.db
           .prepare(
             'DELETE FROM iceberg_catalog_table_location_dirty WHERE ' +
@@ -285,9 +303,23 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
     swap: (location: string) => void | Promise<void>,
     beforeCommit?: () => Promise<void>,
     tableKey?: CatalogObjectKey,
+    expectedMetadataLocation?: string,
   ): Promise<string> {
-    const location = await this.stageMetadata(version, contents, codec, state);
+    const checkHead = () => {
+      if (tableKey && expectedMetadataLocation !== undefined) {
+        this.assertTableCommitHead(tableKey, expectedMetadataLocation);
+      }
+    };
+    checkHead();
+    let location: string;
     try {
+      location = await this.stageMetadata(version, contents, codec, state);
+    } catch (error) {
+      checkHead();
+      throw error;
+    }
+    try {
+      checkHead();
       if (beforeCommit) {
         await beforeCommit();
       }
@@ -312,6 +344,7 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
       }
     } catch (error) {
       await cleanupFiles(this.io, [location]);
+      checkHead();
       throw error;
     }
     try {
@@ -380,6 +413,7 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
           },
           beforeCommit,
           key,
+          expected,
         );
         if (previous) {
           await this.cleanupMetadataHistory([

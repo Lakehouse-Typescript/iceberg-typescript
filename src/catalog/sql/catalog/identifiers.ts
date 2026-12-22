@@ -19,6 +19,7 @@ export function metastoreIdentifiers(backend: Backend) {
     if (
       typeof value !== 'string' ||
       !value ||
+      !value.isWellFormed() ||
       value === '.' ||
       value === '..' ||
       /[/\\\0]/.test(value)

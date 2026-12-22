@@ -1,4 +1,4 @@
-import { catalogError } from '../../../errors.js';
+import { catalogCommitConflictError, catalogError } from '../../../errors.js';
 
 import {
   replaceFunctionDefinition,
@@ -38,7 +38,8 @@ import {
 import { viewId } from '../../../view.js';
 import type { ViewDefinition, ViewMetadata } from '../../../view.js';
 import type { MetastoreViewMetadataChange } from '../../types.js';
-import { storageTransactionKey } from '../database.js';
+import { sqliteBusy, storageTransactionKey } from '../database.js';
+import { retrySQLiteBusy } from '../async-transaction.js';
 import {
   defaultSQLiteBusyTimeoutMs,
   openSQLiteDatabase,
@@ -77,6 +78,8 @@ export type {
   SQLiteTransaction,
 } from '../database.js';
 
+const defaultSQLiteOpenTimeoutMs = 1000;
+
 /** Iceberg catalog backed by SQLite. */
 export class SQLiteCatalog extends SQLiteCatalogTaskQueue
   implements
@@ -108,6 +111,8 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue
     );
     const { db, filename } = await openSQLiteDatabase(database);
     try {
+      const openTimeout = options.busyTimeoutMs ?? defaultSQLiteOpenTimeoutMs;
+      const openDeadline = Date.now() + openTimeout;
       db.function('iceberg_catalog_change_principal_id', () =>
         currentCatalogChangeEventContext()?.principal.id ?? null);
       db.function('iceberg_catalog_change_request_id', () =>
@@ -116,9 +121,11 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue
         currentCatalogChangeEventContext()?.request.method ?? null);
       db.function('iceberg_catalog_change_request_path', () =>
         currentCatalogChangeEventContext()?.request.path ?? null);
-      db.exec('PRAGMA busy_timeout = ' + timeout);
+      db.exec('PRAGMA busy_timeout = 0');
       if (filename !== ':memory:') {
-        const result = db.prepare('PRAGMA journal_mode = WAL').get();
+        const result = await retrySQLiteBusy(
+          () => db.prepare('PRAGMA journal_mode = WAL').get(), openTimeout,
+        );
         if (result?.journal_mode !== 'wal') {
           throw catalogError(
             'SERVICE_UNAVAILABLE',
@@ -142,20 +149,26 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue
       }
       const { initializeSQLiteCatalogSchema } =
         await import('./schema.js');
-      catalog.withTransaction(() =>
+      await catalog.withTransactionAsync(() => {
         initializeSQLiteCatalogSchema(
           db,
           name,
           () => catalog.hasRecordType(),
-        ),
-      );
+        );
+        if (options.remoteMetadataCleanup === 'managed') {
+          db.exec(createCleanupTable);
+        }
+      }, Math.max(0, openDeadline - Date.now()));
+      db.exec('PRAGMA busy_timeout = ' + timeout);
       createSQLiteCatalogChangeEventAttributionTrigger(db);
-      if (options.remoteMetadataCleanup === 'managed') {
-        catalog.withTransaction(() => db.exec(createCleanupTable));
-      }
       return catalog;
     } catch (error) {
       db.close();
+      if (sqliteBusy(error)) {
+        throw catalogCommitConflictError(
+          'SQLite catalog was busy while opening',
+        );
+      }
       throw error;
     }
   }

@@ -1,4 +1,5 @@
 import { resolve, join, isAbsolute } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { METADATA_PATH } from '../../../table/properties.js';
 import { catalogError } from '../../errors.js';
 import { resolveWriteRoot } from '../../../io/locations/data-location.js';
@@ -80,9 +81,14 @@ export function metastoreLocation(
   directory: string,
   ...parts: string[]
 ): string {
-  return isRemoteMetastorePath(directory)
-    ? [directory, ...parts.map((part) => encodeURIComponent(part))].join('/')
-    : localFileLocation(join(directory, ...parts));
+  if (isRemoteMetastorePath(directory)) {
+    return [directory, ...parts.map((part) => encodeURIComponent(part))]
+      .join('/');
+  }
+  const path = join(directory, ...parts);
+  // A literal percent in an identifier must retain its filesystem identity.
+  return path.includes('%')
+    ? pathToFileURL(path).href : localFileLocation(path);
 }
 
 export function metastoreObjectLocation(

@@ -19,11 +19,20 @@ import type { FileIO } from '../../../../io/files/file-io.js';
 
 import {
   assertLocationWithinRoot,
+  assertLocationStrictlyWithinRoot,
   createStorageLocationPathCache,
+  isSameLocation,
   locationsOverlap,
-  tableLocationPrefixHashes,
   tableLocationOverlapPrefixHashes,
 } from '../../locations/location.js';
+import {
+  assertTableLocationDoesNotOverlapOtherNamespaces,
+  namespaceStorageLocation,
+} from '../../locations/namespace-boundary.js';
+import { tableStorageApprovals } from '../../locations/approved-storage.js';
+import {
+  hasIncompleteSQLiteLocationIndex,
+} from '../catalog/location-tracking.js';
 import type { StorageLocationPathCache } from '../../locations/location.js';
 
 
@@ -43,6 +52,7 @@ import {
 } from '../database.js';
 import type { CatalogObjectKey, CatalogObjectKind } from '../database.js';
 import { SQLiteCatalogObjectListings } from '../catalog/object-listings.js';
+import { writeSQLiteLocationIndex } from './location-index.js';
 
 function isMissingTypeColumn(message: unknown, expected: string): boolean {
   return typeof message === 'string' && (
@@ -199,6 +209,9 @@ export class SQLiteCatalogPointers extends SQLiteCatalogObjectListings {
         : this.db.prepare(sql + this.objectFilter(kind));
     const changed = update.run(location, expected, ...key, expected).changes;
     if (!changed) {
+      if (kind === 'table' && !this.readPointer(key, 'table')) {
+        throw catalogError('CATALOG_NOT_FOUND', 'The table no longer exists');
+      }
       throw catalogCommitConflictError();
     }
     if (kind === 'table' && tableLocation !== undefined) {
@@ -244,60 +257,24 @@ export class SQLiteCatalogPointers extends SQLiteCatalogObjectListings {
       }
     }
     const current = this.db.prepare(
-      'SELECT metadata_location, table_location FROM ' +
+      'SELECT metadata_location, table_location, prefix_complete FROM ' +
         'iceberg_catalog_table_locations WHERE ' +
         'catalog_name = ? AND table_namespace = ? AND table_name = ?',
     ).get(...key);
     const locationChanged = current?.table_location !== tableLocation;
     const metadataLocationChanged =
       current?.metadata_location !== metadataLocation;
-    this.assertTableLocationDoesNotOverlap(key, tableLocation, pathCache);
+    const rebuildLocation = locationChanged || current?.prefix_complete !== 1;
+    const rebuildMetadata = metadataLocationChanged ||
+      current?.prefix_complete !== 1;
     if (locationChanged) {
-      this.db.prepare(
-        'DELETE FROM iceberg_catalog_table_location_prefixes WHERE ' +
-          'catalog_name = ? AND table_namespace = ? AND table_name = ?',
-      ).run(...key);
+      this.assertTableNamespaceLocation(key, tableLocation, pathCache);
     }
-    if (metadataLocationChanged) {
-      this.db.prepare(
-        'DELETE FROM iceberg_catalog_table_metadata_prefixes WHERE ' +
-          'catalog_name = ? AND table_namespace = ? AND table_name = ?',
-      ).run(...key);
-    }
-    this.db.prepare(
-      'INSERT INTO iceberg_catalog_table_locations (' +
-        'catalog_name, table_namespace, table_name, metadata_location, ' +
-        'table_location) VALUES (?, ?, ?, ?, ?) ' +
-        'ON CONFLICT (catalog_name, table_namespace, table_name) DO UPDATE ' +
-        'SET metadata_location = excluded.metadata_location, ' +
-        'table_location = excluded.table_location',
-    ).run(...key, metadataLocation, tableLocation);
-    const prefixes = locationChanged
-      ? tableLocationPrefixHashes(tableLocation, pathCache)
-      : undefined;
-    if (prefixes) {
-      const insert = this.db.prepare(
-        'INSERT INTO iceberg_catalog_table_location_prefixes (' +
-          'catalog_name, table_namespace, table_name, prefix_hash, ' +
-          'is_table_root) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
-      );
-      for (const prefix of prefixes) {
-        insert.run(...key, prefix.hash, prefix.isRoot ? 1 : 0);
-      }
-    }
-    const metadataPrefixes = metadataLocationChanged
-      ? tableLocationPrefixHashes(metadataLocation, pathCache)
-      : undefined;
-    if (metadataPrefixes) {
-      const insert = this.db.prepare(
-        'INSERT INTO iceberg_catalog_table_metadata_prefixes (' +
-          'catalog_name, table_namespace, table_name, prefix_hash, ' +
-          'is_metadata_root) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
-      );
-      for (const prefix of metadataPrefixes) {
-        insert.run(...key, prefix.hash, prefix.isRoot ? 1 : 0);
-      }
-    }
+    this.assertTableLocationDoesNotOverlap(key, tableLocation, pathCache);
+    writeSQLiteLocationIndex({
+      db: this.db, key, tableLocation, metadataLocation, pathCache,
+      rebuildLocation, rebuildMetadata,
+    });
     this.db.prepare(
       'DELETE FROM iceberg_catalog_table_location_dirty WHERE ' +
         'catalog_name = ? AND table_namespace = ? AND table_name = ?',
@@ -355,6 +332,35 @@ export class SQLiteCatalogPointers extends SQLiteCatalogObjectListings {
     return hasReservation;
   }
 
+  private assertTableNamespaceLocation(
+    key: CatalogObjectKey,
+    tableLocation: string,
+    pathCache: StorageLocationPathCache,
+  ): void {
+    const approval = this.db.prepare(
+      'SELECT approved_storage_location FROM ' + tableStorageApprovals +
+        ' WHERE catalog_name = ? AND table_namespace = ? AND table_name = ?',
+    ).get(...key)?.approved_storage_location;
+    if (
+      typeof approval === 'string' && isSameLocation(approval, tableLocation)
+    ) {
+      return;
+    }
+    const namespace = key[1] ? key[1].split('.') : [];
+    const properties = this.namespacePropertiesForTable(namespace);
+    const root = namespaceStorageLocation(
+      this.warehouse, namespace, properties.location,
+      this.storage !== undefined,
+    );
+    assertLocationStrictlyWithinRoot(
+      root, tableLocation, 'INVALID_ARGUMENT', pathCache,
+    );
+    assertTableLocationDoesNotOverlapOtherNamespaces(
+      tableLocation, namespace, this.listNamespaceLocations(), this.warehouse,
+      this.storage !== undefined, 'INVALID_ARGUMENT', pathCache,
+    );
+  }
+
   protected assertTableLocationDoesNotOverlap(
     key: CatalogObjectKey,
     tableLocation: string,
@@ -383,16 +389,7 @@ export class SQLiteCatalogPointers extends SQLiteCatalogObjectListings {
       assertWithScan();
       return;
     }
-    const incomplete = this.db.prepare(
-      'SELECT 1 FROM iceberg_catalog_table_locations AS locations WHERE ' +
-        'NOT (catalog_name = ? AND table_namespace = ? AND table_name = ?) ' +
-        'AND (locations.table_location IS NULL OR NOT EXISTS (' +
-        'SELECT 1 FROM iceberg_catalog_table_location_prefixes AS prefixes ' +
-        'WHERE prefixes.catalog_name = locations.catalog_name AND ' +
-        'prefixes.table_namespace = locations.table_namespace AND ' +
-        'prefixes.table_name = locations.table_name)) LIMIT 1',
-    ).get(...key);
-    if (incomplete) {
+    if (hasIncompleteSQLiteLocationIndex(this.db, key)) {
       assertWithScan();
       return;
     }

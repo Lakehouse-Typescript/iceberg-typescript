@@ -1,20 +1,16 @@
 
-import {
-  metadataCodec,
-} from '../../../../table/local/metadata.js';
+import { metadataCodec } from '../../../../table/local/metadata.js';
 import {
   catalogCommitConflictError,
   catalogError,
 } from '../../../errors.js';
 import { readTableMetadata } from '../../../../table/local/metadata-cache.js';
+import { readRegistrationMetadata } from '../../catalog/registration.js';
+import { assertCrossNamespaceRenameAllowed } from '../../catalog/rename.js';
 import type { LocalTransaction } from '../../../../table/local/transaction.js';
-import {
-  commitStatusPolicy,
-} from '../../../../commit/status.js';
+import { commitStatusPolicy } from '../../../../commit/status.js';
 
-import {
-  stringifyIcebergJson,
-} from '../../../../metadata/index.js';
+import { stringifyIcebergJson } from '../../../../metadata/index.js';
 import type { SchemaInput, TableMetadata } from '../../../../metadata/index.js';
 import { cloneSchema } from '../../../../metadata/schema/schema.js';
 import {
@@ -270,7 +266,7 @@ export class PostgreSQLCatalogTables
     assertLocationWithinRoot(
       this.warehouse, location, 'INVALID_METADATA',
     );
-    const state = await readTableMetadata(this.io, location);
+    const state = await readRegistrationMetadata(this.io, location);
     const reservations = await this.pool.query(
       'SELECT catalog_name, table_namespace, table_name, table_location ' +
         'FROM iceberg_catalog_table_location_reservations ' +
@@ -436,7 +432,10 @@ export class PostgreSQLCatalogTables
     const { signal, expectedMetadataLocation, moveResourceGrants } = options;
     signal?.throwIfAborted();
     const crossNamespace = this.key(from)[1] !== this.key(to)[1];
-    if (!crossNamespace || !this.crossNamespaceRegistration) {
+    assertCrossNamespaceRenameAllowed(
+      crossNamespace, this.crossNamespaceRegistration,
+    );
+    if (!crossNamespace) {
       await this.renameObject(
         from, to, 'table', signal, undefined, moveResourceGrants,
       );
@@ -514,4 +513,3 @@ export class PostgreSQLCatalogTables
     );
   }
 }
-

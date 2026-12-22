@@ -73,6 +73,7 @@ export async function writeDraftSnapshot(
         control.constraintFunctions ?? draftOptions.constraintFunctions,
       orc: control.orc,
       validatedWrite: write,
+      onTiming: control.onTiming,
     });
     staged = receipt.staged;
     control.signal?.throwIfAborted();

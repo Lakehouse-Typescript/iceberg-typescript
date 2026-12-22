@@ -2,6 +2,7 @@ import { assertNoReadRestrictions } from './restriction-shape.js';
 import type { RestBatchScanOptions, RestCountRowsOptions }
   from '../scan/types.js';
 import { catalogCommitConflictError, catalogError } from '../../errors.js';
+import { RestCatalogError } from '../errors.js';
 import { catalogScanOutput, tableScanOutput }
   from '../../../scan/output/table.js';
 import type { ColumnOutput, LazyColumnOutput }
@@ -67,6 +68,20 @@ import {
 import type { IcebergTable } from '../../../table/iceberg-table.js';
 import type { CatalogConnection } from './connection.js';
 import { CatalogTableOperations } from './table-operations.js';
+
+function tableLoadFailure(
+  error: unknown, expectedUuid: string | undefined,
+): never {
+  if (expectedUuid && error instanceof RestCatalogError &&
+    error.status === 404 && error.type === 'NoSuchTableException') {
+    throw catalogError(
+      'COMMIT_BASE_REPLACED',
+      'The loaded table no longer exists at this identifier',
+      { cause: error },
+    );
+  }
+  throw error;
+}
 
 export abstract class CatalogTables extends CatalogTableOperations {
   #scans?: Promise<RestTableScan>;
@@ -220,7 +235,7 @@ export abstract class CatalogTables extends CatalogTableOperations {
       id,
       this.loadScope(options),
       options.snapshots,
-    );
+    ).catch((error: unknown) => tableLoadFailure(error, options.expectedUuid));
     assertTableUuid(table.metadata, options.expectedUuid);
     return table;
   }
@@ -240,7 +255,7 @@ export abstract class CatalogTables extends CatalogTableOperations {
       etag,
       scope,
       options.snapshots,
-    );
+    ).catch((error: unknown) => tableLoadFailure(error, options.expectedUuid));
     if (table) {
       assertTableUuid(table.metadata, options.expectedUuid);
     }

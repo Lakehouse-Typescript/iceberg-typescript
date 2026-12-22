@@ -8,6 +8,7 @@ import {
 import { isArray, isRecord } from '../../metadata/index.js';
 
 import { tokenEndpoint } from './oauth2-settings.js';
+import { restRequestTimeout } from './transport/read-timeout.js';
 import type { RestOAuth2Options, TokenSource } from './oauth2-settings.js';
 import {
   millisecondsPerHour, millisecondsPerSecond,
@@ -288,7 +289,23 @@ export class RestOAuth2Session {
   }
 
   async #renew(refreshToken?: string): Promise<AccessToken> {
-    const signal = AbortSignal.timeout(this.#timeoutMs);
+    const timeout = restRequestTimeout(this.#timeoutMs);
+    try {
+      return await this.#renewWithSignal(refreshToken, timeout.signal);
+    } catch (error) {
+      if (timeout.signal.aborted) {
+        throw restOAuth2Error(0, 'timeout');
+      }
+      throw error;
+    } finally {
+      timeout.clear();
+    }
+  }
+
+  async #renewWithSignal(
+    refreshToken: string | undefined,
+    signal: AbortSignal,
+  ): Promise<AccessToken> {
     if (refreshToken !== undefined) {
       try {
         return await this.#request(

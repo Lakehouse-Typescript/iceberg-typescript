@@ -1,4 +1,5 @@
 import { assertNoReadRestrictions } from './restriction-shape.js';
+import { measureWriteTiming } from '../../../write/timing.js';
 import { hrtime } from 'node:process';
 import { catalogError } from '../../errors.js';
 import type { TableIdentifier } from '../../types.js';
@@ -188,6 +189,7 @@ export abstract class CatalogPublication extends CatalogTables {
         constraintFunctions: control?.constraintFunctions,
         orc: control?.orc,
         validatedWrite: write,
+        onTiming: control?.onTiming,
       });
     const receipt = await (control ? control.preparing(prepare) : prepare());
     const { snapshot, staged, keys } = receipt;
@@ -196,7 +198,7 @@ export abstract class CatalogPublication extends CatalogTables {
         await control.committing();
       }
       return await confirmRestCommit(
-        () =>
+        () => measureWriteTiming(control?.onTiming, 'commit', () =>
           this.commitTable(
             {
               identifier: id,
@@ -227,7 +229,7 @@ export abstract class CatalogPublication extends CatalogTables {
               ),
             },
             { authConfig: table.config },
-          ),
+          )),
         {
           policy,
           refresh: (signal) =>

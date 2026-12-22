@@ -35,7 +35,10 @@ import {
 import type { SnapshotContent } from '../../../write/snapshot/prepare.js';
 import { snapshotRef } from '../../../table/snapshot-refs.js';
 import type { TransactionFiles } from '../../../commit/transaction-files.js';
-import type { SnapshotEngineSummary } from '../../../write/control.js';
+import type {
+  SnapshotEngineSummary, WriteTimingReporter,
+} from '../../../write/control.js';
+import { measureWriteTiming } from '../../../write/timing.js';
 import { assertWritableMetadata, cleanupFiles } from '../../../write/index.js';
 
 function sameConstraintStatuses(
@@ -149,6 +152,7 @@ export async function stageSnapshot(
     constraintFunctions,
     orc,
     validatedWrite,
+    onTiming,
   }: {
     files?: TransactionFiles;
     engine?: SnapshotEngineSummary | undefined;
@@ -159,6 +163,7 @@ export async function stageSnapshot(
     constraintFunctions?: ConstraintFunctionResolver | undefined;
     orc?: OrcKeyOptions | undefined;
     validatedWrite?: SnapshotWriteContext;
+    onTiming?: WriteTimingReporter | undefined;
   } = {},
 ): Promise<{
   snapshot: Snapshot;
@@ -172,18 +177,20 @@ export async function stageSnapshot(
     ? validatedWrite.encryption
     : assertWritableMetadata(table, kms);
   const root = metadataArtifactRoot(table);
-  const prepared = await prepareSnapshotCommit({
-    io: withReadSignal(io, signal),
-    table,
-    parent,
-    root,
-    content: changes,
-    encryption,
-    files,
-    engine,
-    snapshotSummary,
-    transformResolver,
-  });
+  const prepared = await measureWriteTiming(
+    onTiming, 'manifest-prepare', () => prepareSnapshotCommit({
+      io: withReadSignal(io, signal),
+      table,
+      parent,
+      root,
+      content: changes,
+      encryption,
+      files,
+      engine,
+      snapshotSummary,
+      transformResolver,
+    }),
+  );
   const { snapshot, keyMetadata } = prepared;
   const keys = await assignSnapshotKey(
     table,
@@ -193,7 +200,8 @@ export async function stageSnapshot(
   );
   const staged: string[] = [];
   try {
-    await persistSnapshotFiles(io, prepared, staged, { files });
+    await measureWriteTiming(onTiming, 'manifest-write', () =>
+      persistSnapshotFiles(io, prepared, staged, { files }));
     const checkEnforced =
       changes.constraintStatuses === undefined &&
       guarded &&

@@ -84,7 +84,7 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
       settings,
       (io, base, root) =>
         prepareUpdate(io, base, root, where, update, settings),
-      settings.retries,
+      settings.retries ?? 'rebase',
     );
   }
 

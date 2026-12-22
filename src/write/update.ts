@@ -38,7 +38,7 @@ export interface UpdateOptions extends Omit<
   AppendOptions,
   'stageOnly' | 'wapId'
 > {
-  /** Uses the table retry setting when configured. A callback may run again. */
+  /** Overrides the table retry setting. A callback may run again. */
   retries?: number;
   orc?: OrcKeyOptions;
   /**

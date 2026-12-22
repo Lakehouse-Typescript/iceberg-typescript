@@ -157,6 +157,7 @@ function checkPuffinHeader(
 
 interface ColocatedPuffinReader {
   tableLocation: string | undefined;
+  shared(file: ContentFileDescriptor): boolean;
   open(file: ContentFileDescriptor): Promise<PuffinFile>;
 }
 
@@ -165,7 +166,30 @@ export function colocatedPuffinReader(
   tableLocation: string | undefined,
   puffinBlobBytes: number,
   puffinFooterBytes?: number,
+  tasks: readonly {
+    deletes: readonly { file: ContentFileDescriptor }[];
+  }[] = [],
 ): ColocatedPuffinReader {
+  // A large Puffin can contain many vectors. Read its footer once per scan,
+  // using range reads so its data region does not need to be buffered.
+  const sharedPaths = new Set<string>();
+  if (io.readRange) {
+    const offsets = new Map<string, bigint>();
+    for (const task of tasks) {
+      for (const { file } of task.deletes) {
+        const offset = file.contentOffset;
+        if (file.format !== 'PUFFIN' || file.colocated || offset == null) {
+          continue;
+        }
+        const previous = offsets.get(file.path);
+        if (previous !== undefined && previous !== offset) {
+          sharedPaths.add(file.path);
+        } else if (previous === undefined) {
+          offsets.set(file.path, offset);
+        }
+      }
+    }
+  }
   const files = new Map<
     string, { file: ContentFileDescriptor; puffin: Promise<PuffinFile> }
   >();
@@ -192,7 +216,7 @@ export function colocatedPuffinReader(
     files.set(file.path, { file, puffin });
     return puffin;
   };
-  return { tableLocation, open };
+  return { tableLocation, shared: (file) => sharedPaths.has(file.path), open };
 }
 
 function matchesVectorTarget(
@@ -229,7 +253,7 @@ async function readValidatedVector(
     opened = stored.footer ??= openPuffin(stored.bytes, options);
   } else if (local) {
     opened = openPuffin(local, options);
-  } else if (readColocated && file.colocated) {
+  } else if (readColocated && (file.colocated || readColocated.shared(file))) {
     opened = readColocated.open(file);
   } else {
     opened = openVectorPuffin(io, file, options);
@@ -288,7 +312,8 @@ export async function readVector(
   );
   const pending = shared?.(file);
   const stored = pending && (await pending);
-  const open = file.keyMetadata == null && !file.colocated
+  const open = file.keyMetadata == null && !file.colocated &&
+    !readColocated?.shared(file)
     ? scanRangeOpeners.get(io) : undefined;
   const local =
     !stored && open ? await open(file.path, file.fileSize) : undefined;

@@ -3,6 +3,7 @@ import { IcebergError } from '../../errors.js';
 import { fileFields } from '../../values/file-value.js';
 import { geospatialType } from '../../geospatial/index.js';
 import { isVectorType, sameVectorType, vectorParts } from './vector.js';
+import { assertSchemaDepth, assertSchemaNesting } from './depth.js';
 import {
   isStoredValueExpression,
   INT_MAX,
@@ -204,6 +205,7 @@ function cloneIcebergType(type: DeepReadonly<IcebergType>): IcebergType {
 
 /** Copies a schema into mutable input form while preserving nested types. */
 export function cloneSchema(schema: DeepReadonly<Schema>): Schema {
+  assertSchemaNesting(schema);
   const copy = structuredClone(schema);
   return {
     type: 'struct',
@@ -284,6 +286,7 @@ function checkTypeFields(
   const fieldIds = new Set<number>();
   const identifiers = new Set<number>();
   let position = 0;
+  let depth = 0;
 
   function visitField(
     value: unknown,
@@ -292,10 +295,15 @@ function checkTypeFields(
   ): void {
     // Reserve the position before descending so the index stays in schema
     // order.
-    const index = position++;
-    checkField(value, identifier, names);
-    if (entries) {
-      entries[index] = [value.id, value];
+    assertSchemaDepth(++depth);
+    try {
+      const index = position++;
+      checkField(value, identifier, names);
+      if (entries) {
+        entries[index] = [value.id, value];
+      }
+    } finally {
+      depth--;
     }
   }
 

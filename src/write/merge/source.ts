@@ -1,11 +1,18 @@
 import { identifierFields } from '../../metadata/schema/constraints.js';
 import type { ScalarKey } from '../../deletes/equality-key-index.js';
 import { IcebergError } from '../../errors.js';
-import { columnPath, fieldPath, type ColumnReference }
-  from '../../metadata/schema/fields.js';
+import {
+  columnPath,
+  fieldPath,
+  type ColumnReference,
+} from '../../metadata/schema/fields.js';
 import { isRecord, object } from '../../metadata/index.js';
-import type { Field, Primitive, Schema, TableMetadata }
-  from '../../metadata/index.js';
+import type {
+  Field,
+  Primitive,
+  Schema,
+  TableMetadata,
+} from '../../metadata/index.js';
 import { compareValues, hasBounds } from '../../metrics/index.js';
 import type { Predicate } from '../../predicate/index.js';
 import { primitiveValue } from '../../values/index.js';
@@ -44,7 +51,9 @@ export interface MergeSourceIndex {
 class MemoryMergeSourceIndex implements MergeSourceIndex {
   private readonly entries = new Map<ScalarKey, SourceRow[]>();
 
-  get size(): number { return this.entries.size; }
+  get size(): number {
+    return this.entries.size;
+  }
 
   add(key: ScalarKey, entry: SourceRow): void {
     const matches = this.entries.get(key);
@@ -55,7 +64,9 @@ class MemoryMergeSourceIndex implements MergeSourceIndex {
     }
   }
 
-  get(key: ScalarKey): SourceRow[] | undefined { return this.entries.get(key); }
+  get(key: ScalarKey): SourceRow[] | undefined {
+    return this.entries.get(key);
+  }
 
   *rows(): Generator<SourceRow, void, unknown> {
     for (const entries of this.entries.values()) {
@@ -71,7 +82,9 @@ class MemoryMergeSourceIndex implements MergeSourceIndex {
     }
   }
 
-  close(): void { this.entries.clear(); }
+  close(): void {
+    this.entries.clear();
+  }
 }
 
 export function mergeKeys(
@@ -148,9 +161,10 @@ export async function mergeSource(
   sourceMatchable?: (row: Readonly<Row>) => boolean,
   createIndex?: () => Promise<MergeSourceIndex>,
 ): Promise<MergeSourceIndex> {
-  const nullMatches = typeof nullKeysMatch === 'boolean'
-    ? keys.map(() => nullKeysMatch)
-    : nullKeysMatch;
+  const nullMatches =
+    typeof nullKeysMatch === 'boolean'
+      ? keys.map(() => nullKeysMatch)
+      : nullKeysMatch;
   if (nullMatches.length !== keys.length) {
     throw new IcebergError(
       'INVALID_ARGUMENT',
@@ -170,9 +184,11 @@ export async function mergeSource(
       }
       const row = copyWriteRow(object(input, 'merge source row'));
       const values = keys.map((key) => sourceValue(row, key));
-      const matchable = sourceMatchable?.(row) !== false && values.every(
-        (value, index) => value !== null || nullMatches[index] === true,
-      );
+      const matchable =
+        sourceMatchable?.(row) !== false &&
+        values.every(
+          (value, index) => value !== null || nullMatches[index] === true,
+        );
       const identity = matchable ? keyForSource(values) : Symbol();
       source.add(identity, { row, values, matched: false, matchable });
     }
@@ -221,23 +237,33 @@ export async function candidateFilter(
     for (const [index, range] of ranges.entries()) {
       const { type } = range;
       const value = tuple[index];
-      const zero = equalSignedZeros && (type === 'float' || type === 'double') && value === 0;
+      const zero =
+        equalSignedZeros &&
+        (type === 'float' || type === 'double') &&
+        value === 0;
       if (value === null) {
         range.nulls = true;
       } else if (Number.isNaN(value)) {
         range.nans = true;
       } else if (exact) {
-        if (zero) range.values.push(-0, 0);
-        else range.values.push(value);
+        if (zero) {
+          range.values.push(-0, 0);
+        } else {
+          range.values.push(value);
+        }
       } else {
         const lower = zero ? -0 : value;
         const upper = zero ? 0 : value;
-        if (range.lower === undefined ||
-          compareValues(type, lower, range.lower) < 0) {
+        if (
+          range.lower === undefined ||
+          compareValues(type, lower, range.lower) < 0
+        ) {
           range.lower = lower;
         }
-        if (range.upper === undefined ||
-          compareValues(type, upper, range.upper) > 0) {
+        if (
+          range.upper === undefined ||
+          compareValues(type, upper, range.upper) > 0
+        ) {
           range.upper = upper;
         }
       }

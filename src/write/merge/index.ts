@@ -3,7 +3,11 @@ import { mainBranch } from '../../metadata/schema/values.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import { WRITE_FORMAT } from '../../table/properties.js';
 import { preparePositionDeletes } from '../delete/index.js';
-import { equalKey, scalarReader } from '../../deletes/equality-key-index.js';
+import {
+  equalKey,
+  scalarReader,
+  type ScalarKey,
+} from '../../deletes/equality-key-index.js';
 import { IcebergError } from '../../errors.js';
 import {
   nestedValue,
@@ -11,10 +15,19 @@ import {
 } from '../../metadata/schema/fields.js';
 import type { WritableFileIO } from '../../io/files/file-io.js';
 import type { ContentFileDescriptor } from '../../manifests/index.js';
-import { lineageFields, schemaFor, type Schema, type TableMetadata }
-  from '../../metadata/index.js';
-import { candidateFilter, mergeKeys, mergeSource, type MergeSourceIndex }
-  from './source.js';
+import {
+  lineageFields,
+  schemaFor,
+  type Schema,
+  type TableMetadata,
+} from '../../metadata/index.js';
+import {
+  candidateFilter,
+  mergeKeys,
+  mergeSource,
+  type MergeKey,
+  type MergeSourceIndex,
+} from './source.js';
 import { planMergeRows, type MergePositions } from './stream.js';
 import type { OrcKeyOptions } from '../../orc/read/encryption.js';
 import { orcTablePolicy } from '../../orc/table-encryption.js';
@@ -30,7 +43,10 @@ import {
   writeDataFiles,
 } from '../index.js';
 import type {
-  AppendOptions, ContentGroup, PreparedChange, Rows,
+  AppendOptions,
+  ContentGroup,
+  PreparedChange,
+  Rows,
 } from '../index.js';
 
 export type { Row } from '../../rows/index.js';
@@ -47,17 +63,14 @@ export interface MergeOptions extends Omit<
   keys?: readonly ColumnReference[];
   /** Whether null keys compare equal. Defaults to true. */
   nullKeysMatch?: boolean | readonly boolean[];
-  /** Treat floating-point -0 and +0 as the same merge key. Defaults to false. */
+  /** Treat signed zeros as equal for merge keys. Defaults to false. */
   equalSignedZeros?: boolean;
   /** Returns false when a source row's key cannot match any target key. */
   sourceMatchable?: (source: Readonly<Row>) => boolean;
   /** Optional storage for large merge sources, closed after preparation. */
   createSourceIndex?: () => Promise<MergeSourceIndex>;
   /** Optional SQL join condition applied after the key candidate lookup. */
-  onMatch?: (
-    target: Readonly<Row>,
-    source: Readonly<Row>,
-  ) => boolean;
+  onMatch?: (target: Readonly<Row>, source: Readonly<Row>) => boolean;
   /** Safe target-side conjuncts from `onMatch` that can prune files. */
   targetFilter?: Predicate;
   whenMatched?:
@@ -72,18 +85,60 @@ export interface MergeOptions extends Omit<
       ) => Readonly<Row> | undefined | Promise<Readonly<Row> | undefined>)
     | null;
   whenNotMatchedBySource?:
-    | ((target: Readonly<Row>) => MergeResult | Promise<MergeResult>)
-    | undefined;
+    ((target: Readonly<Row>) => MergeResult | Promise<MergeResult>) | undefined;
   orc?: OrcKeyOptions;
+}
+
+interface MergeKeyReaders {
+  keyForSource: (values: unknown[]) => ScalarKey;
+  keyForTarget: (row: Row) => ScalarKey;
 }
 
 function mergeLineage(table: TableMetadata, schema: Schema) {
   const lineage = table['format-version'] >= 3;
   const [, sequence, timestamp] = lineageFields(
-    schema.fields, table['format-version'],
+    schema.fields,
+    table['format-version'],
   );
-  return { lineage, sequence: lineage ? sequence.name : undefined,
-    timestamp: timestamp?.name };
+  return {
+    lineage,
+    sequence: lineage ? sequence.name : undefined,
+    timestamp: timestamp?.name,
+  };
+}
+
+function mergeKeyReaders(
+  keys: readonly MergeKey[],
+  equalSignedZeros: boolean,
+): MergeKeyReaders {
+  const normalize = (value: unknown, index: number): unknown => {
+    const type = keys[index]?.type;
+    return equalSignedZeros &&
+      (type === 'float' || type === 'double') &&
+      Object.is(value, -0)
+      ? 0
+      : value;
+  };
+  const single = keys.length === 1 ? keys[0] : undefined;
+  if (single) {
+    const sourceValue = (values: unknown[]): unknown =>
+      equalSignedZeros ? normalize(values[0], 0) : values[0];
+    const targetValue = (row: Row): unknown => {
+      const value = nestedValue(row, single.path);
+      return equalSignedZeros ? normalize(value, 0) : value;
+    };
+    return {
+      keyForSource: scalarReader(single.type, sourceValue),
+      keyForTarget: scalarReader(single.type, targetValue),
+    };
+  }
+  const keyForValues = (values: unknown[]) =>
+    equalSignedZeros ? equalKey(values.map(normalize)) : equalKey(values);
+  return {
+    keyForSource: keyForValues,
+    keyForTarget: (row) =>
+      keyForValues(keys.map((key) => nestedValue(row, key.path))),
+  };
 }
 
 export async function prepareMerge(
@@ -111,39 +166,29 @@ export async function prepareMerge(
       'Merge requires keys or an ON match condition',
     );
   }
-  const nullKeysMatch = typeof options.nullKeysMatch === 'boolean' ||
-      options.nullKeysMatch === undefined
-    ? options.nullKeysMatch ?? true
-    : options.nullKeysMatch;
+  const nullKeysMatch =
+    typeof options.nullKeysMatch === 'boolean' ||
+    options.nullKeysMatch === undefined
+      ? (options.nullKeysMatch ?? true)
+      : options.nullKeysMatch;
   if (Array.isArray(nullKeysMatch) && nullKeysMatch.length !== keys.length) {
     throw new IcebergError(
       'INVALID_ARGUMENT',
       'nullKeysMatch must have one entry for each merge key',
     );
   }
-  const single = keys.length === 1 ? keys[0] : undefined;
-  const normalize = (value: unknown, index: number): unknown => {
-    const type = keys[index]?.type;
-    return options.equalSignedZeros && (type === 'float' || type === 'double') &&
-      Object.is(value, -0) ? 0 : value;
-  };
-  const keyForSource = single
-    ? scalarReader(single.type, options.equalSignedZeros
-      ? (values: unknown[]) => normalize(values[0], 0)
-      : (values: unknown[]) => values[0])
-    : options.equalSignedZeros
-      ? (values: unknown[]) => equalKey(values.map(normalize))
-      : equalKey;
-  const keyForTarget = single
-    ? scalarReader(single.type, options.equalSignedZeros
-      ? (row: Row) => normalize(nestedValue(row, single.path), 0)
-      : (row: Row) => nestedValue(row, single.path))
-    : options.equalSignedZeros
-      ? (row: Row) => equalKey(keys.map((key, index) => normalize(nestedValue(row, key.path), index)))
-      : (row: Row) => equalKey(keys.map((key) => nestedValue(row, key.path)));
+  const { keyForSource, keyForTarget } = mergeKeyReaders(
+    keys,
+    options.equalSignedZeros === true,
+  );
   const source = await mergeSource(
-    rows, keys, keyForSource, nullKeysMatch, options.signal,
-    options.sourceMatchable, options.createSourceIndex,
+    rows,
+    keys,
+    keyForSource,
+    nullKeysMatch,
+    options.signal,
+    options.sourceMatchable,
+    options.createSourceIndex,
   );
   try {
     if (!source.size && !options.whenNotMatchedBySource) {
@@ -162,8 +207,19 @@ export async function prepareMerge(
     const where = await mergeTargetFilter(keys, source, options);
     const { output, removed, positions, defaultUpdate, keyOnly } =
       await planMergeRows({
-        io, table, schema, options, keys, keyForTarget, source, fields,
-        rewrite, sequence, timestamp, read, where,
+        io,
+        table,
+        schema,
+        options,
+        keys,
+        keyForTarget,
+        source,
+        fields,
+        rewrite,
+        sequence,
+        timestamp,
+        read,
+        where,
       });
     const format = mergeOutputFormat(table, options);
     const staged = await writeDataFiles(
@@ -177,10 +233,21 @@ export async function prepareMerge(
         reuseScannedRows: (defaultUpdate || keyOnly) && !options.whenNotMatched,
       },
     );
-    return await finishMerge({
-      io, table, tableLocation, options, ref, lineage, rewrite, where,
-      removed, positions,
-    }, staged);
+    return await finishMerge(
+      {
+        io,
+        table,
+        tableLocation,
+        options,
+        ref,
+        lineage,
+        rewrite,
+        where,
+        removed,
+        positions,
+      },
+      staged,
+    );
   } finally {
     await source.close();
   }
@@ -195,7 +262,12 @@ async function mergeTargetFilter(
     return undefined;
   }
   const candidate = keys.length
-    ? await candidateFilter(keys, source, options.signal, options.equalSignedZeros)
+    ? await candidateFilter(
+        keys,
+        source,
+        options.signal,
+        options.equalSignedZeros,
+      )
     : undefined;
   if (candidate && options.targetFilter) {
     return { op: 'and', predicates: [candidate, options.targetFilter] };
@@ -233,8 +305,16 @@ interface MergeFinish {
 
 async function finishMerge(
   {
-    io, table, tableLocation, options, ref, lineage, rewrite, where,
-    removed, positions,
+    io,
+    table,
+    tableLocation,
+    options,
+    ref,
+    lineage,
+    rewrite,
+    where,
+    removed,
+    positions,
   }: MergeFinish,
   { files, spec }: Awaited<ReturnType<typeof writeDataFiles>>,
 ): Promise<PreparedChange | undefined> {

@@ -24,6 +24,7 @@ import {
 } from '../../rows/batches.js';
 import { awaitWithSignal } from '../../runtime/abort.js';
 import { writeInput } from '../control.js';
+import { measureWriteTiming } from '../timing.js';
 import {
   prepareDerivedFileMetrics,
 } from '../../derived-file-metrics/writer.js';
@@ -51,13 +52,39 @@ const immutableRowTypes = new Set([
   'timestamptz_ns',
 ]);
 
+interface DataWriteMode {
+  preserveLineage?: boolean;
+  reuseScannedRows?: boolean;
+  overlapLocalWrites?: 'files' | 'commit' | undefined;
+  outputSpec?: PartitionSpec;
+  preserveInputOrder?: boolean;
+}
+
 /**
  * Writes rows into new data files for the table's current schema and partition
  * spec, and returns the
  * files without committing them. Rows can be an array, an iterable, or batches
  * from an internal scan.
  */
-export async function writeDataFiles(
+export function writeDataFiles(
+  io: WritableFileIO,
+  metadata: TableMetadata,
+  tableLocation: string,
+  rows: Rows | ScannedWriteRows,
+  options: AppendOptions,
+  mode: DataWriteMode = {},
+): Promise<PreparedAppend> {
+  return measureWriteTiming(
+    options.onTiming,
+    'data-files',
+    () => writeDataFilesInternal(
+      io, metadata, tableLocation, rows, options, mode,
+    ),
+    (prepared) => prepared.waitForFinalWrite?.(),
+  );
+}
+
+async function writeDataFilesInternal(
   io: WritableFileIO,
   metadata: TableMetadata,
   tableLocation: string,
@@ -69,13 +96,7 @@ export async function writeDataFiles(
     overlapLocalWrites,
     outputSpec,
     preserveInputOrder = false,
-  }: {
-    preserveLineage?: boolean;
-    reuseScannedRows?: boolean;
-    overlapLocalWrites?: 'files' | 'commit' | undefined;
-    outputSpec?: PartitionSpec;
-    preserveInputOrder?: boolean;
-  } = {},
+  }: DataWriteMode = {},
 ): Promise<PreparedAppend> {
   const signal = options.signal;
   signal?.throwIfAborted();

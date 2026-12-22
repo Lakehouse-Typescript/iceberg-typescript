@@ -79,6 +79,9 @@ function roundedPartitionDecimal(
 }
 
 function floatingPartitionValue(value: number, single: boolean): string {
+  if (single) {
+    value = Math.fround(value);
+  }
   if (!Number.isFinite(value)) {
     return String(value);
   }
@@ -86,19 +89,35 @@ function floatingPartitionValue(value: number, single: boolean): string {
     return Object.is(value, -0) ? '-0.0' : '0.0';
   }
   const magnitude = Math.abs(value);
+  const powerOfTwo = 2 ** Math.floor(Math.log2(magnitude)) === magnitude;
   const scientific = magnitude < 0.001 || magnitude >= 10_000_000;
   const firstPrecision = scientific ? 2 : 1;
   const limit = single ? 9 : 17;
+  const matches = (candidate: number) =>
+    (single ? Math.fround(candidate) : candidate) === magnitude;
   let precision = firstPrecision;
   for (;;) {
-    const [coefficient, exponent] = roundedPartitionDecimal(
+    let [coefficient, exponent] = roundedPartitionDecimal(
       magnitude,
       precision,
     );
-    const candidate = Number(`${coefficient}e${exponent}`);
+    let candidate = Number(`${coefficient}e${exponent}`);
+    if (powerOfTwo && !matches(candidate)) {
+      // The rounding interval above a binary power is wider than below it.
+      const digits = String(BigInt(coefficient.replace('.', '')) + 1n);
+      const nextExponent = exponent + (digits.length > precision ? 1 : 0);
+      const nextCoefficient = precision === 1
+        ? digits[0]! : `${digits[0]}.${digits.slice(1, precision)}`;
+      const next = Number(`${nextCoefficient}e${nextExponent}`);
+      if (matches(next)) {
+        coefficient = nextCoefficient;
+        exponent = nextExponent;
+        candidate = next;
+      }
+    }
     if (
       precision === limit ||
-      (single ? Math.fround(candidate) : candidate) === magnitude
+      matches(candidate)
     ) {
       const sign = value < 0 ? '-' : '';
       if (scientific) {

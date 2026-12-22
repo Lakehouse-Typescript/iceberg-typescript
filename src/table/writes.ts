@@ -27,6 +27,7 @@ import { cleanupFailedCommit } from './setup.js';
 import type { LocalSnapshotPublication } from './setup.js';
 import { snapshotSchemaGuard } from '../write/rows/schema-guard.js';
 import { assertExpectedSnapshot } from '../write/expected-snapshot.js';
+import { measureWriteTiming } from '../write/timing.js';
 
 function recordSnapshot(
   metadata: TableMetadata,
@@ -312,8 +313,8 @@ export abstract class LocalTableWrites extends LocalTableStorage {
     const parent = writeBranchSnapshot(base, branch);
     const { assignSnapshotKey, persistSnapshotFiles, prepareSnapshotCommit } =
       await import('../write/snapshot/prepare.js');
-    const prepare = () =>
-      prepareSnapshotCommit({
+    const prepare = () => measureWriteTiming(
+      control?.onTiming, 'manifest-prepare', () => prepareSnapshotCommit({
         io,
         table: base,
         root: this.metadataArtifactLocation(base),
@@ -324,7 +325,8 @@ export abstract class LocalTableWrites extends LocalTableStorage {
         engine: control?.snapshotEngine,
         snapshotSummary: control?.snapshotSummary,
         transformResolver: control?.transformResolver,
-      });
+      }),
+    );
     const prepared = await (control ? control.preparing(prepare) : prepare());
     const { snapshot, nextRowId, keyMetadata } = prepared;
     const snapshotId = snapshot['snapshot-id'];
@@ -342,12 +344,15 @@ export abstract class LocalTableWrites extends LocalTableStorage {
     const persisted: string[] = [];
     // Leave a worker available to sync the metadata file while the snapshot
     // files are written.
-    const persistSnapshot = () =>
-      persistSnapshotFiles(io, prepared, persisted, {
-        files: this.stagedTransaction?.files,
-        prerequisite: waitForFinalWrite,
-        concurrency: 3,
-      });
+    const persistSnapshot = () => measureWriteTiming(
+      control?.onTiming, 'manifest-write', () => persistSnapshotFiles(
+        io, prepared, persisted, {
+          files: this.stagedTransaction?.files,
+          prerequisite: waitForFinalWrite,
+          concurrency: 3,
+        },
+      ),
+    );
     try {
       const persist = control
         ? () => control.preparing(persistSnapshot)
@@ -386,11 +391,14 @@ export abstract class LocalTableWrites extends LocalTableStorage {
           ? control.preparing(validate)
           : validate());
       }
-      const table = await this.save(
+      const save = () => this.save(
         metadata,
         checkEnforced || content.verifyRewriteRows ? undefined : persist,
         control,
       );
+      const table = await (this.stagedTransaction
+        ? save()
+        : measureWriteTiming(control?.onTiming, 'commit', save));
       const manifestList = prepared.staged.at(-1);
       if (manifestList) {
         table.rememberCommittedManifestList(

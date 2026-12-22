@@ -12,6 +12,26 @@ type VectorFile = Pick<ContentFileDescriptor,
 type VectorBlob = Pick<ContentFileDescriptor,
   'path' | 'contentOffset' | 'contentSize' | 'recordCount'>;
 
+const blobIndexes = new WeakMap<PuffinFile, Map<string, number>>();
+
+function vectorBlobIndex(puffin: PuffinFile, file: VectorBlob): number {
+  const { contentOffset, contentSize } = file;
+  if (contentOffset == null || contentSize == null) {
+    return -1;
+  }
+  if (puffin.blobs.length < 16) {
+    return puffin.blobs.findIndex((blob) =>
+      blob.offset === contentOffset && blob.length === contentSize);
+  }
+  let indexes = blobIndexes.get(puffin);
+  if (!indexes) {
+    indexes = new Map(puffin.blobs.map((blob, index) =>
+      [`${blob.offset}:${blob.length}`, index]));
+    blobIndexes.set(puffin, indexes);
+  }
+  return indexes.get(`${contentOffset}:${contentSize}`) ?? -1;
+}
+
 export async function openVectorPuffin(
   io: FileIO,
   { path, fileSize, keyMetadata }: VectorFile,
@@ -32,11 +52,10 @@ export async function openVectorPuffin(
 
 export function puffinVectorBlob(
   puffin: PuffinFile,
-  { path, contentOffset, contentSize, recordCount }: VectorBlob,
+  file: VectorBlob,
 ) {
-  const index = puffin.blobs.findIndex(
-    (blob) => blob.offset === contentOffset && blob.length === contentSize,
-  );
+  const { path, recordCount } = file;
+  const index = vectorBlobIndex(puffin, file);
   const blob = puffin.blobs[index];
   const reference = blob?.properties?.['referenced-data-file'];
   if (

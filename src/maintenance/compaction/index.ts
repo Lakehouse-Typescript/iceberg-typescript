@@ -82,7 +82,7 @@ export interface PartialCompactionOptions {
 
 export interface CompactOptions
   extends Omit<AppendOptions, 'stageOnly' | 'wapId'>, CompactionLayoutOptions {
-  /** Rebase retries reuse prepared outputs. Defaults to zero. */
+  /** Rebase retries reuse outputs and follow the table policy by default. */
   retries?: number;
   paths?: readonly string[];
   selection?: CompactionSelection;

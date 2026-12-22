@@ -128,7 +128,7 @@ export class TaskDeleteLoader<Task extends ScanSourceTask> {
         const location = metadata['format-version'] === 4
           ? metadata.location : undefined;
         const readColocated = this.colocatedPuffins ??= colocatedPuffinReader(
-          scanIO, location, limit, footerLimit,
+          scanIO, location, limit, footerLimit, this.tasks,
         );
         const vector = range || file.colocated
           ? (this.splitVectors ??= splitDeletionVectors(

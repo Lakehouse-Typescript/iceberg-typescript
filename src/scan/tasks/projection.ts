@@ -261,8 +261,9 @@ export function taskReadProjection<T, Task extends ScanSourceTask>(
     }
   }
 
+  // Deletes and updates need physical positions before filtering.
   const filter =
-    !restrictions && !residual && !options.filter
+    !output.positioned && !restrictions && !residual && !options.filter
       ? parquetValueFilter(file, predicate, options.where, fields)
       : undefined;
   if (filter) {

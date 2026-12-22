@@ -141,5 +141,8 @@ export type {
   SnapshotWriteOptions,
   WriteOptions,
   WriteProgress,
+  WriteTiming,
+  WriteTimingReporter,
+  WriteTimingStage,
 } from '../write/control.js';
 export type { FastForwardBranchOptions } from '../table/snapshot-refs.js';

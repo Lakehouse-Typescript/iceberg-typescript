@@ -25,8 +25,11 @@ import {
 } from '../../manifests/index.js';
 import { partitionSpecsById } from '../../metadata/partitioning/layout.js';
 import { schemaFor } from '../../metadata/schema/schema.js';
+import { fieldPath } from '../../metadata/schema/fields.js';
 import type { TableMetadata } from '../../metadata/index.js';
-import { bindPredicate, type Predicate } from '../../predicate/index.js';
+import {
+  bindPredicate, bindScanPredicate, type Predicate,
+} from '../../predicate/index.js';
 import { writeRowsFromScan } from '../../rows/batches.js';
 import { copyOnWrite, planRowRewrite } from '../rows/rewrite.js';
 import { scanRowsForWrite, scanRowsWithPosition } from '../../scan/index.js';
@@ -287,12 +290,32 @@ export async function preparePredicateDelete(
     ...(options.signal && { signal: options.signal }),
   };
   if (!copyOnWrite(table, 'delete')) {
+    const schema = schemaFor(table);
+    const predicate = bindScanPredicate(schema, where);
+    const columns = new Set<string>();
+    let readAllColumns = false;
+    for (const id of predicate.fieldIds) {
+      const field = fieldPath(schema.fields, id)?.[0];
+      if (field) {
+        columns.add(field.name);
+      } else {
+        readAllColumns = true;
+        break;
+      }
+    }
     const positions: Positions = new Map();
-    for await (const { task, position } of scanRowsWithPosition(io, table, {
+    // A delete must see every matching row. Evaluate the predicate after the
+    // scan so partition and file-statistics pruning cannot omit a data file.
+    const scan = scanRowsWithPosition(io, table, {
       ...read,
-      where,
-      columns: [],
-    })) {
+      ...(readAllColumns ? {} : {
+        columns: [...columns].map((name) => [name]),
+      }),
+    });
+    for await (const { task, position, row } of scan) {
+      if (predicate.evaluate(row) !== true) {
+        continue;
+      }
       const entry = positions.get(task.file.path) ?? {
         task,
         values: new Set<bigint>(),

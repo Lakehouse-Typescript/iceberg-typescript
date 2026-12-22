@@ -6319,7 +6319,7 @@ for (const formatVersion of [1, 2, 3]) {
     const ahead = await whole.append([row(7)]);
     const files = (await readdir(join(ahead.directory, 'data'))).sort();
     await assert.rejects(
-      whole.compact({ selection: { rewriteAll: true } }),
+      whole.compact({ selection: { rewriteAll: true }, retries: 0 }),
       CommitConflictError,
     );
     assert.deepEqual(

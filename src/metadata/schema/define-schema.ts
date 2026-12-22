@@ -1,4 +1,5 @@
 import { IcebergError } from '../../errors.js';
+import { assertSchemaDepth } from './depth.js';
 import { columnPath } from './fields.js';
 import type { ColumnReference } from './fields.js';
 import { validateSchema } from './schema.js';
@@ -264,7 +265,8 @@ export function defineSchema(
     }
   }
 
-  function buildField(input: FieldDefinition): Field {
+  function buildField(input: FieldDefinition, depth: number): Field {
+    assertSchemaDepth(depth);
     const field: Field = {
       id: 0, name: input.name, required: input.required, type: 'unknown',
       ...(input.doc !== undefined && { doc: input.doc }),
@@ -276,17 +278,21 @@ export function defineSchema(
       }),
     };
     reserve(input.id, (id) => { field.id = id; });
-    field.type = buildType(input.type);
+    field.type = buildType(input.type, depth);
     return field;
   }
 
-  function buildType(input: TypeDefinition): IcebergType {
+  function buildType(input: TypeDefinition, depth: number): IcebergType {
+    assertSchemaDepth(depth);
     if (typeof input === 'string') {
       return input;
     }
     switch (input.type) {
       case 'struct':
-        return { type: 'struct', fields: input.fields.map(buildField) };
+        return {
+          type: 'struct',
+          fields: input.fields.map((field) => buildField(field, depth + 1)),
+        };
       case 'list': {
         const list: ListType = {
           type: 'list',
@@ -295,7 +301,7 @@ export function defineSchema(
           element: 'unknown',
         };
         reserve(input.elementId, (id) => { list['element-id'] = id; });
-        list.element = buildType(input.element);
+        list.element = buildType(input.element, depth + 1);
         return list;
       }
       case 'map': {
@@ -308,9 +314,9 @@ export function defineSchema(
           value: 'unknown',
         };
         reserve(input.keyId, (id) => { map['key-id'] = id; });
-        map.key = buildType(input.key);
+        map.key = buildType(input.key, depth + 1);
         reserve(input.valueId, (id) => { map['value-id'] = id; });
-        map.value = buildType(input.value);
+        map.value = buildType(input.value, depth + 1);
         return map;
       }
     }
@@ -319,7 +325,7 @@ export function defineSchema(
   const schema: Schema = {
     type: 'struct',
     'schema-id': options.schemaId ?? 0,
-    fields: fields.map(buildField),
+    fields: fields.map((field) => buildField(field, 1)),
   };
   let next = 1;
   for (const set of assign) {

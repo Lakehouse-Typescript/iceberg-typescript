@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { LocalTable } from '../../dist/entrypoints/table.js';
+
+const schema = {
+  type: 'struct', 'schema-id': 0,
+  fields: [
+    { id: 1, name: 'id', type: 'int', required: true },
+    { id: 2, name: 'bucket', type: 'int', required: true },
+    { id: 3, name: 'value', type: 'int', required: true },
+  ],
+};
+
+for (const formatVersion of [2, 3]) {
+  test(`v${formatVersion} preserves row positions`, async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'iceberg-positioned-predicate-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    let table = await LocalTable.create(root, schema, {
+      formatVersion,
+      properties: {
+        'write.delete.mode': 'merge-on-read',
+        'write.update.mode': 'merge-on-read',
+        'write.parquet.page-row-limit': '256',
+        'write.parquet.row-group-size-bytes': '16384',
+      },
+    });
+    const count = 20_000;
+    const rows = Array.from({ length: count }, (_, id) => ({
+      id, bucket: (id * 37) % 17, value: id,
+    }));
+    table = await table.append(rows);
+    table = await table.deleteWhere({ op: 'eq', column: 'bucket', value: 3 });
+    table = await table.updateWhere(
+      { op: 'eq', column: 'bucket', value: 9 }, { value: -1 },
+    );
+    const actual = new Map();
+    for await (const row of table.scan()) {
+      assert.equal(actual.has(row.id), false);
+      actual.set(row.id, row);
+    }
+    for (const row of rows) {
+      let expected = row;
+      if (row.bucket === 3) {
+        expected = undefined;
+      }
+      if (row.bucket === 9) {
+        expected = { ...row, value: -1 };
+      }
+      assert.deepEqual(actual.get(row.id), expected, `row ${row.id}`);
+    }
+    const refreshed = await table.refresh();
+    let refreshedCount = 0;
+    for await (const row of refreshed.scan()) {
+      assert.deepEqual(row, actual.get(row.id));
+      refreshedCount++;
+    }
+    assert.equal(refreshedCount, actual.size);
+    const where = { op: 'eq', column: 'bucket', value: 9 };
+    const fromHandle = await Array.fromAsync(table.scan({ where }));
+    const fromRefresh = await Array.fromAsync(refreshed.scan({ where }));
+    assert.deepEqual(fromHandle, fromRefresh);
+    const expectedCount = rows.filter((row) => row.bucket === 9).length;
+    assert.equal(fromHandle.length, expectedCount);
+    assert.ok(fromHandle.every((row) => row.value === -1 && row.bucket === 9));
+  });
+}

@@ -18,6 +18,43 @@ export function parseMetricsMode(
   return length > 0 && length <= INT_MAX ? { truncate: length } : fallback;
 }
 
+function truncateStringBound(
+  bytes: Uint8Array,
+  truncate: number,
+  upper: boolean,
+): Uint8Array | null {
+  const value = decodeUtf8(bytes);
+  let end = 0;
+  let count = 0;
+  for (const character of value) {
+    if (count === truncate) {
+      break;
+    }
+    end += character.length;
+    count++;
+  }
+  if (end === value.length) {
+    return bytes;
+  }
+  if (!upper) {
+    return Buffer.from(value.slice(0, end));
+  }
+  for (let last = end; last > 0;) {
+    let start = last - 1;
+    const unit = value.charCodeAt(start);
+    if (unit >= 0xdc00 && unit <= 0xdfff) {
+      start--;
+    }
+    const code = value.codePointAt(start);
+    if (code !== undefined && code !== 0x10ffff) {
+      const next = code === 0xd7ff ? 0xe000 : code + 1;
+      return Buffer.from(value.slice(0, start) + String.fromCodePoint(next));
+    }
+    last = start;
+  }
+  return null;
+}
+
 export function truncateBound(
   type: Primitive,
   bytes: Uint8Array | null,
@@ -49,30 +86,7 @@ export function truncateBound(
     return null;
   }
   if (type === 'string' && bytes.length > truncate) {
-    const characters = Array.from(decodeUtf8(bytes));
-    if (characters.length <= truncate) {
-      return bytes;
-    }
-    const prefix = characters.slice(0, truncate);
-    if (!upper) {
-      return Buffer.from(prefix.join(''));
-    }
-    for (
-      let prefixIndex = prefix.length - 1;
-      prefixIndex >= 0;
-      prefixIndex--
-    ) {
-      const code = prefix[prefixIndex]?.codePointAt(0);
-      if (code === undefined || code === 0x10ffff) {
-        continue;
-      }
-      prefix.length = prefixIndex + 1;
-      prefix[prefixIndex] = String.fromCodePoint(
-        code === 0xd7ff ? 0xe000 : code + 1,
-      );
-      return Buffer.from(prefix.join(''));
-    }
-    return null;
+    return truncateStringBound(bytes, truncate, upper);
   }
   return bytes;
 }

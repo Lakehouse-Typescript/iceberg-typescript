@@ -70,7 +70,10 @@ export abstract class LocalTableMaintenance extends LocalTableStorage {
             isLocalFileIO(io) && !table.store,
             batch,
           ),
-        settings.retries,
+        settings.retries ?? (
+          settings.expectedSnapshotId === undefined &&
+          settings.partialProgress === undefined ? 'rebase' : undefined
+        ),
         settings.expectedSnapshotId === undefined &&
           settings.partialProgress === undefined,
       );

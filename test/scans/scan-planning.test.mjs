@@ -1661,11 +1661,11 @@ test(
         batches.flatMap((batch) => batch.columns.id),
         expected,
       );
-      assert.equal(requests.length, 8);
+      assert.equal(requests.length, 5);
       assert.equal(
         requests.filter(([offset, length]) => offset === 0n && length === 4)
           .length,
-        2,
+        1,
       );
       for (const { contentOffset, contentSize } of [first, second]) {
         assert.equal(

@@ -1,4 +1,4 @@
-import { IcebergError } from '../errors.js';
+import { IcebergError, withIcebergErrorCode } from '../errors.js';
 import { geospatialType, projJsonProperty } from '../geospatial/index.js';
 import { decimalParts, fixedSize } from '../metadata/schema/schema.js';
 import { sameVectorType } from '../metadata/schema/vector.js';
@@ -234,7 +234,14 @@ export function binary(value: unknown): Uint8Array {
 
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 export function decodeUtf8(bytes: Uint8Array): string {
-  return utf8.decode(bytes);
+  try {
+    return utf8.decode(bytes);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw withIcebergErrorCode(error, 'CORRUPT_DATA');
+    }
+    throw error;
+  }
 }
 
 export function uuidBytes(value: unknown): Buffer {

@@ -367,9 +367,6 @@ function restErrorCode(
       if (operation === 'drop-namespace') {
         return 'NAMESPACE_NOT_EMPTY';
       }
-      if (operation === 'create') {
-        return 'CATALOG_ALREADY_EXISTS';
-      }
       switch (type) {
         case 'AlreadyExistsException':
           return 'CATALOG_ALREADY_EXISTS';
@@ -377,6 +374,9 @@ function restErrorCode(
           return 'COMMIT_CONFLICT';
         case 'NamespaceNotEmptyException':
           return 'NAMESPACE_NOT_EMPTY';
+      }
+      if (operation === 'create') {
+        return 'CATALOG_ALREADY_EXISTS';
       }
       break;
     case 422:

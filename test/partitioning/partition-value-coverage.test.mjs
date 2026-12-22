@@ -75,6 +75,18 @@ test('formats partition keys and values across primitive types', () => {
     { icebergCode: 'INVALID_ARGUMENT' });
 });
 
+test('formats binary powers at Java floating-point boundaries', () => {
+  assert.equal(partitionValueString('float', 'identity', 2 ** -96),
+    '1.2621775E-29');
+  assert.equal(partitionValueString('float', 'identity', -(2 ** 87)),
+    '-1.5474251E26');
+  assert.equal(partitionValueString('double', 'identity', 2 ** -1017),
+    '7.120236347223045E-307');
+  assert.equal(partitionValueString('double', 'identity', -(2 ** -958)),
+    '-4.1045368012983762E-289');
+  assert.equal(partitionValueString('float', 'identity', 1.2), '1.2');
+});
+
 test('parses, types, and validates supported partition transforms', () => {
   assert.deepEqual(partitionParameter('bucket[8]'), {
     kind: 'bucket', width: 8,

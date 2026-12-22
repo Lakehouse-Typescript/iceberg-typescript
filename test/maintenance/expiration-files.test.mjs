@@ -9,13 +9,13 @@ import {
   LocalTable,
 } from '../../dist/entrypoints/table.js';
 import {
-  LocalSnapshotCleanupError,
+  LocalSnapshotCleanupError
 } from '../../dist/entrypoints/maintenance.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
 import { cleanupFileKey } from '../../dist/io/files/identity.js';
 import { readManifestList } from '../../dist/entrypoints/manifests.js';
 import {
-  planSnapshotFileCleanup,
+  planSnapshotFileCleanup
 } from '../../dist/maintenance/expiration/files.js';
 import {
   fixtureEncryption,
@@ -53,9 +53,7 @@ test('cleanup identities preserve literal cloud object names', () => {
   assert.equal(cleanupFileKey(custom), custom);
 });
 
-test('expiration preserves files by default, including in transactions', async (
-  t,
-) => {
+test('expiration preserves files by default, including in transactions', async (t) => {
   for (const transactional of [false, true]) {
     let table = await tableFor(t, { properties: { 'gc.enabled': 'false' } });
     table = await table.append([{ id: 1n }]);
@@ -85,8 +83,7 @@ test('expiration preserves files by default, including in transactions', async (
   }
 });
 
-test('file cleanup protects objects reachable from tags and aliases', async (
-  t) => {
+test('file cleanup protects objects reachable from tags and aliases', async (t) => {
   let table = await tableFor(t, { formatVersion: 2 });
   table = await table.append([{ id: 1n }], { format: 'avro' });
   const first = table.metadata.snapshots[0];
@@ -113,173 +110,159 @@ test('file cleanup protects objects reachable from tags and aliases', async (
   assert.deepEqual(await ids(table), [1n, 2n]);
 });
 
-test(
-  'cleans up reachable candidates when an expired manifest or manifest list is already gone',
-  async (t) => {
-    for (const missing of ['list', 'manifest']) {
-      let table = await tableFor(t, { formatVersion: 2 });
-      table = await table.append([{ id: 1n }]);
-      const first = table.metadata.snapshots[0];
-      const firstManifest = readManifestList(
-        await localFileIO.read(first['manifest-list']),
-      )[0];
-      table = await table.replacePartitions([{ id: 2n }]);
-      const [second] = await table.planFiles();
-      table = await table.replacePartitions([{ id: 3n }]);
-      await unlink(
-        new URL(
-          missing === 'list' ? first['manifest-list'] : firstManifest.path,
-        ),
-      );
-      table = await table.expireSnapshots({
-        olderThan: cutoff(),
-        cleanupLevel: 'all',
-      });
-      assert.equal(table.metadata.snapshots.length, 1);
-      assert.deepEqual(await ids(table), [3n]);
-      await assert.rejects(localFileIO.read(second.file.path), {
-        code: 'ENOENT',
-      });
-    }
-  },
-);
-
-test(
-  'fails before publishing expiration if a retained snapshot shares a missing manifest',
-  async (t) => {
+test('cleans up reachable candidates when an expired manifest or manifest list is already gone', async (t) => {
+  for (const missing of ['list', 'manifest']) {
     let table = await tableFor(t, { formatVersion: 2 });
     table = await table.append([{ id: 1n }]);
     const first = table.metadata.snapshots[0];
-    const [shared] = readManifestList(
+    const firstManifest = readManifestList(
       await localFileIO.read(first['manifest-list']),
+    )[0];
+    table = await table.replacePartitions([{ id: 2n }]);
+    const [second] = await table.planFiles();
+    table = await table.replacePartitions([{ id: 3n }]);
+    await unlink(
+      new URL(missing === 'list' ? first['manifest-list'] : firstManifest.path),
     );
-    table = await table.append([{ id: 2n }]);
-    await unlink(new URL(shared.path));
-    await assert.rejects(
-      table.expireSnapshots({ olderThan: cutoff(), cleanupLevel: 'all' }),
-      { code: 'ENOENT' },
-    );
-    assert.equal(
-      (await table.refresh()).metadataLocation,
-      table.metadataLocation,
-    );
-    assert.ok((await localFileIO.size(first['manifest-list'])) > 0n);
-  },
-);
-
-test(
-  'reads shared manifests once while protecting the content of retained snapshots',
-  async (t) => {
-    for (const formatVersion of [1, 2]) {
-      let table = await tableFor(t, {
-        formatVersion,
-        properties: { 'commit.manifest-merge.enabled': 'false' },
-      });
-      table = await table.append([{ id: 1n }], { format: 'avro' });
-      const [original] = await table.planFiles();
-      table = await table.append([{ id: 2n }], { format: 'avro' });
-      const snapshots = table.metadata.snapshots;
-      const manifests = await Promise.all(
-        snapshots.map(async (snapshot) =>
-          readManifestList(
-            await localFileIO.read(snapshot['manifest-list']),
-          ).map((manifest) => manifest.path),
-        ),
-      );
-      const history =
-        formatVersion === 1
-          ? snapshots.map(({ 'manifest-list': _list, ...snapshot }, index) => ({
-              ...snapshot,
-              manifests: manifests[index],
-            }))
-          : snapshots;
-      const before = { ...table.metadata, snapshots: history };
-      const reads = [];
-      const io = {
-        async read(path) {
-          reads.push(path);
-          return localFileIO.read(path);
-        },
-      };
-      const { retained } = await planSnapshotFileCleanup(
-        io,
-        {
-          before,
-          snapshotIds: [history[0]['snapshot-id']],
-          level: 'all',
-          encryption: undefined,
-        },
-        { ...before, snapshots: [history[1]] },
-      );
-      assert.deepEqual(
-        reads.filter((path) => manifests[1].includes(path)),
-        manifests[1],
-      );
-      assert.ok(retained.has(original.file.path));
-      assert.ok(retained.has(manifests[0][0]));
-    }
-  },
-);
-
-test(
-  'defers encrypted file cleanup until a local transaction publishes',
-  async (t) => {
-    let table = await tableFor(t, {
-      properties: { 'encryption.key-id': fixtureMasterKeyId },
+    table = await table.expireSnapshots({
+      olderThan: cutoff(),
+      cleanupLevel: 'all',
     });
-    const encryption = fixtureEncryption;
-    table = await table.append([{ id: 1n }], { encryption });
-    const [original] = await table.planFiles({ encryption });
-    table = await table.replacePartitions([{ id: 2n }], { encryption });
-    const options = { olderThan: cutoff(), cleanupLevel: 'all' };
-    await assert.rejects(
-      table.expireSnapshots(options),
-      /Encrypted manifest lists require/,
-    );
-    assert.equal(
-      (await table.refresh()).metadataLocation,
-      table.metadataLocation,
-    );
-    await assert.rejects(
-      table.transaction(async (tx) => {
-        await tx.table.expireSnapshots({ ...options, encryption });
-        assert.ok((await localFileIO.size(original.file.path)) > 0n);
-        throw new Error('abort cleanup');
-      }),
-      /abort cleanup/,
-    );
-    assert.ok((await localFileIO.size(original.file.path)) > 0n);
-    const cleaned = await table.transaction(async (tx) => {
-      await tx.table.expireSnapshots({ ...options, encryption });
-      assert.ok((await localFileIO.size(original.file.path)) > 0n);
-    });
-    await assert.rejects(localFileIO.read(original.file.path), {
+    assert.equal(table.metadata.snapshots.length, 1);
+    assert.deepEqual(await ids(table), [3n]);
+    await assert.rejects(localFileIO.read(second.file.path), {
       code: 'ENOENT',
     });
-    assert.deepEqual(await ids(cleaned, { encryption }), [2n]);
-  },
-);
+  }
+});
 
-test(
-  'declines file deletion when garbage collection is disabled or expiration loses the commit',
-  async (t) => {
-    let table = await tableFor(t, { properties: { 'gc.enabled': 'false' } });
-    table = await table.append([{ id: 1n }]);
+test('fails before publishing expiration if a retained snapshot shares a missing manifest', async (t) => {
+  let table = await tableFor(t, { formatVersion: 2 });
+  table = await table.append([{ id: 1n }]);
+  const first = table.metadata.snapshots[0];
+  const [shared] = readManifestList(
+    await localFileIO.read(first['manifest-list']),
+  );
+  table = await table.append([{ id: 2n }]);
+  await unlink(new URL(shared.path));
+  await assert.rejects(
+    table.expireSnapshots({ olderThan: cutoff(), cleanupLevel: 'all' }),
+    { code: 'ENOENT' },
+  );
+  assert.equal(
+    (await table.refresh()).metadataLocation,
+    table.metadataLocation,
+  );
+  assert.ok((await localFileIO.size(first['manifest-list'])) > 0n);
+});
+
+test('reads shared manifests once while protecting the content of retained snapshots', async (t) => {
+  for (const formatVersion of [1, 2]) {
+    let table = await tableFor(t, {
+      formatVersion,
+      properties: { 'commit.manifest-merge.enabled': 'false' },
+    });
+    table = await table.append([{ id: 1n }], { format: 'avro' });
     const [original] = await table.planFiles();
-    table = await table.replacePartitions([{ id: 2n }]);
-    const options = { olderThan: cutoff(), cleanupLevel: 'all' };
-    await assert.rejects(table.expireSnapshots(options), /gc.enabled=true/);
-    assert.equal(
-      (await table.refresh()).metadataLocation,
-      table.metadataLocation,
+    table = await table.append([{ id: 2n }], { format: 'avro' });
+    const snapshots = table.metadata.snapshots;
+    const manifests = await Promise.all(
+      snapshots.map(async (snapshot) =>
+        readManifestList(await localFileIO.read(snapshot['manifest-list'])).map(
+          (manifest) => manifest.path,
+        ),
+      ),
     );
-    table = await table.updateProperties({ 'gc.enabled': 'true' });
-    const current = await table.append([{ id: 3n }]);
-    await assert.rejects(table.expireSnapshots({ ...options, retries: 0 }), CommitConflictError);
+    const history =
+      formatVersion === 1
+        ? snapshots.map(({ 'manifest-list': _list, ...snapshot }, index) => ({
+            ...snapshot,
+            manifests: manifests[index],
+          }))
+        : snapshots;
+    const before = { ...table.metadata, snapshots: history };
+    const reads = [];
+    const io = {
+      async read(path) {
+        reads.push(path);
+        return localFileIO.read(path);
+      },
+    };
+    const { retained } = await planSnapshotFileCleanup(
+      io,
+      {
+        before,
+        snapshotIds: [history[0]['snapshot-id']],
+        level: 'all',
+        encryption: undefined,
+      },
+      { ...before, snapshots: [history[1]] },
+    );
+    assert.deepEqual(
+      reads.filter((path) => manifests[1].includes(path)),
+      manifests[1],
+    );
+    assert.ok(retained.has(original.file.path));
+    assert.ok(retained.has(manifests[0][0]));
+  }
+});
+
+test('defers encrypted file cleanup until a local transaction publishes', async (t) => {
+  let table = await tableFor(t, {
+    properties: { 'encryption.key-id': fixtureMasterKeyId },
+  });
+  const encryption = fixtureEncryption;
+  table = await table.append([{ id: 1n }], { encryption });
+  const [original] = await table.planFiles({ encryption });
+  table = await table.replacePartitions([{ id: 2n }], { encryption });
+  const options = { olderThan: cutoff(), cleanupLevel: 'all' };
+  await assert.rejects(
+    table.expireSnapshots(options),
+    /Encrypted manifest lists require/,
+  );
+  assert.equal(
+    (await table.refresh()).metadataLocation,
+    table.metadataLocation,
+  );
+  await assert.rejects(
+    table.transaction(async (tx) => {
+      await tx.table.expireSnapshots({ ...options, encryption });
+      assert.ok((await localFileIO.size(original.file.path)) > 0n);
+      throw new Error('abort cleanup');
+    }),
+    /abort cleanup/,
+  );
+  assert.ok((await localFileIO.size(original.file.path)) > 0n);
+  const cleaned = await table.transaction(async (tx) => {
+    await tx.table.expireSnapshots({ ...options, encryption });
     assert.ok((await localFileIO.size(original.file.path)) > 0n);
-    assert.deepEqual(await ids(current), [2n, 3n]);
-  },
-);
+  });
+  await assert.rejects(localFileIO.read(original.file.path), {
+    code: 'ENOENT',
+  });
+  assert.deepEqual(await ids(cleaned, { encryption }), [2n]);
+});
+
+test('declines file deletion when garbage collection is disabled or expiration loses the commit', async (t) => {
+  let table = await tableFor(t, { properties: { 'gc.enabled': 'false' } });
+  table = await table.append([{ id: 1n }]);
+  const [original] = await table.planFiles();
+  table = await table.replacePartitions([{ id: 2n }]);
+  const options = { olderThan: cutoff(), cleanupLevel: 'all' };
+  await assert.rejects(table.expireSnapshots(options), /gc.enabled=true/);
+  assert.equal(
+    (await table.refresh()).metadataLocation,
+    table.metadataLocation,
+  );
+  table = await table.updateProperties({ 'gc.enabled': 'true' });
+  const current = await table.append([{ id: 3n }]);
+  await assert.rejects(
+    table.expireSnapshots({ ...options, retries: 0 }),
+    CommitConflictError,
+  );
+  assert.ok((await localFileIO.size(original.file.path)) > 0n);
+  assert.deepEqual(await ids(current), [2n, 3n]);
+});
 
 test(
   'keeps files and appended rows when expiration overlaps an append',
@@ -325,38 +308,35 @@ test(
   },
 );
 
-test(
-  'reports pending files separately from a successful expiration commit',
-  async (t) => {
-    let table = await tableFor(t);
-    table = await table.append([{ id: 1n }]);
-    const [original] = await table.planFiles();
-    const manifestList = table.metadata.snapshots[0]['manifest-list'];
-    table = await table.replacePartitions([{ id: 2n }]);
-    const path = fileURLToPath(original.file.path);
-    const deleteFile = localFileIO.delete;
-    t.mock.method(localFileIO, 'delete', async (location) => {
-      if (location === path) {
-        throw new Error('fixture unlink failed');
-      }
-      await deleteFile(location);
-    });
-    let published;
-    await assert.rejects(
-      table.expireSnapshots({ olderThan: cutoff(), cleanupLevel: 'all' }),
-      (error) => {
-        assert.ok(error instanceof LocalSnapshotCleanupError);
-        assert.deepEqual(error.pendingFiles, [path]);
-        assert.match(error.errors[0].message, /fixture unlink failed/);
-        published = error.metadataLocation;
-        return true;
-      },
-    );
-    const latest = await table.refresh();
-    assert.equal(latest.metadataLocation, published);
-    assert.equal(latest.metadata.snapshots.length, 1);
-    assert.deepEqual(await ids(latest), [2n]);
-    assert.ok((await localFileIO.size(original.file.path)) > 0n);
-    await assert.rejects(localFileIO.read(manifestList), { code: 'ENOENT' });
-  },
-);
+test('reports pending files separately from a successful expiration commit', async (t) => {
+  let table = await tableFor(t);
+  table = await table.append([{ id: 1n }]);
+  const [original] = await table.planFiles();
+  const manifestList = table.metadata.snapshots[0]['manifest-list'];
+  table = await table.replacePartitions([{ id: 2n }]);
+  const path = fileURLToPath(original.file.path);
+  const deleteFile = localFileIO.delete;
+  t.mock.method(localFileIO, 'delete', async (location) => {
+    if (location === path) {
+      throw new Error('fixture unlink failed');
+    }
+    await deleteFile(location);
+  });
+  let published;
+  await assert.rejects(
+    table.expireSnapshots({ olderThan: cutoff(), cleanupLevel: 'all' }),
+    (error) => {
+      assert.ok(error instanceof LocalSnapshotCleanupError);
+      assert.deepEqual(error.pendingFiles, [path]);
+      assert.match(error.errors[0].message, /fixture unlink failed/);
+      published = error.metadataLocation;
+      return true;
+    },
+  );
+  const latest = await table.refresh();
+  assert.equal(latest.metadataLocation, published);
+  assert.equal(latest.metadata.snapshots.length, 1);
+  assert.deepEqual(await ids(latest), [2n]);
+  assert.ok((await localFileIO.size(original.file.path)) > 0n);
+  await assert.rejects(localFileIO.read(manifestList), { code: 'ENOENT' });
+});

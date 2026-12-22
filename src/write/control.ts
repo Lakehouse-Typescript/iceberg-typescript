@@ -12,6 +12,10 @@ import {
 import type { WritableFileIO } from '../io/files/file-io.js';
 import type { OrcKeyOptions } from '../orc/read/encryption.js';
 import type { TransformResolver } from '../partition/runtime-transform.js';
+import type { WriteTimingReporter } from './timing.js';
+export type {
+  WriteTiming, WriteTimingReporter, WriteTimingStage,
+} from './timing.js';
 
 export type WriteProgress = {
   readonly filesWritten: number;
@@ -33,6 +37,8 @@ export interface BranchCommitOptions {
 }
 
 export interface SnapshotWriteOptions extends WriteOptions {
+  /** Observe elapsed time for write stages independently of publication. */
+  onTiming?: WriteTimingReporter | undefined;
   engineName?: string | undefined;
   engineVersion?: string | undefined;
   snapshotSummary?: Readonly<Record<string, string>> | undefined;
@@ -98,6 +104,7 @@ async function* abortableInput<T>(
 
 export class WriteControl {
   readonly signal: AbortSignal | undefined;
+  readonly onTiming: WriteTimingReporter | undefined;
   readonly snapshotEngine: SnapshotEngineSummary | undefined;
   readonly snapshotSummary: Readonly<Record<string, string>> | undefined;
   readonly constraintFunctions: ConstraintFunctionResolver | undefined;
@@ -110,6 +117,7 @@ export class WriteControl {
 
   constructor(options: SnapshotWriteOptions) {
     this.signal = options.signal;
+    this.onTiming = options.onTiming;
     this.onProgress = options.onProgress;
     this.constraintFunctions = options.constraintFunctions;
     this.orc = options.orc;

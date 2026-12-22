@@ -291,6 +291,7 @@ test(
 
     const compacting = table.compact({
       selection: { rewriteAll: true },
+      retries: 0,
     });
     const rejected = assert.rejects(compacting, CommitConflictError);
     await outputStarted.promise;

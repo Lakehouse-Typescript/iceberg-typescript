@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.1 — 2026-12-23
+
+- Preserve literal local path characters in `file:` locations and normalize
+  local metadata locations consistently across catalogs and table writes.
+- Reuse an open Puffin file when reading multiple deletion vectors from it.
+- Validate predicate objects before cloning them and encode signed integers
+  correctly for supported byte widths.
+- Export the types used by the Arrow, Avro, storage, SQL, and Parquet
+  entrypoints and verify them in the packed-package consumer test.
+
 ## 0.10.0 — 2026-12-21
 
 ### Breaking changes

@@ -85,7 +85,8 @@ function projectedFlatFields(
       continue;
     }
     if (index === undefined || projected[index] ||
-        (field.type !== 'int' && field.type !== 'string')) {
+        (field.type !== 'int' && field.type !== 'string' &&
+          !(field.type === 'long' && field.required))) {
       return;
     }
     projected[index] = field;
@@ -186,7 +187,8 @@ async function flatParquetBatch(
     outputFields.map((field) => {
       const element = elements.get(field.id);
       const pages = element && chunks.get(element.name);
-      const physicalType = element?.type === 'INT32' ? 'int' : 'string';
+      const physicalType = field.type === 'long' ? 'long' :
+        element?.type === 'INT32' ? 'int' : 'string';
       const read = element
         ? parquetPrimitiveReader(element, physicalType)
         : () => missingValue(field, projection);

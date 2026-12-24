@@ -3,7 +3,7 @@ import { IcebergError } from '../../../errors.js';
 import { jsonDefault } from '../../../metadata/schema/field-values.js';
 import { runtimeCodeGeneration } from '../../../runtime/codegen.js';
 import type { Row } from '../../../rows/index.js';
-import { primitiveValue } from '../../../values/index.js';
+import { decimalValue, primitiveValue } from '../../../values/index.js';
 import { copyWriteValue } from '../../../write/rows/copy.js';
 import {
   arrayReaderBody, packedReaderBody, scalarRowCode,
@@ -31,7 +31,11 @@ export function normalizedValue(
       `Missing required field ${field.name}`,
     );
   }
-  return value == null ? null : primitiveValue(field.type, value);
+  if (value == null) {return null;}
+  // Parquet encodes the unscaled coefficient even when the input is text.
+  return field.type.startsWith('decimal(')
+    ? decimalValue(field.type, value)
+    : primitiveValue(field.type, value);
 }
 function finishPackedRow(
   columns: readonly FlatColumn[],

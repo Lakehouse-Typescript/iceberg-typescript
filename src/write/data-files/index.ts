@@ -34,6 +34,7 @@ import type { AppendOptions, PreparedAppend, Rows, WriteFormat }
 import { dataFormat } from '../format.js';
 import { isStandardRowArray, isImmediateRow } from '../rows/input.js';
 import { DataFileWrites } from './writes.js';
+import { bufferColumnInput } from './column-input.js';
 import { DataFileBuffer } from './buffer.js';
 
 const immutableRowTypes = new Set([
@@ -106,6 +107,7 @@ async function writeDataFilesInternal(
   );
   const {
     encryption, schema, defaults, writeSchema, fileSchema, reuse, spec,
+    columnCompatible,
     orcEncryption, format,
   } = prepareDataWrite(
     metadata, options, preserveLineage, reuseScannedRows, outputSpec,
@@ -154,11 +156,7 @@ async function writeDataFilesInternal(
     } else if (array) {
       await bufferRowArray(buffer, array, !defaults && !reuse, writes, signal);
     } else {
-      for await (const row of writeInput(rows, signal)) {
-        if (buffer.add(object(row, 'row'))) {
-          await buffer.flush();
-        }
-      }
+      await bufferStream(buffer, rows, columnCompatible, signal);
     }
     await buffer.finish();
     const derive = prepareDerivedFileMetrics(
@@ -234,12 +232,13 @@ function prepareDataWrite(
     : writeSchema;
   // Internal scans allocate their records. Keep copying rows that can retain
   // views of decoded pages.
-  const reuse =
+  const columnCompatible =
     !defaults &&
-    reuseScannedRows &&
     fileSchema.fields.every(
-      ({ type }) => typeof type === 'string' && immutableRowTypes.has(type),
+      ({ type }) => typeof type === 'string' &&
+        (immutableRowTypes.has(type) || type.startsWith('decimal(')),
     );
+  const reuse = reuseScannedRows && columnCompatible;
   const spec = outputSpec ?? defaultPartitionSpec(metadata);
   validatePartitionWrite(
     schema, spec, metadata['format-version'], undefined,
@@ -264,6 +263,7 @@ function prepareDataWrite(
   }
   return {
     encryption, schema, defaults, writeSchema, fileSchema, reuse, spec,
+    columnCompatible,
     orcEncryption, format,
   };
 }
@@ -300,6 +300,23 @@ function writeRowLimit(options: AppendOptions): number | undefined {
     );
   }
   return maxRowsPerFile;
+}
+
+async function bufferStream(
+  buffer: DataFileBuffer,
+  rows: Rows,
+  columnCompatible: boolean,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  if (columnCompatible && buffer.flatRows &&
+      await bufferColumnInput(buffer, rows, signal)) {
+    return;
+  }
+  for await (const row of writeInput(rows, signal)) {
+    if (buffer.add(object(row, 'row'))) {
+      await buffer.flush();
+    }
+  }
 }
 
 async function bufferScannedRows(

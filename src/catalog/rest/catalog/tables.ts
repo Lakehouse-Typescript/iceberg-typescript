@@ -8,6 +8,7 @@ import { catalogScanOutput, tableScanOutput }
 import type { ColumnOutput, LazyColumnOutput }
   from '../../../scan/output/table.js';
 import { isDeepStrictEqual } from 'node:util';
+import { metadataLocationString } from '../../../metadata/location.js';
 import type { TableIdentifier } from '../../types.js';
 import type { ChangelogEntry } from '../../../scan/changes/changelog.js';
 import type {
@@ -122,7 +123,7 @@ export abstract class CatalogTables extends CatalogTableOperations {
     this.requireEndpoint('POST', '/namespaces/{namespace}/register', true,
       'table registration');
     restPathSegment(id.name);
-    const location = String(metadataLocation);
+    const location = metadataLocationString(metadataLocation);
     return this.tables.parse(
       id,
       await this.transport.request(

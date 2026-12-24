@@ -8,6 +8,7 @@ import { encodeRows } from '../../dist/entrypoints/avro.js';
 import { FileContent } from '../../dist/entrypoints/manifests.js';
 import { encodeParquet } from '../../dist/entrypoints/parquet.js';
 import { LocalTable } from '../../dist/entrypoints/table.js';
+import { localFileLocation } from '../../dist/metadata/location.js';
 import { encodeSingleValue } from '../../dist/metrics/index.js';
 import { encodeOrc } from '../../dist/orc/write/index.js';
 import { positionSchema } from '../../dist/scan/deletes.js';
@@ -38,7 +39,7 @@ async function fixture(t, formatVersion = 2) {
     const bytes = writers[format](fields, rows);
     await writeFile(path, bytes);
     return {
-      path: path.href,
+      path: localFileLocation(join(directory, filename)),
       format,
       recordCount: rows.length,
       fileSize: bytes.length,

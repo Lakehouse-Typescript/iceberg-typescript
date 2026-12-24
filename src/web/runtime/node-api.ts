@@ -25,7 +25,17 @@ export function isAscii(bytes: Uint8Array): boolean {
 
 export function isUtf8(bytes: Uint8Array): boolean {
   try {
-    unicode.decode(bytes);
+    if (bytes.length <= 65_536) {
+      unicode.decode(bytes);
+    } else {
+      const decoder = new TextDecoder('utf-8', { fatal: true });
+      for (let offset = 0; offset < bytes.length; offset += 65_536) {
+        decoder.decode(bytes.subarray(offset, offset + 65_536), {
+          stream: true,
+        });
+      }
+      decoder.decode();
+    }
     return true;
   } catch {
     return false;

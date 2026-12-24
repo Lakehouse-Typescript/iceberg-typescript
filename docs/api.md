@@ -240,6 +240,27 @@ const where = Expressions.and(
 const rows = await Array.fromAsync(table.scan().where(where).rows());
 ```
 
+Predicates can also be written as objects, including in JSON configuration.
+Comparisons use a `column` and `value`, and `in` uses `values`. Combine
+predicates with `and` or `or` and a `predicates` array. Negation uses a
+single `predicate`.
+
+```ts
+import type { Predicate } from 'iceberg-typescript';
+
+const where: Predicate = {
+  op: 'and',
+  predicates: [
+    { op: 'eq', column: 'region', value: 'west' },
+    { op: 'not', predicate: { op: 'in', column: 'status',
+      values: ['closed', 'archived'] } },
+  ],
+};
+```
+
+Comparison operators include `eq`, `neq`, `lt`, `lte`, `gt`, and `gte`.
+Use `starts-with` or `not-starts-with` with a string value.
+
 Use `is-null` and `is-nan` to test for null and NaN. When comparing with an
 ordinary literal, `neq` and `NOT IN` match both values. Ordered comparisons
 match comparable values and leave out null and NaN. `NOT` flips the result

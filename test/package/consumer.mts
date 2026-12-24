@@ -8,12 +8,32 @@ import {
   getIcebergErrorCode,
   RestCatalog as RootRestCatalog,
 } from 'iceberg-typescript';
-import { localFileIO } from 'iceberg-typescript/storage';
-import { decodeAvroFile } from 'iceberg-typescript/avro';
-import { createAzureFileIO } from 'iceberg-typescript/azure';
-import type { AzureFileIOOptions } from 'iceberg-typescript/azure';
-import { createGcsFileIO } from 'iceberg-typescript/gcs';
-import type { GcsFileIOOptions } from 'iceberg-typescript/gcs';
+import type { RestTableReader } from 'iceberg-typescript/arrow';
+import {
+  decodeAvroFile,
+  type AvroReadProjection,
+} from 'iceberg-typescript/avro';
+import type { R2EndpointOptions } from 'iceberg-typescript/basin';
+import {
+  metadataCodec,
+  metadataReferences,
+  type CatalogNamespaceLocation,
+  type CatalogPageRequest,
+  type LocalTableCommitStore,
+  type LocalTableVersion,
+  type MetadataHistoryChange,
+  type StorageLocationPathCache,
+} from 'iceberg-typescript/catalog-sql';
+import {
+  createAzureFileIO,
+  type AzureFileIOOptions,
+  type ObjectStoreFileIO as AzureObjectStoreFileIO,
+} from 'iceberg-typescript/azure';
+import {
+  createGcsFileIO,
+  type GcsFileIOOptions,
+  type ObjectStoreFileIO as GcsObjectStoreFileIO,
+} from 'iceberg-typescript/gcs';
 import { connectGlueCatalog } from 'iceberg-typescript/glue';
 import {
   compact,
@@ -37,7 +57,12 @@ import {
   decodeParquetFile,
   decodeParquetFileRows,
 } from 'iceberg-typescript/parquet';
-import type { RangeFile } from 'iceberg-typescript/parquet';
+import type {
+  ParquetReadAheadLimitOptions,
+  ParquetReadProjection,
+  RangeFile,
+  RangeReadLimitOptions,
+} from 'iceberg-typescript/parquet';
 import { RestCatalog } from 'iceberg-typescript/rest';
 import { createS3FileIO } from 'iceberg-typescript/s3';
 import type { S3FileIOOptions } from 'iceberg-typescript/s3';
@@ -49,20 +74,54 @@ import {
   stringifyIcebergJson,
 } from 'iceberg-typescript/web';
 import type { FileIO as WebFileIO } from 'iceberg-typescript/web';
-import type { StagedFileWriter } from 'iceberg-typescript/storage';
+import {
+  localFileIO,
+  type CoreWritableFileIO,
+  type FileLocations,
+  type ObjectStoreFileIO as StorageObjectStoreFileIO,
+  type StagedFileWriter,
+} from 'iceberg-typescript/storage';
 import type { WritableFileIO } from 'iceberg-typescript';
 
 export const openLocalTable = (path: string) => LocalTable.open(path);
 export const compactLocalTable = (table: LocalTable) => compact(table);
 export const decodeParquetRows = (file: RangeFile, schema: Schema) =>
   decodeParquetFileRows(file, schema);
+export const parquetReadOptions = {
+  readLimits: {
+    inFlightReadBytes: 1024,
+    readAheadBufferBytes: 1024,
+  },
+} satisfies ParquetReadProjection<
+  ParquetReadAheadLimitOptions & RangeReadLimitOptions
+>;
 export const openRestCatalog = (endpoint: string) =>
   RestCatalog.connect(endpoint);
+export type PublicEntryTypes = {
+  arrow: RestTableReader;
+  avro: AvroReadProjection;
+  azure: AzureObjectStoreFileIO;
+  basin: R2EndpointOptions;
+  catalogNamespaceLocation: CatalogNamespaceLocation;
+  catalogPageRequest: CatalogPageRequest;
+  fileLocations: FileLocations;
+  gcs: GcsObjectStoreFileIO;
+  localTableCommitStore: LocalTableCommitStore;
+  localTableVersion: LocalTableVersion;
+  metadataCodec: ReturnType<typeof metadataCodec>;
+  metadataHistoryChange: MetadataHistoryChange;
+  metadataReferences: typeof metadataReferences;
+  storageFileIO: CoreWritableFileIO;
+  storageLocationPathCache: StorageLocationPathCache;
+  storageObjectStore: StorageObjectStoreFileIO;
+};
 
 const error = new IcebergError('COMMIT_CONFLICT', 'Commit rejected');
 assert.equal(getIcebergErrorCode(error), 'COMMIT_CONFLICT');
 assert.equal(IcebergTable, RootTable);
 assert.equal(RestCatalog, RootRestCatalog);
+assert.equal(typeof metadataCodec, 'function');
+assert.equal(typeof metadataReferences, 'function');
 const zstdFrame: Uint8Array = compressZstd(new Uint8Array([42]));
 assert.deepEqual(zstdFrame.subarray(0, 4), Uint8Array.of(40, 181, 47, 253));
 

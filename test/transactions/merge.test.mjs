@@ -457,3 +457,31 @@ test('checks only target keys for insert-only merges', async (t) => {
     [row(2, 'new', 20)],
   );
 });
+
+test('sparse integral MERGE skips files between source keys and rewrites only matches', async t => {
+  let table = await local(t, {
+    formatVersion: 2, properties: { 'write.merge.mode': 'copy-on-write' },
+  });
+  table = await table.append([row(100, 'gap', 1), row(150, 'gap', 2)]);
+  const [{file: gap}] = await table.planFiles();
+  table = await table.append([row(1, 'hit', 3), row(2, 'keep', 4)]);
+  const hit = (await table.planFiles()).find(task => task.file.path !== gap.path).file;
+  const source = Array.from({length: 40}, (_, i) => row(i ? 200 + i : 1, 'new', i));
+  const io = {
+    ...localFileIO,
+    read(path, ...args) {
+      assert.notEqual(path, gap.path);
+      return localFileIO.read(path, ...args);
+    },
+    readRange(path, ...args) {
+      assert.notEqual(path, gap.path);
+      return localFileIO.readRange(path, ...args);
+    },
+  };
+  const prepared = await prepareMerge(io, table.metadata, table.metadata.location,
+    source, {whenNotMatched: null});
+  assert.deepEqual(prepared.removed.map(f => f.path), [hit.path]);
+  const [file] = prepared.groups.flatMap(group => group.files);
+  assert.deepEqual(await decodeParquet(await localFileIO.read(file.path), table.schema),
+    [source[0], row(2, 'keep', 4)]);
+});

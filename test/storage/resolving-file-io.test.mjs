@@ -19,6 +19,7 @@ import {
 import { IcebergTable } from '../../dist/index.js';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 import { checkedRangeReader } from '../../dist/io/files/file-io.js';
+import { localFileLocation } from '../../dist/metadata/location.js';
 
 async function temporaryDirectory(t) {
   const dir = await mkdtemp(join(tmpdir(), 'iceberg-resolving-io-'));
@@ -130,7 +131,7 @@ test(
     await stage.append(Buffer.from('local'));
     await stage.finish();
     assert.equal(
-      (await routed.read(pathToFileURL(local).href)).toString(),
+      (await routed.read(localFileLocation(local))).toString(),
       'local',
     );
     await routed.delete(local);

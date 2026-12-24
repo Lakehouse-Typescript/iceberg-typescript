@@ -3,6 +3,7 @@ import { basename, dirname, resolve, sep } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { catalogError, hasErrorCode } from '../../errors.js';
 import { isStringArray } from '../../../metadata/schema/values.js';
+import { metadataLocationString } from '../../../metadata/location.js';
 import {
   normalizeStorageLocation,
 } from '../../../io/locations/storage-location.js';
@@ -183,7 +184,7 @@ export function normalizeWarehouseLocation(
   if (typeof input === 'string' && !input.trim()) {
     throw catalogError('INVALID_ARGUMENT', 'Invalid warehouse location');
   }
-  const source = input instanceof URL ? input.href : input;
+  const source = metadataLocationString(input);
   const sourceLocation = normalizeStorageLocation(source);
   if (sourceLocation?.hasEncodedParentSegment) {
     throw catalogError('INVALID_ARGUMENT', 'Invalid warehouse location');

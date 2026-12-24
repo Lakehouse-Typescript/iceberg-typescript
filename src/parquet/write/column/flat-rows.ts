@@ -324,7 +324,7 @@ export class FlatParquetRows {
     });
     source.appendTo(targets, count);
     for (const { field, data } of this.columns) {
-      if (field.type !== 'string') {
+      if (field.type !== 'string' && !field.type.startsWith('decimal(')) {
         continue;
       }
       for (let index = this.length; index < this.length + count; index++) {

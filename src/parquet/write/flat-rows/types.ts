@@ -1,7 +1,8 @@
 import type { Row } from '../../../rows/index.js';
 import type { Field } from '../../../metadata/index.js';
 
-type FlatType = 'boolean' | 'int' | 'long' | 'float' | 'double' | 'string';
+type FlatType = 'boolean' | 'int' | 'long' | 'float' | 'double' | 'string'
+  | `decimal(${number},${number})` | `decimal(${number}, ${number})`;
 export type FlatColumn = { field: Field & { type: FlatType }; data: unknown[] };
 export type PackedColumns = Int32Array[];
 export interface ShapeWriter {

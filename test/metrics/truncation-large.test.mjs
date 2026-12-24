@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { truncateBound } from '../../dist/metrics/truncation.js';
+import { partitionSourceBounds } from '../../dist/metrics/partition-bounds.js';
 
 test('truncates large string bounds without collecting every character', () => {
   const bytes = Buffer.alloc(8_000_000, 0x61);
@@ -28,4 +29,15 @@ test('keeps Unicode bounds valid when the final code point overflows', () => {
   assert.throws(() => truncateBound('string', Buffer.from([97, 255]), {
     truncate: 1,
   }, false), TypeError);
+});
+
+test('bounds truncated partitions using only the required prefix', () => {
+  const transform = { kind: 'truncate', width: 2 };
+  const value = '😀a' + 'x'.repeat(100_000);
+  assert.deepEqual(partitionSourceBounds('string', transform, value), {
+    lower: value, upper: '😀b',
+  });
+  assert.deepEqual(partitionSourceBounds('string', transform, '😀'), {
+    lower: '😀', upper: '😀',
+  });
 });

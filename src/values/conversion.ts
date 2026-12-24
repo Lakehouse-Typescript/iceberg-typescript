@@ -126,6 +126,17 @@ export function signedBytes(value: bigint, width?: number): Buffer {
       'Signed integer does not fit in the requested width',
     );
   }
+  // Up to six bytes fit exactly in a JavaScript number.
+  if (width >= 1 && width <= 6 && Number.isInteger(width)) {
+    const bytes = Buffer.allocUnsafe(width);
+    bytes.writeIntBE(Number(value), 0, width);
+    return bytes;
+  }
+  if (width === 8) {
+    const bytes = Buffer.allocUnsafe(8);
+    bytes.writeBigInt64BE(value);
+    return bytes;
+  }
   return Buffer.from(
     BigInt.asUintN(width * 8, value)
       .toString(16)

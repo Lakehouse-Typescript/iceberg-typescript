@@ -13,6 +13,7 @@ import type { FileIO, ScanRangeFile } from '../../io/files/file-io.js';
 import {
   scanRangeOpeners,
   readSignalSource,
+  withReadSignal,
   openRangeFile,
 } from '../../io/files/file-io.js';
 import { IcebergError } from '../../errors.js';
@@ -258,7 +259,14 @@ async function readValidatedVector(
   } else {
     opened = openVectorPuffin(io, file, options);
   }
-  const puffin = await opened;
+  return readPuffinVector(await opened, file, readColocated);
+}
+
+function readPuffinVector(
+  puffin: PuffinFile,
+  file: ContentFileDescriptor,
+  readColocated?: ColocatedPuffinReader,
+): Promise<DeletionVector> {
   const { index, reference } = puffinVectorBlob(puffin, file);
   if (!matchesVectorTarget(file, reference, readColocated)) {
     throw new IcebergError(
@@ -350,6 +358,52 @@ export async function readVector(
     cachedVectors.set(key, { vector, encodedSize: Number(size) });
   }
   return vector;
+}
+
+/** Keep one local handle and parsed footer alive for a group of vectors. */
+export async function readVectorGroup<
+  T extends { file: ContentFileDescriptor },
+>(
+  io: FileIO,
+  group: readonly T[],
+  signal: AbortSignal | undefined,
+  consume: (entry: T, vector: DeletionVector) => void,
+): Promise<void> {
+  const entry = group[0];
+  if (!entry) {
+    return;
+  }
+  signal?.throwIfAborted();
+  const source = withReadSignal(io, signal);
+  const first = entry.file;
+  if (group.length === 1) {
+    consume(entry, await readVector(source, first));
+    return;
+  }
+  checkedVectorRange(first, defaultPuffinBytes);
+  const open = first.keyMetadata == null && !first.colocated
+    ? scanRangeOpeners.get(source) : undefined;
+  const local = await open?.(first.path, first.fileSize, signal);
+  try {
+    const puffin = local
+      ? await openPuffin(local, { signal })
+      : await openVectorPuffin(source, first, { signal });
+    for (const item of group) {
+      signal?.throwIfAborted();
+      const { file } = item;
+      if (
+        file.path !== first.path || file.fileSize !== first.fileSize ||
+        !sameFileKeyMetadata(first.keyMetadata, file.keyMetadata)
+      ) {
+        consume(item, await readVector(source, file));
+        continue;
+      }
+      checkedVectorRange(file, defaultPuffinBytes);
+      consume(item, await readPuffinVector(puffin, file));
+    }
+  } finally {
+    await local?.close();
+  }
 }
 
 export function splitDeletionVectors(

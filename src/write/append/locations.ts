@@ -1,38 +1,24 @@
 import { IcebergError } from '../../errors.js';
-import { literalHadoopPath } from '../../io/locations/data-location.js';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { isAbsolute } from 'node:path';
 import type { FileIO } from '../../io/files/file-io.js';
 import { localPathResolvers } from '../../io/files/file-io.js';
-import { localFileLocation } from '../../metadata/location.js';
+import {
+  literalLocalFilePath, localFileLocation,
+} from '../../metadata/location.js';
 
 interface DataFileLocation {
   path: string;
   key: string;
-  decodedKey?: string;
 }
 
 export function dataFileLocation(path: string): DataFileLocation {
   if (typeof path !== 'string' || !path || path.includes('\0')) {
     throw new IcebergError('INVALID_ARGUMENT', 'Invalid data file location');
   }
-  const literal = literalHadoopPath(path);
+  const literal = literalLocalFilePath(path);
   if (literal !== undefined) {
-    const location: DataFileLocation = {
-      path,
-      key: pathToFileURL(literal).href,
-    };
-    if (literal.includes('%')) {
-      try {
-        const decoded = pathToFileURL(fileURLToPath(path)).href;
-        if (decoded !== location.key) {
-          location.decodedKey = decoded;
-        }
-      } catch {
-        // Hadoop paths can contain escapes that are invalid in file URLs.
-      }
-    }
-    return location;
+    return { path, key: pathToFileURL(literal).href };
   }
   if (isAbsolute(path)) {
     return { path: localFileLocation(path), key: pathToFileURL(path).href };
@@ -54,12 +40,15 @@ export async function resolveFileLocation(
   io: FileIO,
   location: DataFileLocation,
 ): Promise<DataFileLocation> {
-  const resolvePath = location.decodedKey && localPathResolvers.get(io);
+  const resolvePath = location.key.startsWith('file:') &&
+    location.path.includes('%') && localPathResolvers.get(io);
   if (!resolvePath) {
     return location;
   }
-  const key = pathToFileURL(await resolvePath(location.path)).href;
-  return key === location.key ? location : { path: key, key };
+  const path = await resolvePath(location.path);
+  const key = pathToFileURL(path).href;
+  return key === location.key
+    ? location : { path: localFileLocation(path), key };
 }
 
 export async function resolveExternalFileLocation(

@@ -9,7 +9,7 @@ import {
   sep,
 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { literalHadoopPath } from '../../metadata/location.js';
+import { literalLocalFilePath } from '../../metadata/location.js';
 import { requiredValue } from '../../required-value.js';
 import {
   hasEncodedParentSegment,
@@ -53,8 +53,6 @@ interface NormalizedStorageLocationBase {
   readonly indexOrigins?: readonly string[];
   /** Possible local paths for Hadoop-style and ordinary file URIs. */
   readonly localPaths?: readonly string[];
-  /** Decoded alternative for a single-slash file URI. */
-  readonly localFallbackPath?: string;
   /** Encoded parent segments that could escape the local or object root. */
   readonly hasEncodedParentSegment: boolean;
 }
@@ -81,8 +79,8 @@ export function normalizeStorageLocation(
   let source: string;
   if (input instanceof URL && input.protocol === 'file:') {
     try {
-      // URL objects carry standard URI encoding. Metadata strings use Hadoop
-      // path semantics, where percent signs are literal.
+      // URL objects carry standard URI encoding. Metadata strings retain
+      // literal percent signs.
       source = fileURLToPath(input);
     } catch {
       return;
@@ -121,16 +119,12 @@ function normalizeStorageLocationUncached(
   const localPaths = localPathCandidates(source);
   if (localPaths) {
     const primary = requiredValue(localPaths[0], 'Primary local storage path');
-    const fallback = literalHadoopPath(source) ? localPaths[1] : undefined;
     return {
       kind: 'local',
       storage: 'file:',
       path: primary,
       canonicalLocation: pathToFileURL(primary).href,
       localPaths,
-      ...(fallback !== undefined && source.includes('%') && {
-        localFallbackPath: fallback,
-      }),
       hasEncodedParentSegment: fileScheme.test(source) &&
         hasEncodedParentSegment(source),
     };
@@ -422,29 +416,13 @@ function localPathCandidates(
   location: string,
 ): readonly string[] | undefined {
   if (fileScheme.test(location)) {
-    const literal = literalHadoopPath(location);
+    const literal = literalLocalFilePath(location);
     if (literal !== undefined) {
-      let decoded: string | undefined;
-      try {
-        decoded = fileURLToPath(location);
-      } catch {
-        decoded = undefined;
-      }
-      return decoded && resolve(decoded) !== resolve(literal)
-        ? [resolve(literal), resolve(decoded)]
-        : [resolve(literal)];
+      return [resolve(literal)];
     }
     try {
       return [resolve(fileURLToPath(location))];
     } catch {
-      // Hadoop paths may contain literal encoded separators, which a file
-      // URL cannot decode. Preserve those characters for local I/O.
-      if (/^file:\/\/\//iu.test(location)) {
-        const literal = literalHadoopPath('file:' + location.slice(7));
-        if (literal !== undefined) {
-          return [resolve(literal)];
-        }
-      }
       return;
     }
   }

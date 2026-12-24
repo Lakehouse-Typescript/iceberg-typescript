@@ -1,19 +1,32 @@
 import { isAbsolute, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { IcebergError } from '../errors.js';
 
 const uriScheme = /^[a-z][a-z\d+.-]*:/i;
 const navigationSegment = /(?:^|[/\\])(?:\.|%2e){1,2}(?=[/\\]|$)/i;
 export const externalTableLocation = Symbol('externalTableLocation');
 
+function nativeHadoopPath(path: string): string {
+  return sep === '\\'
+    ? path.replace(/^\/(?=[a-z]:\/)/i, '').replaceAll('/', '\\')
+    : path;
+}
+
 export function literalHadoopPath(location: string): string | undefined {
   if (!/^file:\/(?!\/)/i.test(location)) {
     return;
   }
-  const path = location.slice('file:'.length);
-  return sep === '\\'
-    ? path.replace(/^\/(?=[a-z]:\/)/i, '').replaceAll('/', '\\')
-    : path;
+  return nativeHadoopPath(location.slice('file:'.length));
+}
+
+export function literalLocalFilePath(location: string): string | undefined {
+  const hadoop = literalHadoopPath(location);
+  if (hadoop !== undefined) {
+    return hadoop;
+  }
+  if (/^file:\/\/\//i.test(location)) {
+    return nativeHadoopPath(location.slice('file://'.length));
+  }
 }
 
 export function localFileLocation(path: string): string {
@@ -21,6 +34,14 @@ export function localFileLocation(path: string): string {
   const pathname = sep === '\\' ? '/' + path.replaceAll('\\', '/') : path;
   // Hadoop Path(String) interprets percent escapes as literal characters.
   return url.host || url.pathname === pathname ? url.href : 'file:' + pathname;
+}
+
+export function metadataLocationString(location: string | URL): string {
+  if (!(location instanceof URL)) {
+    return location;
+  }
+  return location.protocol === 'file:'
+    ? localFileLocation(fileURLToPath(location)) : location.href;
 }
 
 export function hasLocationScheme(location: string): boolean {

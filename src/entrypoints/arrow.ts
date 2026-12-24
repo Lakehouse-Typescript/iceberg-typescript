@@ -16,6 +16,7 @@ import type { IcebergTable } from '../table/iceberg-table.js';
 
 export type { ArrowBatch, ArrowColumns } from '../arrow/index.js';
 export type { ArrowStringEncoding } from '../scan/planning/options.js';
+export type { RestTableReader } from '../catalog/rest/table.js';
 
 type ArrowTable = IcebergTable<string | undefined> | RestTableReader;
 type ArrowScanOptions = ColumnScanOptions | RestBatchScanOptions;

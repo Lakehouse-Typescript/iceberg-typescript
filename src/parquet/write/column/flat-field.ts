@@ -1,3 +1,4 @@
+import { decimalParts } from '../../../metadata/schema/schema.js';
 import type { Field } from '../../../metadata/index.js';
 import type { FlatColumn } from '../flat-rows/types.js';
 
@@ -13,6 +14,7 @@ export function isFlatParquetField(
     case 'string':
       return true;
     default:
-      return false;
+      return typeof field.type === 'string' &&
+        decimalParts(field.type) !== undefined;
   }
 }

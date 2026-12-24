@@ -13,7 +13,7 @@ import type {
 } from '../../metadata/index.js';
 import {
   hasLocationScheme,
-  literalHadoopPath,
+  literalLocalFilePath,
   localFileLocation,
 } from '../../metadata/location.js';
 import type { TransformResolver } from '../../partition/runtime-transform.js';
@@ -84,7 +84,7 @@ export function resolveWriteRoot(
     return localFileLocation(configured);
   }
   if (/^file:/i.test(configured)) {
-    if (literalHadoopPath(configured) === undefined) {
+    if (literalLocalFilePath(configured) === undefined) {
       fileURLToPath(configured);
     }
     return configured;
@@ -96,11 +96,11 @@ export function resolveWriteRoot(
     return localFileLocation(join(tableLocation, configured));
   }
   if (/^file:/i.test(tableLocation)) {
-    const literal = literalHadoopPath(tableLocation);
-    const child = childLocation(tableLocation, configured);
+    const literal = literalLocalFilePath(tableLocation);
     if (literal !== undefined) {
-      return child;
+      return localFileLocation(join(literal, configured));
     }
+    const child = childLocation(tableLocation, configured);
     const path = fileURLToPath(child);
     return encodedByte.test(fileURLToPath(tableLocation))
       ? pathToFileURL(path).href : localFileLocation(path);
@@ -140,12 +140,12 @@ export function dataLocation(
   const root = absolute.replace(/\/+$/, '');
   const local = /^file:/i.test(root);
   const localRoot = local
-    ? (literalHadoopPath(root) ?? fileURLToPath(root + '/'))
+    ? (literalLocalFilePath(root) ?? fileURLToPath(root + '/'))
     : undefined;
   let context = '';
   if (objectStorage && !absolute.startsWith(tableRoot)) {
     const tablePath = /^file:/i.test(tableRoot)
-      ? (literalHadoopPath(tableRoot) ?? fileURLToPath(tableRoot + '/'))
+      ? (literalLocalFilePath(tableRoot) ?? fileURLToPath(tableRoot + '/'))
       : tableRoot.replace(/^[a-z][a-z\d+.-]*:\/\/[^/]*/i, '');
     context = tablePath.split('/').filter(Boolean).slice(-2).join('/');
   }
@@ -173,14 +173,10 @@ export function dataLocation(
     // file.
     if (
       localRoot !== undefined &&
-      (path.includes('%') || literalHadoopPath(root) || root.includes('%'))
+      (path.includes('%') || literalLocalFilePath(root) || root.includes('%'))
     ) {
-      if (literalHadoopPath(root) !== undefined) {
-        return childLocation(root, path);
-      }
       const native = join(localRoot, path);
-      return encodedByte.test(localRoot)
-        ? pathToFileURL(native).href : localFileLocation(native);
+      return localFileLocation(native);
     }
     return `${root}/${path}`;
   };

@@ -99,7 +99,8 @@ use Puffin.
   use alternate spellings for some values. Both runtimes read the file paths
   recorded in Iceberg manifests.
 - Tables created with `LocalTable.create` preserve literal percent characters
-  in local manifest paths for Hadoop readers. File URLs are also accepted.
+  in local manifest paths for Hadoop readers. Pass a `URL` object to use a
+  standard file URL.
 - For Java Hadoop readers of SQL catalog tables, choose an explicit local
   table location without percent characters when the identifier contains `%`.
 - Use Avro or Parquet for UTC instants within 999 ms before the Unix epoch

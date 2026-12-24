@@ -60,16 +60,31 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
     where: Predicate,
     options: PredicateDeleteOptions = {},
   ): Promise<LocalTable> {
+    return (await this.deleteWhereWithCount(where, options)).table;
+  }
+
+  /** Return the visible rows matched by the successful delete plan. */
+  async deleteWhereWithCount(
+    where: Predicate,
+    options: PredicateDeleteOptions = {},
+  ): Promise<{ table: LocalTable; rowsAffected: bigint }> {
     const self = this.localTableHandle();
     const settings = { ...options };
     const filter = clonePredicate(where);
     const { preparePredicateDelete } = await import('../write/delete/index.js');
-    return self.applyRowChange(
+    let rowsAffected = 0n;
+    const table = await self.applyRowChange(
       settings,
-      (io, base, root) =>
-        preparePredicateDelete(io, base, root, filter, settings),
+      (io, base, root) => {
+        // A retry can match zero rows.
+        rowsAffected = 0n;
+        return preparePredicateDelete(
+          io, base, root, filter, settings, (count) => {rowsAffected = count;},
+        );
+      },
       settings.conflict === 'delete-latest' ? 'replan' : 'rebase',
     );
+    return { table, rowsAffected };
   }
 
   async updateWhere(

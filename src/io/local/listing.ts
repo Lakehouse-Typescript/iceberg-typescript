@@ -2,8 +2,7 @@ import type { BigIntStats } from 'node:fs';
 import { lstatSync, realpathSync, unlinkSync } from 'node:fs';
 import { lstat, opendir, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { literalHadoopPath } from '../locations/data-location.js';
+import { localFileLocation } from '../../metadata/location.js';
 import type { ListedFile } from '../files/file-io.js';
 import type { FileVersion } from '../files/file-version.js';
 import { isMissingFile, localPath, readLocal } from './path.js';
@@ -71,7 +70,7 @@ async function* listDirectory(
         );
         if (stats?.isFile()) {
           yield {
-            path: pathToFileURL(child).href,
+            path: localFileLocation(child),
             lastModifiedMs: Number(stats.mtimeMs),
             ...(!process.versions.deno && { version: fileVersion(stats) }),
           };
@@ -122,7 +121,7 @@ export async function deleteUnchangedLocalFile(
   signal?: AbortSignal,
 ): Promise<boolean> {
   signal?.throwIfAborted();
-  const path = resolve(literalHadoopPath(file.path) ?? localPath(file.path));
+  const path = resolve(localPath(file.path));
   try {
     const stats = lstatSync(path, { bigint: true });
     if (

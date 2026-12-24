@@ -209,10 +209,7 @@ async function assertNoLiveFiles(
         continue;
       }
       const location = dataFileLocation(entry.file.path);
-      if (
-        !byPath.has(location.key) &&
-        (location.decodedKey === undefined || !byPath.has(location.decodedKey))
-      ) {
+      if (!byPath.has(location.key)) {
         continue;
       }
       if (byPath.has((await resolveFileLocation(io, location)).key)) {

@@ -48,6 +48,17 @@ try {
     chunkFileNames: 'types/[hash].d.ts',
   });
   const retained = new Set(output.map(({ fileName }) => join(dist, fileName)));
+  await Promise.all(output.map(async (declaration) => {
+    if (
+      declaration.type === 'chunk' &&
+      /\b(?:Buffer|BufferEncoding|NodeJS)\b/u.test(declaration.code)
+    ) {
+      await writeFile(
+        join(dist, declaration.fileName),
+        '/// <reference types="node" />\n' + declaration.code,
+      );
+    }
+  }));
   await Promise.all(declarations
     .map((path) => join(dist, path))
     .filter((path) => !retained.has(path))

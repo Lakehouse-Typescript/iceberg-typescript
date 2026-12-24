@@ -54,7 +54,7 @@ function prepareRowPatch(
   signal: AbortSignal | undefined,
 ) {
   const names = schema.fields.map((field) => field.name);
-  const columns = new Set(names);
+  const columns = new Map(schema.fields.map((field) => [field.name, field]));
   const validatePatch = (patch: RowPatch): RowPatch => {
     const entries = Object.entries(patch);
     if (!entries.length) {
@@ -74,6 +74,12 @@ function prepareRowPatch(
         throw new IcebergError(
           'INVALID_ARGUMENT',
           `Undefined update value for ${name}`,
+        );
+      }
+      if (value === null && columns.get(name)?.required) {
+        throw new IcebergError(
+          'INVALID_ARGUMENT',
+          `Required field ${name} cannot be null`,
         );
       }
     }

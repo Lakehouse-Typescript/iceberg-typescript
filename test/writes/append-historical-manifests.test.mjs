@@ -377,9 +377,7 @@ for (const rewrite of [false, true]) {
       });
       stagedData = file.path;
       stagedList = snapshot['manifest-list'];
-      const alias = file.path
-        .replace('file:///', 'file:/')
-        .replace('/warehouse/', '/ware%68ouse/');
+      const alias = file.path.replace('file:///', 'file:/');
       assert.notEqual(alias, file.path);
       await writeFile(
         new URL(path),

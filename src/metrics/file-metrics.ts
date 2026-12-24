@@ -15,7 +15,7 @@ import type {
   SortOrder,
 } from '../metadata/index.js';
 import { FlatParquetRows } from '../parquet/write/column/flat-rows.js';
-import { binary } from '../values/index.js';
+import { binary, signedBytes } from '../values/index.js';
 import { utf8Length } from '../values/utf8-length.js';
 import { variantBytes } from '../variant/value.js';
 import { variantBoundsSummary } from '../variant/bounds.js';
@@ -241,6 +241,28 @@ function valueByteLength(
   }
 }
 
+// Flat Parquet decimals are already validated, unscaled coefficients.
+function decimalMetrics(
+  values: Iterable<unknown>, bounds: boolean,
+): ColumnMetrics {
+  let nulls = 0n;
+  let min: bigint | undefined;
+  let max: bigint | undefined;
+  for (const value of values) {
+    if (value == null) {
+      nulls++;
+    } else if (bounds && typeof value === 'bigint') {
+      if (min === undefined || value < min) {min = value;}
+      if (max === undefined || value > max) {max = value;}
+    }
+  }
+  return {
+    nulls, nans: 0n,
+    lower: min === undefined ? null : signedBytes(min),
+    upper: max === undefined ? null : signedBytes(max),
+  };
+}
+
 function collectFileMetrics(
   { enabled, data, measureBytes }: ReturnType<typeof fileMetricsPlan>,
   readSource: typeof valueForWrite,
@@ -295,8 +317,13 @@ function collectFileMetrics(
         return;
       }
       if (batch instanceof FlatParquetRows) {
-        for (const { path, add } of pending) {
-          for (const value of batch.column(path[0].name)) {
+        for (const { path, add, type, summary, mode } of pending) {
+          const values = batch.column(path[0].name);
+          if (type.startsWith('decimal(') && summary.merge) {
+            summary.merge(decimalMetrics(values, mode !== 'counts'));
+            continue;
+          }
+          for (const value of values) {
             add(value);
           }
         }

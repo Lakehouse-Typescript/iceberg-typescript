@@ -2,7 +2,6 @@ import { decimalParts } from '../metadata/schema/schema.js';
 import type { Primitive } from '../metadata/index.js';
 import {
   decimalValue,
-  decodeUtf8,
   formatDecimal,
   type partitionParameter,
   primitiveValue,
@@ -29,11 +28,28 @@ function truncatedSourceBounds(
   width: number,
 ): SourceBounds | undefined {
   if (type === 'string' || type === 'binary') {
-    const prefix = encodeSingleValue(type, value);
-    const length =
-      type === 'string' ? Array.from(decodeUtf8(prefix)).length : prefix.length;
-    if (length < width) {
-      return { lower: value, upper: value };
+    let prefix: Uint8Array;
+    if (type === 'string') {
+      const text = primitiveValue('string', value);
+      let end = 0;
+      let length = 0;
+      for (const character of text) {
+        if (length === width) {
+          break;
+        }
+        end += character.length;
+        length++;
+      }
+      if (length < width) {
+        return { lower: value, upper: value };
+      }
+      prefix = encodeSingleValue(type, text.slice(0, end));
+    } else {
+      const bytes = encodeSingleValue(type, value);
+      if (bytes.length < width) {
+        return { lower: value, upper: value };
+      }
+      prefix = bytes.subarray(0, width);
     }
     const next = truncateBound(
       type,

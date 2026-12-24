@@ -34,6 +34,7 @@ export type { SQLiteCatalogRegistryOptions }
   from '../catalog/sql/sqlite/catalog/registry.js';
 export type {
   CatalogListOptions,
+  CatalogNamespaceLocation,
   CatalogOperationOptions,
   CatalogTabularType,
   CatalogTableLocation,
@@ -52,6 +53,8 @@ export type {
   TableMetadataCommitOptions,
   TableMetadataCommitResult,
 } from '../catalog/types.js';
+export type { CatalogPageRequest }
+  from '../catalog/sql/pagination/page-token.js';
 export type {
   Catalog,
   CatalogCreateTableOptions,
@@ -167,6 +170,15 @@ export type {
   MetadataCleanupOptions,
   MetadataCleanupResult,
 } from '../catalog/sql/maintenance/retention.js';
+export type { MetadataHistoryChange }
+  from '../catalog/sql/maintenance/retention.js';
+export { metadataReferences }
+  from '../catalog/sql/maintenance/retention.js';
+export type { StorageLocationPathCache }
+  from '../io/locations/storage-location.js';
+export type { LocalTableCommitStore, LocalTableVersion }
+  from '../table/setup.js';
+export { metadataCodec } from '../table/local/metadata.js';
 export type {
   MetastoreTableMetadataChange,
   MetastoreTableMetadataCheck,

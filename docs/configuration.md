@@ -46,6 +46,26 @@ const catalog = await SQLiteCatalog.open('catalog.db', {
 
 Call `catalog.close()` when you're done with the SQLite catalog.
 
+For an S3 warehouse, pass an S3 FileIO adapter to the catalog. The catalog
+stores table pointers in SQLite and table files in S3.
+
+```ts
+import { SQLiteCatalog } from 'iceberg-typescript/catalog-sql';
+import { createS3FileIO } from 'iceberg-typescript/s3';
+
+const fileIO = createS3FileIO({ region: 'us-east-1' });
+const catalog = await SQLiteCatalog.open('catalog.db', {
+  warehouse: 's3://my-bucket/warehouse',
+  fileIO,
+});
+try {
+  await catalog.createNamespace(['analytics']);
+} finally {
+  await catalog.close();
+  fileIO.destroy();
+}
+```
+
 File-backed catalogs use write-ahead log (WAL) mode. `busyTimeoutMs` defaults
 to `0` for writes. Set a positive value to wait for another writer before
 reporting a conflict. Opening a catalog waits up to 1,000 ms for initialization
@@ -246,8 +266,10 @@ through a configured Fetch dispatcher or Fetch instrumentation.
 Use `createResolvingFileIO()` to route multiple location types through one
 adapter. It selects a `FileIO` by URI scheme or an absolute local path. Native
 absolute paths are passed unchanged, so literal `%`, `?`, and `#` characters
-remain part of the filesystem path. URI locations use URI syntax and should
-encode those characters when they belong to a path component. On a custom
+remain part of the filesystem path. Local `file:` strings follow Iceberg's
+literal path convention. Convert a standard file URL with `fileURLToPath()`
+when supplying a native path. Other URI locations use their storage provider's
+path conventions. On a custom
 `FileIO`, implement `readRange()` and `size()` so readers can request only the
 bytes they need. Use the supplied abort signal to cancel pending reads.
 Built-in local, S3, R2, GCS, and Azure adapters also provide

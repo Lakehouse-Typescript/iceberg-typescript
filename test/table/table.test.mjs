@@ -81,6 +81,7 @@ import {
   parquetWithoutFieldIds,
 } from '../parquet/parquet-fixtures.mjs';
 import { parquetSchema } from '../../dist/parquet/schema.js';
+import { localFileLocation } from '../../dist/metadata/location.js';
 
 const schema = {
   type: 'struct',
@@ -3469,7 +3470,7 @@ test(
       formatVersion: 2,
       partitionSpec: spec,
       properties: {
-        'write.data.path': pathToFileURL(storage).href,
+        'write.data.path': localFileLocation(storage),
       },
     });
     const message = 'a/b +% 雪';
@@ -3550,8 +3551,8 @@ test(
     t.after(() => rm(directory, { recursive: true, force: true }));
     const dataRoot =
       pathToFileURL(join(directory, 'custom', 'data')).href + '/';
-    const metadataRoot = 'file:' + decodeURIComponent(
-      pathToFileURL(join(directory, 'custom', 'metadata files')).pathname,
+    const metadataRoot = localFileLocation(
+      join(directory, 'custom', 'metadata%20files'),
     ) + '/';
     let table = await LocalTable.create(directory, schema, {
       formatVersion: 2,

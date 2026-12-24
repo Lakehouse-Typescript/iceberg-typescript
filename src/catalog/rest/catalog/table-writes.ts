@@ -1,3 +1,4 @@
+import type { CatalogRowUpdates } from './row-updates.js';
 import type { TableWrites } from '../../api.js';
 import { catalogError } from '../../errors.js';
 import type { CatalogOperationOptions, TableIdentifier } from '../../types.js';
@@ -15,7 +16,7 @@ type CatalogWrites = {
     identifier: TableIdentifier,
     ...args: WriteArguments<Parameters<TableWrites[Key]>>
   ) => Promise<RestTableResponse>;
-} & Pick<
+} & Pick<CatalogRowUpdates, 'deleteWhereWithCount'> & Pick<
   CatalogMetadataEdits,
   'updateSchema' | 'updateProperties' | 'updatePartitionSpec'
 >;
@@ -61,6 +62,12 @@ export function bindRestTableWrites(
       catalog.deleteWhere(id, where, writeOptions(options))),
     updateWhere: bind((where, update, options) =>
       catalog.updateWhere(id, where, update, writeOptions(options))),
+    async deleteWhereWithCount(where, options) {
+      const { response, rowsAffected } = await catalog.deleteWhereWithCount(
+        id, where, writeOptions(options),
+      );
+      return { table: tableHandle(response), rowsAffected };
+    },
     deletePositions: bind((input, options) =>
       catalog.deletePositions(id, input, writeOptions(options))),
     deleteEqual: bind((columns, rows, options) =>

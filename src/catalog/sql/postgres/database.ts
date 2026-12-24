@@ -19,6 +19,7 @@ import { metastoreIdentifiers, metastoreNamespaceProperties }
   from '../catalog/identifiers.js';
 import { catalogError } from '../../errors.js';
 import { isAbsolute } from 'node:path';
+import { metadataLocationString } from '../../../metadata/location.js';
 import type { MetastoreTransaction } from '../transactions/transaction.js';
 import type { WritableFileIO } from '../../../io/files/file-io.js';
 import {
@@ -110,7 +111,7 @@ export function registeredLocation(
   location: string | URL,
   remote: boolean,
 ): string {
-  const path = location instanceof URL ? location.href : location;
+  const path = metadataLocationString(location);
   if (isRemoteMetastorePath(path)) {
     return metastoreDirectory(path, remote);
   }

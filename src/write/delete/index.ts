@@ -280,6 +280,7 @@ export async function preparePredicateDelete(
   tableLocation: string,
   where: Predicate,
   options: RowDeleteOptions,
+  reportMatches?: (count: bigint) => void,
 ): Promise<PreparedChange | undefined> {
   assertWritableMetadata(table, options.encryption);
   const branch = deleteBranch(table, options);
@@ -326,6 +327,13 @@ export async function preparePredicateDelete(
     if (!positions.size) {
       return;
     }
+    if (reportMatches) {
+      let count = 0n;
+      for (const entry of positions.values()) {
+        count += BigInt(entry.values.size);
+      }
+      reportMatches(count);
+    }
     const wholeFiles = [...positions.values()].filter(
       ({ task, values }) => BigInt(values.size) === task.file.recordCount,
     );
@@ -353,6 +361,7 @@ export async function preparePredicateDelete(
   if (!rewrite) {
     return;
   }
+  reportMatches?.(rewrite.files.reduce((sum, file) => sum + file.matches, 0n));
   const predicate = bindPredicate(schemaFor(table), where);
   const lineage = table['format-version'] >= 3;
   const mixed = rewrite.files

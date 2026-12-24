@@ -126,8 +126,7 @@ export const localFileIO: LocalFileIO = {
     });
   },
   ...localWriteMethods(true),
-  delete: (location) =>
-    unlink(literalHadoopPath(location) ?? localPath(location)),
+  delete: (location) => unlink(localPath(location)),
   deleteFiles(locations, signal) {
     return deleteIndividualFiles(
       locations,
@@ -145,7 +144,7 @@ export const localFileIO: LocalFileIO = {
   },
   async deletePrefix(prefix, signal) {
     signal?.throwIfAborted();
-    const path = resolve(literalHadoopPath(prefix) ?? localPath(prefix));
+    const path = resolve(localPath(prefix));
     if (path === parse(path).root) {
       throw new IcebergError(
         'INVALID_OPERATION',

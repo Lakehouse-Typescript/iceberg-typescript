@@ -27,6 +27,7 @@ import {
 } from '../../dist/index.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
 import { SQLiteCatalog } from '../../dist/entrypoints/sql.js';
+import { localFileLocation } from '../../dist/metadata/location.js';
 
 const schema = {
   type: 'struct',
@@ -77,12 +78,14 @@ test(
       await oldFile(join(root, 'data', 'old%2Fname.parquet')),
       await oldFile(join(root, 'metadata', 'uncommitted.metadata.json')),
     ].sort();
+    const listedOrphans = orphans.map((path) =>
+      localFileLocation(fileURLToPath(path))).sort();
     const outside = await oldFile(join(dir, 'outside.parquet'));
     await symlink(fileURLToPath(outside), join(root, 'data', 'link.parquet'));
     await writeFile(join(root, 'data', 'recent.parquet'), '');
     await oldFile(join(root, 'metadata', '.v99.metadata.publish'));
     const preview = await original.removeOrphanFiles();
-    assert.deepEqual([...preview.candidates].sort(), orphans);
+    assert.deepEqual([...preview.candidates].sort(), listedOrphans);
     assert.equal(preview.metadataLocation, latest.metadataLocation);
     assert.deepEqual(preview.deleted, []);
     await Promise.all(orphans.map((path) => access(fileURLToPath(path))));
@@ -93,7 +96,7 @@ test(
       await Promise.all(orphans.map((path) => access(fileURLToPath(path))));
     } else {
       const cleanup = await latest.removeOrphanFiles({ dryRun: false });
-      assert.deepEqual(cleanup.deleted.sort(), orphans);
+      assert.deepEqual(cleanup.deleted.sort(), listedOrphans);
       for (const path of orphans) {
         await assert.rejects(access(fileURLToPath(path)), { code: 'ENOENT' });
       }

@@ -58,17 +58,33 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     where: Predicate,
     options: RestTableWriteOptions<PredicateDeleteOptions> = {},
   ): Promise<RestTableResponse> {
+    return (await this.deleteWhereWithCount(id, where, options)).response;
+  }
+
+  /** @internal */
+  async deleteWhereWithCount(
+    id: TableIdentifier,
+    where: Predicate,
+    options: RestTableWriteOptions<PredicateDeleteOptions> = {},
+  ): Promise<{ response: RestTableResponse; rowsAffected: bigint }> {
     const settings = { ...options };
     const filter = clonePredicate(where);
     const { preparePredicateDelete } =
       await import('../../../write/delete/index.js');
-    return this.applyRowChange(
+    let rowsAffected = 0n;
+    const response = await this.applyRowChange(
       id,
       settings,
-      (io, base, root) =>
-        preparePredicateDelete(io, base, root, filter, settings),
+      (io, base, root) => {
+        // A rebase retains the plan. A replan can match zero rows.
+        rowsAffected = 0n;
+        return preparePredicateDelete(
+          io, base, root, filter, settings, (count) => {rowsAffected = count;},
+        );
+      },
       settings.conflict === 'delete-latest' ? 'replan' : 'rebase',
     );
+    return { response, rowsAffected };
   }
 
   /** @internal */

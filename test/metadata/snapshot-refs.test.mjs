@@ -15,6 +15,12 @@ import {
 import { create, read, row } from './snapshot-refs-fixture.mjs';
 import { planSnapshotExpiration } from '../../dist/entrypoints/maintenance.js';
 
+test('rollback requires a snapshot ID on local tables', async (t) => {
+  let table = await create(t);
+  table = await table.append([row(1)]);
+  await assert.rejects(table.rollback(undefined), /Invalid signed 64-bit integer for snapshotId/);
+});
+
 test(
   'rejects a cycle in the retained parent links before opening a table',
   async (t) => {
@@ -292,6 +298,7 @@ test(
       },
     });
     const id = { namespace: ['test'], name: 'refs' };
+    await assert.rejects(catalog.rollback(id, undefined), /Invalid signed 64-bit integer for snapshotId/);
     assert.equal(
       (await catalog.rollbackToTime(id, head['timestamp-ms'])).metadata[
         'current-snapshot-id'

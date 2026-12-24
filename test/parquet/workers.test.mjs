@@ -234,6 +234,26 @@ test(
     assert.equal(dispatches, 0);
     await startWorker();
     await scanInWorker();
+    const longSchema = {
+      type: 'struct', 'schema-id': 0,
+      fields: [{id: 1, name: 'id', type: 'long', required: true}],
+    };
+    const longs = rows.map(({id}) => ({id: 9007199254740993n + BigInt(id)}));
+    const longTable = await (await LocalTable.create(join(directory, 'longs'),
+      longSchema, {properties: {'write.parquet.compression-codec': 'snappy'}}))
+      .append(longs);
+    const longReader = await IcebergTable.fromMetadata(longTable.metadataLocation, {
+      ...localFileIO,
+    });
+    let dispatchedLong = false;
+    onDispatch = job => {
+      dispatchedLong ||= job.ranges.some(range => range.column.type === 'INT64');
+    };
+    const batches = await Array.fromAsync(scanArrow(longReader, {fileConcurrency: 2}));
+    assert.deepEqual(batches.flatMap(batch => Array.from(batch.getChild('id'))),
+      longs.map(row => row.id));
+    assert.ok(dispatchedLong, 'expected the worker to decode an INT64 column');
+    onDispatch = undefined;
     const controller = new AbortController();
     const reason = new Error('stop the worker scan');
     let reply;

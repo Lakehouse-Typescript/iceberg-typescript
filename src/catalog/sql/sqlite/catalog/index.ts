@@ -1,4 +1,5 @@
 import { catalogCommitConflictError, catalogError } from '../../../errors.js';
+import { metadataLocationString } from '../../../../metadata/location.js';
 
 import {
   replaceFunctionDefinition,
@@ -257,10 +258,7 @@ export class SQLiteCatalog extends SQLiteCatalogTaskQueue
     signal?.throwIfAborted();
     this.objectFilter('view');
     const key = this.objectKey(id);
-    const location =
-      metadataLocation instanceof URL
-        ? metadataLocation.href
-        : metadataLocation;
+    const location = metadataLocationString(metadataLocation);
     const metadata = await awaitWithSignal(readMetastoreViewMetadata(
       this.io, location, this.warehouse,
     ), signal);

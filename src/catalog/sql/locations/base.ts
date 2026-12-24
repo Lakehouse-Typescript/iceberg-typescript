@@ -1,5 +1,4 @@
 import { resolve, join, isAbsolute } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { METADATA_PATH } from '../../../table/properties.js';
 import { catalogError } from '../../errors.js';
 import { resolveWriteRoot } from '../../../io/locations/data-location.js';
@@ -28,7 +27,7 @@ export function metastoreDirectory(
   remote: boolean,
 ): string {
   const path = location instanceof URL ? location.href : location;
-  const normalizedLocation = normalizeStorageLocation(path);
+  const normalizedLocation = normalizeStorageLocation(location);
   if (normalizedLocation?.hasEncodedParentSegment) {
     throw catalogError(
       'INVALID_ARGUMENT', 'Invalid catalog storage location',
@@ -86,9 +85,7 @@ export function metastoreLocation(
       .join('/');
   }
   const path = join(directory, ...parts);
-  // A literal percent in an identifier must retain its filesystem identity.
-  return path.includes('%')
-    ? pathToFileURL(path).href : localFileLocation(path);
+  return localFileLocation(path);
 }
 
 export function metastoreObjectLocation(

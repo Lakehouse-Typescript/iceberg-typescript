@@ -1,4 +1,5 @@
 import { catalogCommitConflictError, catalogError } from '../../../errors.js';
+import { metadataLocationString } from '../../../../metadata/location.js';
 import {
   metadataCodec,
 } from '../../../../table/local/metadata.js';
@@ -248,8 +249,7 @@ export class SQLiteCatalogTables extends SQLiteCatalogTablePurging {
     options.signal?.throwIfAborted();
     const key = this.objectKey(id);
     const store = this.store(key);
-    const location = metadataLocation instanceof URL
-      ? metadataLocation.href : metadataLocation;
+    const location = metadataLocationString(metadataLocation);
     assertLocationWithinRoot(
       this.warehouse, location, 'INVALID_METADATA',
     );

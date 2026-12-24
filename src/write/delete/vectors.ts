@@ -25,7 +25,7 @@ import { partitionSpecsById, usesV4RootManifests }
 import type { TableMetadata } from '../../metadata/index.js';
 import { puffinTableWriteLimits } from '../../puffin/index.js';
 import type { TransformResolver } from '../../partition/runtime-transform.js';
-import { readVector } from '../../scan/deletes.js';
+import { readVectorGroup } from '../../scan/delete-files/vectors.js';
 import { readPositionDeleteEntries }
   from '../../scan/delete-files/positions.js';
 import { planFiles } from '../../scan/planning/file-plans.js';
@@ -203,31 +203,10 @@ async function readLegacyPositionFile(
   return index;
 }
 
-async function addPreviousPositions(
-  io: WritableFileIO,
-  task: FileScanTask,
-  positions: Positions,
-  values: Set<bigint>,
-  previous: Map<string, LegacyPositionFile>,
-  removed: ContentFileDescriptor[],
-  options: RowDeleteOptions,
-): Promise<void> {
-  for (const { file } of task.deletes) {
-    if (file.format === 'PUFFIN') {
-      const vector = await readVector(io, file);
-      validateDeletionVectorPositions(vector, task.file.recordCount);
-      for (const position of vector.positions()) {
-        values.add(position);
-      }
-      removed.push(file);
-    } else if (
-      file.content === FileContent.PositionDeletes && !previous.has(file.path)
-    ) {
-      previous.set(
-        file.path, await readLegacyPositionFile(io, file, positions, options),
-      );
-    }
-  }
+interface PreviousVector {
+  file: ContentFileDescriptor;
+  recordCount: bigint;
+  values: Set<bigint>;
 }
 
 export async function migratePositionDeletes(
@@ -238,12 +217,36 @@ export async function migratePositionDeletes(
 ): Promise<ContentFileDescriptor[]> {
   const removed: ContentFileDescriptor[] = [];
   const previous = new Map<string, LegacyPositionFile>();
+  const groups = new Map<string, PreviousVector[]>();
   for (const { task, values } of positions.values()) {
-    if (task.deletes.length) {
-      await addPreviousPositions(
-        io, task, positions, values, previous, removed, options,
-      );
+    for (const { file } of task.deletes) {
+      options.signal?.throwIfAborted();
+      if (file.format === 'PUFFIN') {
+        const group = groups.get(file.path) ?? [];
+        group.push({ file, recordCount: task.file.recordCount, values });
+        groups.set(file.path, group);
+        removed.push(file);
+      } else if (
+        file.content === FileContent.PositionDeletes && !previous.has(file.path)
+      ) {
+        previous.set(
+          file.path, await readLegacyPositionFile(io, file, positions, options),
+        );
+      }
     }
+  }
+  for (const group of groups.values()) {
+    await readVectorGroup(
+      io,
+      group,
+      options.signal,
+      ({ recordCount, values }, vector) => {
+        validateDeletionVectorPositions(vector, recordCount);
+        for (const position of vector.positions()) {
+          values.add(position);
+        }
+      },
+    );
   }
   for (const [path, { task, values }] of positions) {
     for (const position of values) {

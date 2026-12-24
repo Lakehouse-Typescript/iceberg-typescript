@@ -1,4 +1,6 @@
 import type { Primitive } from '../metadata/index.js';
+import { isUtf8 } from 'node:buffer';
+import { withIcebergErrorCode } from '../errors.js';
 import { INT_MAX } from '../metadata/schema/values.js';
 import { decodeUtf8 } from '../values/index.js';
 
@@ -23,23 +25,34 @@ function truncateStringBound(
   truncate: number,
   upper: boolean,
 ): Uint8Array | null {
-  const value = decodeUtf8(bytes);
+  if (!isUtf8(bytes)) {
+    throw withIcebergErrorCode(
+      new TypeError('Invalid UTF-8 string'), 'CORRUPT_DATA',
+    );
+  }
   let end = 0;
   let count = 0;
-  for (const character of value) {
-    if (count === truncate) {
-      break;
+  while (end < bytes.length && count < truncate) {
+    const first = bytes[end] ?? 0;
+    if (first < 0x80) {
+      end++;
+    } else if (first < 0xe0) {
+      end += 2;
+    } else if (first < 0xf0) {
+      end += 3;
+    } else {
+      end += 4;
     }
-    end += character.length;
     count++;
   }
-  if (end === value.length) {
+  if (end === bytes.length) {
     return bytes;
   }
   if (!upper) {
-    return Buffer.from(value.slice(0, end));
+    return Buffer.from(bytes.subarray(0, end));
   }
-  for (let last = end; last > 0;) {
+  const value = decodeUtf8(bytes.subarray(0, end));
+  for (let last = value.length; last > 0;) {
     let start = last - 1;
     const unit = value.charCodeAt(start);
     if (unit >= 0xdc00 && unit <= 0xdfff) {

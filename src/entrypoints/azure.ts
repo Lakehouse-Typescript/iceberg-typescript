@@ -6,4 +6,5 @@ export type {
   AzureFileIOOptions,
   AzureStorageCredentials,
 } from '../io/azure/file-io.js';
+export type { ObjectStoreFileIO } from '../io/types.js';
 export type { AzureBlockUploadOptions } from '../io/azure/block-upload.js';

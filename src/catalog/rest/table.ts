@@ -74,7 +74,8 @@ type MetadataReader = <K extends MetadataTableType>(
 ) => AsyncGenerator<MetadataTableRows[K], void, unknown>;
 
 export type RestTableWrites =
-  TableWrites<RestTable> & TableMetadataUpdates<RestTable>;
+  TableWrites<RestTable> & TableMetadataUpdates<RestTable> &
+  Pick<RestTable, 'deleteWhereWithCount'>;
 
 export class RestTableReader {
   readonly #read: SnapshotReader;
@@ -321,6 +322,14 @@ export class RestTable extends RestTableReader {
     options: PredicateDeleteOptions = {},
   ): Promise<RestTable> {
     return this.#writes.deleteWhere(where, options);
+  }
+
+  /** Return the visible rows matched by the successful delete plan. */
+  deleteWhereWithCount(
+    where: Predicate,
+    options: PredicateDeleteOptions = {},
+  ): Promise<{ table: RestTable; rowsAffected: bigint }> {
+    return this.#writes.deleteWhereWithCount(where, options);
   }
 
   updateWhere(

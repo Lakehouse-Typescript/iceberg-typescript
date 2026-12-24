@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { LocalTable } from '../../dist/entrypoints/table.js';
+import { localFileLocation } from '../../dist/metadata/location.js';
 import {
   encodeManifest, EntryStatus, FileContent, ManifestContent,
 } from '../../dist/entrypoints/manifests.js';
@@ -542,7 +543,7 @@ test(
     assert.equal(description.path, file.path);
     const alias = {
       ...description,
-      path: pathToFileURL(file.path.slice('file:'.length)).href,
+      path: file.path.slice('file:'.length),
     };
     await assert.rejects(source.appendFiles([alias]), /already live/);
 
@@ -572,7 +573,7 @@ test(
 );
 
 test(
-  'supports decoded single-slash URLs and distinguishes literal percent filenames',
+  'distinguishes literal percent filenames from paths containing spaces',
   async (t) => {
     const path = await paths(t);
     const actual = join(path.root, 'with space.avro');
@@ -580,15 +581,16 @@ test(
     const singleSlash = 'file:' + encoded.pathname;
     await writeFile(actual, encodeRows(schema, [row(1, 'west')]));
     let table = await LocalTable.create(path.table, schema);
+    await assert.rejects(
+      table.describeDataFile(singleSlash), { code: 'ENOENT' },
+    );
     table = await table.transaction(async (tx) => {
-      const description = await tx.table.describeDataFile(singleSlash);
-      assert.equal(description.path, encoded.href);
-      await tx.table.appendFiles([{ ...description, path: singleSlash }]);
+      const description = await tx.table.describeDataFile(actual);
+      assert.equal(description.path, localFileLocation(actual));
+      await tx.table.appendFiles([description]);
     });
     await assert.rejects(
-      table.appendFiles([
-        { ...(await table.describeDataFile(actual)), path: singleSlash },
-      ]),
+      table.appendFiles([await table.describeDataFile(actual)]),
       /already live/,
     );
 

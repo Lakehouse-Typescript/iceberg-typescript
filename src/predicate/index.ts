@@ -6,6 +6,7 @@ import { bindSpatial } from './spatial.js';
 import { bindExpressionPredicate } from './expression/predicate.js';
 import { valueBinder } from './expression/values.js';
 import { bindCompound, bindNegation } from './expression/compound.js';
+import { validatePredicateInput } from './validation.js';
 import type {
   BoundPredicate, BoundValue,
   ExpressionBinding, Predicate, ValueExpression, WriteDefaultFunctionResolver,
@@ -34,14 +35,6 @@ export {
   startsWith,
 } from './builders.js';
 
-const predicateOperators = new Set([
-  'runtime', 'and', 'or', 'not',
-  'eq', 'neq', 'lt', 'lte', 'gt', 'gte', 'in',
-  'starts-with', 'not-starts-with',
-  'is-null', 'not-null', 'is-nan', 'not-nan',
-  'bbox-intersects',
-]);
-
 export { isOutsideFiniteFloatRange } from './columns/comparison.js';
 export { statsTransformKey } from './statistics.js';
 export type {
@@ -63,7 +56,6 @@ function bindValues(schema: Schema, binding: ExpressionBinding) {
     bindPredicateWith(schema, predicate, binding),
   );
 }
-
 export function bindConstantValue(
   schema: Schema,
   expression: ValueExpression,
@@ -160,16 +152,6 @@ function bindPredicateWith(
   return bindColumnPredicate(schema, predicate, binding);
 }
 
-function validatePredicateInput(input: Predicate): Predicate {
-  if (!predicateOperators.has(String(input.op))) {
-    throw new IcebergError(
-      'INVALID_ARGUMENT',
-      `Unknown predicate operator ${String(input.op)}`,
-    );
-  }
-  return input;
-}
-
 function bindRuntimePredicate(
   schema: Schema,
   predicate: Extract<Predicate, { op: 'runtime' }>,
@@ -219,12 +201,6 @@ function bindCompoundPredicate(
   predicate: Extract<Predicate, { op: 'and' | 'or' }>,
   binding: ExpressionBinding,
 ): BoundPredicate {
-  if (!isArrayValue(predicate.predicates)) {
-    throw new IcebergError(
-      'INVALID_ARGUMENT',
-      'Compound predicates require a predicates array',
-    );
-  }
   return bindCompound(
     predicate.predicates.map((child) =>
       bindPredicateWith(schema, child, binding),
@@ -281,8 +257,4 @@ function bindColumnPredicate(
         'Invalid predicate operator',
       );
   }
-}
-
-function isArrayValue(value: unknown): boolean {
-  return Array.isArray(value);
 }

@@ -66,29 +66,11 @@ export async function readLocal<T>(
   location: string,
   read: (path: string) => Promise<T>,
 ): Promise<T> {
-  const readNormalized = async (path: string): Promise<T> => {
-    try {
-      return await read(path);
-    } catch (error) {
-      throw normalizeFileError(error);
-    }
-  };
-  const normalized = normalizeStorageLocation(location);
-  const [primary] = normalized?.kind === 'local'
-    ? normalized.localPaths
-    : [];
-  if (primary === undefined) {
-    return readNormalized(localPath(location));
-  }
+  const path = localPath(location);
   try {
-    return await read(primary);
+    return await read(path);
   } catch (error) {
-    const fallback = normalized?.localFallbackPath;
-    if (!isMissingFile(error) || fallback === undefined) {
-      throw normalizeFileError(error);
-    }
-    // Single-slash file locations may also be standard encoded URLs.
-    return readNormalized(fallback);
+    throw normalizeFileError(error);
   }
 }
 

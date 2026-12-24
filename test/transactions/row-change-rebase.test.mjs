@@ -357,3 +357,68 @@ test('delete retries keep the predicate from the original call', async (t) => {
   }), { icebergCode: 'COMMIT_CONFLICT' });
   assert.deepEqual(await ids(await base.refresh()), [1, 1]);
 });
+
+for (const mode of ['copy-on-write', 'merge-on-read']) {
+  test('counted deletes report visible matches in ' + mode, async t => {
+    const initial = await start(t, 2, { 'write.delete.mode': mode });
+    const base = await initial.append([{id: 1n}, {id: 2n}, {id: 3n}]);
+    const result = await base.deleteWhereWithCount(where);
+    assert.equal(result.rowsAffected, 2n);
+    assert.deepEqual(await ids(result.table), [2, 3]);
+    const unchanged = await result.table.deleteWhereWithCount(where);
+    assert.equal(unchanged.rowsAffected, 0n);
+    const remaining = await unchanged.table.deleteWhereWithCount({
+      op: 'gte', column: 'id', value: 1n,
+    });
+    assert.equal(remaining.rowsAffected, 2n);
+    assert.deepEqual(await ids(remaining.table), []);
+  });
+}
+
+test('counted delete-latest reports only the final plan after a conflict', async t => {
+  const base = await start(t);
+  let attempts = 0;
+  const result = await base.deleteWhereWithCount(where, {
+    conflict: 'delete-latest',
+    async onProgress(event) {
+      if (event.phase === 'commit' && ++attempts === 1) {
+        await base.append([{id: 1n}, {id: 2n}]);
+      }
+    },
+  });
+  assert.equal(attempts, 2);
+  assert.equal(result.rowsAffected, 2n);
+  assert.deepEqual(await ids(result.table), [2]);
+});
+
+for (const mode of ['copy-on-write', 'merge-on-read']) {
+  test('REST counted delete uses the replanned matches in ' + mode, async t => {
+    const base = await start(t, 2, { 'write.delete.mode': mode });
+    const rest = await restConflictCatalog({ table: base },
+      table => table.append([{ id: 1n }, { id: 2n }]));
+    const loaded = await rest.catalog.loadTable(rest.id('table'));
+    const result = await loaded.deleteWhereWithCount(where, {
+      conflict: 'delete-latest',
+    });
+    assert.equal(rest.commits(), 2);
+    assert.equal(result.rowsAffected, 2n);
+    assert.deepEqual(await ids(result.table), [2]);
+    const unchanged = await result.table.deleteWhereWithCount(where);
+    assert.equal(unchanged.rowsAffected, 0n);
+    assert.equal(rest.commits(), 2);
+  });
+}
+
+test('REST counted delete discards obsolete matches after a concurrent delete', async t => {
+  const base = await start(t);
+  const rest = await restConflictCatalog(
+    { table: base }, table => table.deleteWhere(where),
+  );
+  const loaded = await rest.catalog.loadTable(rest.id('table'));
+  const result = await loaded.deleteWhereWithCount(where, {
+    conflict: 'delete-latest',
+  });
+  assert.equal(result.rowsAffected, 0n);
+  assert.equal(rest.commits(), 1);
+  assert.deepEqual(await ids(result.table), []);
+});

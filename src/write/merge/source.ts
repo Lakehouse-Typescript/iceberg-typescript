@@ -200,6 +200,9 @@ export async function mergeSource(
   }
 }
 
+// Keep sparse integral keys precise up to the Java inclusive metrics IN limit.
+const maxIntegralCandidates = 200;
+
 export async function candidateFilter(
   keys: readonly MergeKey[],
   source: MergeSourceIndex,
@@ -211,6 +214,7 @@ export async function candidateFilter(
     column: readonly string[];
     type: Primitive;
     values: unknown[];
+    distinct: Set<unknown> | undefined;
     lower: unknown;
     upper: unknown;
     nulls: boolean;
@@ -219,6 +223,8 @@ export async function candidateFilter(
     column,
     type,
     values: [],
+    distinct: !exact && (type === 'int' || type === 'long')
+      ? new Set<unknown>() : undefined,
     lower: undefined,
     upper: undefined,
     nulls: false,
@@ -252,6 +258,12 @@ export async function candidateFilter(
           range.values.push(value);
         }
       } else {
+        if (range.distinct) {
+          range.distinct.add(value);
+          if (range.distinct.size > maxIntegralCandidates) {
+            range.distinct = undefined;
+          }
+        }
         const lower = zero ? -0 : value;
         const upper = zero ? 0 : value;
         if (
@@ -281,7 +293,9 @@ export async function candidateFilter(
     if (values.length) {
       matches.push({ op: 'in', column, values });
     }
-    if (lower !== undefined) {
+    if (range.distinct?.size) {
+      matches.push({ op: 'in', column, values: [...range.distinct] });
+    } else if (lower !== undefined) {
       matches.push({
         op: 'and',
         predicates: [

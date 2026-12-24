@@ -7,6 +7,7 @@ import type {
 import { collectCatalogItems } from '../../listing.js';
 import { commitStatusPolicy } from '../../../commit/status.js';
 import { object, string } from '../../../metadata/index.js';
+import { metadataLocationString } from '../../../metadata/location.js';
 import { restCommitUnknownError, confirmRestCommit } from '../errors.js';
 import { parseRestLabels } from '../table-access.js';
 import { restPathSegment, restStringMap } from '../transport/transport.js';
@@ -132,9 +133,7 @@ export abstract class CatalogViews extends CatalogPublication {
     { signal }: RestLoadOptions = {},
   ): Promise<RestViewResponse> {
     restPathSegment(id.name);
-    const location = metadataLocation instanceof URL
-      ? metadataLocation.href
-      : metadataLocation;
+    const location = metadataLocationString(metadataLocation);
     if (!string(location, 'view metadata location').trim()) {
       throw catalogError(
         'INVALID_ARGUMENT',

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { readdir, unlink, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +10,10 @@ let host: string | undefined;
 function localHost(): string {
   if (host === undefined) {
     try {
+      // Metadata-only reads never need to identify a local writer.
+      const { createHash } = createRequire(import.meta.url)(
+        'node:crypto',
+      ) as typeof import('node:crypto');
       host = createHash('sha256').update(hostname()).digest('hex').slice(0, 32);
     } catch {
       // Sandboxed runtimes may grant filesystem access only.

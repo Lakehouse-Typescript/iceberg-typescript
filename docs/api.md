@@ -2,8 +2,7 @@
 
 Start with the [quickstart] to create and read a table. This guide shows how
 to use the main APIs. The searchable [API reference] lists every function,
-its inputs, outputs, and types. For a 0.3.0 upgrade, see the
-[migration guide](upgrade-0.3.0.md).
+its inputs, outputs, and types.
 
 Use the same `iceberg-typescript` package in Node.js, browsers, and Workers.
 Your build tool selects the browser version for you.

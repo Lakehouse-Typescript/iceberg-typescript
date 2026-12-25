@@ -13,20 +13,41 @@ Install `iceberg-typescript` from npm in your app.
 npm install iceberg-typescript
 ```
 
-```ts
+Save this example as `metadata.mjs` and run `node metadata.mjs`. It creates
+metadata in memory, serializes it to Iceberg JSON and reads it back. The
+file URL identifies the table location. The example leaves the disk untouched.
+
+```js
 import {
-  parseMetadata, schemaFor, selectSnapshot,
+  createMetadata, defineSchema, parseMetadata, required,
+  schemaFor, selectSnapshot, stringifyIcebergJson,
 } from 'iceberg-typescript/metadata';
 
-const metadataUrl = 'https://warehouse.example.com/metadata/v1.metadata.json';
-const response = await fetch(metadataUrl);
-if (!response.ok) {
-  throw new Error(`Metadata URL returned HTTP ${response.status}`);
-}
-const metadata = parseMetadata(new Uint8Array(await response.arrayBuffer()));
+const schema = defineSchema([required('event', 'string')]);
+const initial = createMetadata('file:///warehouse/events', schema);
+const json = stringifyIcebergJson(initial);
+const metadata = parseMetadata(json);
 
+console.log(schemaFor(metadata).fields.map(field => field.name));
+console.log(selectSnapshot(metadata)?.['snapshot-id'] ?? 'Empty table');
+```
+
+The first line prints `[ 'event' ]`. A new table has its schema before its
+first snapshot, so the second line prints `Empty table`.
+
+## Read a metadata file
+
+For an existing table, pass the bytes of a metadata file directly to
+`parseMetadata`. Save this as `read.mjs` and run
+`node read.mjs /path/to/v1.metadata.json`.
+
+```js
+import { readFile } from 'node:fs/promises';
+import { parseMetadata, schemaFor, selectSnapshot } from 'iceberg-typescript/metadata';
+
+const metadata = parseMetadata(await readFile(process.argv[2]));
 console.log(schemaFor(metadata).fields);
-console.log(selectSnapshot(metadata)?.['snapshot-id']);
+console.log(selectSnapshot(metadata)?.['snapshot-id'] ?? 'Empty table');
 ```
 
 Pass `{ strictSchemaVersion: true }` to `parseMetadata` to check schema
@@ -44,15 +65,3 @@ of large integers.
 Use `getIcebergErrorCode(error)` to identify a validation error. Codes include
 `INVALID_METADATA` and `UNSUPPORTED_FEATURE`. The parser keeps the original
 details, including the message and `SyntaxError` type.
-
-## Standalone metadata archive
-
-For a metadata-only package, download `iceberg-meta-0.1.0.tgz` from the
-[GitHub release](
-https://github.com/Lakehouse-Typescript/iceberg-typescript/releases/tag/v0.1.0
-).
-Install it from the downloaded file and import from `iceberg-meta`.
-
-```sh
-npm install ./iceberg-meta-0.1.0.tgz
-```

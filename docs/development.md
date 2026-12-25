@@ -71,23 +71,11 @@ configured manifest layout.
 members. Prefix intentionally unused bindings with an underscore. Runtime
 shims use the names of the APIs they implement.
 
-### Manifest API migration
+### Manifest fields
 
-Update manifest objects passed to or returned by
-`iceberg-typescript/manifests` using these names.
-
-| Type | Previous property | Property |
-| --- | --- | --- |
-| `ManifestEntry` | `sequenceNumber` | `dataSequenceNumber` |
-| `ManifestFile` | `specId` | `partitionSpecId` |
-| `ManifestFile` | `addedFiles` | `addedFilesCount` |
-| `ManifestFile` | `existingFiles` | `existingFilesCount` |
-| `ManifestFile` | `deletedFiles` | `deletedFilesCount` |
-| `ManifestFile` | `addedRows` | `addedRowsCount` |
-| `ManifestFile` | `existingRows` | `existingRowsCount` |
-| `ManifestFile` | `deletedRows` | `deletedRowsCount` |
-
-These properties map to their existing Iceberg fields on disk and on the wire.
+Use `ManifestEntry.dataSequenceNumber` for a data file's sequence number
+and `ManifestFile.partitionSpecId` for the partition spec. File and row
+totals use the suffix `Count`, as in `addedFilesCount` and `deletedRowsCount`.
 
 ## Scan path
 

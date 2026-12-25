@@ -1,6 +1,7 @@
 import { catalogError, getIcebergErrorCode } from '../../errors.js';
 import type { CatalogNamespaceLocation, Namespace } from '../../types.js';
 import {
+  createStorageLocationPathCache,
   locationsOverlap,
   isLocationStrictlyWithinRoot,
   isSameLocation,
@@ -17,14 +18,15 @@ export function namespaceStorageLocation(
   namespace: Namespace,
   location: string | undefined,
   remote: boolean,
+  pathCache?: StorageLocationPathCache,
 ): string {
   const root = metastoreDirectory(
     location ?? metastoreLocation(warehouse, ...namespace), remote,
   );
   // Check the URI representation as well, including encoded navigation names.
   metastoreDirectory(metastoreLocation(root), remote);
-  if (namespace.length === 0 ? !isSameLocation(warehouse, root)
-    : !isLocationStrictlyWithinRoot(warehouse, root)) {
+  if (namespace.length === 0 ? !isSameLocation(warehouse, root, pathCache)
+    : !isLocationStrictlyWithinRoot(warehouse, root, pathCache)) {
     throw catalogError(
       'INVALID_ARGUMENT', 'Namespace locations must be inside the warehouse',
     );
@@ -39,19 +41,21 @@ export function assertNamespaceLocationAvailable(
   warehouse: string,
   remote: boolean,
 ): void {
+  // Limit alias reuse to this scan so later writes see symlink changes.
+  const pathCache = createStorageLocationPathCache();
   for (const entry of existing) {
     if (sameNamespace(namespace, entry.namespace)) {
       continue;
     }
-    const other = validNamespaceLocation(entry, warehouse, remote);
-    if (other === undefined || !locationsOverlap(root, other)) {
+    const other = validNamespaceLocation(entry, warehouse, remote, pathCache);
+    if (other === undefined || !locationsOverlap(root, other, pathCache)) {
       continue;
     }
     if (
       (isNamespaceAncestor(entry.namespace, namespace) &&
-        isLocationStrictlyWithinRoot(other, root)) ||
+        isLocationStrictlyWithinRoot(other, root, pathCache)) ||
       (isNamespaceAncestor(namespace, entry.namespace) &&
-        isLocationStrictlyWithinRoot(root, other))
+        isLocationStrictlyWithinRoot(root, other, pathCache))
     ) {
       continue;
     }
@@ -81,10 +85,11 @@ function validNamespaceLocation(
   entry: CatalogNamespaceLocation,
   warehouse: string,
   remote: boolean,
+  pathCache?: StorageLocationPathCache,
 ): string | undefined {
   try {
     return namespaceStorageLocation(
-      warehouse, entry.namespace, entry.location, remote,
+      warehouse, entry.namespace, entry.location, remote, pathCache,
     );
   } catch (error) {
     // Invalid locations in older catalogs cannot reserve the whole warehouse.

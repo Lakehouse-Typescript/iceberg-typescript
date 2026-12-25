@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -99,4 +99,22 @@ test('literal percent-encoded table names have distinct locations', async (t) =>
   const second = await plain.append([{ id: 2 }]);
   assert.deepEqual(await Array.fromAsync(first.scan()), [{ id: 1 }]);
   assert.deepEqual(await Array.fromAsync(second.scan()), [{ id: 2 }]);
+});
+
+test('namespace checks refresh local aliases on each write', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-namespace-alias-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const warehouse = join(root, 'warehouse');
+  const catalog = await SQLiteCatalog.open(join(root, 'catalog.db'), {
+    warehouse,
+  });
+  t.after(() => catalog.close());
+  await catalog.createNamespace(['first']);
+  await catalog.createNamespace(['second']);
+  const target = join(warehouse, 'third');
+  await mkdir(target, { recursive: true });
+  await symlink(target, join(warehouse, 'first'), 'junction');
+  await assert.rejects(catalog.createNamespace(['third']), invalid);
+  await rm(join(warehouse, 'first'));
+  await catalog.createNamespace(['third']);
 });

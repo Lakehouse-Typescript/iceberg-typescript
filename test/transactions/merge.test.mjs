@@ -5,6 +5,8 @@ import { FileContent } from '../../dist/entrypoints/manifests.js';
 import { decodeParquet } from '../../dist/entrypoints/parquet.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
 import { selectSnapshot } from '../../dist/entrypoints/metadata.js';
+import { candidateFilter } from '../../dist/write/merge/source.js';
+import { bindPredicate } from '../../dist/predicate/index.js';
 import { prepareMerge } from '../../dist/write/merge/index.js';
 import { readPositionDeletes } from '../../dist/scan/index.js';
 import { local, read, row, schema, snapshot } from './merge-fixture.mjs';
@@ -458,30 +460,66 @@ test('checks only target keys for insert-only merges', async (t) => {
   );
 });
 
-test('sparse integral MERGE skips files between source keys and rewrites only matches', async t => {
-  let table = await local(t, {
-    formatVersion: 2, properties: { 'write.merge.mode': 'copy-on-write' },
+for (const size of [40, 400]) {
+  test(`sparse MERGE with ${size} keys skips gaps and rewrites only matches`, async t => {
+    let table = await local(t, {
+      formatVersion: 2, properties: { 'write.merge.mode': 'copy-on-write' },
+    });
+    table = await table.append([row(100, 'gap', 1), row(150, 'gap', 2)]);
+    const [{file: gap}] = await table.planFiles();
+    table = await table.append([row(1, 'hit', 3), row(2, 'keep', 4)]);
+    const hit = (await table.planFiles())
+      .find((task) => task.file.path !== gap.path).file;
+    const source = Array.from({ length: size }, (_, i) =>
+      row(i ? 200 + i : 1, 'new', i),
+    );
+    const io = {
+      ...localFileIO,
+      read(path, ...args) {
+        assert.notEqual(path, gap.path);
+        return localFileIO.read(path, ...args);
+      },
+      readRange(path, ...args) {
+        assert.notEqual(path, gap.path);
+        return localFileIO.readRange(path, ...args);
+      },
+    };
+    const prepared = await prepareMerge(
+      io,
+      table.metadata,
+      table.metadata.location,
+      source,
+      { whenNotMatched: null },
+    );
+    assert.deepEqual(prepared.removed.map(f => f.path), [hit.path]);
+    const [file] = prepared.groups.flatMap(group => group.files);
+    assert.deepEqual(
+      await decodeParquet(await localFileIO.read(file.path), table.schema),
+      [source[0], row(2, 'keep', 4)],
+    );
   });
-  table = await table.append([row(100, 'gap', 1), row(150, 'gap', 2)]);
-  const [{file: gap}] = await table.planFiles();
-  table = await table.append([row(1, 'hit', 3), row(2, 'keep', 4)]);
-  const hit = (await table.planFiles()).find(task => task.file.path !== gap.path).file;
-  const source = Array.from({length: 40}, (_, i) => row(i ? 200 + i : 1, 'new', i));
-  const io = {
-    ...localFileIO,
-    read(path, ...args) {
-      assert.notEqual(path, gap.path);
-      return localFileIO.read(path, ...args);
-    },
-    readRange(path, ...args) {
-      assert.notEqual(path, gap.path);
-      return localFileIO.readRange(path, ...args);
-    },
-  };
-  const prepared = await prepareMerge(io, table.metadata, table.metadata.location,
-    source, {whenNotMatched: null});
-  assert.deepEqual(prepared.removed.map(f => f.path), [hit.path]);
-  const [file] = prepared.groups.flatMap(group => group.files);
-  assert.deepEqual(await decodeParquet(await localFileIO.read(file.path), table.schema),
-    [source[0], row(2, 'keep', 4)]);
+}
+
+test('large MERGE ranges retain later keys inside a gap in either scan direction', async () => {
+  for (const type of ['int', 'long']) {
+    for (const direction of [1, -1]) {
+      const key = n => type === 'long'
+        ? 9007199254740993n + BigInt(direction * n)
+        : direction * n;
+      const values = Array.from({ length: 250 }, (_, i) => key(i));
+      values.push(key(1000), key(400), key(950));
+      const filter = await candidateFilter([{ column: ['id'], type }], {
+        size: values.length,
+        *representatives() {
+          for (const value of values) yield { values: [value], matchable: true };
+        },
+      });
+      const bound = bindPredicate({
+        type: 'struct', 'schema-id': 0,
+        fields: [{ id: 1, name: 'id', type, required: true }],
+      }, filter);
+      for (const id of values) assert.ok(bound.evaluate({ id }));
+      assert.equal(bound.evaluate({ id: key(700) }), false);
+    }
+  }
 });

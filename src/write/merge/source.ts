@@ -203,6 +203,29 @@ export async function mergeSource(
 // Keep sparse integral keys precise up to the Java inclusive metrics IN limit.
 const maxIntegralCandidates = 200;
 
+type Integral = number | bigint;
+type KeyGap = { left: Integral; right: Integral };
+
+// After the IN limit, keep one open interval known to contain no source key.
+// Later keys may shrink it, never widen it across an observed key.
+function largestGap(values: Set<Integral>): KeyGap | undefined {
+  const sorted = [...values].sort((a, b) => a < b ? -1 : Number(a > b));
+  let largest = 1n;
+  let gap: KeyGap | undefined;
+  let previous: Integral | undefined;
+  for (const value of sorted) {
+    if (previous !== undefined) {
+      const width = BigInt(value) - BigInt(previous);
+      if (width > largest) {
+        gap = { left: previous, right: value };
+        largest = width;
+      }
+    }
+    previous = value;
+  }
+  return gap;
+}
+
 export async function candidateFilter(
   keys: readonly MergeKey[],
   source: MergeSourceIndex,
@@ -214,7 +237,8 @@ export async function candidateFilter(
     column: readonly string[];
     type: Primitive;
     values: unknown[];
-    distinct: Set<unknown> | undefined;
+    distinct: Set<Integral> | undefined;
+    gap?: KeyGap | undefined;
     lower: unknown;
     upper: unknown;
     nulls: boolean;
@@ -224,12 +248,47 @@ export async function candidateFilter(
     type,
     values: [],
     distinct: !exact && (type === 'int' || type === 'long')
-      ? new Set<unknown>() : undefined,
+      ? new Set<Integral>() : undefined,
     lower: undefined,
     upper: undefined,
     nulls: false,
     nans: false,
   }));
+  function recordDistinct(
+    range: (typeof ranges)[number],
+    value: unknown,
+  ): void {
+    if (typeof value !== 'number' && typeof value !== 'bigint') {
+      return;
+    }
+    const { distinct, gap } = range;
+    if (distinct) {
+      distinct.add(value);
+      if (distinct.size > maxIntegralCandidates) {
+        range.gap = largestGap(distinct);
+        range.distinct = undefined;
+      }
+    } else if (!gap && (range.type === 'int' || range.type === 'long')) {
+      // Sorted sources may first cross a gap well after the IN limit.
+      const { lower, upper } = range;
+      if ((typeof upper === 'number' || typeof upper === 'bigint') &&
+          value > upper && BigInt(value) - BigInt(upper) > 1n) {
+        range.gap = { left: upper, right: value };
+      } else if ((typeof lower === 'number' || typeof lower === 'bigint') &&
+          value < lower && BigInt(lower) - BigInt(value) > 1n) {
+        range.gap = { left: value, right: lower };
+      }
+    } else if (gap && value > gap.left && value < gap.right) {
+      if (BigInt(value) - BigInt(gap.left) > BigInt(gap.right) - BigInt(value)) {
+        gap.right = value;
+      } else {
+        gap.left = value;
+      }
+      if (BigInt(gap.right) - BigInt(gap.left) === 1n) {
+        range.gap = undefined;
+      }
+    }
+  }
   let visited = 0;
   for (const { values: tuple, matchable } of source.representatives()) {
     signal?.throwIfAborted();
@@ -258,12 +317,7 @@ export async function candidateFilter(
           range.values.push(value);
         }
       } else {
-        if (range.distinct) {
-          range.distinct.add(value);
-          if (range.distinct.size > maxIntegralCandidates) {
-            range.distinct = undefined;
-          }
-        }
+        recordDistinct(range, value);
         const lower = zero ? -0 : value;
         const upper = zero ? 0 : value;
         if (
@@ -296,13 +350,18 @@ export async function candidateFilter(
     if (range.distinct?.size) {
       matches.push({ op: 'in', column, values: [...range.distinct] });
     } else if (lower !== undefined) {
-      matches.push({
+      const between = (min: unknown, max: unknown): Predicate => ({
         op: 'and',
         predicates: [
-          { op: 'gte', column, value: lower },
-          { op: 'lte', column, value: upper },
+          { op: 'gte', column, value: min },
+          { op: 'lte', column, value: max },
         ],
       });
+      if (range.gap) {
+        matches.push(between(lower, range.gap.left), between(range.gap.right, upper));
+      } else {
+        matches.push(between(lower, upper));
+      }
     }
     const [first] = matches;
     return matches.length === 1 && first

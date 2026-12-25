@@ -169,8 +169,10 @@ function eligible(
     }
     if (
       column.type !== 'INT32' &&
-      !(column.type === 'INT64' && !element.converted_type &&
-        !element.logical_type && element.repetition_type === 'REQUIRED') &&
+      !((column.type === 'INT64' || column.type === 'FLOAT' ||
+        column.type === 'DOUBLE') && !element.converted_type &&
+        !element.logical_type && (element.repetition_type === 'REQUIRED' ||
+          element.repetition_type === 'OPTIONAL')) &&
       !(
         column.type === 'BYTE_ARRAY' &&
         packStrings &&

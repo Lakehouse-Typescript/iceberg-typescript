@@ -150,21 +150,21 @@ export function bindIn(
   return has;
 }
 
+// Bind once per scan. V8 12.4 can miscompile an inlined operator switch
+// in a hot row loop and silently skip matching records.
+export const comparisonTests: Readonly<
+  Record<Comparison, (order: number) => boolean>
+> = {
+  eq: (order) => order === 0,
+  neq: (order) => order !== 0,
+  lt: (order) => order < 0,
+  lte: (order) => order <= 0,
+  gt: (order) => order > 0,
+  gte: (order) => order >= 0,
+};
+
 export function testComparison(op: Comparison, compare: number): boolean {
-  switch (op) {
-    case 'eq':
-      return compare === 0;
-    case 'neq':
-      return compare !== 0;
-    case 'lt':
-      return compare < 0;
-    case 'lte':
-      return compare <= 0;
-    case 'gt':
-      return compare > 0;
-    case 'gte':
-      return compare >= 0;
-  }
+  return comparisonTests[op](compare);
 }
 
 export function equalityTest(op: Comparison, negated = false): boolean {

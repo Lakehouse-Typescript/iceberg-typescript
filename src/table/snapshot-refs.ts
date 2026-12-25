@@ -224,7 +224,9 @@ export function planRollback(
   table: TableMetadata,
   snapshotId: LongLike,
 ): SnapshotRefChanges | undefined {
-  const target = selectSnapshot(table, { snapshotId: asLong(snapshotId, 'snapshotId') });
+  const target = selectSnapshot(table, {
+    snapshotId: asLong(snapshotId, 'snapshotId'),
+  });
   const id = target['snapshot-id'];
   const current = selectSnapshot(table);
   if (current?.['snapshot-id'] === id) {

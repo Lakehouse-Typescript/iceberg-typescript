@@ -13,8 +13,8 @@ import {
 import { parseTimestampFilterValue } from '../../values/temporal.js';
 import type { BoundColumn } from './index.js';
 import {
-  bindIn, boundsMightMatch, complement, equalityTest, ownedLiteral,
-  sortBoundValues, sortedValueStart, testComparison,
+  bindIn, boundsMightMatch, comparisonTests, complement, equalityTest,
+  ownedLiteral, sortBoundValues, sortedValueStart, testComparison,
 } from '../expression/comparison.js';
 import {
   bindIntegerComparison, bindIntegerSetBounds, integerComparisonRange,
@@ -175,6 +175,7 @@ function bindLiteralMatch(
   if (contains) {
     return contains;
   }
+  const test = comparisonTests[op];
   const first = literals[0];
   if (primitive === 'string' && (op === 'eq' || op === 'neq') &&
       typeof first === 'string') {
@@ -193,14 +194,14 @@ function bindLiteralMatch(
         }
       }
       if (value === bound) {
-        return testComparison(op, 0);
+        return test(0);
       }
-      return testComparison(op, value < bound ? -1 : 1);
+      return test(value < bound ? -1 : 1);
     };
   }
   return (raw) => {
     for (const literal of literals) {
-      if (testComparison(op, compareValues(primitive, raw, literal))) {
+      if (test(compareValues(primitive, raw, literal))) {
         return true;
       }
     }

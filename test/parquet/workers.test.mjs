@@ -242,17 +242,44 @@ test(
     const longTable = await (await LocalTable.create(join(directory, 'longs'),
       longSchema, {properties: {'write.parquet.compression-codec': 'snappy'}}))
       .append(longs);
-    const longReader = await IcebergTable.fromMetadata(longTable.metadataLocation, {
-      ...localFileIO,
-    });
+    const longReader = await IcebergTable.fromMetadata(
+      longTable.metadataLocation,
+      { ...localFileIO },
+    );
     let dispatchedLong = false;
-    onDispatch = job => {
-      dispatchedLong ||= job.ranges.some(range => range.column.type === 'INT64');
+    onDispatch = (job) => {
+      dispatchedLong ||= job.ranges.some(
+        (range) => range.column.type === 'INT64',
+      );
     };
-    const batches = await Array.fromAsync(scanArrow(longReader, {fileConcurrency: 2}));
+    const batches = await Array.fromAsync(
+      scanArrow(longReader, { fileConcurrency: 2 }),
+    );
     assert.deepEqual(batches.flatMap(batch => Array.from(batch.getChild('id'))),
       longs.map(row => row.id));
     assert.ok(dispatchedLong, 'expected the worker to decode an INT64 column');
+    const numericSchema = {
+      type: 'struct', 'schema-id': 0,
+      fields: ['long', 'float', 'double'].map((type, i) =>
+        ({id: i + 1, name: 'v' + i, type, required: false})),
+    };
+    const numericRows = rows.map(({id}, i) => ({
+      v0: i % 7 ? 9007199254740993n + BigInt(id) : null,
+      v1: i % 5 ? id + 0.25 : null,
+      v2: i % 3 ? id / 7 : null,
+    }));
+    const numeric = await (await LocalTable.create(join(directory, 'numeric'),
+      numericSchema, {properties: {'write.parquet.compression-codec': 'snappy'}}))
+      .append(numericRows);
+    const reader = await IcebergTable.fromMetadata(numeric.metadataLocation, { ...localFileIO });
+    const types = new Set();
+    onDispatch = job => job.ranges.forEach(range => types.add(range.column.type));
+    const result = await Array.fromAsync(scanArrow(reader, { fileConcurrency: 2 }));
+    for (const { name } of numericSchema.fields) {
+      assert.deepEqual(result.flatMap(batch => Array.from(batch.getChild(name))),
+        numericRows.map(row => row[name]));
+    }
+    assert.deepEqual(types, new Set(['INT64', 'FLOAT', 'DOUBLE']));
     onDispatch = undefined;
     const controller = new AbortController();
     const reason = new Error('stop the worker scan');

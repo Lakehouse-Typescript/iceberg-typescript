@@ -86,7 +86,7 @@ function projectedFlatFields(
     }
     if (index === undefined || projected[index] ||
         (field.type !== 'int' && field.type !== 'string' &&
-          !(field.type === 'long' && field.required))) {
+          field.type !== 'long' && field.type !== 'double' && field.type !== 'float')) {
       return;
     }
     projected[index] = field;
@@ -187,8 +187,12 @@ async function flatParquetBatch(
     outputFields.map((field) => {
       const element = elements.get(field.id);
       const pages = element && chunks.get(element.name);
-      const physicalType = field.type === 'long' ? 'long' :
-        element?.type === 'INT32' ? 'int' : 'string';
+      const physicalType = field.type;
+      if (physicalType !== 'long' && physicalType !== 'int' &&
+          physicalType !== 'float' && physicalType !== 'double' &&
+          physicalType !== 'string') {
+        throw new RangeError('Unsupported flat Parquet field');
+      }
       const read = element
         ? parquetPrimitiveReader(element, physicalType)
         : () => missingValue(field, projection);

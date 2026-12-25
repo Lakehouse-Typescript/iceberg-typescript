@@ -17,15 +17,23 @@ test('creates and reads an S3 table through a SQLite catalog', {
   try {
     const port = await availablePort();
     const endpoint = 'http://127.0.0.1:' + port;
-    const credentials = { accessKeyId: 'fixture-access-key', secretAccessKey: 'fixture-secret-key' };
+    const credentials = {
+      accessKeyId: 'fixture-access-key',
+      secretAccessKey: 'fixture-secret-key',
+    };
     await startFixture(cleanup, 'java', [
       '-jar', process.env.ICEBERG_S3MOCK_JAR,
-      '--server.address=127.0.0.1', '--server.port=' + port, '--server.ssl.enabled=false',
+      '--server.address=127.0.0.1', '--server.port=' + port,
+      '--server.ssl.enabled=false',
       '--com.adobe.testing.s3mock.store.root=' + join(directory, 'objects'),
     ], endpoint);
-    client = new S3Client({ endpoint, region: 'us-east-1', forcePathStyle: true, credentials });
+    client = new S3Client({
+      endpoint, region: 'us-east-1', forcePathStyle: true, credentials,
+    });
     await client.send(new CreateBucketCommand({ Bucket: 'iceberg-fixture' }));
-    io = createS3FileIO({ endpoint, region: 'us-east-1', pathStyle: true, credentials });
+    io = createS3FileIO({
+      endpoint, region: 'us-east-1', pathStyle: true, credentials,
+    });
     catalog = await SQLiteCatalog.open(join(directory, 'catalog.db'), {
       warehouse: 's3://iceberg-fixture/warehouse', fileIO: io,
     });
@@ -37,7 +45,10 @@ test('creates and reads an S3 table through a SQLite catalog', {
     });
     await table.append([{ id: 1n }]);
     const reopened = await catalog.loadTable(id);
-    assert.deepEqual((await Array.fromAsync(reopened.scan())).map((row) => row.id), [1n]);
+    assert.deepEqual(
+      (await Array.fromAsync(reopened.scan())).map((row) => row.id),
+      [1n],
+    );
   } finally {
     await catalog?.close();
     io?.destroy();

@@ -56,7 +56,7 @@ export interface FileDelta {
 
 export interface RowDeltaOptions extends DeleteOptions, Pick<
   AppendFilesOptions,
-  'trustFileMetadata' | 'allowMissingWriteDefaults'
+  'fileConcurrency' | 'trustFileMetadata' | 'allowMissingWriteDefaults'
 > {
   retries?: number;
   expectedSnapshotId?: LongLike | null;

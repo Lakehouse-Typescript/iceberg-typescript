@@ -692,6 +692,13 @@ values, and any declared sort order. They rebuild the supplied column
 statistics using the table's metrics settings. If validation needs to read
 encrypted ORC columns, pass `orc.keyProvider` to `appendFiles()`.
 
+Imports validate up to eight data files at a time. Set `fileConcurrency` to a
+positive integer to tune storage traffic and memory use. For example,
+`await table.appendFiles(files, { fileConcurrency: 4 })` checks up to four
+files at once and preserves input order within each partition spec. Use
+`1` for serial reads. The same option applies to data files added through
+`appendManifests()`, `overwriteFiles()`, `rowDelta()`, and `rewriteFiles()`.
+
 For a metadata-only migration or files from a trusted Iceberg writer, pass
 `{ trustFileMetadata: true }` to `appendFiles()`. This uses the supplied
 partition values, sort order, and statistics. `appendManifests()` uses values

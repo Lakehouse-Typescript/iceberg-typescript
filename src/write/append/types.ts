@@ -34,6 +34,8 @@ export type AppendFilesOptions = Omit<
   'format' | 'maxRowsPerFile' | 'partitionWriter' | 'sortedInput'
 > & {
   orc?: OrcKeyOptions;
+  /** Maximum data files checked concurrently during import. Defaults to 8. */
+  fileConcurrency?: number;
   /** Use supplied v2+ partitions, sort order, and statistics. */
   trustFileMetadata?: boolean;
   /** Use initial defaults for missing fields in historical v3 or v4 files. */

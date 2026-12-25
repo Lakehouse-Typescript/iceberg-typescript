@@ -354,7 +354,7 @@ export const readCommands: Commands = {
       const table = await context.connection.table(target);
       await context.output.bytes(scanArrowIPC(table, options))
         .catch((error: unknown) => {
-          throw missingDependency(error, 'apache-arrow');
+          throw missingDependency(error, 'arrow-typescript');
         });
     },
   },

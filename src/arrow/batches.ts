@@ -1,37 +1,31 @@
 import { requiredIndexedValue, requiredValue } from '../required-value.js';
-import { Data } from 'apache-arrow/data';
-import { RecordBatch } from 'apache-arrow/recordbatch';
-import { Int32 } from 'apache-arrow/type';
+import { RecordBatch, type Vector } from 'arrow-typescript';
+import { column } from './buffers.js';
 import type { NativeColumnBatch } from '../scan/output/index.js';
 import { arrowDataWriter } from './data.js';
-import type { ArrowBatch, ArrowValueType, scanArrowLayout } from './schema.js';
+import type { ArrowBatch, scanArrowLayout } from './schema.js';
 
-function intData(
-  type: ArrowValueType,
-  values: Int32Array,
-): Data<ArrowValueType> {
-  return new Data(type, 0, values.length, 0, [
-    undefined,
-    values,
-    new Uint8Array(0),
-  ]);
+function intData(values: Int32Array) {
+  return column('int32', { length: values.length, nullCount: 0 }, values);
 }
 
 export function arrowBatchWriter(
-  { fields, outputSchema, struct }: ReturnType<typeof scanArrowLayout>,
+  { fields, outputSchema, dictionary }: ReturnType<typeof scanArrowLayout>,
   signal?: AbortSignal,
 ) {
   const fieldNames = fields.map(({ name }) => name);
-  const fieldWriters = fields.map(arrowDataWriter);
+  const fieldWriters = fields.map((field) =>
+    arrowDataWriter(field, dictionary && field.type === 'utf8'),
+  );
   const field = fields.length === 1 ? fields[0] : undefined;
   const singleInt =
-    field && !field.nullable && field.type instanceof Int32 ? field : undefined;
+    field && !field.nullable && field.type === 'int32' ? field : undefined;
   const requiredInts =
     fields.length > 0 &&
-    fields.every((field) => !field.nullable && field.type instanceof Int32);
+    fields.every((field) => !field.nullable && field.type === 'int32');
 
   function general(batch: NativeColumnBatch): ArrowBatch {
-    const children = new Array<Data<ArrowValueType>>(fields.length);
+    const children = new Array<Vector>(fields.length);
     for (let index = 0; index < fields.length; index++) {
       const name = requiredIndexedValue(
         fieldNames, index, 'Arrow field name',
@@ -50,12 +44,15 @@ export function arrowBatchWriter(
 
   function recordBatch(
     length: number,
-    children: Data<ArrowValueType>[],
+    children: Vector[],
   ): ArrowBatch {
-    return new RecordBatch(
-      outputSchema,
-      new Data(struct, 0, length, 0, undefined, children),
-    );
+    // Separate batch metadata so consumers can transfer or edit a batch.
+    return new RecordBatch({
+      fields: fields.map((item) => ({
+        ...item, metadata: { ...item.metadata },
+      })),
+      metadata: { ...outputSchema.metadata },
+    }, children, length);
   }
 
   let convert = general;
@@ -67,12 +64,12 @@ export function arrowBatchWriter(
       }
       signal?.throwIfAborted();
       return recordBatch(values.length, [
-        intData(singleInt.type, values),
+        intData(values),
       ]);
     };
   } else if (requiredInts) {
     convert = (batch) => {
-      const children: Data<ArrowValueType>[] = [];
+      const children: Vector[] = [];
       for (const field of fields) {
         const values = batch.columns[field.name];
         if (
@@ -81,7 +78,7 @@ export function arrowBatchWriter(
         ) {
           return general(batch);
         }
-        children.push(intData(field.type, values));
+        children.push(intData(values));
       }
       signal?.throwIfAborted();
       return recordBatch(batch.rowCount, children);
@@ -102,7 +99,7 @@ export function arrowBatchWriter(
       const values = owned?.[0] ?? new Int32Array(
         input.subarray(offset, offset + batchSize),
       );
-      return recordBatch(batchSize, [intData(singleInt.type, values)]);
+      return recordBatch(batchSize, [intData(values)]);
     }
     const children = fields.map((field, index) => {
       const input = requiredValue(
@@ -112,7 +109,7 @@ export function arrowBatchWriter(
       const values =
         owned?.[index] ??
         new Int32Array(input.subarray(offset, offset + batchSize));
-      return intData(field.type, values);
+      return intData(values);
     });
     return recordBatch(batchSize, children);
   }

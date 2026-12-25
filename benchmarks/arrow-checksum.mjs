@@ -3,18 +3,24 @@ import { isAscii } from 'node:buffer';
 import { valueHash } from './model.mjs';
 
 function valid(data, row) {
-  const bit = data.offset + row;
-  return (data.nullBitmap[bit >>> 3] & (1 << (bit & 7))) !== 0;
+  return data.isValid(row);
 }
 
 function intValues(data) {
-  if (
-    data.values instanceof Int32Array &&
-    data.type.isSigned &&
-    data.type.bitWidth === 32
-  ) {
-    return data.values;
+  if (data.type === 'int32') {
+    const bytes = data.buffers[1];
+    return new Int32Array(
+      bytes.buffer, bytes.byteOffset + data.offset * 4, data.length,
+    );
   }
+}
+
+function stringBuffers(data) {
+  const [, offsets, values] = data.buffers;
+  const valueOffsets = new Int32Array(
+    offsets.buffer, offsets.byteOffset + data.offset * 4, data.length + 1,
+  );
+  return { valueOffsets, values };
 }
 
 function hashes(data) {
@@ -22,15 +28,13 @@ function hashes(data) {
   let read;
   if (ints) {
     read = (row) => Math.imul(ints[row], 0xa193d31f);
-  } else if (
-    data.valueOffsets instanceof Int32Array &&
-    data.values instanceof Uint8Array
-  ) {
-    const offsets = data.valueOffsets;
+  } else if (data.dictionary) {
+    const entries = Int32Array.from(data.dictionary, valueHash);
+    read = (row) => entries[data.indices.get(row)];
+  } else if (data.type === 'utf8') {
+    const { valueOffsets: offsets, values } = stringBuffers(data);
     const bytes = Buffer.from(
-      data.values.buffer,
-      data.values.byteOffset,
-      data.values.byteLength,
+      values.buffer, values.byteOffset, values.byteLength,
     );
     read = (row) => {
       const end = offsets[row + 1];
@@ -46,9 +50,9 @@ function hashes(data) {
       return hash;
     };
   } else if (
-    data.type.children?.length === 2 &&
-    data.type.children[0].name === 'score' &&
-    data.type.children[1].name === 'label'
+    data.type.fields?.length === 2 &&
+    data.type.fields[0].name === 'score' &&
+    data.type.fields[1].name === 'label'
   ) {
     const score = hashes(data.children[0]);
     const label = hashes(data.children[1]);
@@ -75,11 +79,10 @@ function foldColumn(state, length, column) {
     return;
   }
   if (
-    column.valueOffsets instanceof Int32Array &&
-    column.values instanceof Uint8Array &&
-    isAscii(column.values)
+    column.type === 'utf8' && !column.dictionary &&
+    isAscii(column.buffers[2])
   ) {
-    const { valueOffsets, values } = column;
+    const { valueOffsets, values } = stringBuffers(column);
     for (let row = 0; row < length; row++) {
       let value = 0x76ef1a23;
       if (!nullable || valid(column, row)) {
@@ -106,7 +109,7 @@ export function checksumArrowBatch(
   idIndex,
   scratch,
 ) {
-  const data = batch.data.children;
+  const data = batch.columns;
   const length = batch.numRows;
   assert.equal(data.length, projection.length);
   for (const [index, name] of projection.entries()) {

@@ -6,6 +6,7 @@ readers. Each comparison uses the same local TypeScript build.
 On this page
 
 - [Set up](#set-up)
+- [Compare Arrow scans end to end](arrow-end-to-end.md)
 - [Compare with Iceberg Go](#iceberg-go-comparison)
 - [Compare with Iceberg Rust](#iceberg-rust-comparison)
 - [Compare Parquet readers](#parquet-reader-comparison)

@@ -251,13 +251,13 @@
     "@aws-sdk/client-sts": ">=3.1175.0",
     "@aws-sdk/credential-provider-node": ">=3.972.98",
     "@azure/identity": ">=4.14.1",
-    "@azure/storage-blob": ">=12.34.0",
+    "@azure/storage-blob": ">=12.33.0",
     "@azure/storage-file-datalake": ">=12.31.0",
     "@cedar-policy/cedar-wasm": ">=4.15.0",
     "@smithy/hash-node": ">=4.5.2",
     "@smithy/protocol-http": ">=5.6.2",
     "@smithy/signature-v4": ">=5.7.5",
-    "apache-arrow": ">=21.2.0",
+    "arrow-typescript": ">=0.1.0",
     "google-auth-library": ">=11.3.4"
   },
   "peerDependenciesMeta": {
@@ -291,7 +291,7 @@
     "@smithy/signature-v4": {
       "optional": true
     },
-    "apache-arrow": {
+    "arrow-typescript": {
       "optional": true
     },
     "google-auth-library": {
@@ -303,7 +303,7 @@
     "@aws-sdk/client-sts": "3.1175.0",
     "@aws-sdk/credential-provider-node": "3.972.98",
     "@azure/identity": "4.14.1",
-    "@azure/storage-blob": "12.34.0",
+    "@azure/storage-blob": ">=12.33.0",
     "@azure/storage-file-datalake": "12.31.0",
     "@babel/parser": ">=7.29.21",
     "@cedar-policy/cedar-wasm": "4.15.0",
@@ -311,7 +311,7 @@
     "@smithy/hash-node": "4.5.2",
     "@smithy/protocol-http": "5.6.2",
     "@smithy/signature-v4": "5.7.5",
-    "apache-arrow": "21.2.0",
+    "arrow-typescript": ">=0.1.0",
     "brotli": "2.1.0",
     "buffer": "6.0.3",
     "c8": "^12.0.0",

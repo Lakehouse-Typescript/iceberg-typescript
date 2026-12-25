@@ -1,3 +1,4 @@
+import { ints, utf8Buffers } from '../arrow/read.mjs';
 import { scanArrow } from 'iceberg-typescript/arrow';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -172,8 +173,8 @@ test(
         batches.flatMap((batch) => Array.from(batch.getChild('text'))),
         ['雪', '', null, '雪'],
       );
-      batches[0].getChild('id').set(0, 17);
-      batches[1].getChild('id').set(0, 18);
+      ints(batches[0].getChild('id').buffers[1])[0] = 17;
+      ints(batches[1].getChild('id').buffers[1])[0] = 18;
     }
 
     const marker = input.indexOf(Buffer.from([0, 255, 7]));
@@ -299,10 +300,10 @@ test(
         assert.deepEqual(
           batches.flatMap((batch) => Array.from(batch.getChild('text'))),
           indexes.map((index) =>
-            index === null ? null : dictionary[index].replace(/^\ufeff/, ''),
+            index === null ? null : dictionary[index],
           ),
         );
-        const first = batches[0].getChild('text').data[0];
+        const first = utf8Buffers(batches[0].getChild('text'));
         const bom = dictionary.length + 3;
         assert.equal(
           Buffer.from(

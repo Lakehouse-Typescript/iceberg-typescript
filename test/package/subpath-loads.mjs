@@ -132,7 +132,7 @@ try {
         const { scanArrow } = await import('iceberg-typescript/arrow');
         const [batch] = await Array.fromAsync(scanArrow(table));
         assert.deepEqual([...batch.getChild('id').toArray()], [42]);
-        const { RecordBatch } = await import('apache-arrow');
+        const { RecordBatch } = await import('arrow-typescript');
         assert.equal(batch.constructor, RecordBatch);
         const unrelated = [
           'predicate/index.js',
@@ -413,7 +413,7 @@ const arrowScan = tableOperation?.[1] === 'arrow';
 const ipcScan = tableOperation?.[1] === 'ipc';
 assert.equal(modules.includes('arrow/ipc.js'), ipcScan);
 assert.equal(
-  dependencies.some((url) => /\/node_modules\/apache-arrow\//.test(url)),
+  dependencies.some((url) => /\/node_modules\/arrow-typescript\//.test(url)),
   arrowScan || ipcScan,
   `${scenario} loaded an unexpected Arrow dependency set`,
 );

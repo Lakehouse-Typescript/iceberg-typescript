@@ -121,7 +121,7 @@ for (const format of ['avro', 'parquet']) {
     const embedding = arrow.getChild('embedding').get(0);
     assert.deepEqual([...embedding], rows[0].embedding);
     const [lineage] = await Array.fromAsync(table.scan({ lineage: true }));
-    assert.equal(arrow.getChild('_last_updated_timestamp').data[0].values[0],
+    assert.equal(arrow.getChild('_last_updated_timestamp').get(0),
       lineage._last_updated_timestamp);
   });
 }
@@ -144,7 +144,7 @@ test('preserves vector element widths in Arrow', async (t) => {
     'Float64'];
   for (const [index, [element, values]] of elements.entries()) {
     const field = batch.schema.fields[index];
-    assert.equal(field.type.children[0].type.toString(), widths[index]);
+    assert.equal(field.type.child.type, widths[index].toLowerCase());
     const column = batch.getChild(element);
     assert.deepEqual([...column.get(0)], values);
     assert.equal(column.get(1), null);

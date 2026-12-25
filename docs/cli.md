@@ -272,7 +272,7 @@ To try [draft v4 column files](feature-status.md#column-files), use a fresh
 table directory throughout the example. Add `--format-version 4` to
 `create` and `--column-files` to `update-where`.
 
-Install `apache-arrow` alongside the CLI to export an Arrow IPC stream with
+Install `arrow-typescript` alongside the CLI to export an Arrow IPC stream with
 `iceberg-typescript arrow ./events > events.arrow`.
 
 Use `--snapshot`, `--ref`, or `--as-of` to select a point in time. For time,

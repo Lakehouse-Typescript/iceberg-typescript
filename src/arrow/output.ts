@@ -11,7 +11,7 @@ export function arrowScanOutput(
   version: FormatVersion = 3,
 ): ScanOutput<ArrowBatch> {
   const layout = scanArrowLayout(schema, options, version);
-  const { fields, uniqueFields } = layout;
+  const { fields } = layout;
   const columns = columnScanOutput(
     options.batchSize,
     options.signal,
@@ -42,7 +42,6 @@ export function arrowScanOutput(
       if (
         arrays &&
         writer.requiredInts &&
-        uniqueFields &&
         !exclusions &&
         !selection &&
         options.limit === undefined &&

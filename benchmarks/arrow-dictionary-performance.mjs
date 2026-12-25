@@ -3,9 +3,7 @@ import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { Field } from 'apache-arrow/schema';
-import { Dictionary, Int32, Utf8 } from 'apache-arrow/type';
-import { Vector } from 'apache-arrow/vector';
+import { field as arrowField } from 'arrow-typescript';
 import { valueHash } from './performance-data.mjs';
 
 const { values } = parseArgs({ options: {
@@ -44,7 +42,7 @@ const paths = [
   values.build, ...(values['compare-build'] ? [values['compare-build']] : []),
 ];
 const builds = await Promise.all(paths.map(loadBuild));
-const field = new Field('text', new Dictionary(new Utf8(), new Int32()), true);
+const field = arrowField('text', 'utf8');
 const results = [];
 
 function median(values) {
@@ -83,7 +81,7 @@ for (const shape of values.shape === 'all' ? shapes : [values.shape]) {
         const started = performance.now();
         let vector;
         for (let index = 0; index < iterations; index++) {
-          vector = new Vector([build.arrowData(field, data)]);
+          vector = build.arrowData(field, data, undefined, true);
         }
         const constructed = performance.now();
         const hash = consume(vector);

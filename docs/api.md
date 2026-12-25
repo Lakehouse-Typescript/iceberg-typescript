@@ -509,9 +509,11 @@ for await (const { rowCount, columns } of table.scanColumns({
 
 ### Arrow scans
 
-Install `apache-arrow` in your application to select Arrow output from a
-local, SQL, or REST table. Import from `iceberg-typescript/arrow` in Node.js
-or through a browser or Worker bundler.
+Use [arrow-typescript](https://github.com/Lakehouse-Typescript/arrow-typescript)
+as the optional Arrow runtime for local, SQL, and REST tables. Import from
+`iceberg-typescript/arrow` in Node.js or through a browser or Worker bundler.
+With a local Arrow checkout, run `npm pack` in that checkout and install the
+resulting tarball in your application.
 
 - **`scanArrow(table, options?)`**. Arrow record batches, including
   one zero-row batch for an empty result
@@ -521,7 +523,25 @@ or through a browser or Worker bundler.
 
 Top-level string fields use Arrow dictionary arrays by default, keeping repeated
 values compact within each batch. Set `arrowStringEncoding: "utf8"` to request
-plain UTF-8 arrays.
+plain UTF-8 arrays. For mostly unique strings such as customer IDs, plain
+UTF-8 lets the IPC writer process each batch independently. Dictionary IPC
+retains a lookup table of distinct strings across the stream.
+
+`scanArrow` and `scanRestArrow` return `arrow-typescript` record batches.
+Use `batch.getChild(name)` or `batch.columns[index]`, and read metadata with
+`batch.schema.fields[index].metadata['PARQUET:field_id']`. Dates use epoch
+days, times and timestamps use integer counts in the declared unit, and
+decimals use unscaled bigints. Structs yield plain objects, lists yield arrays
+and maps yield ordered entry pairs.
+
+```js
+import { scanArrowIPC } from 'iceberg-typescript/arrow';
+import { readIPCStream } from 'arrow-typescript';
+
+for await (const batch of readIPCStream(scanArrowIPC(table))) {
+  console.log(batch.numRows, batch.getChild('id')?.get(0));
+}
+```
 
 Pass planned file tasks as the third argument to `scanArrow` or
 `scanArrowIPC` when scanning an `IcebergTable` with an existing plan.

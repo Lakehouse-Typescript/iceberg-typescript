@@ -347,8 +347,8 @@ test('small buffered Parquet files preserve Arrow integer range selection',
     const columns = ['amount', 'id'];
     const batches = await Array.fromAsync(scanArrow(table, { where, columns }));
     const values = batches.flatMap((batch) => Array.from(
-      batch.getChildAt(1), (id, row) => ({
-        id, amount: batch.getChildAt(0).get(row),
+      batch.columns[1], (id, row) => ({
+        id, amount: batch.columns[0].get(row),
       }),
     ));
     assert.deepEqual(values, rows.slice(19, 77));

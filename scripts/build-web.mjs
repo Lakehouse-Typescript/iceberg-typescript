@@ -92,7 +92,7 @@ export async function buildWeb({
       banner: { js: `/*! See ${licenseFile} for license notices. */` },
     }),
     metafile: true,
-    external: arrowPeer ? ['apache-arrow'] : [],
+    external: arrowPeer ? ['arrow-typescript'] : [],
     write: false,
     inject: [web('runtime/globals')],
     define: {
@@ -151,7 +151,7 @@ export async function buildWeb({
 
   for (const output of Object.values(result.metafile.outputs)) {
     if (output.imports.some(({ path, external }) =>
-      !arrowPeer || !external || !/^apache-arrow(?:\/|$)/.test(path)
+      !arrowPeer || !external || !/^arrow-typescript(?:\/|$)/.test(path)
     )) {
       throw new Error('The web entry point must be standalone');
     }

@@ -14,7 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import { crc32 } from 'node:zlib';
-import { tableFromIPC } from 'apache-arrow';
+import { readTable, utf8Buffers } from '../test/arrow/read.mjs';
 import {
   parquetMetadata,
   readOffsetIndex,
@@ -2961,13 +2961,13 @@ test(
           if (!info.isValid(i)) {
             return [id, null, null, null];
           }
-          const blob = info.getChild('blob').get(i);
+          const blob = info.get(i).blob;
           const first = Buffer.from(blob).readInt32BE();
           blob.fill(0xff);
           return [
             id,
-            info.getChild('code').get(i),
-            info.getChild('score').get(i),
+            info.get(i).code,
+            info.get(i).score,
             first,
           ];
         });
@@ -3085,8 +3085,8 @@ test(
             id,
             profile: profile.isValid(row)
               ? {
-                  tag: profile.getChild('tag').get(row),
-                  rank: profile.getChild('rank').get(row),
+                  tag: profile.get(row).tag,
+                  rank: profile.get(row).rank,
                 }
               : null,
             labels: labels.isValid(row) ? Array.from(labels.get(row)) : null,
@@ -3098,9 +3098,9 @@ test(
           expected,
         );
         const first = batches[0];
-        first.getChild('profile').getChild('rank').data[0].values.fill(123);
-        first.getChild('labels').data[0].valueOffsets.fill(0);
-        first.getChild('keys').data[0].children[0].values.fill(0);
+        first.getChild('profile').children[1].buffers[1].fill(123);
+        first.getChild('labels').buffers[1].fill(0);
+        first.getChild('keys').children[0].buffers[1].fill(0);
       }
       assert.deepEqual(
         (await Array.fromAsync(table.scan())).sort(
@@ -6653,14 +6653,13 @@ test(
       const ids = batch.getChild('id');
       const text = batch.getChild('message');
       const score = batch.getChild('score');
-      const { values, valueOffsets } = text.data[0];
+      const { values, valueOffsets } = utf8Buffers(text);
       const bytes = Buffer.from(
         values.buffer,
         values.byteOffset,
         values.byteLength,
       );
-      // Verify the wire bytes as the Arrow JS string accessor consumes a
-      // leading BOM.
+      // Include the leading BOM in the byte-level comparison.
       return [...ids].map((id, row) => [
         id,
         text.isValid(row)
@@ -6775,15 +6774,15 @@ test(
           sizes,
         );
         assert.deepEqual(batches.flatMap(rows).sort(compareIds), expected);
-        const data = batches[0].getChild('message').data[0];
+        const data = utf8Buffers(batches[0].getChild('message'));
         data.values.fill(0);
         data.valueOffsets.fill(0);
         data.nullBitmap.fill(0);
-        const score = batches[0].getChild('score').data[0];
-        score.values.fill(0);
-        score.nullBitmap.fill(0);
+        const score = batches[0].getChild('score');
+        score.buffers[1].fill(0);
+        score.buffers[0].fill(0);
       }
-      const ipc = await tableFromIPC(scanArrowIPC(table, options));
+      const ipc = await readTable(scanArrowIPC(table, options));
       assert.deepEqual(ipc.batches.flatMap(rows).sort(compareIds), expected);
       const records = await Array.fromAsync(
         table.scan({ columns: options.columns }),
@@ -6818,7 +6817,7 @@ test(
             .sort((a, b) => a - b),
           ordinals,
         );
-        batches[0].getChild('ordinal').data[0].values.fill(0);
+        batches[0].getChild('ordinal').buffers[1].fill(0);
       }
       const integers = await Array.fromAsync(
         scanArrow(table, { ...options, columns: ['ordinal', 'score'] }),

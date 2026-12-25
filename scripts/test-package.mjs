@@ -244,7 +244,7 @@ try {
   );
   assert.doesNotMatch(
     await readFile(webBundle + '.LICENSE.txt', 'utf8'),
-    /^apache-arrow@/m,
+    /^arrow-typescript@/m,
   );
   console.log(`Web bundle is ${web} gzip bytes`);
   for (const [platform, conditions] of [
@@ -396,14 +396,17 @@ try {
   runConsumer(consumer, 'consumer.mjs');
   assert.throws(() => execFileSync(process.execPath, [
     join(installed, 'dist/cli.js'), 'arrow', 'parquet',
-  ], { cwd: consumer, stdio: 'pipe' }), /npm install apache-arrow/);
+  ], { cwd: consumer, stdio: 'pipe' }), /npm install arrow-typescript/);
 
+  const lock = JSON.parse(await readFile(join(root, 'package-lock.json')));
+  const arrow = lock.packages['node_modules/arrow-typescript'];
   install(
     consumer,
     join(archives, `iceberg-typescript-${version}.tgz`),
-    ...['apache-arrow', '@aws-sdk/client-s3'].map(
-      (name) => `${name}@${devDependencies[name]}`,
-    ),
+    arrow.resolved.startsWith('file:')
+      ? resolve(root, arrow.resolved.slice(5))
+      : `arrow-typescript@${devDependencies['arrow-typescript']}`,
+    `@aws-sdk/client-s3@${devDependencies['@aws-sdk/client-s3']}`,
   );
   for (const entry of ['arrow-parquet', 'ipc-parquet']) {
     run(['subpath-loads.mjs', entry]);

@@ -9,13 +9,11 @@ import type { ArrowBatch } from 'iceberg-typescript/arrow';
 import { createS3FileIO } from 'iceberg-typescript/s3';
 import { LocalTable } from 'iceberg-typescript/table';
 import {
-  Int64,
   RecordBatch,
-  Schema as ArrowSchema,
   Table as ArrowTable,
   tableFromIPC,
   tableToIPC,
-} from 'apache-arrow';
+} from 'arrow-typescript';
 
 const io = createS3FileIO();
 io.destroy();
@@ -33,16 +31,20 @@ try {
     const record: ArrowBatch = batch;
     assert.ok(record instanceof RecordBatch);
     assert.equal(record.constructor, RecordBatch);
-    assert.ok(record.schema.fields[0]?.type instanceof Int64);
-    const schema = new ArrowSchema(record.schema.fields);
-    const ipc = tableToIPC(new ArrowTable(schema, [record]));
+    assert.equal(record.schema.fields[0]?.type, 'int64');
+    const ipc = tableToIPC(new ArrowTable(record.schema, [record]));
     const ids = tableFromIPC(ipc).getChild('id');
     assert.ok(ids);
     assert.deepEqual([...ids], [id]);
     arrow.push(record.get(0)?.id);
   }
   assert.deepEqual(arrow, [id]);
-  const ipcIds = (await tableFromIPC(scanArrowIPC(table))).getChild('id');
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of scanArrowIPC(table)) {
+    chunks.push(chunk);
+  }
+  const stream = Buffer.concat(chunks);
+  const ipcIds = tableFromIPC(stream).getChild('id');
   assert.ok(ipcIds);
   assert.deepEqual([...ipcIds], [id]);
   const cli = new URL(

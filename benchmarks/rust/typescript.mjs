@@ -157,7 +157,10 @@ for (let round = 0; round < (job.repetitions ?? 1); round++) {
       firstMs ??= performance.now() - start;
       units++;
       rows += batch.numRows;
-      const ids = batch.getChildAt(0).data[0]?.values;
+      const idColumn = batch.columns[0];
+      assert.equal(idColumn.type, 'int32');
+      const bytes = idColumn.buffers[1];
+      const ids = new Int32Array(bytes.buffer, bytes.byteOffset, batch.numRows);
       assert(ids instanceof Int32Array && ids.length === batch.numRows);
       if (!job.countRowsOnly || job.verify) {
         for (let index = 0; index < ids.length; index++) {
@@ -166,7 +169,7 @@ for (let round = 0; round < (job.repetitions ?? 1); round++) {
       }
       if (fingerprint) {
         for (let index = 0; index < fingerprint.length; index++) {
-          const column = batch.getChildAt(index);
+          const column = batch.columns[index];
           assert.equal(batch.schema.fields[index].name, job.columns[index]);
           let row = 0;
           for (const value of column) {

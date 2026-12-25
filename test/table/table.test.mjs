@@ -6395,14 +6395,14 @@ test('reads small local Arrow files in plan order', async (t) => {
   const options = { columns: ['id', '_row_id'], batchSize: 1 };
   const batches = (fileConcurrency) => Array.fromAsync(
     scanArrow(table, { ...options, fileConcurrency }),
-    (batch) => batch.get(0).toArray(),
+    (batch) => batch.get(0),
   );
   const serial = await batches(1);
   assert.equal(serial.length, rows.length);
 
   const interrupted = scanArrow(table, options);
   const first = await interrupted.next();
-  assert.deepEqual(first.value.get(0).toArray(), serial[0]);
+  assert.deepEqual(first.value.get(0), serial[0]);
   await interrupted.return();
   assert.deepEqual(await batches(), serial);
 });
@@ -6457,7 +6457,7 @@ test('assembles Arrow int and lineage buffers across deletion gaps', async (t) =
   }));
   assert.deepEqual(batches.map((batch) => batch.numRows), [3, 3]);
   assert.deepEqual(batches.flatMap((batch) => batch.toArray().map(
-    (row) => row.toArray(),
+    (row) => columns.map((name) => row[name]),
   )), [
     [1, 1n, 1n], [2, 2n, 1n], [5, 5n, 1n],
     [6, 6n, 1n], [7, 7n, 1n], [9, 9n, 1n],

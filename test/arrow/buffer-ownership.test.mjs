@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { tableFromIPC } from 'apache-arrow';
+import { ints, readTable, utf8Buffers } from './read.mjs';
 import { LocalTable } from 'iceberg-typescript/table';
 import { field, local, schema } from './arrow-fixture.mjs';
 
@@ -44,8 +44,8 @@ test(
       const nullable = batches.find(
         (batch) => batch.getChild('score').nullCount,
       );
-      nullable.getChild('score').data[0].values.fill(111);
-      nullable.getChild('score').data[0].nullBitmap.fill(0);
+      nullable.getChild('score').buffers[1].fill(111);
+      nullable.getChild('score').buffers[0].fill(0);
     }
     const onlyIds = await Array.fromAsync(
       scanArrow(table, { batchSize: 417, columns: ['id'] }),
@@ -53,7 +53,7 @@ test(
     const ids = onlyIds
       .flatMap((batch) => Array.from(batch.getChild('id')))
       .sort((a, b) => a - b);
-    const values = onlyIds[0].getChild('id').data[0].values;
+    const values = onlyIds[0].getChild('id').buffers[1];
     const backing = values.buffer;
     assert.equal(backing.byteLength, values.byteLength);
     structuredClone(backing, { transfer: [backing] });
@@ -72,7 +72,7 @@ test(
       rows.map((row) => row.id),
     );
 
-    const ipc = await tableFromIPC(
+    const ipc = await readTable(
       scanArrowIPC(table, { batchSize: 417, columns: ['id', 'score'] }),
     );
     assert.deepEqual(
@@ -140,15 +140,15 @@ test(
         rows.map((row) => row.id),
       );
       const [first, second] = batches;
-      const values = first.getChild('id').data[0].values;
+      const values = first.getChild('id').buffers[1];
       assert.equal(values.buffer.byteLength, values.byteLength);
       structuredClone(values.buffer, { transfer: [values.buffer] });
       assert.equal(values.byteLength, 0);
-      first.schema.metadata.set('iceberg.schema-id', 'changed');
-      first.schema.fields[0].metadata.set('PARQUET:field_id', 'changed');
-      assert.equal(second.schema.metadata.get('iceberg.schema-id'), '0');
+      first.schema.metadata['iceberg.schema-id'] = 'changed';
+      first.schema.fields[0].metadata['PARQUET:field_id'] = 'changed';
+      assert.equal(second.schema.metadata['iceberg.schema-id'], '0');
       assert.equal(
-        second.schema.fields[0].metadata.get('PARQUET:field_id'),
+        second.schema.fields[0].metadata['PARQUET:field_id'],
         '1',
       );
       assert.deepEqual(
@@ -183,7 +183,7 @@ test(
       fresh.map((batch) => batch.numRows),
       [rows.length],
     );
-    const freshScores = fresh[0].getChild('score').data[0].values;
+    const freshScores = ints(fresh[0].getChild('score').buffers[1]);
     assert.deepEqual(
       Array.from(freshScores),
       rows.map((row) => row.score),
@@ -201,7 +201,7 @@ test(
         ids.flatMap((batch) => [...batch.getChild('id')]),
         rows.map((row) => row.id),
       );
-      const owned = ids[0].getChild('id').data[0].values;
+      const owned = ids[0].getChild('id').buffers[1];
       structuredClone(owned.buffer, { transfer: [owned.buffer] });
       assert.equal(owned.byteLength, 0);
       const [aligned, partial, scoresOnly] = await Promise.all([
@@ -229,7 +229,7 @@ test(
           );
         }
       }
-      const scores = aligned[0].getChild('score').data[0].values;
+      const scores = aligned[0].getChild('score').buffers[1];
       structuredClone(scores.buffer, { transfer: [scores.buffer] });
       assert.equal(scores.byteLength, 0);
       assert.equal(aligned[0].getChild('id').get(8191), 8191);
@@ -265,16 +265,16 @@ test(
       const vector = batch.getChild('text');
       assert.deepEqual([...vector], values);
       assert.deepEqual(
-        [...vector.data[0].dictionary],
+        [...vector.dictionary],
         [...new Set(values.filter((value) => value !== null))],
       );
     }
-    batches[0].getChild('text').data[0].dictionary.data[0].values.fill(0);
+    batches[0].getChild('text').dictionary.buffers[2].fill(0);
     assert.deepEqual(
       [...batches[1].getChild('text')],
       expected.slice(batchSize, 2 * batchSize),
     );
-    const ipc = await tableFromIPC(scanArrowIPC(table, options));
+    const ipc = await readTable(scanArrowIPC(table, options));
     assert.deepEqual([...ipc.getChild('text')], expected);
   },
 );
@@ -333,7 +333,6 @@ test(
           ? { score: id - 260, label: labels[(id + 2) % labels.length] }
           : null,
     }));
-    const arrowText = (value) => value?.replace(/^\ufeff/, '') ?? null;
     const table = await (
       await local(t, shape, { 'write.format.default': 'orc' })
     ).append(rows);
@@ -346,7 +345,7 @@ test(
       );
       assert.deepEqual(
         batches.flatMap((batch) => Array.from(batch.getChild('text'))),
-        rows.map((row) => arrowText(row.text)),
+        rows.map((row) => row.text),
       );
       const details = batches.flatMap((batch) =>
         Array.from(
@@ -362,19 +361,19 @@ test(
         details,
         rows.map(
           ({ detail }) =>
-            detail && { score: detail.score, label: arrowText(detail.label) },
+            detail && { score: detail.score, label: detail.label },
         ),
       );
-      const textData = batches[0].getChild('text').data[0];
+      const textData = utf8Buffers(batches[0].getChild('text'));
       const bom = textData.values.subarray(
         textData.valueOffsets[2],
         textData.valueOffsets[3],
       );
       assert.equal(Buffer.from(bom).toString('utf8'), labels[2]);
       textData.values.fill(0);
-      const [scores, text] = batches[0].getChild('detail').data[0].children;
-      scores.values.fill(0);
-      text.values.fill(0);
+      const [scores, text] = batches[0].getChild('detail').children;
+      scores.buffers[1].fill(0);
+      text.buffers[2].fill(0);
     }
     const where = {
       op: 'and',
@@ -388,7 +387,7 @@ test(
     );
     assert.deepEqual(
       batches.flatMap((batch) => Array.from(batch.getChild('text'))),
-      rows.slice(59, 112).map((row) => arrowText(row.text)),
+      rows.slice(59, 112).map((row) => row.text),
     );
     assert.equal(await table.countRows({ where }), 115n);
   },
@@ -437,7 +436,7 @@ test(
           batches.flatMap((batch) => Array.from(batch.getChild(name))),
           expected.map((row) => row[name]),
         );
-        batches[0].getChild(name).data[0].values[0] = -1;
+        batches[0].getChild(name).buffers[1][0] = -1;
       }
     }
   },

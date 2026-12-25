@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { tableFromIPC } from 'apache-arrow';
+import { tableFromIPC } from 'arrow-typescript';
 import { stringifyIcebergJson } from '../../dist/index.js';
 import { decodeV4Manifest, encodeV4Manifest }
   from '../../dist/manifests/v4/codec.js';

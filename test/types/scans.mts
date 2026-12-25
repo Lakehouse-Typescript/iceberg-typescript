@@ -172,13 +172,16 @@ export function projectedScanTypes() {
 type ArrowRow = NonNullable<ReturnType<ArrowBatch['get']>>;
 export type ArrowFieldIsUnknown = Expect<IsUnknown<ArrowRow['id']>>;
 
-type ArrowFieldType = ArrowBatch['schema']['fields'][number]['type'];
-type NestedArrowFieldType = ArrowFieldType['children'][number]['type'];
-export type ArrowNestedValueIsUnknown = Expect<
-  IsUnknown<NestedArrowFieldType['TValue']>
+type ArrowColumn = ArrowBatch['columns'][number];
+type ArrowChild = ArrowColumn['children'][number];
+export type ArrowNestedStorageIsBytes = Expect<
+  ArrowChild['buffers'][number] extends Uint8Array ? true : false
 >;
-export type ArrowNestedStorageIsUnknown = Expect<
-  IsUnknown<NestedArrowFieldType['TArray']>
+export type ArrowNestedValueIsTyped = Expect<
+  0 extends 1 & ReturnType<ArrowChild['get']> ? false : true
+>;
+export type ArrowNestedValueIsNullable = Expect<
+  null extends ReturnType<ArrowChild['get']> ? true : false
 >;
 
 export function decodeRange(schema: Schema) {

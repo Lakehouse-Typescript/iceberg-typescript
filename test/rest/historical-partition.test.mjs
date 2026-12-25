@@ -272,8 +272,8 @@ test(
       scanRestArrow(catalog, identifier, selection),
     );
     assert.equal(
-      arrow.getChild('_partition').getChild('by_day').get(0),
-      -86_400_000,
+      arrow.getChild('_partition').get(0).by_day,
+      -1,
     );
     const [ordinaryArrow] = await Array.fromAsync(
       scanRestArrow(catalog, identifier, { where }),

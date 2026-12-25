@@ -1,7 +1,6 @@
 import { requiredValue } from '../required-value.js';
-import { makeData, type Data } from 'apache-arrow/data';
-import type { Field } from 'apache-arrow/schema';
-import { List, Map_, Struct, Utf8 } from 'apache-arrow/type';
+import { vectorFromUtf8, type Field, type Vector } from 'arrow-typescript';
+import { column } from './buffers.js';
 import { IcebergError } from '../errors.js';
 import { array, object } from '../metadata/schema/values.js';
 import { mapEntries } from '../values/map.js';
@@ -11,13 +10,12 @@ import type { NativeColumnPart } from '../rows/batches.js';
 import type { NativeColumnBatch } from '../scan/output/index.js';
 import { clearBit, copyNullBits, validBitmap }
   from '../rows/validity-bitmap.js';
-import type { ArrowColumns, ArrowValueType } from './schema.js';
 
 type ArrowDataReader = (
-  field: Field<ArrowValueType>,
+  field: Field,
   values: NativeColumnBatch['columns'][string],
   signal?: AbortSignal,
-) => Data<ArrowValueType>;
+) => Vector;
 
 function isDecodedPart(part: NativeColumnPart): part is readonly unknown[] {
   return !(
@@ -42,13 +40,13 @@ function appendListElements(
 }
 
 export function arrowUtf8List(
-  field: Field<ArrowValueType>,
+  field: Field,
   parts: readonly NativeColumnPart[],
   length: number,
-): Data<ArrowValueType> {
+): Vector {
   const type = field.type;
-  const childType = type.children[0]?.type;
-  if (!(type instanceof List) || !(childType instanceof Utf8)) {
+  if (typeof type !== 'object' || type.kind !== 'list' ||
+      type.child.type !== 'utf8') {
     throw new IcebergError(
       'CORRUPT_DATA',
       `Unexpected packed list for ${field.name}`,
@@ -122,34 +120,29 @@ export function arrowUtf8List(
       elements += packed.length;
     }
   }
-  return makeData<List<ArrowValueType>>({
-    type,
-    length,
-    valueOffsets,
-    nullCount,
-    ...(nullCount && nullBitmap && { nullBitmap }),
-    child: makeData({ type: childType, ...copyUtf8Spans(spans, elements) }),
-  });
+  return column(type, { length, nullCount, nullBitmap }, valueOffsets, [
+    vectorFromUtf8(copyUtf8Spans(spans, elements)),
+  ]);
 }
 
 export function arrowPackedStruct(
-  field: Field<ArrowValueType>,
+  field: Field,
   parts: readonly NativeColumnPart[],
   length: number,
   read: ArrowDataReader,
   signal?: AbortSignal,
-): Data<ArrowValueType> {
+): Vector {
   const type = field.type;
-  if (!(type instanceof Struct)) {
+  if (typeof type !== 'object' || type.kind !== 'struct') {
     throw new IcebergError(
       'CORRUPT_DATA',
       `Unexpected packed struct for ${field.name}`,
     );
   }
   const children: {
-    field: Field<ArrowValueType>;
+    field: Field;
     parts: NativeColumnPart[];
-  }[] = type.children.map((child) => ({ field: child, parts: [] }));
+  }[] = type.fields.map((child) => ({ field: child, parts: [] }));
   let offset = 0;
   let nullCount = 0;
   let nullBitmap: Uint8Array | undefined;
@@ -197,15 +190,11 @@ export function arrowPackedStruct(
     }
     offset += part.length;
   }
-  return makeData<Struct<ArrowColumns>>({
-    type,
-    length,
-    nullCount,
-    ...(nullCount && nullBitmap && { nullBitmap }),
-    children: children.map((child) =>
+  return column(type, { length, nullCount, nullBitmap }, undefined,
+    children.map((child) =>
       read(child.field, { length, parts: child.parts }, signal),
     ),
-  });
+  );
 }
 
 function appendMapEntries(
@@ -223,30 +212,33 @@ function appendMapEntries(
 }
 
 export function arrowNestedData(
-  field: Field<ArrowValueType>,
+  field: Field,
   values: readonly unknown[],
   shape: ReturnType<typeof validity>,
   read: ArrowDataReader,
   signal?: AbortSignal,
-): Data<ArrowValueType> | undefined {
+): Vector | undefined {
   const { type } = field;
-  if (type instanceof Struct) {
+  if (typeof type !== 'object') {
+    return undefined;
+  }
+  if (type.kind === 'struct') {
     const records = values.map((value) =>
       value == null ? undefined : object(value, field.name),
     );
-    const children = field.type.children.map((child) =>
+    const children = type.fields.map((child) =>
       read(
         child,
         records.map((record) => record?.[child.name]),
         signal,
       ),
     );
-    return makeData<Struct<ArrowColumns>>({ type, ...shape, children });
+    return column(type, shape, undefined, children);
   }
-  if (type instanceof List || type instanceof Map_) {
+  if (type.kind === 'list' || type.kind === 'map') {
     const valueOffsets = new Int32Array(values.length + 1);
     const elements: unknown[] = [];
-    const isMap = type instanceof Map_;
+    const isMap = type.kind === 'map';
     values.forEach((value, i) => {
       if (value != null) {
         if (isMap) {
@@ -257,14 +249,7 @@ export function arrowNestedData(
       }
       writeOffset(valueOffsets, i + 1, elements.length);
     });
-    const element = requiredValue(
-      field.type.children[0],
-      'Arrow nested child field for ' + field.name,
-    );
-    const child = read(element, elements, signal);
-    const buffers = { ...shape, valueOffsets, child };
-    return type instanceof Map_
-      ? makeData<Map_<ArrowValueType, ArrowValueType>>({ type, ...buffers })
-      : makeData<List<ArrowValueType>>({ type, ...buffers });
+    const child = read(type.child, elements, signal);
+    return column(type, shape, valueOffsets, [child]);
   }
 }

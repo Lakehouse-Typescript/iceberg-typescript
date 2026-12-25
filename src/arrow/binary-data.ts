@@ -1,21 +1,19 @@
 import { requiredValue } from '../required-value.js';
 import { arrowIcebergType } from './metadata.js';
-import { makeData, type Data } from 'apache-arrow/data';
-import type { Field } from 'apache-arrow/schema';
-import { Binary, Decimal, FixedSizeBinary } from 'apache-arrow/type';
+import { Vector, type Field } from 'arrow-typescript';
+import { bytes, column } from './buffers.js';
 import { IcebergError } from '../errors.js';
 import { type validity, writeOffset } from '../rows/packed-utf8.js';
 import { binary, decimalValue, uuidBytes } from '../values/index.js';
-import type { ArrowValueType } from './schema.js';
 
 export function arrowBinaryData(
-  field: Field<ArrowValueType>,
+  field: Field,
   values: readonly unknown[],
   shape: ReturnType<typeof validity>,
-): Data<ArrowValueType> | undefined {
+): Vector | undefined {
   const { type } = field;
-  const icebergType = field.metadata.get(arrowIcebergType);
-  if (type instanceof Decimal) {
+  const icebergType = field.metadata[arrowIcebergType];
+  if (typeof type === 'object' && type.kind === 'decimal') {
     const data = new Uint32Array(values.length * 4);
     values.forEach((value, i) => {
       if (value == null) {
@@ -33,9 +31,9 @@ export function arrowBinaryData(
         );
       }
     });
-    return makeData({ type, ...shape, data });
+    return column(type, shape, data);
   }
-  if (type instanceof FixedSizeBinary) {
+  if (typeof type === 'object' && type.kind === 'fixedSizeBinary') {
     const data = new Uint8Array(values.length * type.byteWidth);
     values.forEach((value, i) => {
       if (value == null) {
@@ -50,9 +48,9 @@ export function arrowBinaryData(
       }
       data.set(bytes, i * type.byteWidth);
     });
-    return makeData({ type, ...shape, data });
+    return column(type, shape, data);
   }
-  if (type instanceof Binary) {
+  if (type === 'binary') {
     const parts = values.map((value) =>
       value == null ? undefined : binary(value),
     );
@@ -71,6 +69,11 @@ export function arrowBinaryData(
       data.set(part, offset);
       offset += part.byteLength;
     }
-    return makeData({ type, ...shape, valueOffsets, data });
+    return new Vector(type, {
+      length: shape.length, nullCount: shape.nullCount, children: [],
+      buffers: [
+        shape.nullBitmap ?? new Uint8Array(), bytes(valueOffsets), data,
+      ],
+    });
   }
 }

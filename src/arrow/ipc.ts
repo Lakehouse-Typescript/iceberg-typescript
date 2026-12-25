@@ -1,32 +1,33 @@
-import { AsyncByteQueue } from 'apache-arrow/io/stream';
-import { RecordBatchStreamWriter } from 'apache-arrow/ipc/writer';
-import type { ArrowBatch, ArrowColumns } from './index.js';
-
-class IpcByteQueue extends AsyncByteQueue {
-  takeChunks(): Uint8Array[] {
-    return this._values.splice(0);
-  }
-}
+import { DictionaryVector, writeIPCStream } from 'arrow-typescript';
+import type { ArrowBatch } from './index.js';
 
 export async function* writeArrowIPC(
-  batches: AsyncIterable<ArrowBatch, unknown, unknown>,
+  batches: AsyncGenerator<ArrowBatch, void, unknown>,
   signal?: AbortSignal,
 ): AsyncGenerator<Uint8Array, void, unknown> {
-  const sink = new IpcByteQueue();
-  const writer = new RecordBatchStreamWriter<ArrowColumns>().reset(sink);
+  // The scan always emits a batch, including for an empty result. Its schema
+  // and physical string encodings define the stream before any later file I/O.
   try {
-    for await (const batch of batches) {
-      signal?.throwIfAborted();
-      writer.write(batch);
-      for (const chunk of sink.takeChunks()) {
-        signal?.throwIfAborted();
-        yield chunk;
-      }
-    }
     signal?.throwIfAborted();
-    writer.finish();
-    yield* sink.takeChunks();
+    const first = await batches.next();
+    if (first.done) {
+      return;
+    }
+    const { schema, columns } = first.value;
+    const dictionaryColumns = schema.fields
+      .filter((_, i) => columns[i] instanceof DictionaryVector)
+      .map(({ name }) => name);
+    async function* records(batch: ArrowBatch) {
+      yield batch;
+      yield* batches;
+    }
+    const stream: AsyncGenerator<Uint8Array, void, unknown> =
+      writeIPCStream(schema, records(first.value), { dictionaryColumns });
+    for await (const chunk of stream) {
+      signal?.throwIfAborted();
+      yield chunk;
+    }
   } finally {
-    sink.close();
+    await batches.return();
   }
 }

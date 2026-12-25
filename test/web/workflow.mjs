@@ -1,4 +1,4 @@
-import { RecordBatch, scanArrow, scanArrowIPC, tableFromIPC }
+import { RecordBatch, scanArrow, scanArrowIPC, readIPCStream }
   from './iceberg-arrow.mjs';
 import { RestCatalog as BundleCatalog } from './iceberg.mjs';
 import { RestCatalog as RestEntrypoint } from './rest.js';
@@ -102,9 +102,10 @@ export async function exerciseTable(catalogUrl, io, fetch) {
       columns: ['id', 'name'], fileConcurrency: 2, readLimits,
     }),
   );
-  const ipc = await tableFromIPC(scanArrowIPC(table));
+  const ipc = await Array.fromAsync(readIPCStream(scanArrowIPC(table)));
   if (batches.some((batch) => !(batch instanceof RecordBatch)) ||
-      ipc.numRows !== batches.reduce((sum, batch) => sum + batch.numRows, 0)) {
+      ipc.reduce((n, b) => n + b.numRows, 0) !==
+        batches.reduce((n, b) => n + b.numRows, 0)) {
     throw new Error('Arrow scans did not use the application Arrow runtime');
   }
   return {

@@ -73,7 +73,7 @@ const arrowFixture = await build({
   stdin: {
     contents: [
       "export { scanArrow, scanArrowIPC } from 'iceberg-typescript/arrow';",
-      "export { RecordBatch, tableFromIPC } from 'apache-arrow';",
+      "export { RecordBatch, readIPCStream } from 'arrow-typescript';",
     ].join('\n'),
     resolveDir: fileURLToPath(dist),
   },

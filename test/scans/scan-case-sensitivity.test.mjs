@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { tableFromIPC } from 'apache-arrow';
+import { tableFromIPC } from 'arrow-typescript';
 import { LocalTable } from 'iceberg-typescript/table';
 
 const field = (id, name, type, required = true) => ({
@@ -73,7 +73,7 @@ test(
       arrow.schema.fields.map((field) => field.name),
       ['ID', 'Details'],
     );
-    assert.equal(arrow.getChild('Details').getChild('Score').get(0), 7);
+    assert.equal(arrow.getChild('Details').get(0).Score, 7);
     const ipc = Buffer.concat(
       await Array.fromAsync(scanArrowIPC(table, options)),
     );
@@ -228,8 +228,8 @@ for (const format of ['avro', 'parquet', 'orc']) {
       },
     ]);
     const [arrow] = await Array.fromAsync(scanArrow(table, options));
-    assert.equal(arrow.getChild('Items').get(0).get(0).Code, 7);
-    assert.equal(arrow.getChild('Attrs').get(0).x.Label, 'second');
+    assert.equal(arrow.getChild('Items').get(0)[0].Code, 7);
+    assert.equal(arrow.getChild('Attrs').get(0)[0][1].Label, 'second');
     assert.deepEqual(
       await Array.fromAsync(
         table.scan({ ...options, filter: (row) => row.ID === 1 }),

@@ -1,3 +1,4 @@
+import { utf8Buffers } from '../arrow/read.mjs';
 import { scanArrow } from 'iceberg-typescript/arrow';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -100,10 +101,10 @@ test(
       );
       assert.deepEqual(
         batches.flatMap((batch) => Array.from(batch.getChild('text'))),
-        rows.map((row) => row.text?.replace(/^\ufeff/, '') ?? null),
+        rows.map((row) => row.text),
       );
       const { values, valueOffsets, nullBitmap } =
-        batches[0].getChild('text').data[0];
+        utf8Buffers(batches[0].getChild('text'));
       assert.equal(
         Buffer.from(
           values.subarray(valueOffsets[2], valueOffsets[3]),
@@ -113,7 +114,7 @@ test(
       values.fill(0);
       valueOffsets.fill(0);
       nullBitmap.fill(0);
-      batches[0].getChild('rank').data[0].values.fill(0);
+      batches[0].getChild('rank').buffers[1].fill(0);
     }
 
     const where = { op: 'gte', column: 'id', value: 1009 };

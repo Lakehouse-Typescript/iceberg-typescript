@@ -6,7 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { tableFromIPC } from 'apache-arrow';
+import { readTable } from './read.mjs';
 import { LocalTable } from 'iceberg-typescript/table';
 import {
   parseIcebergJson,
@@ -63,7 +63,7 @@ test(
         batches.flatMap((batch) => Array.from(batch.getChild('score'))),
         expected.map((row) => row.score),
       );
-      batches[0].getChild('score').data[0].values.fill(0);
+      batches[0].getChild('score').buffers[1].fill(0);
     }
   },
 );
@@ -124,10 +124,10 @@ test(
             expected.map((row) => row[name]),
           );
         }
-        batches[0].getChild('id').data[0].values[0] = -1;
-        batches[0].getChild('label').data[0].values.fill(0);
+        batches[0].getChild('id').buffers[1][0] = -1;
+        batches[0].getChild('label').indices.buffers[1].fill(0);
       }
-      const ipc = await tableFromIPC(scanArrowIPC(table, { batchSize: 127 }));
+      const ipc = await readTable(scanArrowIPC(table, { batchSize: 127 }));
       assert.deepEqual(
         Array.from(ipc.getChild('id')),
         expected.map((row) => row.id),
@@ -226,7 +226,7 @@ test(
       ['id', 'old'],
     );
     assert.equal(empty.numRows, 0);
-    const emptyIPC = await tableFromIPC(
+    const emptyIPC = await readTable(
       scanArrowIPC(table, { columns: ['old'] }),
     );
     assert.deepEqual(
@@ -253,7 +253,7 @@ test(
     const [historical] = await Array.fromAsync(
       scanArrow(table, { snapshotId: before, columns: ['old'] }),
     );
-    assert.deepEqual(Array.from(historical.getChildAt(0)), [
+    assert.deepEqual(Array.from(historical.columns[0]), [
       'one',
       'two',
       'three',
@@ -264,13 +264,13 @@ test(
         where: { op: 'gt', column: 'id', value: 1n },
       }),
     );
-    assert.deepEqual(Array.from(filtered.getChildAt(0)), ['three']);
+    assert.deepEqual(Array.from(filtered.columns[0]), ['three']);
     const [unprojected] = await Array.fromAsync(
       scanArrow(table, { columns: [] }),
     );
     assert.equal(unprojected.numRows, 2);
     assert.equal(unprojected.numCols, 0);
-    const unprojectedIPC = await tableFromIPC(
+    const unprojectedIPC = await readTable(
       scanArrowIPC(table, { columns: [] }),
     );
     assert.equal(unprojectedIPC.numRows, 2);
@@ -355,7 +355,7 @@ test(
       const [batch] = await Array.fromAsync(
         scanRestArrow(catalog, identifier, options),
       );
-      const ipc = await tableFromIPC(
+      const ipc = await readTable(
         scanRestArrowIPC(catalog, identifier, options),
       );
       assert.deepEqual(

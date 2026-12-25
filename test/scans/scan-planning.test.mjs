@@ -3181,7 +3181,7 @@ test(
             _file: batch.getChild('_file').get(row),
             _pos: batch.getChild('_pos').get(row),
             _spec_id: batch.getChild('_spec_id').get(row),
-            _partition: batch.getChild('_partition').get(row).toJSON(),
+            _partition: batch.getChild('_partition').get(row),
             _deleted: batch.getChild('_deleted').get(row),
           })),
         ),
@@ -3340,7 +3340,7 @@ test(
         scanArrow(reopened, { columns, where, encryption }),
       );
       assert.equal(
-        arrow.getChild('_partition').get(0).toJSON().shard,
+        arrow.getChild('_partition').get(0).shard,
         4294967296n,
       );
       const [filtered] = await Array.fromAsync(

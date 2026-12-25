@@ -633,7 +633,7 @@ test(
           expected,
         );
         assert.equal(await table.countRows({ where }), BigInt(expected.length));
-        batches[0].getChild('ordinal').data[0].values.fill(-1);
+        batches[0].getChild('ordinal').buffers[1].fill(255);
       };
       const expected = rows
         .filter((row) => row.key >= -7 && row.key <= 43)

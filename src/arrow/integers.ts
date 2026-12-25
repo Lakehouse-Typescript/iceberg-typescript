@@ -1,7 +1,6 @@
 import { requiredValue } from '../required-value.js';
-import { makeData, type Data } from 'apache-arrow/data';
-import type { Field } from 'apache-arrow/schema';
-import { Int32 } from 'apache-arrow/type';
+import type { Field, Vector } from 'arrow-typescript';
+import { column } from './buffers.js';
 import { IcebergError } from '../errors.js';
 import type {
   NativeColumnPart,
@@ -11,7 +10,6 @@ import type {
 import { primitiveValue } from '../values/index.js';
 import { clearBit, copyNullBits, validBitmap }
   from '../rows/validity-bitmap.js';
-import type { ArrowValueType } from './schema.js';
 
 function copySelectedInts(
   destination: Int32Array,
@@ -31,37 +29,25 @@ function copySelectedInts(
 }
 
 export function arrowIntData(
-  field: Field<ArrowValueType>,
+  field: Field,
   values: Int32Array | NullableInt32Slice | SelectedInt32Slice,
-): Data<ArrowValueType> {
+): Vector {
   const { type } = field;
-  if (!(type instanceof Int32)) {
+  if (type !== 'int32') {
     throw new IcebergError(
       'CORRUPT_DATA',
       `Unexpected physical integers for Arrow field ${field.name}`,
     );
   }
   if (values instanceof Int32Array) {
-    return makeData({
-      type,
-      length: values.length,
-      nullCount: 0,
-      data: values,
-    });
+    return column(type, { length: values.length, nullCount: 0 }, values);
   }
   if ('intValues' in values) {
-    const { length, nullBitmap, nullCount, intValues: data } = values;
-    return makeData({
-      type,
-      length,
-      nullCount,
-      data,
-      ...(nullBitmap && { nullBitmap }),
-    });
+    return column(type, values, values.intValues);
   }
   const data = new Int32Array(values.length);
   copySelectedInts(data, 0, values);
-  return makeData({ type, length: values.length, nullCount: 0, data });
+  return column(type, { length: values.length, nullCount: 0 }, data);
 }
 
 interface IntBuffer {
@@ -92,11 +78,11 @@ function copyDecodedInts(
 }
 
 export function arrowIntParts(
-  type: Int32,
+  type: 'int32',
   parts: readonly NativeColumnPart[],
   length: number,
   name: string,
-): Data<ArrowValueType> {
+): Vector {
   if (parts.every((part) => part instanceof Int32Array)) {
     const data = new Int32Array(length);
     let offset = 0;
@@ -104,7 +90,7 @@ export function arrowIntParts(
       data.set(part, offset);
       offset += part.length;
     }
-    return makeData({ type, length, nullCount: 0, data });
+    return column(type, { length, nullCount: 0 }, data);
   }
   const data = new Int32Array(length);
   const target: IntBuffer = { data, nullCount: 0 };
@@ -133,12 +119,5 @@ export function arrowIntParts(
     }
     offset += part.length;
   }
-  const { nullCount, nullBitmap } = target;
-  return makeData({
-    type,
-    length,
-    nullCount,
-    data,
-    ...(nullCount && nullBitmap && { nullBitmap }),
-  });
+  return column(type, { length, ...target }, data);
 }

@@ -2,12 +2,10 @@ import {
   requiredIndexedValue,
   requiredValue,
 } from '../required-value.js';
-import { Data, makeData } from 'apache-arrow/data';
-import type { Field } from 'apache-arrow/schema';
 import {
-  Dictionary, Int32, Int64, List, Struct, Utf8,
-} from 'apache-arrow/type';
-import { Vector } from 'apache-arrow/vector';
+  DictionaryVector, vectorFromUtf8, type Field, type Vector,
+} from 'arrow-typescript';
+import { column } from './buffers.js';
 import { IcebergError } from '../errors.js';
 import { asLong, isArray, string } from '../metadata/schema/values.js';
 import {
@@ -36,7 +34,6 @@ import {
   arrowUtf8List,
 } from './nested-data.js';
 import { arrowScalarData } from './scalars.js';
-import type { ArrowValueType } from './schema.js';
 
 type NativeInt32Values =
   | Int32Array
@@ -52,19 +49,19 @@ function isNativeInt32Values(
 }
 
 function arrowUtf8Parts(
-  type: Utf8 | Dictionary,
+  dictionary: boolean,
   parts: readonly NativeColumnPart[],
   length: number,
   name: string,
-): Data<ArrowValueType> {
+): Vector {
   const onlyPart = parts.length === 1 ? parts[0] : undefined;
   if (
-    type instanceof Dictionary &&
+    dictionary &&
     onlyPart &&
     isArray(onlyPart) &&
     onlyPart.length === length
   ) {
-    return encodeUtf8Dictionary(type, onlyPart, name);
+    return encodeUtf8Dictionary(onlyPart, name);
   }
   const spans: Utf8Span[] = [];
   for (const part of parts) {
@@ -89,10 +86,10 @@ function arrowUtf8Parts(
     }
     spans.push({ packed: packUtf8(part, name), start: 0, end: part.length });
   }
-  if (type instanceof Dictionary) {
-    return arrowUtf8Dictionary(type, spans, length);
+  if (dictionary) {
+    return arrowUtf8Dictionary(spans, length);
   }
-  return makeData({ type, ...copyUtf8Spans(spans, length) });
+  return vectorFromUtf8(copyUtf8Spans(spans, length));
 }
 
 function copyPackedUtf8(packed: ReturnType<typeof copyUtf8Spans>) {
@@ -108,31 +105,21 @@ function copyPackedUtf8(packed: ReturnType<typeof copyUtf8Spans>) {
 }
 
 function dictionaryData(
-  type: Dictionary,
   dictionary: ReturnType<typeof copyUtf8Spans>,
   indexes: Uint32Array,
   nullCount: number,
   nullBitmap?: Uint8Array,
-): Data<ArrowValueType> {
-  const values = new Vector([
-    makeData({ type: new Utf8(), ...dictionary }),
-  ]);
-  return new Data<ArrowValueType>(
-    type,
-    0,
-    indexes.length,
-    nullCount,
-    [undefined, indexes, nullBitmap ?? new Uint8Array(0)],
-    [],
-    values,
-  );
+): Vector {
+  const indices = column('uint32', {
+    length: indexes.length, nullCount, nullBitmap,
+  }, indexes);
+  return new DictionaryVector(indices, vectorFromUtf8(dictionary));
 }
 
 function encodeUtf8Dictionary(
-  type: Dictionary,
   values: readonly unknown[],
   name: string,
-): Data<ArrowValueType> {
+): Vector {
   const entries = new Map<string, number>();
   const dictionary: string[] = [];
   const indexes = new Uint32Array(values.length);
@@ -161,14 +148,13 @@ function encodeUtf8Dictionary(
     indexes[row] = index;
   }
   return dictionaryData(
-    type, packUtf8(dictionary, name), indexes, nullCount, nullBitmap,
+    packUtf8(dictionary, name), indexes, nullCount, nullBitmap,
   );
 }
 
 function encodePackedUtf8Dictionary(
-  type: Dictionary,
   packed: ReturnType<typeof copyUtf8Spans>,
-): Data<ArrowValueType> {
+): Vector {
   const bytes = packed.data;
   // Latin-1 maps each byte to one code unit, preserving UTF-8 bytes as keys.
   const keys = Buffer.from(
@@ -234,7 +220,6 @@ function encodePackedUtf8Dictionary(
       ? offsets : offsets.slice(0, count + 1),
   };
   return dictionaryData(
-    type,
     dictionary,
     indexes,
     packed.nullCount,
@@ -243,10 +228,9 @@ function encodePackedUtf8Dictionary(
 }
 
 function arrowUtf8Dictionary(
-  type: Dictionary,
   spans: readonly Utf8Span[],
   length: number,
-): Data<ArrowValueType> {
+): Vector {
   const span = spans.length === 1 ? spans[0] : undefined;
   if (
     span && span.start >= 0 && span.end <= span.packed.length &&
@@ -255,7 +239,7 @@ function arrowUtf8Dictionary(
     const backing = deferredUtf8Backing(span.packed);
     if (backing) {
       if (length < span.packed.length) {
-        return slicedUtf8Dictionary(type, span, length, backing);
+        return slicedUtf8Dictionary(span, length, backing);
       }
       const { packed } = span;
       const indexes = new Uint32Array(length);
@@ -271,7 +255,6 @@ function arrowUtf8Dictionary(
         indexes.set(backing.indexes);
       }
       return dictionaryData(
-        type,
         copyPackedUtf8(backing.dictionary),
         indexes,
         packed.nullCount,
@@ -279,15 +262,14 @@ function arrowUtf8Dictionary(
       );
     }
   }
-  return encodePackedUtf8Dictionary(type, copyUtf8Spans(spans, length));
+  return encodePackedUtf8Dictionary(copyUtf8Spans(spans, length));
 }
 
 function slicedUtf8Dictionary(
-  type: Dictionary,
   { packed, start, end }: Utf8Span,
   length: number,
   backing: NonNullable<ReturnType<typeof deferredUtf8Backing>>,
-): Data<ArrowValueType> {
+): Vector {
   const { dictionary } = backing;
   const bitmap = packed.nullBitmap;
   const nullBitmap = bitmap && validBitmap(length);
@@ -323,14 +305,14 @@ function slicedUtf8Dictionary(
     indexes[row] = index - 1;
   }
   return dictionaryData(
-    type, copyUtf8DictionaryEntries(dictionary, entries.subarray(0, used)),
+    copyUtf8DictionaryEntries(dictionary, entries.subarray(0, used)),
     indexes, nullCount, nullBitmap,
   );
 }
 
 function arrowLongParts(
-  type: Int64, parts: readonly NativeColumnPart[], length: number, name: string,
-): Data<ArrowValueType> {
+  parts: readonly NativeColumnPart[], length: number, name: string,
+): Vector {
   const data = new BigInt64Array(length);
   let offset = 0;
   let nullCount = 0;
@@ -353,35 +335,31 @@ function arrowLongParts(
       throw new IcebergError('CORRUPT_DATA', `Unexpected longs for ${name}`);
     }
   }
-  return makeData({
-    type, length, nullCount, data, ...(nullBitmap && { nullBitmap }),
-  });
+  return column('int64', { length, nullCount, nullBitmap }, data);
 }
 
 function arrowParts(
-  field: Field<ArrowValueType>,
+  field: Field,
   parts: readonly NativeColumnPart[],
   length: number,
+  dictionary: boolean,
   signal?: AbortSignal,
-): Data<ArrowValueType> {
+): Vector {
   const { type, name } = field;
-  if (type instanceof List) {
+  if (typeof type === 'object' && type.kind === 'list') {
     return arrowUtf8List(field, parts, length);
   }
-  if (type instanceof Struct) {
+  if (typeof type === 'object' && type.kind === 'struct') {
     return arrowPackedStruct(field, parts, length, arrowData, signal);
   }
-  if (type instanceof Utf8) {
-    return arrowUtf8Parts(type, parts, length, name);
+  if (type === 'utf8') {
+    return arrowUtf8Parts(dictionary, parts, length, name);
   }
-  if (type instanceof Dictionary && type.dictionary instanceof Utf8) {
-    return arrowUtf8Parts(type, parts, length, name);
-  }
-  if (type instanceof Int32) {
+  if (type === 'int32') {
     return arrowIntParts(type, parts, length, name);
   }
-  if (type instanceof Int64) {
-    return arrowLongParts(type, parts, length, name);
+  if (type === 'int64') {
+    return arrowLongParts(parts, length, name);
   }
   throw new IcebergError(
     'CORRUPT_DATA',
@@ -390,34 +368,32 @@ function arrowParts(
 }
 
 export function arrowData(
-  field: Field<ArrowValueType>,
+  field: Field,
   values: NativeColumnBatch['columns'][string],
   signal?: AbortSignal,
-): Data<ArrowValueType> {
+  dictionary = false,
+): Vector {
   signal?.throwIfAborted();
   const { type, name } = field;
   if (values instanceof BigInt64Array) {
-    if (!(type instanceof Int64)) {
+    if (type !== 'int64') {
       throw new IcebergError('CORRUPT_DATA', `Unexpected longs for ${name}`);
     }
-    return new Data(type, 0, values.length, 0, [
-      undefined, values, new Uint8Array(0),
-    ]);
+    return column(type, { length: values.length, nullCount: 0 }, values);
   }
   if (isNativeInt32Values(values)) {
     return arrowIntData(field, values);
   }
   if ('spans' in values) {
-    if (type instanceof Dictionary && type.dictionary instanceof Utf8) {
-      return arrowUtf8Dictionary(type, values.spans, values.length);
-    }
-    if (!(type instanceof Utf8)) {
+    if (type !== 'utf8') {
       throw new IcebergError(
         'CORRUPT_DATA',
         `Unexpected physical strings for Arrow field ${name}`,
       );
     }
-    return makeData({ type, ...copyUtf8Spans(values.spans, values.length) });
+    return dictionary
+      ? arrowUtf8Dictionary(values.spans, values.length)
+      : vectorFromUtf8(copyUtf8Spans(values.spans, values.length));
   }
   if ('lists' in values) {
     return arrowUtf8List(field, [values], values.length);
@@ -426,13 +402,12 @@ export function arrowData(
     return arrowPackedStruct(field, [values], values.length, arrowData, signal);
   }
   if ('parts' in values) {
-    return arrowParts(field, values.parts, values.length, signal);
+    return arrowParts(field, values.parts, values.length, dictionary, signal);
   }
-  if (type instanceof Utf8) {
-    return makeData({ type, ...packUtf8(values, name) });
-  }
-  if (type instanceof Dictionary && type.dictionary instanceof Utf8) {
-    return encodeUtf8Dictionary(type, values, name);
+  if (type === 'utf8') {
+    return dictionary
+      ? encodeUtf8Dictionary(values, name)
+      : vectorFromUtf8(packUtf8(values, name));
   }
   const shape = validity(values);
   const data = arrowScalarData(field, values, shape)
@@ -447,55 +422,8 @@ export function arrowData(
   );
 }
 
-export function arrowDataWriter(
-  field: Field<ArrowValueType>,
-): (
-  values: NativeColumnBatch['columns'][string], signal?: AbortSignal,
-) => Data<ArrowValueType> {
-  const { type } = field;
-  if (type instanceof Int32) {
-    return (values, signal) => {
-      signal?.throwIfAborted();
-      if (isNativeInt32Values(values)) {
-        return arrowIntData(field, values);
-      }
-      return arrowData(field, values, signal);
-    };
-  }
-  if (type instanceof Dictionary && type.dictionary instanceof Utf8) {
-    const dictionaryType = type;
-    return (values, signal) => {
-      signal?.throwIfAborted();
-      if ('spans' in values) {
-        return arrowUtf8Dictionary(
-          dictionaryType, values.spans, values.length,
-        );
-      }
-      return arrowData(field, values, signal);
-    };
-  }
-  if (type instanceof Utf8) {
-    return (values, signal) => {
-      signal?.throwIfAborted();
-      if ('spans' in values) {
-        return makeData({
-          type,
-          ...copyUtf8Spans(values.spans, values.length),
-        });
-      }
-      return arrowData(field, values, signal);
-    };
-  }
-  if (type instanceof Int64) {
-    return (values, signal) => {
-      signal?.throwIfAborted();
-      if (values instanceof BigInt64Array) {
-        return new Data(type, 0, values.length, 0, [
-          undefined, values, new Uint8Array(0),
-        ]);
-      }
-      return arrowData(field, values, signal);
-    };
-  }
-  return (values, signal) => arrowData(field, values, signal);
+export function arrowDataWriter(field: Field, dictionary: boolean) {
+  return (
+    values: NativeColumnBatch['columns'][string], signal?: AbortSignal,
+  ) => arrowData(field, values, signal, dictionary);
 }

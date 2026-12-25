@@ -835,7 +835,7 @@ test(
         );
         assert.deepEqual(Array.from(arrow.getChild('id')), [3n]);
         assert.equal(
-          arrow.schema.fields[0].metadata.get('PARQUET:field_id'),
+          arrow.schema.fields[0].metadata['PARQUET:field_id'],
           '1',
         );
         assert.deepEqual(

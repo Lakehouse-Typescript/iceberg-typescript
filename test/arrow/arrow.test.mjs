@@ -1,12 +1,10 @@
 import { scanArrow, scanArrowIPC } from 'iceberg-typescript/arrow';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RecordBatch, tableFromIPC, TimeUnit } from 'apache-arrow';
-import { Field } from 'apache-arrow/schema';
 import {
-  Dictionary, Int32, List, Map_, Struct, Uint32, Utf8,
-} from 'apache-arrow/type';
-import { Vector } from 'apache-arrow/vector';
+  DictionaryVector, RecordBatch, field as arrowField, list, mapType, struct,
+} from 'arrow-typescript';
+import { ints, readTable, utf8Buffers } from './read.mjs';
 import { IcebergTable } from 'iceberg-typescript';
 import { localFileIO } from 'iceberg-typescript/storage';
 import { arrowData } from '../../dist/arrow/data.js';
@@ -80,9 +78,9 @@ test('inherits exact v3 lineage across the low-word boundary in Arrow',
     const [result] = await Array.fromAsync(scanArrow(table, {
       columns: ['_last_updated_sequence_number', '_row_id'], batchSize: 3,
     }, tasks));
-    assert.deepEqual([...result.getChildAt(0)], [sequence, sequence, sequence]);
+    assert.deepEqual([...result.columns[0]], [sequence, sequence, sequence]);
     const rowIds = [first, first + 1n, first + 2n];
-    assert.deepEqual([...result.getChildAt(1)], rowIds);
+    assert.deepEqual([...result.columns[1]], rowIds);
   });
 
 const fields = [
@@ -119,16 +117,6 @@ const fields = [
   field(18, 'flag', 'boolean'),
   field(19, 'signed_zero', 'double'),
 ];
-
-function unscaled(vector) {
-  return BigInt.asIntN(
-    128,
-    vector.data[0].values.reduceRight(
-      (value, word) => (value << 32n) | BigInt(word),
-      0n,
-    ),
-  );
-}
 
 test(
   'Arrow record batches and IPC retain exact values, logical types, field IDs, and nulls',
@@ -169,23 +157,23 @@ test(
 
     const options = { batchSize: 1, lineage: true };
     const batches = await Array.fromAsync(scanArrow(table, options));
-    assert.ok(batches.every((batch) => RecordBatch.isRecordBatch(batch)));
+    assert.ok(batches.every((batch) => batch instanceof RecordBatch));
     assert.deepEqual(
       batches.map((batch) => batch.numRows),
       [1, 1, 1],
     );
     const [first, second, third] = batches;
-    assert.equal(first.schema.metadata.get('iceberg.schema-id'), '0');
-    assert.equal(first.schema.fields[0].metadata.get('PARQUET:field_id'), '1');
+    assert.equal(first.schema.metadata['iceberg.schema-id'], '0');
+    assert.equal(first.schema.fields[0].metadata['PARQUET:field_id'], '1');
     assert.equal(first.schema.fields[0].nullable, false);
     assert.equal(first.getChild('id').get(0), large);
-    assert.equal(unscaled(first.getChild('amount')), decimalBits);
-    assert.equal(first.getChild('day').data[0].values[0], -1);
-    assert.equal(first.getChild('clock').data[0].values[0], 86399999999n);
-    assert.equal(first.getChild('instant').type.unit, TimeUnit.NANOSECOND);
+    assert.equal(first.getChild('amount').get(0), decimalBits);
+    assert.equal(first.getChild('day').get(0), -1);
+    assert.equal(first.getChild('clock').get(0), 86399999999n);
+    assert.equal(first.getChild('instant').type.unit, 'ns');
     assert.equal(first.getChild('instant').type.timezone, 'UTC');
-    assert.equal(first.getChild('instant').data[0].values[0], -1n);
-    assert.equal(first.getChild('wall').data[0].values[0], 1n);
+    assert.equal(first.getChild('instant').get(0), -1n);
+    assert.equal(first.getChild('wall').get(0), 1n);
     assert.equal(first.getChild('wall').type.timezone, undefined);
     assert.equal(
       Buffer.from(first.getChild('uid').get(0)).toString('hex'),
@@ -194,25 +182,25 @@ test(
     assert.equal(
       first.schema.fields
         .find((field) => field.name === 'uid')
-        .metadata.get('ARROW:extension:name'),
+        .metadata['ARROW:extension:name'],
       'arrow.uuid',
     );
     assert.deepEqual(first.getChild('fixed').get(0), bytes([0, 200, 255]));
     const shape = first.schema.fields.find((field) => field.name === 'shape');
-    assert.equal(shape.metadata.get('ARROW:extension:name'), 'geoarrow.wkb');
+    assert.equal(shape.metadata['ARROW:extension:name'], 'geoarrow.wkb');
     assert.equal(
-      JSON.parse(shape.metadata.get('ARROW:extension:metadata')).edges,
+      JSON.parse(shape.metadata['ARROW:extension:metadata']).edges,
       'karney',
     );
     assert.deepEqual(Buffer.from(first.getChild('shape').get(0)), wkb);
     assert.equal(
       first.schema.fields
         .find((field) => field.name === 'variant')
-        .metadata.get('ARROW:extension:name'),
+        .metadata['ARROW:extension:name'],
       'arrow.parquet.variant',
     );
     assert.deepEqual(
-      first.getChild('variant').getChild('value').get(0),
+      first.getChild('variant').get(0).value,
       payload.value,
     );
     assert.equal(first.getChild('unknown').get(0), null);
@@ -222,31 +210,31 @@ test(
     assert.ok(Object.is(first.getChild('signed_zero').get(0), -0));
 
     const nested = first.getChild('nested');
-    const labels = nested.getChild('labels');
-    assert.equal(labels.type.valueField.metadata.get('PARQUET:field_id'), '14');
+    const labels = nested.children[0];
+    assert.equal(labels.type.child.metadata['PARQUET:field_id'], '14');
     assert.deepEqual(Array.from(labels.get(0)), ['α', null, '']);
-    const marks = nested.getChild('marks');
-    const [key, value] = marks.type.children[0].type.children;
-    assert.equal(key.metadata.get('PARQUET:field_id'), '16');
+    const marks = nested.children[1];
+    const [key, value] = marks.type.child.type.fields;
+    assert.equal(key.metadata['PARQUET:field_id'], '16');
     assert.equal(key.nullable, false);
-    assert.equal(value.metadata.get('PARQUET:field_id'), '17');
-    const entries = marks.data[0].children[0].children;
-    assert.deepEqual(Array.from(entries[0].values), [large, 1n]);
-    assert.equal(marks.get(0).size, 2);
-    assert.equal(second.getChild('nested').getChild('labels').get(0).length, 0);
+    assert.equal(value.metadata['PARQUET:field_id'], '17');
+    const entries = marks.children[0].children;
+    assert.deepEqual(Array.from(entries[0]), [large, 1n]);
+    assert.equal(marks.get(0).length, 2);
+    assert.equal(second.getChild('nested').get(0).labels.length, 0);
     assert.equal(third.getChild('nested').get(0), null);
     assert.equal(first.getChild('_row_id').get(0), 0n);
     assert.equal(first.getChild('_last_updated_sequence_number').get(0), 1n);
 
-    const ipc = await tableFromIPC(scanArrowIPC(table, options));
+    const ipc = await readTable(scanArrowIPC(table, options));
     assert.equal(ipc.numRows, 3);
     assert.deepEqual(Array.from(ipc.getChild('id')), [
       large,
       large + 1n,
       large + 2n,
     ]);
-    assert.equal(ipc.getChild('instant').data[0].values[0], -1n);
-    assert.equal(unscaled(ipc.getChild('amount').slice(0, 1)), decimalBits);
+    assert.equal(ipc.getChild('instant').get(0), -1n);
+    assert.equal(ipc.getChild('amount').get(0), decimalBits);
   },
 );
 
@@ -295,8 +283,8 @@ test(
       batches.flatMap((batch) => Array.from(batch.getChild('label'))),
       labels,
     );
-    batches[0].getChild('id').data[0].values[0] = 0;
-    const ipc = await tableFromIPC(scanArrowIPC(table, { batchSize: 9 }));
+    batches[0].getChild('id').buffers[1].fill(0);
+    const ipc = await readTable(scanArrowIPC(table, { batchSize: 9 }));
     assert.deepEqual(
       Array.from(ipc.getChild('id')),
       rows.map((row) => row.id),
@@ -328,7 +316,7 @@ test(
     }));
     const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
     const strings = (vector) => {
-      const { valueOffsets, values } = vector.data[0];
+      const { valueOffsets, values } = utf8Buffers(vector);
       return Array.from({ length: vector.length }, (_, index) =>
         vector.isValid(index)
           ? decoder.decode(
@@ -358,7 +346,7 @@ test(
         );
         assert.deepEqual(
           batches.flatMap((batch) =>
-            strings(batch.getChild('detail').getChild('label')),
+            strings(batch.getChild('detail').children[0]),
           ),
           rows.map((row) => row.detail?.label ?? null),
         );
@@ -457,11 +445,7 @@ test(
 );
 
 test('Arrow nested readers combine packed and decoded lists and structs', () => {
-  const listField = new Field(
-    'tags',
-    new List(new Field('element', new Utf8(), true)),
-    true,
-  );
+  const listField = arrowField('tags', list('utf8'));
   const packed = {
     length: 2,
     elementId: 14,
@@ -478,7 +462,7 @@ test('Arrow nested readers combine packed and decoded lists and structs', () => 
     ],
     3,
   );
-  const listVector = new Vector([lists]);
+  const listVector = lists;
   const listValues = Array.from(listVector, (value) =>
     value === null ? null : Array.from(value),
   );
@@ -486,16 +470,11 @@ test('Arrow nested readers combine packed and decoded lists and structs', () => 
     listValues,
     [['x'], null, ['z']],
   );
-  assert.deepEqual(Array.from(lists.valueOffsets), [0, 1, 1, 2]);
+  assert.deepEqual(Array.from(ints(lists.buffers[1])), [0, 1, 1, 2]);
 
-  const recordField = new Field(
-    'record',
-    new Struct([
-      new Field('name', new Utf8(), true),
-      new Field('id', new Int32(), true),
-    ]),
-    true,
-  );
+  const recordField = arrowField('record', struct([
+    arrowField('name', 'utf8'), arrowField('id', 'int32'),
+  ]));
   const decoded = arrowPackedStruct(
     recordField,
     [[{ name: 'a', id: 1 }, null, { name: 'b', id: 2 }]],
@@ -503,7 +482,7 @@ test('Arrow nested readers combine packed and decoded lists and structs', () => 
     arrowData,
   );
   assert.deepEqual(
-    Array.from(new Vector([decoded]), (value) => value?.name ?? null),
+    Array.from(decoded, (value) => value?.name ?? null),
     ['a', null, 'b'],
   );
   const packedNames = packUtf8(['left', 'right'], 'name');
@@ -525,7 +504,7 @@ test('Arrow nested readers combine packed and decoded lists and structs', () => 
     arrowData,
   );
   assert.deepEqual(
-    Array.from(new Vector([packedStruct]), (value) => value?.name ?? null),
+    Array.from(packedStruct, (value) => value?.name ?? null),
     ['left', null],
   );
   assert.throws(
@@ -549,11 +528,7 @@ test('Arrow nested readers combine packed and decoded lists and structs', () => 
 });
 
 test('Arrow dictionary conversion keeps full pages and reduces dense and sparse slices', () => {
-  const field = new Field(
-    'label',
-    new Dictionary(new Utf8(), new Uint32(), 0, false),
-    true,
-  );
+  const field = arrowField('label', 'utf8');
   const labels = Array.from({ length: 4_096 }, (_, row) =>
     row % 19 === 0
       ? null
@@ -582,13 +557,14 @@ test('Arrow dictionary conversion keeps full pages and reduces dense and sparse 
   const full = arrowData(field, {
     length: labels.length,
     spans: [{ packed, start: 0, end: labels.length }],
-  });
-  assert.deepEqual(Array.from(new Vector([full])), labels);
+  }, undefined, true);
+  assert.ok(full instanceof DictionaryVector);
+  assert.deepEqual(Array.from(full), labels);
   const dense = arrowData(field, {
     length: 200,
     spans: [{ packed, start: 100, end: 300 }],
-  });
-  assert.deepEqual(Array.from(new Vector([dense])), labels.slice(100, 300));
+  }, undefined, true);
+  assert.deepEqual(Array.from(dense), labels.slice(100, 300));
 
   const wideEntries = Array.from({ length: 256 }, (_, index) =>
     `entry-${index}`,
@@ -608,23 +584,18 @@ test('Arrow dictionary conversion keeps full pages and reduces dense and sparse 
   const sparse = arrowData(field, {
     length: 64,
     spans: [{ packed: wide, start: 100, end: 164 }],
-  });
+  }, undefined, true);
   assert.deepEqual(
-    Array.from(new Vector([sparse])),
+    Array.from(sparse),
     wideLabels.slice(100, 164),
   );
 });
 
 test('Arrow nested decoded values retain list, map, and struct shapes', () => {
   const read = (field, values, signal) => arrowData(field, values, signal);
-  const structField = new Field(
-    'person',
-    new Struct([
-      new Field('name', new Utf8(), true),
-      new Field('age', new Int32(), true),
-    ]),
-    true,
-  );
+  const structField = arrowField('person', struct([
+    arrowField('name', 'utf8'), arrowField('age', 'int32'),
+  ]));
   const people = [
     { name: 'User01', age: 37 }, null, { name: 'User17', age: 42 },
   ];
@@ -634,37 +605,22 @@ test('Arrow nested decoded values retain list, map, and struct shapes', () => {
     validity(people),
     read,
   );
-  const peopleVector = new Vector([peopleData]);
+  const peopleVector = peopleData;
   assert.equal(peopleVector.get(0).name, 'User01');
   assert.equal(peopleVector.get(1), null);
   assert.equal(peopleVector.get(2).age, 42);
 
-  const listField = new Field(
-    'tags',
-    new List(new Field('element', new Utf8(), true)),
-    true,
-  );
+  const listField = arrowField('tags', list('utf8'));
   const tags = [['α', 'β'], null, []];
   const tagsData = arrowNestedData(listField, tags, validity(tags), read);
   assert.deepEqual(
-    Array.from(new Vector([tagsData]), (value) =>
+    Array.from(tagsData, (value) =>
       value === null ? null : Array.from(value),
     ),
     [['α', 'β'], null, []],
   );
 
-  const mapField = new Field(
-    'labels',
-    new Map_(new Field(
-      'entries',
-      new Struct([
-        new Field('key', new Utf8(), false),
-        new Field('value', new Int32(), true),
-      ]),
-      false,
-    )),
-    true,
-  );
+  const mapField = arrowField('labels', mapType('utf8', 'int32'));
   const labels = [new Map([['x', 1], ['y', 2]]), null, new Map()];
   const labelsData = arrowNestedData(
     mapField,
@@ -673,14 +629,14 @@ test('Arrow nested decoded values retain list, map, and struct shapes', () => {
     read,
   );
   assert.deepEqual(
-    Array.from(new Vector([labelsData]), (value) =>
+    Array.from(labelsData, (value) =>
       value === null ? null : [...value],
     ),
     [[['x', 1], ['y', 2]], null, []],
   );
   assert.equal(
     arrowNestedData(
-      new Field('number', new Int32(), true),
+      arrowField('number', 'int32'),
       [1],
       validity([1]),
       read,
@@ -699,4 +655,26 @@ test('Arrow nested decoded values retain list, map, and struct shapes', () => {
     () => arrowUtf8List(structField, [], 0),
     { icebergCode: 'CORRUPT_DATA' },
   );
+});
+
+test('keeps UTF-8 encoding and field IDs across a null first batch and dictionary changes', async (t) => {
+  const empty = await local(t, [field(1, 'city', 'string')]);
+  const cities = [null, null, 'a', 'b', 'b', 'c', '猫', '\ufeff雪'];
+  const table = await empty.append(cities.map((city) => ({ city })));
+  for (const encoding of ['dictionary', 'utf8']) {
+    const options = { batchSize: 2, arrowStringEncoding: encoding };
+    const direct = await Array.fromAsync(scanArrow(table, options));
+    const decoded = await readTable(scanArrowIPC(table, options));
+    for (const batches of [direct, decoded.batches]) {
+      assert.equal(batches.length, 4);
+      for (const [index, batch] of batches.entries()) {
+        const vector = batch.getChild('city');
+        assert.ok(batch instanceof RecordBatch);
+        assert.equal(batch.schema.fields[0].metadata['PARQUET:field_id'], '1');
+        assert.equal(vector instanceof DictionaryVector,
+          encoding === 'dictionary');
+        assert.deepEqual([...vector], cities.slice(2 * index, 2 * index + 2));
+      }
+    }
+  }
 });

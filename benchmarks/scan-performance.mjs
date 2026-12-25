@@ -152,7 +152,7 @@ try {
         if (consume) {
           for (let index = 0; index < columns.length; index++) {
             const vector = mode === 'columns'
-              ? batch.columns[columns[index]] : batch.getChildAt(index);
+              ? batch.columns[columns[index]] : batch.columns[index];
             for (let row = 0; row < length; row++) {
               const value = mode === 'columns' ? vector[row] : vector.get(row);
               hashes[index] = Math.imul(

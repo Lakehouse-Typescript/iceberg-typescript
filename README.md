@@ -28,14 +28,15 @@ npm install iceberg-typescript
 ```
 
 Save this as `example.mjs`. It creates an analytics table, writes two events,
-and prints each event with its channel.
+and prints each event with its channel. In TypeScript, `bindTable` carries
+the schema into each append and scan, including the updated table returned by a write.
 
 ```js
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defineSchema, required } from 'iceberg-typescript';
-import { LocalTable } from 'iceberg-typescript/table';
+import { bindTable, LocalTable } from 'iceberg-typescript/table';
 
 const directory = await mkdtemp(join(tmpdir(), 'iceberg-'));
 
@@ -44,7 +45,8 @@ try {
     required('event', 'string'),
     required('channel', 'string'),
   ]);
-  let table = await LocalTable.create(directory, schema);
+  const local = await LocalTable.create(directory, schema);
+  let table = bindTable(local, schema);
   table = await table.append([
     { event: 'purchase', channel: 'web' },
     { event: 'page_view', channel: 'mobile' },

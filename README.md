@@ -5,6 +5,8 @@
 [![license][badge-license]][npm-package]
 [![TypeScript types][badge-types]][npm-package]
 
+Node.js 22.15+ · [npm][lh-pkg] · [Ecosystem][lh-hub]
+
 Apache Iceberg stores large datasets in tables. This package reads and writes
 Iceberg v1–v3 tables, with opt-in support for the pinned v4 draft.
 It runs in Node.js, Bun, Deno, browsers, and Cloudflare Workers. See the
@@ -64,6 +66,10 @@ page_view via mobile
 ```
 
 See the [API guide](docs/api.md) for more examples.
+
+To read data written by a Delta application, try the
+[local Delta and Iceberg walkthrough](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/delta-spark-iceberg.md).
+It builds Iceberg metadata for a Delta table and scans the result with `LocalTable`.
 
 ## Browser quickstart
 
@@ -172,3 +178,6 @@ Open-source data infrastructure libraries for TypeScript and JavaScript.
 [npm-catalog]: https://www.npmjs.com/package/iceberg-catalog
 [npm-parquet]: https://www.npmjs.com/package/parquet-typescript
 [npm-avro]: https://www.npmjs.com/package/avro-type
+
+[lh-pkg]: https://www.npmjs.com/package/iceberg-typescript
+[lh-hub]: https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs

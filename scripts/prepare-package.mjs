@@ -38,7 +38,14 @@ const declarationEntries = Object.fromEntries(
 const declarationBundle = await rollup({
   input: declarationEntries,
   preserveEntrySignatures: 'strict',
-  plugins: [dts({ tsconfig: join(root, 'tsconfig.json') })],
+  plugins: [dts({
+    tsconfig: join(root, 'tsconfig.json'),
+    // Keep the server declarations usable with just the core install.
+    includeExternal: [
+      '@azure/identity', '@azure/core-auth', '@azure/core-util',
+      '@azure/abort-controller', '@cedar-policy/cedar-wasm',
+    ],
+  })],
 });
 try {
   const { output } = await declarationBundle.write({

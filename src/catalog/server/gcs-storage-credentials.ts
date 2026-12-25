@@ -22,8 +22,11 @@ export type GcsStorageCredentialAccess = StorageCredentialAccess;
 export type GcsStorageCredentialSetting<Value> =
   StorageCredentialSetting<Value>;
 
-export type GcsSourceAuthClient =
-  import('google-auth-library').AuthClient;
+/** The part of a Google auth client used to downscope credentials. */
+export interface GcsSourceAuthClient {
+  getAccessToken(): Promise<{ token?: string | null }>;
+  readonly credentials?: { expiry_date?: number | null };
+}
 
 export interface GcsStorageCredentialVendorOptions {
   /** Use an existing Google auth client instead of Application Default
@@ -43,7 +46,7 @@ export type GcsStorageCredentialVendor = (
 ) => Promise<readonly StorageCredential[]>;
 
 type GoogleAuthSdk = typeof import('google-auth-library');
-type GoogleAuthClient = GcsSourceAuthClient;
+type GoogleAuthClient = import('google-auth-library').AuthClient;
 type GcsScope = { bucket: string; keyPrefix: string; uriPrefix: string };
 
 const googleCloudPlatformScope =
@@ -159,7 +162,7 @@ async function issueCredentials(
   let response: { token?: string | null; expirationTime?: number | null };
   try {
     const downscoped = new DownscopedClient({
-      authClient,
+      authClient: authClient as GoogleAuthClient,
       credentialAccessBoundary: accessBoundary(scopes, access),
     });
     response = await downscoped.getAccessToken();

@@ -117,6 +117,10 @@ try {
       stat(join(consumer, 'node_modules', name)), { code: 'ENOENT' },
     );
   }
+  await writeFile(join(consumer, 'server.mts'),
+    "import 'iceberg-typescript/server';\n");
+  compile('server.mts', '--skipLibCheck', 'false', '--noEmit',
+    '--noUncheckedSideEffectImports');
   if (runtime === 'node') {
     const cli = (command, args, input) => execFileSync(process.execPath, [
       npm, 'exec', '--offline', '--', command, ...args,

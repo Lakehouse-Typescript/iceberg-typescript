@@ -141,6 +141,22 @@ function accessBoundary(
   };
 }
 
+// A custom source may refresh its expiry when it returns a token. Forward
+// both through the SDK client used for this one downscoping request.
+function googleAuthClient(
+  sdk: GoogleAuthSdk,
+  source: GcsSourceAuthClient,
+): GoogleAuthClient {
+  if (source instanceof sdk.AuthClient) {return source;}
+  const client = new sdk.OAuth2Client();
+  client.getAccessToken = async () => {
+    const result = await source.getAccessToken();
+    client.credentials.expiry_date = source.credentials?.expiry_date ?? null;
+    return result;
+  };
+  return client;
+}
+
 async function issueCredentials(
   options: GcsStorageCredentialVendorOptions,
   context: IcebergRestStorageCredentialContext,
@@ -158,11 +174,11 @@ async function issueCredentials(
   const authClient = options.authClient === undefined
     ? await defaultAuthClient()
     : await resolveCredentialSetting(options.authClient, context);
-  const { DownscopedClient } = await loadGoogleAuthSdk();
+  const sdk = await loadGoogleAuthSdk();
   let response: { token?: string | null; expirationTime?: number | null };
   try {
-    const downscoped = new DownscopedClient({
-      authClient: authClient as GoogleAuthClient,
+    const downscoped = new sdk.DownscopedClient({
+      authClient: googleAuthClient(sdk, authClient),
       credentialAccessBoundary: accessBoundary(scopes, access),
     });
     response = await downscoped.getAccessToken();

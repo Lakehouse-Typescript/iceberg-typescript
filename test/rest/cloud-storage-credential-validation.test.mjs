@@ -332,3 +332,29 @@ test('Azure credential issuance preserves abort errors from SAS requests', async
     (error) => error === cancelled,
   );
 });
+
+test('GCS forwards a custom token source and its refreshed expiry', async (t) => {
+  const sdk = await import('google-auth-library').catch(() => undefined);
+  if (!sdk) {
+    t.skip('google-auth-library is not installed');
+    return;
+  }
+  const expires = Date.now() + 600_000;
+  const source = {
+    credentials: {},
+    async getAccessToken() {
+      this.credentials.expiry_date = expires;
+      return { token: 'source' };
+    },
+  };
+  t.mock.method(sdk.DownscopedClient.prototype, 'getAccessToken',
+    async function exchange() {
+      assert.ok(this.authClient instanceof sdk.AuthClient);
+      assert.equal((await this.authClient.getAccessToken()).token, 'source');
+      assert.equal(this.authClient.credentials.expiry_date, expires);
+      return { token: 'scoped', expirationTime: expires };
+    });
+  const vendor = createGcsStorageCredentialVendor({ authClient: source });
+  const [credential] = await vendor(context());
+  assert.equal(credential.config['gcs.oauth2.token'], 'scoped');
+});

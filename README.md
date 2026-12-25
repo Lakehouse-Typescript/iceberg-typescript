@@ -67,9 +67,9 @@ page_view via mobile
 
 See the [API guide](docs/api.md) for more examples.
 
-To read data written by a Delta application, try the
-[local Delta and Iceberg walkthrough](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/delta-spark-iceberg.md).
-It builds Iceberg metadata for a Delta table and scans the result with `LocalTable`.
+To read data from a Delta application, open the [ecosystem guides][lh-hub]
+and choose **Read Delta rows with Spark and Iceberg**. The example builds
+Iceberg metadata for a Delta table and scans the result with `LocalTable`.
 
 ## Browser quickstart
 

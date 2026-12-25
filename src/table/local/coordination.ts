@@ -6,15 +6,22 @@ import { CommitConflictError } from '../../commit/errors.js';
 import { hasErrorCode } from '../../errors.js';
 import { randomUuid } from '../../runtime/random.js';
 
+function hasHashFactory(
+  value: unknown,
+): value is Pick<typeof import('node:crypto'), 'createHash'> {
+  return typeof value === 'object' && value !== null &&
+    'createHash' in value && typeof value.createHash === 'function';
+}
+
 let host: string | undefined;
 function localHost(): string {
   if (host === undefined) {
     try {
       // Metadata-only reads never need to identify a local writer.
-      const { createHash } = createRequire(import.meta.url)(
-        'node:crypto',
-      ) as typeof import('node:crypto');
-      host = createHash('sha256').update(hostname()).digest('hex').slice(0, 32);
+      const crypto: unknown = createRequire(import.meta.url)('node:crypto');
+      if (!hasHashFactory(crypto)) return 'unknown';
+      host = crypto.createHash('sha256').update(hostname())
+        .digest('hex').slice(0, 32);
     } catch {
       // Sandboxed runtimes may grant filesystem access only.
       host = 'unknown';

@@ -29,7 +29,8 @@ npm install iceberg-typescript
 
 Save this as `example.mjs`. It creates an analytics table, writes two events,
 and prints each event with its channel. In TypeScript, `bindTable` carries
-the schema into each append and scan, including the updated table returned by a write.
+the schema into each append and scan. The updated table keeps the same
+row type.
 
 ```js
 import { mkdtemp, rm } from 'node:fs/promises';

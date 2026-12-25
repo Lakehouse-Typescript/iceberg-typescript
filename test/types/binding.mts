@@ -6,7 +6,7 @@ import {
   type RenamableViewCatalog, type RestCatalog, type UnregisterableCatalog,
   type SchemaInput, type SchemaRow, type TransactionalCatalog,
 } from 'iceberg-typescript';
-import type { LocalTableInstance } from 'iceberg-typescript/table';
+import { LocalTable, type LocalTableInstance } from 'iceberg-typescript/table';
 import type { PostgreSQLCatalog, SQLiteCatalog }
   from 'iceberg-typescript/catalog-sql';
 import { decodeAvroFile, decodeRows, encodeRows, decodeAvro }
@@ -118,4 +118,16 @@ export function codecAndScanInputs(
     scanRows(io, metadata), scanRowBatches(io, metadata),
     scanColumns(io, metadata), scanAppends(io, metadata),
   ];
+}
+
+export async function inferCreatedTable(path: string, dynamic: SchemaInput) {
+  const created = await LocalTable.create(path, schema);
+  const written = await created.append([{ id: 1n }]);
+  await written.append([{ id: 2n, message: 'next' }]);
+  // @ts-expect-error The literal schema requires a bigint.
+  await created.append([{ id: 'wrong' }]);
+  // @ts-expect-error The inferred contract survives an append.
+  await written.append([{ message: 'missing id' }]);
+  const fromMetadata = await LocalTable.create(path, dynamic);
+  await fromMetadata.append([{ key: 'dynamic' }]);
 }

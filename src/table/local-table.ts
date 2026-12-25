@@ -1,4 +1,6 @@
 import { join } from 'node:path';
+import type { SchemaWithRow } from '../metadata/schema/define-schema.js';
+import type { AppendOptions } from '../write/index.js';
 import { IcebergError } from '../errors.js';
 import { metadataState } from './iceberg-table.js';
 import {
@@ -83,17 +85,37 @@ type LocalTableCapabilities =
   & PublicMethods<LocalTableRefs>
   & PublicMethods<LocalTableMaintenance>;
 
+type CreateLocalTableOptions = CreateMetadataOptions & LocalTableOptions & {
+  signal?: AbortSignal | undefined;
+};
+
+/** Appends retain the declared input shape. Refresh and evolution return a dynamic handle. */
+export interface CreatedLocalTable<TRow extends object> extends LocalTable {
+  append(
+    rows: Iterable<TRow, unknown, unknown> | AsyncIterable<TRow, unknown, unknown>,
+    options?: AppendOptions,
+  ): Promise<CreatedLocalTable<TRow>>;
+}
+
 // Capability methods are installed on this prototype after the class body.
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging
 export class LocalTable extends LocalTableStorage {
   readonly supportsEqualSignedZeroMergeKeys = true;
 
+  static create<TRow extends object>(
+    location: string | URL,
+    schema: SchemaWithRow<TRow>,
+    options?: CreateLocalTableOptions,
+  ): Promise<CreatedLocalTable<TRow>>;
+  static create(
+    location: string | URL,
+    schema: Schema | DeepReadonly<Schema>,
+    options?: CreateLocalTableOptions,
+  ): Promise<LocalTable>;
   static async create(
     location: string | URL,
     schema: Schema | DeepReadonly<Schema>,
-    options: CreateMetadataOptions & LocalTableOptions & {
-      signal?: AbortSignal | undefined;
-    } = {},
+    options: CreateLocalTableOptions = {},
   ): Promise<LocalTable> {
     options.signal?.throwIfAborted();
     const syncFiles = syncLocalFiles(options);

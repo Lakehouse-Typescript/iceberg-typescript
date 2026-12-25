@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { coordinateLocalFiles } from './local/coordination.js';
 import { requiredValue } from '../required-value.js';
 import { writeBranchSnapshot } from '../metadata/snapshot/index.js';
 import { usesV4RootManifests } from '../metadata/partitioning/layout.js';
@@ -309,7 +311,12 @@ export abstract class LocalTableMaintenance extends LocalTableStorage {
           );
         }
       },
-      table.store ? undefined : table.directory,
+      table.store ? undefined : {
+        directory: table.directory,
+        runBatch: (work) => coordinateLocalFiles(
+          join(table.directory, 'metadata'), 'cleanup', work,
+        ),
+      },
     );
   }
 

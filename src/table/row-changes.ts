@@ -1,3 +1,4 @@
+import { LocalImports } from './local/imports.js';
 import { assertSnapshotRefsWritable } from '../metadata/snapshot/index.js';
 import { mainBranch } from '../metadata/schema/values.js';
 import {
@@ -51,7 +52,8 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
       await import('../write/overwrite-files.js');
     return self.applyRowChange(
       settings,
-      (io, base) => prepareFileOverwrite(io, base, filter, files, settings),
+      (io, base, _root, imports) =>
+        prepareFileOverwrite(io, base, filter, files, settings, imports),
       'rebase',
     );
   }
@@ -143,11 +145,15 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
       io: WritableFileIO,
       base: TableMetadata,
       root: string,
+      imports?: LocalImports,
     ) => Promise<PreparedChange | undefined>,
     retry?: number | 'rebase' | 'replan',
     rebasePreparedChange = false,
   ): Promise<LocalTableInternal> {
     const control = new WriteControl(options);
+    if (!this.store) {
+      control.imports = new LocalImports();
+    }
     control.signal?.throwIfAborted();
     const initial = await this.writeBase(control.signal);
     const branch = options.branch ?? mainBranch;
@@ -189,7 +195,7 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
             validateRowChangeRetry(initial, active);
           }
           const planned = await prepare(
-            io, active, table.writeLocation(active),
+            io, active, table.writeLocation(active), control.imports,
           );
           if (rebase) {
             retained = planned;
@@ -258,13 +264,14 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
     const settings = { ...options };
     return self.applyRowChange(
       settings,
-      async (io, table) =>
+      async (io, table, _root, imports) =>
         (await import('../write/file-delta/prepare.js')).prepareFileDelta(
           io,
           table,
           delta,
           settings,
           false,
+          imports,
         ),
       settings.retries,
     );
@@ -279,13 +286,14 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
     const settings = { ...options };
     return self.applyRowChange(
       settings,
-      async (io, table) =>
+      async (io, table, _root, imports) =>
         (await import('../write/file-delta/prepare.js')).prepareFileDelta(
           io,
           table,
           delta,
           settings,
           true,
+          imports,
         ),
       settings.retries,
     );

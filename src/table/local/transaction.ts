@@ -1,3 +1,4 @@
+import { LocalImports } from './imports.js';
 import type {
   SnapshotFileCleanup,
 } from '../../maintenance/expiration/files.js';
@@ -15,6 +16,7 @@ export interface LocalTableCommit {
   contents: string;
   codec: ReturnType<typeof metadataCodec>;
   version: number;
+  imports?: LocalImports;
 }
 
 export interface LocalTransactionDraft extends LocalTransaction {
@@ -26,6 +28,7 @@ export interface LocalTransactionDraft extends LocalTransaction {
 }
 
 export class LocalTransactionState {
+  readonly imports = new LocalImports();
   readonly snapshotCleanups: SnapshotFileCleanup[] = [];
 
   constructor(

@@ -1,3 +1,4 @@
+import type { LocalImports } from '../../table/local/imports.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import { withReadSignal, type FileIO } from '../../io/files/file-io.js';
 import { checkFileAttachments } from '../../io/checks/file-attachments.js';
@@ -47,6 +48,7 @@ export async function prepareManifestAppend(
   parent: Snapshot | undefined,
   paths: readonly string[],
   options: AppendFilesOptions,
+  imports?: LocalImports,
 ): Promise<{
   groups: ContentGroup[];
   prior: ManifestFile[];
@@ -79,6 +81,7 @@ export async function prepareManifestAppend(
       );
     }
     manifests.add(key);
+    await imports?.capture(path);
     const bytes = await io.read(path, options.signal);
     if (Buffer.from(bytes.subarray(0, 4)).toString('ascii') === parquetMagic) {
       const item = await readPrewrittenNativeManifest(
@@ -109,8 +112,8 @@ export async function prepareManifestAppend(
   }
 
   const prepared = await prepareFileAppend(io, table, parent, files, options, {
-    files: storedPartitionTypes,
-    retired: layouts.retiredTypes,
+    layouts: { files: storedPartitionTypes, retired: layouts.retiredTypes },
+    imports,
   });
   let offset = 0;
   for (const item of imported) {

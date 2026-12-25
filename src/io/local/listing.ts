@@ -7,7 +7,7 @@ import type { ListedFile } from '../files/file-io.js';
 import type { FileVersion } from '../files/file-version.js';
 import { isMissingFile, localPath, readLocal } from './path.js';
 
-function fileVersion(stats: BigIntStats): string {
+export function fileVersion(stats: BigIntStats): string {
   return `${stats.dev}/${stats.ino}/${stats.size}/${stats.mtimeNs}/${stats
     .ctimeNs}`;
 }

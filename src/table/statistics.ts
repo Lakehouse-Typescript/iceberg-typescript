@@ -1,4 +1,5 @@
 import { commitRetryPolicy, retryCommitConflicts } from '../commit/retry.js';
+import { LocalImports } from './local/imports.js';
 import { metadataState } from './iceberg-table.js';
 import { writeMetadataArtifact } from '../io/local/file-io.js';
 import { asLong, selectSnapshot } from '../metadata/index.js';
@@ -165,6 +166,10 @@ export abstract class LocalTableStatistics extends LocalTableStorage {
       return this;
     }
     const { file, persist } = staged;
+    if (!ownsFile && !this.store) {
+      control.imports = new LocalImports();
+      await control.imports.capture(file['statistics-path']);
+    }
     let written = !persist;
     let pending: Promise<void> | undefined;
     const persistOnce =

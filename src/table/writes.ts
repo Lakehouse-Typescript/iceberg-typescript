@@ -1,3 +1,4 @@
+import { LocalImports } from './local/imports.js';
 import { mainBranch } from '../metadata/schema/values.js';
 import type {
   AppendFilesOptions,
@@ -81,6 +82,9 @@ export abstract class LocalTableWrites extends LocalTableStorage {
     const self = this.localTableHandle();
     const settings = { ...options };
     const control = new WriteControl(settings);
+    if (!self.store) {
+      control.imports = new LocalImports();
+    }
     const io = control.fileIO(self.io);
     const starting = await self.writeBase(control.signal);
     const branch = settings.branch ?? mainBranch;
@@ -107,6 +111,7 @@ export abstract class LocalTableWrites extends LocalTableStorage {
           writeBranchSnapshot(base, branch),
           files,
           settings,
+          { imports: control.imports },
         );
       },
       (table, content) =>
@@ -134,6 +139,9 @@ export abstract class LocalTableWrites extends LocalTableStorage {
     const self = this.localTableHandle();
     const settings = { ...options };
     const control = new WriteControl(settings);
+    if (!self.store) {
+      control.imports = new LocalImports();
+    }
     const io = control.fileIO(self.io);
     const starting = await self.writeBase(control.signal);
     const branch = settings.branch ?? mainBranch;
@@ -160,6 +168,7 @@ export abstract class LocalTableWrites extends LocalTableStorage {
           writeBranchSnapshot(base, branch),
           paths,
           settings,
+          control.imports,
         );
       },
       (table, content) =>

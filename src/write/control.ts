@@ -1,3 +1,4 @@
+import type { LocalImports } from '../table/local/imports.js';
 import { awaitWithSignal } from '../runtime/abort.js';
 import { IcebergError, withIcebergErrorCode } from '../errors.js';
 import type { ConstraintFunctionResolver } from './constraint-validation.js';
@@ -103,6 +104,7 @@ async function* abortableInput<T>(
 }
 
 export class WriteControl {
+  imports?: LocalImports;
   readonly signal: AbortSignal | undefined;
   readonly onTiming: WriteTimingReporter | undefined;
   readonly snapshotEngine: SnapshotEngineSummary | undefined;

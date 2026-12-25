@@ -1,3 +1,4 @@
+import type { LocalImports } from '../../table/local/imports.js';
 import { mainBranch } from '../../metadata/schema/values.js';
 import type { FileIO } from '../../io/files/file-io.js';
 import type { Snapshot, TableMetadata } from '../../metadata/index.js';
@@ -48,6 +49,7 @@ export async function prepareFileDelta(
   delta: FileDelta,
   options: RewriteFilesOptions,
   rewrite: boolean,
+  imports?: LocalImports,
 ): Promise<PreparedChange | undefined> {
   const branch = options.branch ?? mainBranch;
   const signal = options.signal;
@@ -102,8 +104,7 @@ export async function prepareFileDelta(
         parent,
         await collectDataFiles(table, addData, signal),
         options,
-        undefined,
-        rewrite,
+        { preserveLineage: rewrite, imports },
       )
     : undefined;
   if (rewrite && table['format-version'] >= 3 && additions) {
@@ -113,6 +114,11 @@ export async function prepareFileDelta(
   }
   const groups: ContentGroup[] = additions?.groups ?? [];
   const newFiles = registerAddedDataFiles(table, groups, data, sequence);
+  if (imports) {
+    for (const file of addDeletes) {
+      await imports.capture(await resolveExternalFileLocation(io, file.path));
+    }
+  }
   const { deleteGroups, vectors, addedDeletes, coveredVectors } =
     await appendDeleteFiles(
       io, table, addDeletes, options,

@@ -1,3 +1,4 @@
+import type { LocalImports } from '../table/local/imports.js';
 import { mainBranch } from '../metadata/schema/values.js';
 import { IcebergError } from '../errors.js';
 import { collectDataFiles, prepareFileAppend } from './append/file-import.js';
@@ -265,6 +266,7 @@ export async function prepareFileOverwrite(
   where: Predicate,
   files: DataFiles,
   options: OverwriteFilesOptions,
+  imports?: LocalImports,
 ): Promise<PreparedChange | undefined> {
   options.signal?.throwIfAborted();
   assertWritableMetadata(table, options.encryption);
@@ -275,7 +277,9 @@ export async function prepareFileOverwrite(
     assertExternalDataFilesAllowed(table);
   }
   const addition = descriptors.length
-    ? await prepareFileAppend(io, table, capture.parent, descriptors, options)
+    ? await prepareFileAppend(
+        io, table, capture.parent, descriptors, options, { imports },
+      )
     : undefined;
   const additions = addition?.additions ?? [];
   return finishFileOverwrite(

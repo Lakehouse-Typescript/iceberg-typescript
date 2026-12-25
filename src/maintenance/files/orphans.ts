@@ -261,11 +261,14 @@ export async function removeOrphanFiles(
   metadataLocation: string,
   options: OrphanFileCleanupOptions,
   validate: () => Promise<void>,
-  localTableDirectory?: string,
+  local?: {
+    directory: string;
+    runBatch(work: () => Promise<void>): Promise<void>;
+  },
   checkLocation?: (location: string) => void,
 ): Promise<OrphanFileCleanupResult> {
   const { olderThan, signal, dryRun, deleteFile, trustedLocation } =
-    cleanupSettings(io, table, options, localTableDirectory);
+    cleanupSettings(io, table, options, local?.directory);
   const identityFor = (path: string) => {
     checkLocation?.(path);
     return fileIdentity(path);
@@ -316,20 +319,31 @@ export async function removeOrphanFiles(
   if (!trusted || !deleteFile || !candidates.size) {
     return result;
   }
-  await validate();
-  try {
-    let processed = 0;
-    for (const [key, file] of candidates) {
+  const entries = candidates.entries();
+  const deleteBatch = async () => {
+    await validate();
+    for (let index = 0; index < 100; index++) {
       signal?.throwIfAborted();
-      if (processed > 0 && processed % 100 === 0) {
-        await validate();
+      const next = entries.next();
+      if (next.done) {
+        return;
       }
+      const [key, file] = next.value;
       const current = await identityFor(file.path);
       const deleted = withinDirectory(trusted, current) &&
         fileIdentityKey(current) === key &&
         (await deleteFile.call(io, file, signal));
       (deleted ? result.deleted : result.skipped).push(file.path);
-      processed++;
+    }
+  };
+  try {
+    while (result.deleted.length + result.skipped.length < candidates.size) {
+      signal?.throwIfAborted();
+      if (local) {
+        await local.runBatch(deleteBatch);
+      } else {
+        await deleteBatch();
+      }
     }
   } catch (error) {
     if (!result.deleted.length && !result.skipped.length) {

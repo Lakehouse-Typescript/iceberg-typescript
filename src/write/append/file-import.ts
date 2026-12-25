@@ -1,3 +1,4 @@
+import type { LocalImports } from '../../table/local/imports.js';
 import { mayHaveAddedOrExistingFiles } from '../../manifests/model.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import { withReadSignal, type FileIO } from '../../io/files/file-io.js';
@@ -93,8 +94,11 @@ export async function prepareFileAppend(
   parent: Snapshot | undefined,
   files: readonly ResolvedDataFile[],
   options: AppendFilesOptions,
-  layouts?: ManifestAppendLayouts,
-  preserveLineage = false,
+  { layouts, preserveLineage = false, imports }: {
+    layouts?: ManifestAppendLayouts;
+    preserveLineage?: boolean;
+    imports?: LocalImports | undefined;
+  } = {},
 ): Promise<{
   groups: ContentGroup[];
   additions: ContentFileDescriptor[];
@@ -147,6 +151,7 @@ export async function prepareFileAppend(
         `Duplicate appended data file ${file.path}`,
       );
     }
+    await imports?.captureFile(file);
     byPath.set(key, file);
     group.files.push(file);
   }

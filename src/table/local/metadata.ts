@@ -1,3 +1,5 @@
+import { coordinateLocalFiles, ownedName } from './coordination.js';
+import type { LocalImports } from './imports.js';
 import { randomUuid } from '../../runtime/random.js';
 import fs, { mkdir, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -432,12 +434,14 @@ export async function commitMetadata(
   metadata: TableMetadata,
   {
     base,
+    imports,
     persistSnapshot,
     beforeCommit,
     syncFiles = true,
     signal,
   }: {
     base?: MetadataIdentity | undefined;
+    imports?: LocalImports | undefined;
     syncFiles?: boolean;
     persistSnapshot?: (() => Promise<void>) | undefined;
     beforeCommit?: (() => Promise<void>) | undefined;
@@ -453,7 +457,8 @@ export async function commitMetadata(
   const copy = syncFiles
     ? undefined
     : join(directory, `.v${version}.${id}.metadata.publish`);
-  const temporaryPath = copy ?? join(directory, `.${id}.metadata.tmp`);
+  const temporaryPath = copy ??
+    join(directory, ownedName(id) + '.metadata.tmp');
   const bytes = encodeMetadataFile(contents, codec);
   const staged = writeStaged(temporaryPath, bytes, undefined, syncFiles);
   const observe = () =>
@@ -484,33 +489,43 @@ export async function commitMetadata(
       await beforeCommit();
     }
     signal?.throwIfAborted();
-    await checkMetadataBase(latest, base);
-    signal?.throwIfAborted();
-    await claimMetadata(directory, version, path, temporaryPath, expected);
-
-    // Any opener can finish publication after the claim. Preserve it on an
-    // uncertain outcome.
-    const removing = copy === undefined ? removeFile(temporaryPath) : undefined;
-    try {
-      const identity = await confirmMetadata(
-        directory,
-        version,
-        path,
-        {
-          identity: expected, bytes, codec, state: metadata,
-          ...(copy && { copy }),
-        },
-        syncFiles,
-      );
-      return { location, identity };
-    } catch (error) {
-      if (error instanceof CommitConflictError) {
-        throw error;
+    const publish = async () => {
+      await checkMetadataBase(latest, base);
+      signal?.throwIfAborted();
+      await claimMetadata(directory, version, path, temporaryPath, expected);
+      // Any opener can finish publication after the claim. Preserve it on an
+      // uncertain outcome.
+      const removing = copy === undefined
+        ? removeFile(temporaryPath) : undefined;
+      try {
+        const identity = await confirmMetadata(
+          directory,
+          version,
+          path,
+          {
+            identity: expected, bytes, codec, state: metadata,
+            ...(copy && { copy }),
+          },
+          syncFiles,
+        );
+        return { location, identity };
+      } catch (error) {
+        if (error instanceof CommitConflictError) {
+          throw error;
+        }
+        throw new LocalCommitUnknownError(location, error);
+      } finally {
+        removeTemp = removing !== undefined && !(await removing);
       }
-      throw new LocalCommitUnknownError(location, error);
-    } finally {
-      removeTemp = removing !== undefined && !(await removing);
+    };
+    if (imports?.pending) {
+      return await coordinateLocalFiles(directory, 'import', async () => {
+        await imports.validate(signal);
+        signal?.throwIfAborted();
+        return publish();
+      });
     }
+    return await publish();
   } finally {
     if (removeTemp) {
       await removeFile(temporaryPath);

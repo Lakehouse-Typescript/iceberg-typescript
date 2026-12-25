@@ -88,10 +88,14 @@ export abstract class LocalTableTransactions extends LocalTableStorage {
         result['metadata-log'] = creating
           ? []
           : metadataHistory(base, self.metadataLocation, result);
-        return localTableCommit(
+        const commit = localTableCommit(
           result,
           creating ? self.metadataVersion : self.metadataVersion + 1,
         );
+        if (transaction.imports.pending) {
+          commit.imports = transaction.imports;
+        }
+        return commit;
       },
       planExpiry: (state, peers) =>
         planLocalSnapshotCleanup(

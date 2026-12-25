@@ -190,6 +190,9 @@ export abstract class LocalTableStorage extends IcebergTable {
         undefined,
         this.syncFiles,
       );
+      if (control?.imports) {
+        transaction.imports.merge(control.imports);
+      }
       transaction.current = staged;
       return staged;
     }
@@ -198,7 +201,7 @@ export abstract class LocalTableStorage extends IcebergTable {
 
   protected async publish(
     this: LocalTableInternal,
-    { state, version, contents, codec }: LocalTableCommit,
+    { state, version, contents, codec, imports }: LocalTableCommit,
     persistSnapshot?: () => Promise<void>,
     control?: WriteControl,
   ): Promise<LocalTableInternal> {
@@ -259,6 +262,8 @@ export abstract class LocalTableStorage extends IcebergTable {
       state,
       {
         base: this.metadataIdentity,
+        imports: imports ?? control?.imports,
+        signal: control?.signal,
         persistSnapshot,
         beforeCommit,
         syncFiles: this.syncFiles,

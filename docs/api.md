@@ -1038,6 +1038,18 @@ both blob readers validate the payload when accessed.
    opened local table defaults to the directory from `LocalTable.open()` or
    `LocalTable.create()`.
 
+Directly opened local tables coordinate orphan deletion with zero-copy file
+imports across processes on the same host. Each deletion batch checks the
+table version. Imports check file identities again at publication, including
+the final commit of a transaction. Retry a cleanup after a commit conflict.
+If an import reports `FILE_PRECONDITION_FAILED`, verify the source files and
+prepare fresh descriptors. For catalog-managed tables and mixed writer
+versions, schedule cleanup and historical imports in separate windows.
+
+Local metadata recovery reclaims temporary files when it can confirm that
+their creating process has exited. It preserves active writes and completes
+pending publication claims.
+
 `catalog.dropTable(id)` removes the catalog entry and keeps the files.
 Pass `{ purge: true }` to request a purge. SQL catalogs also accept encryption
 options with the purge request.

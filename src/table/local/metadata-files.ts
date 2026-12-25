@@ -1,3 +1,4 @@
+import { localArtifact, ownedName } from './coordination.js';
 import { METADATA_COMPRESSION_CODEC } from '../properties.js';
 import { randomUuid } from '../../runtime/random.js';
 import fs, { readFile, readdir, rename } from 'node:fs/promises';
@@ -154,6 +155,11 @@ export async function listMetadata(
   let ambiguous = false;
   const copies: string[] = [];
   for (const name of names) {
+    // Claims are separate hard links and remain recoverable after a crash.
+    if (name.startsWith('.') && localArtifact(name)?.abandoned) {
+      await removeFile(join(directory, name));
+      continue;
+    }
     if (publicationName.test(name)) {
       copies.push(name);
     }
@@ -192,7 +198,7 @@ export async function updateVersionHint(
   version: number,
   syncFiles: boolean,
 ): Promise<{ ready: boolean; copies: string[] }> {
-  const hint = join(directory, `.${randomUuid()}.hint.tmp`);
+  const hint = join(directory, ownedName(randomUuid()) + '.hint.tmp');
   const pointer = join(directory, 'version-hint.text');
   try {
     const bytes = Buffer.from(String(version));

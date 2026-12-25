@@ -9,21 +9,25 @@ const operators = new Set([
   'bbox-intersects',
 ]);
 
-export function validatePredicateInput(input: unknown): Predicate {
+function checkPredicate(input: unknown): asserts input is Predicate {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
     throw new IcebergError('INVALID_ARGUMENT', 'Expected an Iceberg predicate');
   }
-  const predicate = input as Predicate;
-  if (typeof predicate.op !== 'string' || !operators.has(predicate.op)) {
+  if (!('op' in input) || typeof input.op !== 'string' ||
+      !operators.has(input.op)) {
     throw new IcebergError('INVALID_ARGUMENT', 'Unknown predicate operator');
   }
   if (
-    (predicate.op === 'and' || predicate.op === 'or') &&
-    !Array.isArray(predicate.predicates)
+    (input.op === 'and' || input.op === 'or') &&
+    (!('predicates' in input) || !Array.isArray(input.predicates))
   ) {
     throw new IcebergError(
       'INVALID_ARGUMENT', 'Compound predicates require a predicates array',
     );
   }
-  return predicate;
+}
+
+export function validatePredicateInput(input: unknown): Predicate {
+  checkPredicate(input);
+  return input;
 }

@@ -86,7 +86,8 @@ function projectedFlatFields(
     }
     if (index === undefined || projected[index] ||
         (field.type !== 'int' && field.type !== 'string' &&
-          field.type !== 'long' && field.type !== 'double' && field.type !== 'float')) {
+          field.type !== 'long' && field.type !== 'double' &&
+          field.type !== 'float')) {
       return;
     }
     projected[index] = field;

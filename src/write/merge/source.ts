@@ -226,6 +226,55 @@ function largestGap(values: Set<Integral>): KeyGap | undefined {
   return gap;
 }
 
+interface CandidateRange {
+  column: readonly string[];
+  type: Primitive;
+  values: unknown[];
+  distinct: Set<Integral> | undefined;
+  gap?: KeyGap | undefined;
+  lower: unknown;
+  upper: unknown;
+  nulls: boolean;
+  nans: boolean;
+}
+
+function recordDistinct(
+  range: CandidateRange,
+  value: unknown,
+): void {
+  if (typeof value !== 'number' && typeof value !== 'bigint') {
+    return;
+  }
+  const { distinct, gap } = range;
+  if (distinct) {
+    distinct.add(value);
+    if (distinct.size > maxIntegralCandidates) {
+      range.gap = largestGap(distinct);
+      range.distinct = undefined;
+    }
+  } else if (!gap && (range.type === 'int' || range.type === 'long')) {
+    // Sorted sources may first cross a gap well after the IN limit.
+    const { lower, upper } = range;
+    if ((typeof upper === 'number' || typeof upper === 'bigint') &&
+        value > upper && BigInt(value) - BigInt(upper) > 1n) {
+      range.gap = { left: upper, right: value };
+    } else if ((typeof lower === 'number' || typeof lower === 'bigint') &&
+        value < lower && BigInt(lower) - BigInt(value) > 1n) {
+      range.gap = { left: value, right: lower };
+    }
+  } else if (gap && value > gap.left && value < gap.right) {
+    if (BigInt(value) - BigInt(gap.left) >
+        BigInt(gap.right) - BigInt(value)) {
+      gap.right = value;
+    } else {
+      gap.left = value;
+    }
+    if (BigInt(gap.right) - BigInt(gap.left) === 1n) {
+      range.gap = undefined;
+    }
+  }
+}
+
 export async function candidateFilter(
   keys: readonly MergeKey[],
   source: MergeSourceIndex,
@@ -233,17 +282,7 @@ export async function candidateFilter(
   equalSignedZeros = false,
 ): Promise<Predicate> {
   const exact = source.size <= 32;
-  const ranges: {
-    column: readonly string[];
-    type: Primitive;
-    values: unknown[];
-    distinct: Set<Integral> | undefined;
-    gap?: KeyGap | undefined;
-    lower: unknown;
-    upper: unknown;
-    nulls: boolean;
-    nans: boolean;
-  }[] = keys.map(({ column, type }) => ({
+  const ranges: CandidateRange[] = keys.map(({ column, type }) => ({
     column,
     type,
     values: [],
@@ -254,41 +293,6 @@ export async function candidateFilter(
     nulls: false,
     nans: false,
   }));
-  function recordDistinct(
-    range: (typeof ranges)[number],
-    value: unknown,
-  ): void {
-    if (typeof value !== 'number' && typeof value !== 'bigint') {
-      return;
-    }
-    const { distinct, gap } = range;
-    if (distinct) {
-      distinct.add(value);
-      if (distinct.size > maxIntegralCandidates) {
-        range.gap = largestGap(distinct);
-        range.distinct = undefined;
-      }
-    } else if (!gap && (range.type === 'int' || range.type === 'long')) {
-      // Sorted sources may first cross a gap well after the IN limit.
-      const { lower, upper } = range;
-      if ((typeof upper === 'number' || typeof upper === 'bigint') &&
-          value > upper && BigInt(value) - BigInt(upper) > 1n) {
-        range.gap = { left: upper, right: value };
-      } else if ((typeof lower === 'number' || typeof lower === 'bigint') &&
-          value < lower && BigInt(lower) - BigInt(value) > 1n) {
-        range.gap = { left: value, right: lower };
-      }
-    } else if (gap && value > gap.left && value < gap.right) {
-      if (BigInt(value) - BigInt(gap.left) > BigInt(gap.right) - BigInt(value)) {
-        gap.right = value;
-      } else {
-        gap.left = value;
-      }
-      if (BigInt(gap.right) - BigInt(gap.left) === 1n) {
-        range.gap = undefined;
-      }
-    }
-  }
   let visited = 0;
   for (const { values: tuple, matchable } of source.representatives()) {
     signal?.throwIfAborted();
@@ -358,7 +362,8 @@ export async function candidateFilter(
         ],
       });
       if (range.gap) {
-        matches.push(between(lower, range.gap.left), between(range.gap.right, upper));
+        matches.push(between(lower, range.gap.left),
+          between(range.gap.right, upper));
       } else {
         matches.push(between(lower, upper));
       }

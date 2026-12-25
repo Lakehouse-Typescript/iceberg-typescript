@@ -461,7 +461,8 @@ test('checks only target keys for insert-only merges', async (t) => {
 });
 
 for (const size of [40, 400]) {
-  test(`sparse MERGE with ${size} keys skips gaps and rewrites only matches`, async t => {
+  test(`sparse MERGE with ${size} keys skips gaps and rewrites only matches`,
+    async t => {
     let table = await local(t, {
       formatVersion: 2, properties: { 'write.merge.mode': 'copy-on-write' },
     });
@@ -511,14 +512,18 @@ test('large MERGE ranges retain later keys inside a gap in either scan direction
       const filter = await candidateFilter([{ column: ['id'], type }], {
         size: values.length,
         *representatives() {
-          for (const value of values) yield { values: [value], matchable: true };
+          for (const value of values) {
+            yield { values: [value], matchable: true };
+          }
         },
       });
       const bound = bindPredicate({
         type: 'struct', 'schema-id': 0,
         fields: [{ id: 1, name: 'id', type, required: true }],
       }, filter);
-      for (const id of values) assert.ok(bound.evaluate({ id }));
+      for (const id of values) {
+        assert.ok(bound.evaluate({ id }));
+      }
       assert.equal(bound.evaluate({ id: key(700) }), false);
     }
   }

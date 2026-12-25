@@ -243,7 +243,7 @@ function valueByteLength(
 
 // Flat Parquet decimals are already validated, unscaled coefficients.
 function decimalMetrics(
-  values: Iterable<unknown>, bounds: boolean,
+  values: Iterable<unknown, unknown, unknown>, bounds: boolean,
 ): ColumnMetrics {
   let nulls = 0n;
   let min: bigint | undefined;

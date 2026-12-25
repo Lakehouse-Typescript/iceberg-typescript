@@ -269,14 +269,19 @@ test(
       v2: i % 3 ? id / 7 : null,
     }));
     const numeric = await (await LocalTable.create(join(directory, 'numeric'),
-      numericSchema, {properties: {'write.parquet.compression-codec': 'snappy'}}))
+      numericSchema, {properties:
+        {'write.parquet.compression-codec': 'snappy'}}))
       .append(numericRows);
-    const reader = await IcebergTable.fromMetadata(numeric.metadataLocation, { ...localFileIO });
+    const reader = await IcebergTable.fromMetadata(
+      numeric.metadataLocation, { ...localFileIO });
     const types = new Set();
-    onDispatch = job => job.ranges.forEach(range => types.add(range.column.type));
-    const result = await Array.fromAsync(scanArrow(reader, { fileConcurrency: 2 }));
+    onDispatch = job => job.ranges.forEach(
+      range => types.add(range.column.type));
+    const result = await Array.fromAsync(scanArrow(
+      reader, { fileConcurrency: 2 }));
     for (const { name } of numericSchema.fields) {
-      assert.deepEqual(result.flatMap(batch => Array.from(batch.getChild(name))),
+      assert.deepEqual(result.flatMap(batch =>
+        Array.from(batch.getChild(name))),
         numericRows.map(row => row[name]));
     }
     assert.deepEqual(types, new Set(['INT64', 'FLOAT', 'DOUBLE']));

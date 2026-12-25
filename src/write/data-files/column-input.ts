@@ -13,13 +13,19 @@ interface ColumnInput {
   }, unknown, unknown>;
 }
 
+function isColumnInput(value: unknown): value is ColumnInput {
+  return typeof value === 'object' && value !== null &&
+    'names' in value && Array.isArray(value.names) &&
+    'batches' in value && typeof value.batches === 'function';
+}
+
 export async function bufferColumnInput(
   buffer: DataFileBuffer,
   rows: object,
   signal: AbortSignal | undefined,
 ): Promise<boolean> {
-  const input = (rows as { [columns]?: ColumnInput })[columns];
-  if (!input || !buffer.flatRows?.matchesColumns(input.names)) {
+  const input = columns in rows ? rows[columns] : undefined;
+  if (!isColumnInput(input) || !buffer.flatRows?.matchesColumns(input.names)) {
     return false;
   }
   const names = [...input.names];

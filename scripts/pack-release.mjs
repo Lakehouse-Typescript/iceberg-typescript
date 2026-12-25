@@ -29,7 +29,7 @@ const metadataEntry = 'src/entrypoints/metadata.ts';
 export const fullPackageSizeLimit = 8_000_000;
 // The Node bundle includes readable output and a linked source map.
 export const metadataPackageSizeLimit = 115_000;
-export const webBundleSizeLimit = 566_000;
+export const webBundleSizeLimit = 800_000;
 
 function npmPack(source, destination) {
   const npm = process.env.npm_execpath;

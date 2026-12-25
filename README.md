@@ -12,7 +12,7 @@ Iceberg v1–v3 tables, with opt-in support for the pinned v4 draft.
 It runs in Node.js, Bun, Deno, browsers, and Cloudflare Workers. See the
 [feature guide](docs/feature-status.md) for examples and feature details.
 
-[Quick start](#quickstart) · [Guides](#guides) ·
+[Quick start](#quickstart) · [Features](https://github.com/Lakehouse-Typescript/iceberg-typescript/blob/main/FEATURES.md) · [Guides](#guides) ·
 [Development](#development) · [License](#license)
 
 ## Quickstart

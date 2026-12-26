@@ -211,6 +211,68 @@ test('v2 equality delete imports omit an unchecked table sort order', async (t) 
   assert.deepEqual(await ids(deleted), [3]);
 });
 
+for (const format of Object.keys(writers)) {
+  test(`v2 checks the sequence of every ${format} position delete target`,
+    async (t) => {
+      const { table, write } = await fixture(t);
+      const a = await write('a', [{ id: 1 }, { id: 2 }]);
+      const b = await write('b', [{ id: 3 }, { id: 4 }]);
+      const base = await table.appendFiles([a]);
+      const file = positions(await write('deletes', [
+        { file_path: a.path, pos: 0n },
+        { file_path: b.path, pos: 0n },
+      ], positionSchema, format));
+      const apply = (dataSequenceNumber) => base.rowDelta({
+        addDataFiles: [b],
+        addDeleteFiles: [{ ...file, dataSequenceNumber }],
+      });
+
+      await assert.rejects(apply(1n), {
+        icebergCode: 'INVALID_ARGUMENT',
+        message: /Position delete sequence .*predates.*b\.avro/,
+      });
+      assert.equal(
+        (await base.refresh()).metadataLocation, base.metadataLocation,
+      );
+      assert.deepEqual(await ids(await apply(2n)), [2, 4]);
+    });
+}
+
+test('v2 checks inherited position delete sequences during trusted rewrites',
+  async (t) => {
+    const { table, write } = await fixture(t);
+    const rows = [{ id: 1 }, { id: 2 }];
+    const base = await table.append(rows);
+    const [{ file }] = await base.planFiles();
+    const deleted = await base.deletePositions([
+      { path: file.path, position: 0n },
+    ]);
+    const [{ deletes: [original] }] = await deleted.planFiles();
+    const replacement = await write('replacement', rows);
+    const deletion = positions(await write('deletes', [
+      { file_path: replacement.path, pos: 0n },
+    ], positionSchema));
+    const rewrite = (descriptor) => deleted.rewriteFiles({
+      removeDataFiles: [file.path],
+      removeDeleteFiles: [original.file.path],
+      addDataFiles: [replacement],
+      addDeleteFiles: [descriptor],
+    }, {
+      validateFromSnapshot: deleted.metadata['current-snapshot-id'],
+      trustRewrittenRows: true,
+    });
+
+    await assert.rejects(rewrite(deletion), {
+      icebergCode: 'INVALID_ARGUMENT',
+      message: /Position delete sequence .*predates.*replacement\.avro/,
+    });
+    const reopened = await deleted.refresh();
+    assert.equal(reopened.metadataLocation, deleted.metadataLocation);
+    assert.deepEqual(await ids(reopened), [2]);
+    const updated = await rewrite({ ...deletion, dataSequenceNumber: 3n });
+    assert.deepEqual(await ids(updated), [2]);
+  });
+
 test('v2 validates imported position count, file order, and ordinal order',
   async (t) => {
     const { table, write } = await fixture(t);

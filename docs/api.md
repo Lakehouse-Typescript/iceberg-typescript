@@ -739,7 +739,12 @@ version reads and writes.
 For prewritten v2 delete files, supply the physical record count. Sort
 position delete entries by file path, then by zero-based row position.
 The importer validates that order and derives the referenced data file for
-single-file deletes. Imported v2 equality deletes are recorded as unsorted.
+single-file deletes. If a position delete's data sequence number is lower
+than any target file's data sequence number, the entire import fails. This
+also applies to sequences inherited during a rewrite. Equal sequences are
+valid, including for data and deletes added in the same commit.
+
+Imported v2 equality deletes are recorded as unsorted.
 Use `deletePositions()` or `deleteEqual()` to generate delete files with
 column metrics.
 

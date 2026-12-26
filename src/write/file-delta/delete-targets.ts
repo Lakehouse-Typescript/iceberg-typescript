@@ -227,6 +227,7 @@ export async function validatePositionTargets(
   table: TableMetadata,
   file: ContentFileDescriptor,
   spec: PartitionSpec,
+  deleteSequence: bigint | undefined,
   options: RewriteFilesOptions,
   data: ReadonlyMap<string, LiveFile>,
 ): Promise<HistoricalPartitionLayout | undefined> {
@@ -273,6 +274,13 @@ export async function validatePositionTargets(
         );
       }
       validatePositionDeletePartition(item, { file, specId: spec['spec-id'] });
+      if (deleteSequence !== undefined && deleteSequence < item.sequence) {
+        throw new IcebergError(
+          'INVALID_ARGUMENT',
+          `Position delete sequence ${deleteSequence} predates data file ` +
+            `${path} (sequence ${item.sequence})`,
+        );
+      }
       targetCount = item.file.recordCount;
       previousPath = path;
       previousPosition = -1n;

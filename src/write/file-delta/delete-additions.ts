@@ -113,9 +113,14 @@ export async function appendDeleteFiles(
     const deleteSequence = appendedDeleteSequence(
       table, input, file, specId, plan, nativeV4,
     );
-    const historicalLayout = await importedDeleteLayout(
-      io, table, file, spec, options, data, equalityLayouts,
-    );
+    const historicalLayout =
+      file.content === FileContent.PositionDeletes && file.format !== 'PUFFIN'
+        ? await validatePositionTargets(
+            io, table, file, spec, deleteSequence, options, data,
+          )
+        : await importedDeleteLayout(
+            io, table, file, spec, options, equalityLayouts,
+          );
     addedDeletes.push(file);
     if (file.format === 'PUFFIN' && await placeDeletionVector(
       io, table, file, specId, deleteSequence, options, targets,
@@ -148,14 +153,8 @@ async function importedDeleteLayout(
   file: ContentFileDescriptor,
   spec: PartitionSpec,
   options: RewriteFilesOptions,
-  data: ReadonlyMap<string, LiveFile>,
   equalityLayouts: Map<number, HistoricalPartitionLayout>,
 ): Promise<HistoricalPartitionLayout | undefined> {
-  if (
-    file.format !== 'PUFFIN' && file.content === FileContent.PositionDeletes
-  ) {
-    return validatePositionTargets(io, table, file, spec, options, data);
-  }
   const specId = spec['spec-id'];
   let layout = equalityLayouts.get(specId);
   if (

@@ -10,6 +10,8 @@
 ## Read and write data
 
 - Bind a table to its schema for typed projections and scans.
+- [Filter a single Parquet file](docs/api.md#filter-a-single-parquet-file)
+  with the same predicates used by table scans.
 - Append rows, read selected columns and apply row-level deletes according
   to the table format.
 

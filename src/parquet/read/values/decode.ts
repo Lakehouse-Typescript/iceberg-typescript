@@ -4,9 +4,12 @@ import type { RangeFile } from '../../../io/files/file-io.js';
 import {
   bufferRangeFile,
   cancellableReadIterator,
+  combineReadSignals,
 } from '../../../io/files/file-io.js';
 import { withRangeReadBudget } from '../../../io/read/budget.js';
 import type { LongLike, Schema, SchemaInput } from '../../../metadata/index.js';
+import type { ColumnReference } from '../../../metadata/schema/fields.js';
+import type { Predicate } from '../../../predicate/index.js';
 import { cloneSchema } from '../../../metadata/schema/schema.js';
 import type {
   ParquetReadAheadLimitOptions, ParquetReadLimitOptions, RangeReadLimitOptions,
@@ -17,8 +20,9 @@ import {
   iterateScanRows,
   scanRowBatch,
   takeBatchRows,
+  visibleRows,
 } from '../../../rows/batches.js';
-import type { RowBatch } from '../../../rows/batches.js';
+import type { RowBatch, RowBatchSelector } from '../../../rows/batches.js';
 
 let plaintext: Promise<typeof import('../plaintext.js')> | undefined;
 function readPlaintext() {
@@ -27,13 +31,20 @@ function readPlaintext() {
 
 type ParquetLimits = ParquetReadLimitOptions & ParquetReadAheadLimitOptions;
 
-export type ParquetReadOptions = ParquetReadProjection<ParquetLimits>;
-
-export interface ParquetFileReadOptions extends
-  ParquetReadProjection<ParquetLimits & RangeReadLimitOptions> {
-  /** Maximum number of rows to return. Zero skips all file reads. */
+interface ParquetSelection {
+  /** Match rows before applying columns and limit. */
+  where?: Predicate;
+  /** Output fields, resolved against the supplied schema. */
+  columns?: readonly ColumnReference[];
+  /** Maximum matching rows to return. Zero skips all file reads. */
   limit?: LongLike;
 }
+
+export type ParquetReadOptions =
+  ParquetReadProjection<ParquetLimits> & ParquetSelection;
+
+export interface ParquetFileReadOptions extends ParquetSelection,
+  ParquetReadProjection<ParquetLimits & RangeReadLimitOptions> {}
 
 function appendParquetRows(
   batch: RowBatch,
@@ -54,6 +65,15 @@ export async function decodeParquet(
   schema: SchemaInput,
   options: ParquetReadOptions = {},
 ): Promise<Row[]> {
+  if (options.where !== undefined || options.columns !== undefined ||
+      options.limit !== undefined) {
+    return decodeParquetFileRows({
+      size: bytes.byteLength,
+      async read(offset, length) {
+        return bytes.subarray(offset, offset + length);
+      },
+    }, schema, options);
+  }
   const requested = cloneSchema(schema);
   const { decodeParquetBatches } = await readPlaintext();
   let rows: Row[] | undefined;
@@ -88,16 +108,37 @@ async function* readBatches(
   if (remaining?.remaining === 0) {
     return;
   }
+  let selection: { schema: Schema; select?: RowBatchSelector } | undefined;
+  if (projection.where !== undefined || projection.columns !== undefined) {
+    const { planParquetSelection } = await import('./selection.js');
+    selection = planParquetSelection(schema, projection);
+  }
+  if (selection?.select && (projection.parquetRowGroupConcurrency ?? 1) > 1) {
+    // A matching row can satisfy the limit while later groups are loading.
+    const controller = new AbortController();
+    const cancel = projection.cancelParquetReads;
+    projection.parquetReadSignal = combineReadSignals(
+      projection.parquetReadSignal, controller.signal,
+    ) ?? controller.signal;
+    projection.cancelParquetReads = () => {
+      controller.abort();
+      cancel?.();
+    };
+  }
   const { decodeParquetFileBatches } = await readPlaintext();
   const batches = prepared ?? decodeParquetFileBatches(
     bufferRangeFile(withRangeReadBudget(
       ranges, projection.readLimits?.inFlightReadBytes,
     )),
-    schema,
-    { ...projection, parquetFilePrefix: remaining?.remaining },
+    selection?.schema ?? schema,
+    selection?.select ? projection :
+      { ...projection, parquetFilePrefix: remaining?.remaining },
     bufferSmallGroups,
   );
-  for await (const batch of batches) {
+  for await (const decoded of batches) {
+    const batch = selection?.select
+      ? visibleRows(decoded, decoded.rowCount ?? 0, undefined, selection.select)
+      : decoded;
     const count = batch.rowCount;
     if (remaining && count !== undefined && count <= remaining.remaining) {
       yield { [scanRowBatch]: batch };
@@ -166,8 +207,11 @@ export function decodeParquetFile(
 ): AsyncGenerator<Row, void, unknown> {
   const requested = cloneSchema(schema);
   const open = (projection: ParquetFileReadOptions) =>
-    iterateScanRows(readBatches(ranges, requested, projection), () => true);
-  if (options.limit === undefined) {
+    iterateScanRows(
+      readBatches(ranges, requested, projection), () => true,
+      projection.where === undefined ? undefined : projection.parquetReadSignal,
+    );
+  if (options.limit === undefined && options.where === undefined) {
     return open(options);
   }
   return cancellableReadIterator(options.parquetReadSignal, (signal) =>

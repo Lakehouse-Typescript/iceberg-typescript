@@ -14,6 +14,7 @@ import { decodeAvroFile, decodeRows, encodeRows, decodeAvro }
 import { decodeOrc, decodeOrcFile } from 'iceberg-typescript/orc';
 import {
   decodeParquet, decodeParquetFile, decodeParquetFileRows, encodeParquet,
+  type ParquetFileReadOptions,
 } from 'iceberg-typescript/parquet';
 import {
   scanAppends, scanColumns, scanRowBatches, scanRows,
@@ -108,12 +109,18 @@ export function codecAndScanInputs(
 ) {
   const metadata = createMetadata('file:///table', schema);
   const container = decodeAvro(encodeRows(schema, [{ id: 1n }]));
+  const selection = {
+    where: { op: 'gte', column: 'id', value: 2n },
+    columns: ['message'], limit: 10,
+  } satisfies ParquetFileReadOptions;
   // @ts-expect-error Low-level scans infer values from metadata.
   scanRows<Event>(io, metadata);
   return [
     decodeRows(container, schema), decodeAvroFile(file, schema),
     decodeOrc(bytes, schema), decodeOrcFile(file, schema),
-    decodeParquet(bytes, schema), decodeParquetFile(file, schema),
+    decodeParquet(bytes, schema, selection),
+    decodeParquetFile(file, schema, selection),
+    decodeParquetFileRows(file, schema, selection),
     decodeParquetFileRows(file, schema), encodeParquet(schema, [{ id: 1n }]),
     scanRows(io, metadata), scanRowBatches(io, metadata),
     scanColumns(io, metadata), scanAppends(io, metadata),

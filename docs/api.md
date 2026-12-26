@@ -1130,10 +1130,38 @@ Levels −131072 through 0 write raw blocks.
 rows from a `RangeFile` whose reads return `Uint8Array` or Node.js `Buffer`
 values.
 `decodeParquetFileRows()` returns the requested rows as an array and holds
-them in memory. Both `decodeParquetFile()` and `decodeParquetFileRows()`
-accept `{ limit: 100 }` as the third argument to read the first 100 rows.
-With page indexes, the reader can stop before the trailing pages.
-A zero limit skips file reads.
+them in memory.
+
+### Filter a single Parquet file
+
+`decodeParquet()`, `decodeParquetFile()` and `decodeParquetFileRows()` accept
+`where`, `columns` and `limit` as options. Use the same predicate syntax as
+a table scan. For example, given a range source and an Iceberg schema with
+`id` and `message` fields, read the first ten matching messages.
+
+```ts
+import { Expressions } from 'iceberg-typescript/expressions';
+import { decodeParquetFileRows } from 'iceberg-typescript/parquet';
+
+const messages = await decodeParquetFileRows(file, schema, {
+  where: Expressions.and(
+    Expressions.greaterThanOrEqual('id', 1000n),
+    Expressions.notNull('message'),
+  ),
+  columns: ['message'],
+  limit: 10,
+});
+```
+
+Include filter fields in the supplied schema, even when omitting them from
+`columns`. The reader resolves fields by ID, skips nonmatching row groups
+and indexed pages when possible, and evaluates the predicate before counting
+matches toward `limit`. A zero limit skips file reads. Without `columns`,
+rows contain all fields of the supplied schema.
+
+Use `where` and `columns` separately from low-level schema resolution,
+pruning, filter, decimal coefficient and variant projection hooks. For
+snapshot visibility and delete files, use the table scan API.
 
 ## Handle errors
 

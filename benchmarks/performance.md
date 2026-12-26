@@ -10,6 +10,7 @@ node benchmarks/scan-performance.mjs --rows 1000000 \
   --table /tmp/iceberg-performance --filter equality --columns id --metrics
 node benchmarks/arrow-dictionary-performance.mjs --rows 100000 --runs 5
 node benchmarks/append-performance.mjs --rows 1000000 --runs 3
+node benchmarks/sorted-append.mjs --rows 50000 --runs 5
 ```
 
 The scan benchmark creates a table when the supplied path is new and reuses it
@@ -40,6 +41,11 @@ table afterward. It reports elapsed time and CPU time for each run. Use
 `--durability buffered` for buffered writes and
 `--directory` to select a filesystem for temporary tables. Reported file
 sizes cover Parquet data files.
+
+The sorted append benchmark measures buffered writes with shuffled integer,
+decimal and UUID keys. It checks each file's sort order ID and reads back
+every row ID in order. Keep the input small enough to fit one file.
+Use `--build` to compare against a saved build.
 
 ## Engineering options
 

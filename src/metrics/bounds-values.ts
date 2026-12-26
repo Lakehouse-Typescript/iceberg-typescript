@@ -47,7 +47,9 @@ export function hasBounds(type: Primitive): boolean {
 
 const surrogate = /[\uD800-\uDFFF]/;
 
-function compareIntegers(type: Primitive, a: unknown, b: unknown): number {
+export function compareIntegers(
+  type: Primitive, a: unknown, b: unknown,
+): number {
   if (
     (typeof a !== 'number' && typeof a !== 'bigint') ||
     (typeof b !== 'number' && typeof b !== 'bigint')

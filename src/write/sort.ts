@@ -4,30 +4,26 @@ import { IcebergError } from '../errors.js';
 import type { DataFileBatch } from './data-files/appender.js';
 import { valueForWrite } from '../metadata/schema/field-values.js';
 import { fieldPath } from '../metadata/schema/fields.js';
-import { singleTransformSource } from '../metadata/index.js';
+import { decimalParts, singleTransformSource } from '../metadata/index.js';
 import type { Schema, SortOrder } from '../metadata/index.js';
-import { compareValues } from '../metrics/bounds-values.js';
+import { compareIntegers, compareValues } from '../metrics/bounds-values.js';
 import { bindRuntimeTransform, tryBindRuntimeTransform }
   from '../partition/runtime-transform.js';
 import type { TransformResolver } from '../partition/runtime-transform.js';
-import { applyTransform, isKnownTransform, transformType, uuidBytes }
-  from '../values/index.js';
+import {
+  applyTransform, decimalValue, isKnownTransform, transformType, uuidBytes,
+} from '../values/index.js';
 
 type SortKey = readonly unknown[];
 type SortComparator = (left: unknown, right: unknown) => number;
 
-function compareUuidSortValues(left: unknown, right: unknown): number {
-  const a = uuidBytes(left);
-  const b = uuidBytes(right);
-  // Java compares the UUID's two signed long values in order.
-  for (const offset of [0, 8]) {
-    const leftBits = a.readBigInt64BE(offset);
-    const rightBits = b.readBigInt64BE(offset);
-    if (leftBits !== rightBits) {
-      return leftBits < rightBits ? -1 : 1;
-    }
-  }
-  return 0;
+function uuidSortKey(value: unknown): Buffer {
+  // Flip the sign bit of each big-endian half in our private copy. Unsigned
+  // byte comparison then matches Java's pair of signed long comparisons.
+  const bytes = uuidBytes(value);
+  bytes[0] = bytes.readUInt8(0) ^ 0x80;
+  bytes[8] = bytes.readUInt8(8) ^ 0x80;
+  return bytes;
 }
 
 export function rowOrdering(
@@ -64,12 +60,24 @@ export function rowOrdering(
     if (!binding) {
       return;
     }
-    const compare = binding.type === 'uuid'
-      ? compareUuidSortValues
-      : (left: unknown, right: unknown) =>
-          compareValues(binding.type, left, right);
+    const { type } = binding;
+    let prepare: ((value: unknown) => unknown) | undefined;
+    let compare: SortComparator;
+    if (type === 'uuid') {
+      prepare = uuidSortKey;
+      compare = (a, b) => compareValues('binary', a, b);
+    } else if (decimalParts(type)) {
+      // All keys have the same scale. Keep the full precision coefficient.
+      prepare = (value) => decimalValue(type, value);
+      compare = (a, b) => compareIntegers(type, a, b);
+    } else {
+      compare = (a, b) => compareValues(type, a, b);
+    }
     fields.push({
-      key: (row: Row): unknown => binding.read(row, valueForWrite),
+      key(row: Row): unknown {
+        const value = binding.read(row, valueForWrite);
+        return prepare && value != null ? prepare(value) : value;
+      },
       compare(left: unknown, right: unknown): number {
         if (left == null || right == null) {
           if (left == null && right == null) {
@@ -86,11 +94,13 @@ export function rowOrdering(
   return {
     key: (row: Row): SortKey => fields.map((field) => field.key(row)),
     compare(a: SortKey, b: SortKey): number {
-      for (const [i, field] of fields.entries()) {
+      let i = 0;
+      for (const field of fields) {
         const comparison = field.compare(a[i], b[i]);
         if (comparison !== 0) {
           return comparison;
         }
+        i++;
       }
       return 0;
     },
@@ -107,10 +117,17 @@ function bindBuiltInSort(schema: Schema, field: SortOrder['fields'][number]) {
       `Invalid sort field for source ID ${sourceId}`,
     );
   }
+  const resultType = transformType(field.transform, type);
+  // Preparing these identity keys already validates the source. Avoid
+  // formatting it as canonical text only to parse it again.
+  const direct = field.transform === 'identity' &&
+    (type === 'uuid' || decimalParts(type) !== undefined);
   return {
-    type: transformType(field.transform, type),
-    read: (row: Row, readSource: typeof valueForWrite) =>
-      applyTransform(field.transform, type, readSource(row, path)),
+    type: resultType,
+    read(row: Row, readSource: typeof valueForWrite) {
+      const value = readSource(row, path);
+      return direct ? value : applyTransform(field.transform, type, value);
+    },
   };
 }
 

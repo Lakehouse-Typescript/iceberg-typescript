@@ -59,15 +59,16 @@ export function namespaceProperties(
 }
 
 export function sqliteBusy(error: unknown): boolean {
-  if (
-    !(error instanceof Error) ||
-    !('errcode' in error) ||
-    typeof error.errcode !== 'number'
-  ) {
+  if (!(error instanceof Error)) {
     return false;
   }
-  const code = error.errcode & 0xff;
-  return code === 5 || code === 6;
+  if ('errcode' in error && typeof error.errcode === 'number') {
+    const code = error.errcode & 0xff;
+    return code === 5 || code === 6;
+  }
+  // Deno's node:sqlite omits the numeric SQLite result code.
+  return hasErrorCode(error, 'ERR_SQLITE_ERROR') &&
+    /^database(?: table| schema)? is locked(?:: .+)?$/u.test(error.message);
 }
 
 export function isSQLiteUniqueConflict(error: unknown): boolean {

@@ -271,7 +271,7 @@ export function orcDecompress(
           return Buffer.from(lz4Scratch.subarray(0, length));
         }
         case 5: return zstdDecompressSync(input, settings);
-        case 6: return brotliDecompressSync(input, settings);
+        case 6: return brotliBlock(input, outputLimit);
         default:
           throw new IcebergError(
             'UNSUPPORTED_FEATURE',
@@ -352,6 +352,23 @@ export function orcDecompress(
     return owned;
   }
   return Buffer.concat(chunks, total);
+}
+
+function brotliBlock(input: Buffer, maxOutputLength: number): Buffer {
+  // A decoder can accept a prefix of the block and ignore corrupt bytes.
+  // node:zlib's types omit the object returned with info enabled.
+  const result: unknown = brotliDecompressSync(input, {
+    maxOutputLength, info: true,
+  });
+  if (Buffer.isBuffer(result)) {
+    return result;
+  }
+  if (isRecord(result) && isRecord(result.engine) &&
+      result.engine.bytesWritten === input.length &&
+      Buffer.isBuffer(result.buffer)) {
+    return result.buffer;
+  }
+  throw new IcebergError('CORRUPT_DATA', 'Invalid ORC Brotli block');
 }
 
 function oversizedOrcBlock(cause: unknown): IcebergError<'CORRUPT_DATA'> {

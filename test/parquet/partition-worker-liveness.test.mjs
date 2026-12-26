@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { evalArgs } from '../runtime/helpers.mjs';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 
 const tableModule = new URL('../../dist/entrypoints/table.js', import.meta.url)
@@ -33,7 +34,7 @@ for (const partitions of [127, 128, 129]) {
               name: 'shard', transform: 'identity',
             }],
           };
-          const table = await LocalTable.create(process.argv[1], schema, {
+          const table = await LocalTable.create(process.argv.at(-1), schema, {
             partitionSpec,
           });
           await table.append(Array.from({ length: ${partitions} }, (_, id) => ({
@@ -48,7 +49,7 @@ for (const partitions of [127, 128, 129]) {
       `;
       const result = spawnSync(
         process.execPath,
-        ['--input-type=module', '--eval', child, root],
+        evalArgs(child, root),
         { encoding: 'utf8', timeout: 30_000 },
       );
       assert.ifError(result.error);

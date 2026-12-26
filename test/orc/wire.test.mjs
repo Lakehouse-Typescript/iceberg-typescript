@@ -496,6 +496,11 @@ test('covers ORC compression codec and partial block boundaries', () => {
   assert.deepEqual(orcDecompress(compressedOrcBlock(lzo), 3, 16),
     Buffer.from('A'));
   const brotli = Buffer.from('ORC Brotli block');
+  const trailing = Buffer.concat([brotliCompressSync(brotli), Buffer.of(0)]);
+  assert.throws(
+    () => orcDecompress(compressedOrcBlock(trailing), 6, 256),
+    { icebergCode: 'CORRUPT_DATA' },
+  );
   assert.deepEqual(
     orcDecompress(compressedOrcBlock(brotliCompressSync(brotli)), 6, 256),
     brotli,

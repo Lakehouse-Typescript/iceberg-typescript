@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { evalArgs } from '../runtime/helpers.mjs';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 
 const count = 50_000;
@@ -41,8 +42,8 @@ function runCold(root, operation) {
   const child = `
     import assert from 'node:assert/strict';
     import { LocalTable } from ${JSON.stringify(tableModule)};
-    const table = await LocalTable.open(process.argv[1]);
-    const operation = process.argv[2];
+    const [root, operation] = process.argv.slice(-2);
+    const table = await LocalTable.open(root);
     const cases = {
       string: ['s', 'k3', (id) => id % 10 === 3],
       boolean: ['flag', true, (id) => id % 2 === 0],
@@ -82,7 +83,7 @@ function runCold(root, operation) {
   `;
   const result = spawnSync(
     process.execPath,
-    ['--input-type=module', '--eval', child, root, operation],
+    evalArgs(child, root, operation),
     { encoding: 'utf8', timeout: 90_000 },
   );
   assert.ifError(result.error);

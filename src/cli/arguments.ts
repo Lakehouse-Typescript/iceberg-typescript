@@ -91,6 +91,7 @@ export function invalid(message: string): never {
 export function parseCommand<Context>(
   argv: readonly string[],
   commands: Readonly<Record<string, Command<Context>>>,
+  executable = 'iceberg',
 ) {
   const options = argumentsFor(
     new Set([
@@ -108,7 +109,7 @@ export function parseCommand<Context>(
   const command =
     name && Object.hasOwn(commands, name) ? commands[name] : undefined;
   if (name && name !== 'help' && !command) {
-    invalid(`Unknown command ${name}. Run --help for available commands.`);
+    invalid(`Unknown command ${name}. Run ${executable} --help for usage.`);
   }
   if (!name && !values.help && !values.version) {
     const option = Object.keys(values).find(
@@ -125,7 +126,10 @@ export function parseCommand<Context>(
     }
     for (const option of Object.keys(values)) {
       if (!allowed.has(option)) {
-        invalid(`--${option} does not apply to ${name}`);
+        invalid(
+          `--${option} does not apply to ${name}. ` +
+            `Run ${executable} ${name} --help for usage.`,
+        );
       }
     }
   }

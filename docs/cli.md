@@ -1,13 +1,12 @@
 # Command line
 
-Use Node.js 22.15 or later. You can install the CLI in a project or install
-it for your whole machine.
+Use Node.js 22.15 or later. Run `npm install iceberg-typescript` and then
+`npx iceberg --help` in your project. For a one-off command, run
+`npx --package=iceberg-typescript iceberg --help`.
 
-- **In a project:** run `npx iceberg-typescript` or `npx iceberg-ts`.
-- **Installed for your machine:** run `iceberg-typescript` or `iceberg-ts`.
-
-The examples use `iceberg-typescript`. Add `npx` when you installed it in your
-project.
+For a machine-wide installation, run `npm install --global iceberg-typescript`.
+The examples use `iceberg`. The aliases `iceberg-ts` and `iceberg-typescript`
+select this implementation when several Iceberg tools share your PATH.
 
 From a repository checkout, run `npm ci` and `npm run build`. Then use
 `node dist/cli.js --help`, `bun dist/cli.js --help`, or
@@ -15,10 +14,10 @@ From a repository checkout, run `npm ci` and `npm run build`. Then use
 environment variables, files, and the network as needed.
 
 ```sh
-iceberg-typescript --help
-iceberg-typescript scan --help
-iceberg-typescript info ./warehouse/events --json
-iceberg-typescript files ./warehouse/events --snapshot 481376203
+iceberg --help
+iceberg scan --help
+iceberg info ./warehouse/events --json
+iceberg files ./warehouse/events --snapshot 481376203
 ```
 
 On this page
@@ -37,10 +36,10 @@ read-only table. For v4 metadata with a catalog-managed location, use
 `--table-location`.
 
 ```sh
-iceberg-typescript schema ./warehouse/events
-iceberg-typescript snapshots ./warehouse/events/metadata/v2.metadata.json
-iceberg-typescript --rest https://catalog.example list-namespaces
-iceberg-typescript --sqlite ./catalog.db --warehouse ./warehouse list-tables db
+iceberg schema ./warehouse/events
+iceberg snapshots ./warehouse/events/metadata/v2.metadata.json
+iceberg --rest https://catalog.example list-namespaces
+iceberg --sqlite ./catalog.db --warehouse ./warehouse list-tables db
 ```
 
 ### Configure REST access
@@ -239,13 +238,13 @@ cat > schema.json <<'JSON'
   ]
 }
 JSON
-iceberg-typescript create ./events --input schema.json
+iceberg create ./events --input schema.json
 printf '%s\n' '{"id":42,"message":"starting"}' |
-  iceberg-typescript append ./events --input=- --input-format ndjson
+  iceberg append ./events --input=- --input-format ndjson
 printf '%s\n' '{"message":"finished"}' > patch.json
-iceberg-typescript update-where ./events --input patch.json \
+iceberg update-where ./events --input patch.json \
   --where '{"op":"eq","column":"id","value":42}'
-iceberg-typescript scan ./events --columns id,message --limit 20 --output ndjson
+iceberg scan ./events --columns id,message --limit 20 --output ndjson
 ```
 
 The final scan prints `{"id":"42","message":"finished"}`.
@@ -254,14 +253,14 @@ The `--where` option accepts an Iceberg predicate as JSON. Use single quotes
 around the JSON argument in a shell:
 
 ```sh
-iceberg-typescript scan ./events \
+iceberg scan ./events \
   --where '{"op":"eq","column":"id","value":42}'
 
 where='{"op":"and","predicates":[
   {"op":"gte","column":"id","value":40},
   {"op":"not-null","column":"message"}
 ]}'
-iceberg-typescript scan ./events --where "$where"
+iceberg scan ./events --where "$where"
 ```
 
 Combine comparisons such as `eq`, `gte`, and `starts-with` with `and`, `or`,
@@ -273,7 +272,7 @@ table directory throughout the example. Add `--format-version 4` to
 `create` and `--column-files` to `update-where`.
 
 Install `arrow-typescript` alongside the CLI to export an Arrow IPC stream with
-`iceberg-typescript arrow ./events > events.arrow`.
+`iceberg arrow ./events > events.arrow`.
 
 Use `--snapshot`, `--ref`, or `--as-of` to select a point in time. For time,
 pass milliseconds since the Unix epoch, a UTC date in `YYYY-MM-DD` form, or an
@@ -303,8 +302,8 @@ Use `--lossless` with JSON or NDJSON to emit 64-bit integers as `$long` tags
 when piping rows to a table with a compatible schema.
 
 ```sh
-iceberg-typescript scan ./events --output ndjson --lossless \
-  | iceberg-typescript append ./events-copy --input=- --input-format ndjson
+iceberg scan ./events --output ndjson --lossless \
+  | iceberg append ./events-copy --input=- --input-format ndjson
 ```
 
 Publish Puffin statistics with `table-stats-write TABLE --input BLOBS`, passing
@@ -382,8 +381,8 @@ multi-table transactions.
 - **Use transactions and constraints.** Use `transaction`, `update-constraints`,
   and `validate-constraints`.
 
-Run `iceberg-typescript --help` for the complete command list and
-`iceberg-typescript COMMAND --help` for each command's arguments and options.
+Run `iceberg --help` for the complete command list and
+`iceberg COMMAND --help` for each command's arguments and options.
 
 Use `rewrite-manifests TABLE --skip-if-optimal` to retain clean manifests that
 cannot be combined within the target size. Pass `--options FILE` to set

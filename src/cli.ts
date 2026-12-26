@@ -23,7 +23,11 @@ const commands: Commands = {
   ...maintenanceCommands,
   ...transactionCommands,
 };
-const executable = 'iceberg-typescript';
+const invokedName = argv[1]?.split(/[\\/]/).pop();
+const executable =
+  invokedName === 'iceberg-ts' || invokedName === 'iceberg-typescript'
+    ? invokedName
+    : 'iceberg';
 const optionValues: Readonly<Record<string, string>> = {
   'as-of': 'TIME',
   branch: 'NAME',
@@ -84,7 +88,7 @@ function help(name?: string): string {
       ? commands[name]
       : undefined;
     if (!command) {
-      invalid(`Unknown command ${name}`);
+      invalid(`Unknown command ${name}. Run ${executable} --help for usage.`);
     }
     return [
       `${executable} ${name} ${command.usage}`,
@@ -136,7 +140,9 @@ function help(name?: string): string {
 }
 
 async function run(): Promise<void> {
-  const { command, name, args } = parseCommand(argv.slice(2), commands);
+  const { command, name, args } = parseCommand(
+    argv.slice(2), commands, executable,
+  );
   if (args.flag('version')) {
     stdout.write(packageMetadata.version + '\n');
   } else if (name === 'help' || args.flag('help') || !command) {
@@ -172,7 +178,11 @@ try {
   await run();
 } catch (error) {
   if (!hasErrorCode(error, 'EPIPE')) {
-    const message = error instanceof Error ? error.message : String(error);
+    const detail = error instanceof Error ? error.message : String(error);
+    const message = hasErrorCode(error, 'ERR_PARSE_ARGS_UNKNOWN_OPTION')
+      ? detail.split('. To specify a positional argument')[0] +
+        `\nRun ${executable} --help for usage.`
+      : detail;
     const code =
       error &&
       typeof error === 'object' &&

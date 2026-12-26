@@ -17,6 +17,9 @@ It runs in Node.js, Bun, Deno, browsers, and Cloudflare Workers. See the
 
 ## Quickstart
 
+The [command line](docs/cli.md) uses `iceberg`. Its aliases are `iceberg-ts`
+and `iceberg-typescript`.
+
 This example needs Node.js 22.15 or later. Bun 1.4.5 and Deno 2.9.6 are also
 supported. See [configuration](docs/configuration.md) for browser and Worker
 setup.

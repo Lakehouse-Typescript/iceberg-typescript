@@ -125,11 +125,13 @@ try {
     const cli = (command, args, input) => execFileSync(process.execPath, [
       npm, 'exec', '--offline', '--', command, ...args,
     ], { cwd: consumer, encoding: 'utf8', input });
-    for (const command of ['iceberg-typescript', 'iceberg-ts']) {
+    for (const command of ['iceberg', 'iceberg-ts', 'iceberg-typescript']) {
       assert.equal(cli(command, ['--version']).trim(), version, command);
+      const name = process.platform === 'win32' ? 'iceberg' : command;
+      assert.ok(cli(command, ['--help']).startsWith('Usage: ' + name + ' '));
     }
     const table = join(consumer, 'cli-table');
-    cli('iceberg-ts', ['create', table, '--input=-'], JSON.stringify({
+    cli('iceberg', ['create', table, '--input=-'], JSON.stringify({
       type: 'struct', 'schema-id': 0,
       fields: [{ id: 1, name: 'id', type: 'long', required: true }],
     }));

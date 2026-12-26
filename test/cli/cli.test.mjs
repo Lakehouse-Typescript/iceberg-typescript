@@ -943,7 +943,7 @@ test('CLI command help shows option values and defaults', async () => {
   const scan = await cli('scan', '--help');
   assert.match(
     scan,
-    new RegExp(`^iceberg-typescript scan TABLE ${selectionUsage}`),
+    new RegExp(`^iceberg scan TABLE ${selectionUsage}`),
   );
   assert.match(scan, /--where <JSON>/);
   assert.match(scan, /--planning <client\|server>/);
@@ -967,7 +967,7 @@ test('CLI command help shows option values and defaults', async () => {
   ]) {
     const help = await cli(command, '--help');
     assert.ok(
-      new RegExp(`^iceberg-typescript [\\w-]+ .*${selectionUsage}`)
+      new RegExp(`^iceberg [\\w-]+ .*${selectionUsage}`)
         .test(help),
       command,
     );
@@ -1238,4 +1238,15 @@ test('CLI aborts an append while stdin is still open', {
     }
   }
   assert.equal(await json('count', table), '0');
+});
+
+test('CLI points usage errors to the relevant help', async () => {
+  await assert.rejects(cli('scna'), {
+    stdout: '',
+    stderr: /Unknown command scna\. Run iceberg --help/,
+  });
+  await assert.rejects(cli('count', 'sample', '--limit', '1'), {
+    stdout: '',
+    stderr: /Run iceberg count --help/,
+  });
 });

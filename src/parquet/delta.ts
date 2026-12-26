@@ -436,11 +436,21 @@ function writePackedDeltaAscii(
       prefix++;
     }
     prefixes[index] = prefix;
-    lengths[index++] = length - prefix;
-    const stop = position + length;
-    const suffix = input.subarray(position + prefix, stop);
-    suffixes.set(suffix, output);
-    output += suffix.length;
+    const suffixLength = length - prefix;
+    lengths[index++] = suffixLength;
+    // Short suffixes are common for IDs and paths. Avoid constructing a
+    // Buffer view per value, but keep the bulk copy for longer strings.
+    if (suffixLength <= 32) {
+      for (let i = prefix; i < length; i++) {
+        suffixes[output++] = requiredValue(
+          input[position + i], 'ASCII suffix byte',
+        );
+      }
+    } else {
+      const suffix = input.subarray(position + prefix, position + length);
+      suffixes.set(suffix, output);
+      output += suffixLength;
+    }
     previousStart = position;
     previousLength = length;
     position += length;

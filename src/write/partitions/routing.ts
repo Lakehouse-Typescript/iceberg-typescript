@@ -397,6 +397,10 @@ export function intPartitionInput(schema: Schema, spec: PartitionSpec) {
   };
 }
 
+// Bound both the number and size of keys retained across buffer flushes.
+const maxCachedRoutes = 64;
+const maxCachedStringLength = 256;
+
 export function partitionRouter(
   schema: Schema,
   spec: PartitionSpec,
@@ -412,17 +416,31 @@ export function partitionRouter(
       return { partition, key: partitionKey(partition) };
     };
   }
-  let last: { value: unknown; partition: Partition; key: string } | undefined;
+  type Route = { value: unknown; partition: Partition; key: string };
+  let last: Route | undefined;
+  const routes = new Map<unknown, Route>();
   return (row: Row) => {
     const value = single.read(row);
-    if (
-      last &&
-      Object.is(last.value, value) &&
-      (value === null || typeof value !== 'object')
-    ) {
+    // Reuse routes for interleaved partitions. Binary values can change
+    // in place, and Map treats the two floating-point zeros as equal.
+    const scalar = value === null || typeof value !== 'object';
+    if (scalar && last && Object.is(last.value, value)) {
       return last;
     }
+    const cacheable = scalar && !Object.is(value, -0) &&
+      (typeof value !== 'string' || value.length <= maxCachedStringLength);
+    if (cacheable) {
+      const cached = routes.get(value);
+      if (cached) {
+        last = cached;
+        return cached;
+      }
+    }
     const partition = { [single.name]: value };
-    return (last = { value, partition, key: partitionKey(partition) });
+    last = { value, partition, key: partitionKey(partition) };
+    if (cacheable && routes.size < maxCachedRoutes) {
+      routes.set(value, last);
+    }
+    return last;
   };
 }

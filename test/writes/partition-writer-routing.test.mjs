@@ -4,12 +4,47 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
+import { partitionRouter } from '../../dist/write/partitions/routing.js';
+import { partitionKey } from '../../dist/values/partition.js';
 import { PartitionFileWriters } from '../../dist/partition/writer.js';
 import {
   directory,
   partitionSpec,
   partitionedSchema,
 } from './write-rolling-fixture.mjs';
+
+test('interleaved partition routes preserve signed zero and binary content', () => {
+  const router = (type) => partitionRouter({
+    ...partitionedSchema,
+    fields: [{ id: 2, name: 'group', type, required: false }],
+  }, partitionSpec);
+  const route = router('double');
+  for (const group of [0, 1, -0, 0, null, NaN, 1, NaN, null, -0]) {
+    const { partition, key } = route({ group });
+    assert.deepEqual(partition, { group });
+    assert.equal(key, partitionKey({ group }));
+  }
+
+  const binary = router('binary');
+  const bytes = Uint8Array.of(1);
+  const first = binary({ group: bytes });
+  bytes[0] = 2;
+  assert.notEqual(binary({ group: bytes }).key, first.key);
+});
+
+test('string routing preserves partition keys beyond the cache limits', () => {
+  const route = partitionRouter({
+    ...partitionedSchema,
+    fields: [{ id: 2, name: 'group', type: 'string', required: true }],
+  }, partitionSpec);
+  const groups = Array.from({ length: 80 }, (_, i) => 'region-' + i);
+  groups.push('x'.repeat(512), '__proto__', 'region-1', 'region-79');
+  for (const group of groups) {
+    const { partition, key } = route({ group });
+    assert.deepEqual(partition, { group });
+    assert.equal(key, partitionKey({ group }));
+  }
+});
 
 test(
   'whole-object writes keep multiple partition files open across input buffers',

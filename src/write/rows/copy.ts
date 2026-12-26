@@ -2,7 +2,9 @@ import type { Row } from '../../rows/index.js';
 import { withIcebergErrorCode } from '../../errors.js';
 import { types } from 'node:util';
 import { retainFileUri } from '../../values/file-value.js';
-import { isRecord, object } from '../../metadata/schema/values.js';
+import {
+  isRecord, nullPrototypeRecord, object,
+} from '../../metadata/schema/values.js';
 
 export function copyWriteRow(
   row: Row,
@@ -57,9 +59,11 @@ export function copyWriteValue(
     copies?.set(value, copy);
     return copy;
   }
+  // Start with an ordinary object shape before removing the prototype so
+  // repeated row layouts can share property transitions.
   const copy: unknown[] | Row = array
     ? new Array<unknown>(value.length)
-    : { __proto__: null };
+    : nullPrototypeRecord<unknown>();
   return copyWriteFields(value, copy, copies);
 }
 

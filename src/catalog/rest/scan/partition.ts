@@ -96,8 +96,7 @@ function readPartition(
       if (type !== undefined) {
         return [field.name, jsonDefault(type, raw)];
       }
-      // The server already scoped delete files. Preserve unfamiliar partition
-      // values as sent.
+      // Unfamiliar transforms still participate in delete partition matching.
       if (
         raw !== null &&
         !['boolean', 'number', 'bigint', 'string'].includes(typeof raw)

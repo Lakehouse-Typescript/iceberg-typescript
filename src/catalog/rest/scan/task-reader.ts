@@ -1,10 +1,14 @@
 import { catalogError } from '../../errors.js';
+import {
+  deleteAppliesThrough, deletePartitionMismatch, globalEqualityDelete,
+} from '../../../deletes/applicability.js';
 import { parseRestPredicate } from '../../../expression-json/decode.js';
 import {
   FileContent, referencedPositionDeletePath,
 } from '../../../manifests/index.js';
 import {
-  array, asLong, integer, object, type Schema, type TableMetadata,
+  array, asLong, integer, isUnpartitioned, object, specsFor,
+  type Schema, type TableMetadata,
 } from '../../../metadata/index.js';
 import { bindScanPredicate } from '../../../predicate/index.js';
 import {
@@ -37,16 +41,49 @@ function setTaskSequence(
   data.dataSequenceNumber = sequence;
 }
 
+function appliesToTask(
+  data: RestScanFile,
+  deletion: RestScanFile,
+  unpartitioned: ReadonlySet<number>,
+): boolean {
+  const { file, specId, dataSequenceNumber: sequence } = deletion;
+  // Sequence numbers are optional in server plans. Never infer them from
+  // the snapshot or the file sequence number.
+  if (
+    data.dataSequenceNumber !== undefined &&
+    sequence !== undefined &&
+    data.dataSequenceNumber > deleteAppliesThrough(file.content, sequence)
+  ) {
+    return false;
+  }
+  if (globalEqualityDelete(file.content, unpartitioned.has(specId))) {
+    return true;
+  }
+  const path = referencedPositionDeletePath(file);
+  if (path !== undefined) {
+    if (path !== data.file.path) {
+      return false;
+    }
+    validatePositionDeletePartition(data, deletion);
+    return true;
+  }
+  return deletePartitionMismatch(data, deletion) === undefined;
+}
+
 function referencedDeletes(
   task: Record<string, unknown>,
   deletes: readonly RestScanFile[],
   data: RestScanFile,
+  unpartitioned: ReadonlySet<number>,
+  appends: boolean,
 ): RestScanFile[] {
   let hasVector = false;
-  const selected = array(
+  const selected: RestScanFile[] = [];
+  const references = array(
     task['delete-file-references'] ?? [],
     'scan delete references',
-  ).flatMap((index) => {
+  );
+  for (const index of references) {
     const deletion = deletes[integer(index, 'scan delete reference')];
     if (!deletion) {
       throw catalogError(
@@ -62,7 +99,7 @@ function referencedDeletes(
         );
       }
       if (!positionDeletePartitionMatches(data, deletion)) {
-        return [];
+        continue;
       }
       if (hasVector) {
         throw catalogError(
@@ -80,22 +117,23 @@ function referencedDeletes(
           `Deletion vector predates data file ${data.file.path}`,
         );
       }
-      validatePositionDeletePartition(data, deletion);
       hasVector = true;
     }
-    return [deletion];
-  });
-  if (hasVector) {
-    return selected.filter(({ file }) =>
-      file.format === 'PUFFIN' || file.content === FileContent.EqualityDeletes,
-    );
+    selected.push(deletion);
   }
-  for (const deletion of selected) {
-    if (referencedPositionDeletePath(deletion.file) === data.file.path) {
-      validatePositionDeletePartition(data, deletion);
+  if (!selected.length) {
+    return selected;
+  }
+  return selected.filter((deletion) => {
+    if (deletion.file.format === 'PUFFIN') {
+      return true;
     }
-  }
-  return selected;
+    if (hasVector && deletion.file.content === FileContent.PositionDeletes) {
+      return false;
+    }
+    // Incremental append scans reject ordinary delete references outright.
+    return appends || appliesToTask(data, deletion, unpartitioned);
+  });
 }
 
 export function scanTaskReader(
@@ -114,6 +152,9 @@ export function scanTaskReader(
   } = {},
 ): (result: Record<string, unknown>) => RestFileScanTask[] {
   const contentFile = scanContentReader(table, relativePaths);
+  const unpartitioned = new Set(
+    specsFor(table).filter(isUnpartitioned).map((spec) => spec['spec-id']),
+  );
   const locations = new Set<string>();
   return (result) => {
     const deletes = array(
@@ -158,7 +199,9 @@ export function scanTaskReader(
         if (residual) {
           bindScanPredicate(schema, residual, true, caseSensitive, functions);
         }
-        const selected = referencedDeletes(task, deletes, data);
+        const selected = referencedDeletes(
+          task, deletes, data, unpartitioned, appends,
+        );
         if (appends && selected.some(({ file }) =>
           !relativePaths || file.format !== 'PUFFIN'
         )) {

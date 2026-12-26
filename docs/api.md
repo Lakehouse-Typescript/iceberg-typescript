@@ -579,6 +579,12 @@ callbacks see the result. See
 [REST configuration](configuration.md#rest-catalog) and
 [draft v4 scan planning].
 
+For server plans, the client checks delete references against each data file.
+Equality deletes apply to older data in the same partition, or across
+partitions if the delete spec is unpartitioned. Position deletes can also
+apply to data with the same sequence number. When either sequence number
+is missing, the client relies on the server for that comparison.
+
 #### Distributed REST scans
 
 Call `planTableTaskGroups()` once on the coordinator to pin the work to one

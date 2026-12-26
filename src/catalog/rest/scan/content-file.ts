@@ -109,12 +109,15 @@ export function scanContentReader(
       relativePaths && content !== FileContent.Data && format !== 'PUFFIN';
     const fileLocation = (value: unknown, label: string): string => {
       const path = string(value, label);
-      if (legacyDelete) {
-        return legacyAbsoluteMetadataPath(
-          path, legacyPathPrefix(table.location),
-        );
+      if (!relativePaths) {
+        return path;
       }
-      return relativePaths ? resolveMetadataPath(table.location, path) : path;
+      // Legacy files may still have bare absolute paths, but a v4 REST plan
+      // can also relativize their locations and referenced data paths.
+      const location = legacyDelete
+        ? legacyAbsoluteMetadataPath(path, legacyPathPrefix(table.location))
+        : path;
+      return resolveMetadataPath(table.location, location);
     };
     const path = fileLocation(wire['file-path'], 'scan file path');
     const columnFiles =

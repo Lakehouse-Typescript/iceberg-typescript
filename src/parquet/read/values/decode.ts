@@ -4,7 +4,6 @@ import type { RangeFile } from '../../../io/files/file-io.js';
 import {
   bufferRangeFile,
   cancellableReadIterator,
-  combineReadSignals,
 } from '../../../io/files/file-io.js';
 import { withRangeReadBudget } from '../../../io/read/budget.js';
 import type { LongLike, Schema, SchemaInput } from '../../../metadata/index.js';
@@ -108,36 +107,24 @@ async function* readBatches(
   if (remaining?.remaining === 0) {
     return;
   }
-  let selection: { schema: Schema; select?: RowBatchSelector } | undefined;
+  let select: RowBatchSelector | undefined;
   if (projection.where !== undefined || projection.columns !== undefined) {
     const { planParquetSelection } = await import('./selection.js');
-    selection = planParquetSelection(schema, projection);
-  }
-  if (selection?.select && (projection.parquetRowGroupConcurrency ?? 1) > 1) {
-    // A matching row can satisfy the limit while later groups are loading.
-    const controller = new AbortController();
-    const cancel = projection.cancelParquetReads;
-    projection.parquetReadSignal = combineReadSignals(
-      projection.parquetReadSignal, controller.signal,
-    ) ?? controller.signal;
-    projection.cancelParquetReads = () => {
-      controller.abort();
-      cancel?.();
-    };
+    ({ schema, select } = planParquetSelection(schema, projection));
   }
   const { decodeParquetFileBatches } = await readPlaintext();
   const batches = prepared ?? decodeParquetFileBatches(
     bufferRangeFile(withRangeReadBudget(
       ranges, projection.readLimits?.inFlightReadBytes,
     )),
-    selection?.schema ?? schema,
-    selection?.select ? projection :
+    schema,
+    select ? projection :
       { ...projection, parquetFilePrefix: remaining?.remaining },
     bufferSmallGroups,
   );
   for await (const decoded of batches) {
-    const batch = selection?.select
-      ? visibleRows(decoded, decoded.rowCount ?? 0, undefined, selection.select)
+    const batch = select
+      ? visibleRows(decoded, decoded.rowCount ?? 0, undefined, select)
       : decoded;
     const count = batch.rowCount;
     if (remaining && count !== undefined && count <= remaining.remaining) {

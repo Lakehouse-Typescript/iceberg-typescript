@@ -422,6 +422,22 @@ export function partitionTypeMayWiden(
   );
 }
 
+// Width counts Unicode code points. Build only the prefix so a small
+// partition key cannot keep the entire source string alive through a slice.
+export function truncateString(value: string, width: number): string {
+  if (value.length <= width) {
+    return value;
+  }
+  const prefix: string[] = [];
+  for (const character of value) {
+    prefix.push(character);
+    if (prefix.length === width) {
+      return prefix.join('');
+    }
+  }
+  return value;
+}
+
 export function applyTransform(
   transform: string,
   source: IcebergType,
@@ -443,9 +459,7 @@ export function applyTransform(
     return (bucketHash(primitive, value) & 0x7fffffff) % parameter.width;
   }
   if (kind === 'truncate' && primitive === 'string') {
-    return Array.from(primitiveValue(primitive, value))
-      .slice(0, parameter.width)
-      .join('');
+    return truncateString(primitiveValue(primitive, value), parameter.width);
   }
   const canonical = primitiveValue(primitive, value);
   if (kind === 'identity') {

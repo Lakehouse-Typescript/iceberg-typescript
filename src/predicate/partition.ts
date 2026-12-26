@@ -10,7 +10,8 @@ import {
 import {
   applyTransform, partitionParameter, transformType,
 } from '../values/index.js';
-import { overflowedJavaIntTruncate } from '../values/partition.js';
+import { overflowedJavaIntTruncate, truncateString }
+  from '../values/partition.js';
 import {
   bindIn, boundsMightMatch, complement, sortBoundValues,
   sortedValueInRange, testComparison, testSpecial,
@@ -31,7 +32,6 @@ export function projectPrefix(
   prefix: string,
   startsWith: boolean,
 ): BoundPredicate['project'] {
-  const characters = Array.from(prefix);
   return (spec, changedTypes, negated = false, canProjectAfterPromotion) => {
     const positive = startsWith !== negated;
     const filters: PartitionFilter[] = [];
@@ -48,14 +48,12 @@ export function projectPrefix(
       if (parameter?.kind !== 'identity' && parameter?.kind !== 'truncate') {
         continue;
       }
-      const tooLong = parameter.kind === 'truncate' &&
-        characters.length > parameter.width;
-      if (!positive && tooLong) {
+      const projected = parameter.kind === 'truncate'
+        ? truncateString(prefix, parameter.width)
+        : prefix;
+      if (!positive && projected.length < prefix.length) {
         continue;
       }
-      const projected = parameter.kind === 'truncate'
-        ? characters.slice(0, parameter.width).join('')
-        : prefix;
       filters.push((values) => {
         if (!Array.isArray(values)) {
           const value = values[name];

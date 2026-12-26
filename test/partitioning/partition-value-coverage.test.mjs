@@ -137,6 +137,17 @@ test('parses, types, and validates supported partition transforms', () => {
     undefined);
 });
 
+test('truncates by code point and validates the entire string', () => {
+  const truncate = (value) => applyTransform('truncate[2]', 'string', value);
+  assert.equal(truncate(''), '');
+  assert.equal(truncate('🧊'), '🧊');
+  assert.equal(truncate('🧊🗻'), '🧊🗻');
+  assert.equal(truncate('a🧊' + 'x'.repeat(65_536)), 'a🧊');
+  assert.equal(truncate('e\u0301x'), 'e\u0301');
+  assert.throws(() => truncate('abc\ud800'),
+    { icebergCode: 'INVALID_ARGUMENT' });
+});
+
 test('applies supported transforms and rejects unsupported value types', () => {
   assert.equal(applyTransform('identity', 'int', null), null);
   assert.equal(applyTransform('identity', 'int', 8), 8);

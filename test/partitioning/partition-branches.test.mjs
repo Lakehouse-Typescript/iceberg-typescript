@@ -78,6 +78,23 @@ test('projects prefixes through identity and truncate partitions', () => {
   assert.equal(identity([malformed]), true);
 });
 
+test('projects Unicode prefixes at and beyond the truncation width', () => {
+  const partition = spec('truncate[2]');
+  const project = (prefix, positive) => projectPrefix(
+    field('string'), prefix, positive,
+  )(partition, new Set());
+  const matching = { part: 'a🧊' };
+  const summary = [partitionSummary('string', [matching.part])];
+  const longer = project('a🧊b', true);
+  assert.equal(longer(matching), true);
+  assert.equal(longer(summary), true);
+  assert.equal(longer({ part: 'a🗻' }), false);
+  for (const values of [matching, summary]) {
+    assert.equal(project('a🧊', false)(values), false);
+    assert.equal(project('a🧊b', false)(values), true);
+  }
+});
+
 test('skips prefix partitions that cannot constrain the source', () => {
   const stringField = field('string');
   const unsupported = projectPrefix(stringField, 'a', true)(

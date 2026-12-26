@@ -170,18 +170,22 @@ Parquet position deletes and a local two-column projection.
 
 ## Parquet reader comparison
 
-Compare the local reader and Hyparquet on the same files. After [setup](#set-up),
-create a Python environment for the fixture generator and a separate npm
-directory for the comparison reader. The generator downloads the January 2025
-NYC yellow taxi data and checks its SHA-256 digest. To reuse that exact file,
-add `--taxi-file /path/to/yellow_tripdata_2025-01.parquet` to the fixture command.
+Compare the local reader and Hyparquet on the same files.
+After [setup](#set-up), create a Python environment for the fixture generator
+and a separate npm directory for the comparison reader. The generator downloads
+the January 2025 NYC yellow taxi data and checks its SHA-256 digest.
+To reuse that exact file, add
+`--taxi-file /path/to/yellow_tripdata_2025-01.parquet`
+to the fixture command.
 
 ```sh
 python3 -m venv "$bench_dir/venv"
 "$bench_dir/venv/bin/python" -m pip install duckdb numpy pyarrow
-"$bench_dir/venv/bin/python" benchmarks/parquet/fixtures.py "$bench_dir/fixtures"
+"$bench_dir/venv/bin/python" benchmarks/parquet/fixtures.py \
+  "$bench_dir/fixtures"
 npm install --prefix "$bench_dir/peer" hyparquet hyparquet-compressors
-node benchmarks/parquet/run.mjs "$bench_dir/fixtures" "$bench_dir/peer" node "$bench_dir/parquet.json"
+node benchmarks/parquet/run.mjs "$bench_dir/fixtures" "$bench_dir/peer" \
+  node "$bench_dir/parquet.json"
 ```
 
 The JSON report includes the timings for each workload. Set

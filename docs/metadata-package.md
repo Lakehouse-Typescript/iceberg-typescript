@@ -43,7 +43,9 @@ For an existing table, pass the bytes of a metadata file directly to
 
 ```js
 import { readFile } from 'node:fs/promises';
-import { parseMetadata, schemaFor, selectSnapshot } from 'iceberg-typescript/metadata';
+import {
+  parseMetadata, schemaFor, selectSnapshot,
+} from 'iceberg-typescript/metadata';
 
 const metadata = parseMetadata(await readFile(process.argv[2]));
 console.log(schemaFor(metadata).fields);

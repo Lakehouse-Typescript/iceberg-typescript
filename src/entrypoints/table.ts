@@ -9,8 +9,9 @@ export type { BindableTable, BoundScanOptions, BoundTable, BoundTableReader }
   from '../table/bind-table.js';
 export { IcebergTableScan, TableScan } from '../scan/builder.js';
 export { LocalTable } from '../table/local-table.js';
-export type { CreatedLocalTable, LocalTable as LocalTableInstance, LocalTableOptions }
-  from '../table/local-table.js';
+export type {
+  CreatedLocalTable, LocalTable as LocalTableInstance, LocalTableOptions,
+} from '../table/local-table.js';
 export type { FileIO, WritableFileIO } from '../io/files/file-io.js';
 export type {
   CatalogTable,

@@ -12,7 +12,7 @@ Iceberg v1–v3 tables, with opt-in support for the pinned v4 draft.
 It runs in Node.js, Bun, Deno, browsers, and Cloudflare Workers. See the
 [feature guide](docs/feature-status.md) for examples and feature details.
 
-[Quick start](#quickstart) · [Features](https://github.com/Lakehouse-Typescript/iceberg-typescript/blob/main/FEATURES.md) · [Guides](#guides) ·
+[Quick start](#quickstart) · [Features][features] · [Guides](#guides) ·
 [Development](#development) · [License](#license)
 
 ## Quickstart
@@ -28,8 +28,8 @@ npm install iceberg-typescript
 ```
 
 Save this as `example.mjs`. It creates an analytics table, writes two events,
-and prints each event with its channel. In TypeScript, `LocalTable.create` infers
-append rows from `defineSchema` and preserves them across appends.
+and prints each event with its channel. In TypeScript, `LocalTable.create`
+infers append rows from `defineSchema` and preserves them across appends.
 Use `bindTable` for typed scans and schema checks at publication. An explicit
 `SchemaInput` or a reopened table supports dynamic rows. Bind again after a
 schema change to select the new row type.
@@ -174,6 +174,8 @@ Open-source data infrastructure libraries for TypeScript and JavaScript.
 [badge-downloads]: https://img.shields.io/npm/dw/iceberg-typescript
 [badge-license]: https://img.shields.io/npm/l/iceberg-typescript
 [badge-types]: https://img.shields.io/npm/types/iceberg-typescript
+[features]:
+https://github.com/Lakehouse-Typescript/iceberg-typescript/blob/main/FEATURES.md
 [api-reference]: https://lakehouse-typescript.github.io/iceberg-typescript/
 [npm-package]: https://www.npmjs.com/package/iceberg-typescript
 [npm-delta]: https://www.npmjs.com/package/delta-typescript

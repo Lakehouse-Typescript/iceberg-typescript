@@ -19,7 +19,9 @@ function localHost(): string {
     try {
       // Metadata-only reads never need to identify a local writer.
       const crypto: unknown = createRequire(import.meta.url)('node:crypto');
-      if (!hasHashFactory(crypto)) return 'unknown';
+      if (!hasHashFactory(crypto)) {
+        return 'unknown';
+      }
       host = crypto.createHash('sha256').update(hostname())
         .digest('hex').slice(0, 32);
     } catch {

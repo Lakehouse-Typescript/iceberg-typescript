@@ -89,10 +89,14 @@ type CreateLocalTableOptions = CreateMetadataOptions & LocalTableOptions & {
   signal?: AbortSignal | undefined;
 };
 
-/** Appends retain the declared input shape. Refresh and evolution return a dynamic handle. */
+/**
+ * Appends retain the declared input shape. Refresh and evolution return a
+ * dynamic handle.
+ */
 export interface CreatedLocalTable<TRow extends object> extends LocalTable {
   append(
-    rows: Iterable<TRow, unknown, unknown> | AsyncIterable<TRow, unknown, unknown>,
+    rows: Iterable<TRow, unknown, unknown> |
+      AsyncIterable<TRow, unknown, unknown>,
     options?: AppendOptions,
   ): Promise<CreatedLocalTable<TRow>>;
 }

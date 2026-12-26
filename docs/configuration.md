@@ -460,7 +460,7 @@ Save this as `append-event.mjs` and call
 handler. Start a browser scan to read the committed event. Use `bigint` for
 Iceberg `long` values and decimal strings when sending them in JSON.
 
-### Limits
+### Browser codecs and memory planning
 
 Use the server entry point for filesystem tables, SQLite, PostgreSQL, and
 direct Glue integration. In the web entry point, you can read Brotli Parquet

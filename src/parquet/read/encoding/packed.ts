@@ -3,7 +3,6 @@ import {
   readWideInt64Deltas, writeConstantInt64, writePackedInt64,
 } from './delta-int64-words.js';
 import { IcebergError } from '../../../errors.js';
-import { isAscii } from 'node:buffer';
 import { maxDecodedPageBytes } from '../../format.js';
 import { ParquetReadCursor } from '../file/cursor.js';
 import { unpackParquetSmallBits, unpackParquetTenBits } from './small-bits.js';
@@ -388,7 +387,7 @@ export function validateDeltaByteLengths(
   lengths: Int32Array,
   suffixBytes: number,
   limit = maxDecodedPageBytes,
-): void {
+): number {
   let previous = 0;
   let decoded = 0;
   for (let index = 0; index < lengths.length; index++) {
@@ -419,79 +418,25 @@ export function validateDeltaByteLengths(
       );
     }
   }
+  return decoded;
 }
 
-export function readParquetDeltaBytes(
+export function readDeltaByteLayout(
   cursor: ParquetReadCursor,
   count: number,
   prefixes: boolean,
-): Uint8Array[];
-export function readParquetDeltaBytes(
-  cursor: ParquetReadCursor,
-  count: number,
-  prefixes: boolean,
-  tryAscii: true,
-): Uint8Array[] | string[];
-export function readParquetDeltaBytes(
-  cursor: ParquetReadCursor,
-  count: number,
-  prefixes: boolean,
-  tryAscii = false,
-): Uint8Array[] | string[] {
+) {
   const starts = prefixes ? readParquetDeltaInt32(cursor, count) : undefined;
   const lengths = readParquetDeltaInt32(cursor, count);
-  validateDeltaByteLengths(starts, lengths, cursor.remaining);
-  if (tryAscii) {
-    const suffixes = cursor.bytes.subarray(cursor.offset);
-    if (isAscii(suffixes)) {
-      return readAsciiDeltaValues(
-        cursor,
-        Buffer.from(
-          suffixes.buffer,
-          suffixes.byteOffset,
-          suffixes.byteLength,
-        ).toString('latin1'),
-        starts,
-        lengths,
-      );
-    }
-  }
-  return readDeltaValues(cursor, starts, lengths);
+  const decoded = validateDeltaByteLengths(starts, lengths, cursor.remaining);
+  return { starts, lengths, decoded };
 }
 
-function readAsciiDeltaValues(
-  cursor: ParquetReadCursor,
-  suffixes: string,
-  starts: Int32Array | undefined,
-  lengths: Int32Array,
-): string[] {
-  const values = new Array<string>(lengths.length);
-  let previous = '';
-  let offset = 0;
-  for (let index = 0; index < lengths.length; index++) {
-    const prefix = starts ? requiredValue(
-      starts[index],
-      "readAsciiDeltaValues starts element",
-    ) : 0;
-    const length = requiredValue(
-      lengths[index],
-      "readAsciiDeltaValues lengths value",
-    );
-    const end = offset + length;
-    const suffix = suffixes.slice(offset, end);
-    values[index] = previous = prefix
-      ? previous.slice(0, prefix) + suffix
-      : suffix;
-    offset = end;
-  }
-  cursor.offset += offset;
-  return values;
-}
+export type DeltaByteLayout = ReturnType<typeof readDeltaByteLayout>;
 
-function readDeltaValues(
+export function readParquetDeltaBytes(
   cursor: ParquetReadCursor,
-  starts: Int32Array | undefined,
-  lengths: Int32Array,
+  { starts, lengths }: DeltaByteLayout,
 ): Uint8Array[] {
   const count = lengths.length;
   const values = new Array<Uint8Array>(count);

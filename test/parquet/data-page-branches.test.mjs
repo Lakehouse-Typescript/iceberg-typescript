@@ -8,7 +8,7 @@ import {
 import { dataPage } from '../../dist/parquet/read/pages/data-page.js';
 import { parquetUtf8Value } from
   '../../dist/parquet/read/values/index.js';
-import { packUtf8 } from '../../dist/rows/packed-utf8.js';
+import { packUtf8, unpackUtf8 } from '../../dist/rows/packed-utf8.js';
 import { ByteWriter } from '../../dist/parquet/write/pages/byte-writer.js';
 import { writeRleBitPackedHybrid } from '../../dist/parquet/hybrid-encoding.js';
 
@@ -19,7 +19,7 @@ function decoder(type, options = {}) {
     compressors: {},
     levels: options.levels ?? { definition: 0, repetition: 0 },
     convert: options.convert,
-    packedText: { plain: false },
+    packedText: { plain: options.packed ?? false },
     expandDictionaryNulls: false,
     maxValues: options.maxValues ?? 10_000,
   };
@@ -213,6 +213,79 @@ test('checks V2 row and null counts and accepts the -1 null-count sentinel', () 
     }).values,
     Int32Array.of(42),
   );
+});
+
+test('packs both delta encodings across nulls and partial UTF-8 prefixes', () => {
+  const values = [
+    null, 'é', null, 'ê', 'ê', '', '\ufeffBOM', 'a\0b', null,
+    '🧊', '🧋', 'x'.repeat(65), 'x'.repeat(64), null,
+  ];
+  const levels = new ByteWriter();
+  writeRleBitPackedHybrid(
+    levels, Uint8Array.from(values, (v) => v === null ? 0 : 1), 1,
+  );
+  const present = values.filter((v) => v !== null).map((v) => Buffer.from(v));
+  for (const encoding of [
+    encodings.DELTA_BYTE_ARRAY, encodings.DELTA_LENGTH_BYTE_ARRAY,
+  ]) {
+    const payload = new ByteWriter();
+    writeDeltaBytes(payload, present, encoding === encodings.DELTA_BYTE_ARRAY);
+    const page = v2({
+      type: 'BYTE_ARRAY', count: values.length, encoding,
+      numNulls: values.length - present.length,
+      levels: { definition: 1, repetition: 0 },
+      definitions: levels.getBytes(), payload: payload.getBytes(),
+      options: { convert: parquetUtf8Value, packed: true },
+    });
+    assert.deepEqual(page.values, []);
+    assert.deepEqual(unpackUtf8(page.packedUtf8), values);
+    assert.equal(page.packedUtf8.nullCount, 4);
+  }
+});
+
+test('packed delta text validates each string, prefixes and trailing bytes', () => {
+  const options = { convert: parquetUtf8Value, packed: true };
+  const corrupt = { icebergCode: 'CORRUPT_DATA' };
+  for (const encoding of [
+    encodings.DELTA_BYTE_ARRAY, encodings.DELTA_LENGTH_BYTE_ARRAY,
+  ]) {
+    const decode = (payload) =>
+      v1('BYTE_ARRAY', 2, encoding, payload, undefined, options);
+    const bytes = new ByteWriter();
+    // Together these bytes form a valid character, individually they do not.
+    writeDeltaBytes(bytes, [Buffer.of(0xc2), Buffer.of(0xa2)],
+      encoding === encodings.DELTA_BYTE_ARRAY);
+    assert.throws(() => decode(bytes.getBytes()), corrupt);
+    const text = new ByteWriter();
+    writeDeltaBytes(text, [Buffer.from('abc'), Buffer.from('abcd')],
+      encoding === encodings.DELTA_BYTE_ARRAY);
+    const payload = text.getBytes();
+    assert.throws(() => decode(payload.subarray(0, -1)), corrupt);
+    assert.throws(() => decode(joinBytes(payload, Buffer.of(0))), corrupt);
+    assert.deepEqual(unpackUtf8(decode(payload).packedUtf8), ['abc', 'abcd']);
+  }
+  const invalid = new ByteWriter();
+  writeDeltaInt32(invalid, Int32Array.of(0, 2));
+  writeDeltaInt32(invalid, Int32Array.of(1, 0));
+  invalid.appendBytes(Buffer.of(65));
+  assert.throws(() => v1('BYTE_ARRAY', 2, encodings.DELTA_BYTE_ARRAY,
+    invalid.getBytes(), undefined, options), corrupt);
+});
+
+test('falls back when decoded delta text plus offsets exceeds the page budget', () => {
+  const count = 128;
+  const size = 65536;
+  const payload = new ByteWriter();
+  const prefixes = new Int32Array(count).fill(size, 1);
+  const lengths = new Int32Array(count);
+  lengths[0] = size;
+  writeDeltaInt32(payload, prefixes);
+  writeDeltaInt32(payload, lengths);
+  payload.appendBytes(Buffer.alloc(size, 65));
+  const page = v1('BYTE_ARRAY', count, encodings.DELTA_BYTE_ARRAY,
+    payload.getBytes(), undefined, { convert: parquetUtf8Value, packed: true });
+  assert.equal(page.packedUtf8, undefined);
+  assert.deepEqual(page.values, new Array(count).fill('A'.repeat(size)));
 });
 
 test('packs plain and repeated dictionary text pages', () => {

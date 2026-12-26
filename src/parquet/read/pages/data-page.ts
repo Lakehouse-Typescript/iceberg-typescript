@@ -9,6 +9,7 @@ import {
   parquetEncodingId as encodings,
 } from '../../format.js';
 import { readParquetAlp } from '../encoding/alp.js';
+import { decodeDeltaText } from '../encoding/delta-text.js';
 import { uniformBinaryWidth, type UniformBinaryPage } from './binary.js';
 import { ParquetReadCursor } from '../file/cursor.js';
 import {
@@ -31,6 +32,7 @@ import {
 } from './body.js';
 export { inflate, nonNegative } from './body.js';
 import {
+  readDeltaByteLayout,
   readParquetDeltaBytes,
   readParquetDeltaInt32,
   readParquetDeltaInt64,
@@ -135,11 +137,12 @@ function deltaBytes(
       'Invalid Parquet delta byte-array type',
     );
   }
-  const decoded = readParquetDeltaBytes(
+  const layout = readDeltaByteLayout(
     cursor,
     count,
     encoding === encodings.DELTA_BYTE_ARRAY,
   );
+  const decoded = readParquetDeltaBytes(cursor, layout);
   if (
     column.type === 'FIXED_LEN_BYTE_ARRAY' &&
     decoded.some((value) => value.length !== element.type_length)
@@ -296,27 +299,6 @@ function decodePackedDictionaryPage(
   return { ...shape, values, convert: undefined };
 }
 
-function decodeDeltaText(
-  payload: Uint8Array,
-  present: number,
-  encoding: number,
-): Uint8Array[] | string[] {
-  const cursor = new ParquetReadCursor(payload);
-  const decoded = readParquetDeltaBytes(
-    cursor,
-    present,
-    encoding === encodings.DELTA_BYTE_ARRAY,
-    true,
-  );
-  if (cursor.remaining) {
-    throw new IcebergError(
-      'CORRUPT_DATA',
-      'Unexpected trailing Parquet page values',
-    );
-  }
-  return decoded;
-}
-
 export interface ParquetPageDecoder {
   column: ColumnMetaData;
   element: SchemaElement;
@@ -397,7 +379,16 @@ function decodePageValues(
   }
   let values: DecodedArray;
   if (deltaText && (present || payload.length)) {
-    values = decodeDeltaText(payload, present, encoding);
+    const decoded = decodeDeltaText(
+      payload, present, encoding === encodings.DELTA_BYTE_ARRAY,
+      packedText.plain && levels.repetition === 0
+        ? { count, definitions, presentLevel: levels.definition }
+        : undefined,
+    );
+    if (!Array.isArray(decoded)) {
+      return packedPage(shape, decoded);
+    }
+    values = decoded;
   } else {
     values = plainText
       ? plain(payload, present, column, element, true)

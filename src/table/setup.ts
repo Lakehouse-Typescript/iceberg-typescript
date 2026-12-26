@@ -161,6 +161,11 @@ export function localTableCommit(
 
 export interface LocalTableOptions {
   /**
+   * Allow writes through a copied metadata directory to the original table
+   * location. This does not move or rewrite any existing files.
+   */
+  allowLocationMismatch?: boolean;
+  /**
    * Buffered writes close files before publication, but leave the OS to flush
    * them to storage.
    */

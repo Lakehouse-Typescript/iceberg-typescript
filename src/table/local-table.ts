@@ -1,4 +1,8 @@
-import { join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
+import { localFilePaths } from '../io/local/path.js';
+import {
+  storageLocationIdentity,
+} from '../io/locations/storage-location.js';
 import type { SchemaWithRow } from '../metadata/schema/define-schema.js';
 import type { AppendOptions } from '../write/index.js';
 import { IcebergError } from '../errors.js';
@@ -13,7 +17,7 @@ import {
   type TableMetadata,
 } from '../metadata/index.js';
 import { freezeOwnedSnapshot } from '../metadata/snapshot/frozen.js';
-import { localFileLocation } from '../metadata/location.js';
+import { hasLocationScheme, localFileLocation } from '../metadata/location.js';
 import { metastoreDirectory } from '../catalog/sql/locations/base.js';
 import {
   openLocalTableStore, prepareLocalTableMetadata, syncLocalFiles, tablePath,
@@ -101,10 +105,29 @@ export interface CreatedLocalTable<TRow extends object> extends LocalTable {
   ): Promise<CreatedLocalTable<TRow>>;
 }
 
+function ownsLocation(directory: string, state: TableMetadata): boolean {
+  const { location } = state;
+  if (!isAbsolute(location) && !hasLocationScheme(location)) {
+    return true;
+  }
+  const [root] = localFilePaths(location);
+  if (root === directory || (root && storageLocationIdentity(root) ===
+      storageLocationIdentity(directory))) {
+    return true;
+  }
+  // updateLocation keeps the metadata chain in the original directory.
+  // A directory copy still names that original chain, not the copy.
+  const last = state['metadata-log']?.at(-1)?.['metadata-file'];
+  const previous = last && localFilePaths(last)[0];
+  return !!previous && storageLocationIdentity(dirname(previous)) ===
+    storageLocationIdentity(join(directory, 'metadata'));
+}
+
 // Capability methods are installed on this prototype after the class body.
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging
 export class LocalTable extends LocalTableStorage {
   readonly supportsEqualSignedZeroMergeKeys = true;
+  #locationPolicy: 'auto' | 'read-only' | 'explicit' = 'auto';
 
   static create<TRow extends object>(
     location: string | URL,
@@ -165,7 +188,7 @@ export class LocalTable extends LocalTableStorage {
         `No Iceberg table at ${path}`,
       );
     }
-    return new LocalTable(
+    const table = new LocalTable(
       path,
       found.version,
       found.state,
@@ -175,6 +198,12 @@ export class LocalTable extends LocalTableStorage {
       found.identity,
       syncFiles,
     );
+    if (options.allowLocationMismatch === true) {
+      table.#locationPolicy = 'explicit';
+    } else if (!ownsLocation(path, found.state)) {
+      table.#locationPolicy = 'read-only';
+    }
+    return table;
   }
 
   static async [openLocalTableStore](
@@ -196,7 +225,8 @@ export class LocalTable extends LocalTableStorage {
     options: { signal?: AbortSignal | undefined } = {},
   ): Promise<LocalTable> {
     options.signal?.throwIfAborted();
-    const self = this.localTableHandle();
+    const self = this;
+    assertLocalTableInternal(self);
     if (self.stagedTransaction) {
       self.stagedTransaction.files.assertOpen();
       return self.stagedTransaction.current;
@@ -205,6 +235,7 @@ export class LocalTable extends LocalTableStorage {
       ? await LocalTable[openLocalTableStore](self.store)
       : await LocalTable.open(self.directory, {
           durability: self.syncFiles ? 'sync' : 'buffered',
+          allowLocationMismatch: this.#locationPolicy === 'explicit',
         });
     options.signal?.throwIfAborted();
     assertTableUuid(table[metadataState], self[metadataState]['table-uuid']);
@@ -232,6 +263,14 @@ export class LocalTable extends LocalTableStorage {
 
   protected override localTableHandle(): LocalTableInternal {
     assertLocalTableInternal(this);
+    if (this.#locationPolicy === 'read-only') {
+      throw new IcebergError(
+        'INVALID_ARGUMENT',
+        `Read-only directory ${this.directory} has a different table ` +
+          `location (${this[metadataState].location}). Only set ` +
+          'allowLocationMismatch if writes there are intended.',
+      );
+    }
     return this;
   }
 }

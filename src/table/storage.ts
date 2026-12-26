@@ -102,6 +102,7 @@ export abstract class LocalTableStorage extends IcebergTable {
       this,
       waitForRetry,
       async (table, attempt) => {
+        table.localTableHandle();
         const state =
           (attempt === 0 ? initial : undefined) ??
           (await table.writeBase(control?.signal));
@@ -312,7 +313,7 @@ export abstract class LocalTableStorage extends IcebergTable {
       policy,
       async (table) => {
         control?.signal?.throwIfAborted();
-        return prepare(table);
+        return prepare(table.localTableHandle());
       },
       (table, prepared) => {
         control?.signal?.throwIfAborted();

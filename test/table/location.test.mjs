@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { access, cp, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { access, cp, mkdtemp, readdir, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -38,6 +38,47 @@ async function rows(table, options) {
     (a, b) => a.id - b.id,
   );
 }
+
+test('a copied table is read-only by default', async (t) => {
+  const root = await workspace(t);
+  const from = join(root, 'before #1');
+  const copy = join(root, 'copy');
+  const original = await LocalTable.create(from, schema);
+  await original.append([{ id: 1 }]);
+  await cp(from, copy, { recursive: true });
+  const listing = async (path) =>
+    (await readdir(path, { recursive: true })).sort();
+  const before = await listing(from);
+  const table = await LocalTable.open(copy);
+  assert.deepEqual(await rows(await table.refresh()), [{ id: 1 }]);
+  const error = {
+    icebergCode: 'INVALID_ARGUMENT',
+    message: /read-only.*location/i,
+  };
+  await assert.rejects(table.append([{ id: 2 }]), error);
+  await assert.rejects(table.updateProperties({ owner: 'test' }), error);
+  await assert.rejects(table.transaction(async () => {}), error);
+  await assert.rejects(table.removeOrphanFiles(), error);
+  assert.deepEqual(await listing(from), before);
+  assert.deepEqual(await listing(copy), before);
+  const explicit = await LocalTable.open(copy, { allowLocationMismatch: true });
+  const written = await (await explicit.refresh()).append([{ id: 3 }]);
+  assert.deepEqual(await rows(written), [{ id: 1 }, { id: 3 }]);
+  assert.deepEqual(await rows(await original.refresh()), [{ id: 1 }]);
+});
+
+test('a symlink with a separate data path stays writable', async (t) => {
+  const root = await workspace(t);
+  const from = join(root, 'before');
+  const alias = join(root, 'alias');
+  await LocalTable.create(from, schema, {
+    properties: { 'write.data.path': join(root, 'separate') },
+  });
+  await symlink(from, alias, 'junction');
+  const table = await LocalTable.open(pathToFileURL(alias));
+  await table.append([{ id: 1 }]);
+  assert.deepEqual(await rows(await LocalTable.open(from)), [{ id: 1 }]);
+});
 
 for (const formatVersion of [1, 2, 3]) {
   test(`v${formatVersion} changes its base without moving published files`,

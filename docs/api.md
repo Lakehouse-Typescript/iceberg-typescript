@@ -80,6 +80,12 @@ file paths stay the same. Reopen a local table with its original directory,
 or a catalog table with its identifier.
 [Draft v4 location handling](feature-status.md#table-location)
 
+A copied local directory still refers to the original files. You can read
+the copy while those files are available. If neither the table location nor
+the previous metadata directory matches, `LocalTable.open()` blocks writes.
+Use `{ allowLocationMismatch: true }` only if you intend to write to the
+original location. This option does not make the copy independent.
+
 `table.metadata` and `table.schema` are cached, deeply read-only values. Clone
 either value before editing it, for example with
 `const metadata = structuredClone(table.metadata)`.

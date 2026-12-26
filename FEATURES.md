@@ -1,5 +1,7 @@
 # Iceberg TypeScript features
 
+[Quick start](README.md#quickstart) · [iceberg-typescript](README.md)
+
 ## Create and evolve tables
 
 - Define a schema with typed fields and infer the rows accepted by a newly

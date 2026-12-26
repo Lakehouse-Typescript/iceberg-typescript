@@ -1,19 +1,18 @@
-# iceberg-typescript
+# Iceberg TypeScript — Read and write Apache Iceberg tables
+
+`iceberg-typescript` is an open-source TypeScript library for reading and writing Apache Iceberg tables in Node.js, Bun, Deno, browsers, and Cloudflare Workers. Define a schema, append rows, and scan selected columns. The [feature guide](docs/feature-status.md) covers Iceberg v1–v3 and opt-in support for the pinned v4 draft.
 
 [![npm version][badge-version]][npm-package]
 [![weekly downloads][badge-downloads]][npm-package]
 [![license][badge-license]][npm-package]
 [![TypeScript types][badge-types]][npm-package]
 
-Node.js 22.15+ · [npm][lh-pkg] · [Ecosystem][lh-hub]
-
-Apache Iceberg stores large datasets in tables. This package reads and writes
-Iceberg v1–v3 tables, with opt-in support for the pinned v4 draft.
-It runs in Node.js, Bun, Deno, browsers, and Cloudflare Workers. See the
-[feature guide](docs/feature-status.md) for examples and feature details.
+Node.js 22.15+ · [`iceberg-typescript` on npm][lh-pkg] · [Ecosystem][lh-hub]
 
 [Quick start](#quickstart) · [Features][features] · [Guides](#guides) ·
 [Development](#development) · [License](#license)
+
+For embedded SQL, use [`iceberg-sql`](https://github.com/Lakehouse-Typescript/iceberg-sql#quickstart). To host a REST catalog, use [`iceberg-catalog`](https://github.com/Lakehouse-Typescript/iceberg-catalog#quick-start).
 
 ## Quickstart
 

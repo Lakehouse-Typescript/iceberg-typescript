@@ -378,6 +378,10 @@ export interface IcebergRestTableAccessTable
     'planAppendFiles'>> {
   readonly metadata: DeepReadonly<TableMetadata>;
   readonly metadataLocation?: string | URL | undefined;
+  /** Resolve a v4 colocated vector's missing container size for REST plans. */
+  puffinFileSize?(
+    path: string, signal: AbortSignal,
+  ): Promise<bigint | undefined>;
 }
 
 export interface IcebergRestTableAccessCatalog {

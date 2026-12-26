@@ -16,16 +16,13 @@ import type {
   CompactionPlan,
   CompactionPlanOptions,
 } from '../maintenance/compaction/index.js';
-import { deferredRead, yieldToIO } from '../io/files/file-io.js';
-import type { FileIO } from '../io/files/file-io.js';
+import { deferredRead, yieldToIO, type FileIO } from '../io/files/file-io.js';
 import type {
   IncrementalAppendPlanOptions,
   IncrementalAppendScanOptions,
 } from '../scan/changes/incremental.js';
 import {
-  isBuiltInLocalRead,
-  isLocalFileIO,
-  localFileIO,
+  isBuiltInLocalRead, isLocalFileIO, localFileIO,
 } from '../io/local/file-io.js';
 import type { ManifestFile } from '../manifests/index.js';
 import { parseMetadata, schemaFor } from '../metadata/index.js';
@@ -64,10 +61,8 @@ import type {
 import type { PuffinBlob, PuffinFile } from '../puffin/index.js';
 import type { ScanAggregate, ScanAggregateValue } from '../scan/aggregates.js';
 import {
-  registerLocalScanManifestCache,
-  scanManifestCacheFor,
+  registerLocalScanManifestCache, scanManifestCacheFor, type ScanManifestCache,
 } from '../scan/metadata/manifest-cache.js';
-import type { ScanManifestCache } from '../scan/metadata/manifest-cache.js';
 import { openRemoteManifestList, registerRemoteManifestListCache }
   from '../scan/planning/manifest-list-cache.js';
 import {
@@ -222,6 +217,13 @@ export class IcebergTable<Location extends string | undefined = string> {
     } finally {
       opening?.controller.abort();
     }
+  }
+
+  /** @internal REST plans need the full size of each shared Puffin file. */
+  async puffinFileSize(
+    path: string, signal: AbortSignal,
+  ): Promise<bigint | undefined> {
+    return this.io.size?.(path, signal);
   }
 
   async planCompaction(

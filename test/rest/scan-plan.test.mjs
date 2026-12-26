@@ -288,6 +288,76 @@ test('planTableScan returns a first page and stores deferred task batches',
   },
 );
 
+test('v4 resolves each Puffin size once across pages without changing local tasks', async () => {
+  const { context, planned, metadata, request, store } = setup({ tasks: 2 });
+  metadata['format-version'] = 4;
+  metadata['current-snapshot-id'] = 2n;
+  metadata.snapshots = [{
+    'snapshot-id': 2n,
+    'timestamp-ms': 2n,
+    'schema-id': 0,
+    'root-manifest': 'metadata/root.parquet',
+  }];
+  const path = metadata.location + '/shared.puffin';
+  for (const [index, task] of planned.entries()) {
+    task.deletes.push({
+      specId: task.specId,
+      dataSequenceNumber: task.dataSequenceNumber,
+      file: {
+        ...task.file,
+        path,
+        format: 'PUFFIN',
+        content: FileContent.PositionDeletes,
+        referencedDataFile: task.file.path,
+        colocated: true,
+        fileSize: 0n,
+        contentOffset: 4n + BigInt(index) * 40n,
+        contentSize: 40n,
+      },
+    });
+  }
+  const table = await context.catalog.loadTable(identifier);
+  const plan = () => planTableScan(
+    context, request({}), identifier, { value: '' },
+  );
+  await assert.rejects(plan(), { icebergCode: 'UNSUPPORTED_FEATURE' });
+  table.puffinFileSize = async () => 64n;
+  await assert.rejects(plan(), { icebergCode: 'INVALID_METADATA' });
+
+  const reads = [];
+  table.puffinFileSize = async (location, signal) => {
+    signal.throwIfAborted();
+    reads.push(location);
+    return 500n;
+  };
+  const first = await (await plan()).json();
+  const stored = JSON.parse(await store.get(first['plan-id']));
+  const second = stored.taskResults[first['plan-tasks'][0]];
+  assert.deepEqual(reads, [path]);
+  for (const page of [first, second]) {
+    assert.equal(page['delete-files'][0]['file-size-in-bytes'], 500);
+    const data = page['file-scan-tasks'][0]['data-file'];
+    assert.deepEqual(data['column-files'], []);
+  }
+  assert.ok(planned.every((task) => task.deletes[0].file.fileSize === 0n));
+
+  const failure = new Error('size lookup failed');
+  planned[1].deletes[0].file.path = metadata.location + '/other.puffin';
+  let cancelled = false;
+  table.puffinFileSize = async (location, signal) => {
+    if (location === path) {
+      throw failure;
+    }
+    await new Promise((resolve) => {
+      signal.addEventListener('abort', resolve, { once: true });
+    });
+    cancelled = true;
+    signal.throwIfAborted();
+  };
+  await assert.rejects(plan(), (error) => error === failure);
+  assert.ok(cancelled);
+});
+
 test('incremental plans honor snapshot direction and emit relative paths',
   async () => {
     const { context, identifier, request, calls, planned } = setup({

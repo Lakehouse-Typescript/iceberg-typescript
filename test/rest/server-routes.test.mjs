@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -23,6 +23,72 @@ function request(path, method = 'GET', body) {
     }),
   });
 }
+
+async function createScanCatalog(t, formatVersion) {
+  const warehouse = await mkdtemp(join(tmpdir(), 'iceberg-rest-v4-'));
+  const sqlite = await SQLiteCatalog.open(':memory:', { warehouse });
+  t.after(async () => {
+    sqlite.close();
+    await rm(warehouse, { recursive: true, force: true });
+  });
+  const id = { namespace: ['sales'], name: 'events' };
+  await sqlite.createNamespace(id.namespace);
+  const table = await sqlite.createTable(id, schema, { formatVersion });
+  const handler = createIcebergRestHandler(sqlite, {
+    authorize: () => true,
+    loadTableEnrichment: () => ({
+      config: { 'scan-planning-v4-column-files': 'true' },
+    }),
+  });
+  const rest = await RestCatalog.connect('http://catalog.invalid', {
+    allowLocalFileIO: true,
+    fetch: (url, options) => handler(new Request(url, options)),
+  });
+  return { table, rest, id, options: { planning: 'server' } };
+}
+
+test('v4 server scans return plain files and shared deletion vectors', async (t) => {
+  const { table, rest, id, options } = await createScanCatalog(t, 4);
+  const rows = [1n, 2n, 3n, 4n].map((id) => ({ id }));
+  const written = await table.append(rows, { maxRowsPerFile: 2 });
+  assert.deepEqual(await Array.fromAsync(rest.scan(id, options)), rows);
+
+  const files = await written.planFiles();
+  await written.deletePositions(
+    files.map(({ file }) => ({ path: file.path, position: 0n })),
+  );
+  const { tasks } = await rest.planTableScan(id, options);
+  assert.equal(tasks.length, 2);
+  const [first, second] = tasks.map((task) => task.deletes[0].file);
+  assert.equal(first.path, second.path);
+  assert.notEqual(first.contentOffset, second.contentOffset);
+  const { size } = await stat(new URL(first.path), { bigint: true });
+  assert.equal(first.fileSize, size);
+  assert.equal(second.fileSize, size);
+  assert.deepEqual(
+    await Array.fromAsync(rest.scan(id, options)), [{ id: 2n }, { id: 4n }],
+  );
+});
+
+test('v4 server plans resolve retained v2 delete paths after upgrade', async (t) => {
+  const { table, rest, id, options } = await createScanCatalog(t, 2);
+  const rows = [1n, 2n, 3n, 4n].map((id) => ({ id }));
+  const written = await table.append(rows, { maxRowsPerFile: 2 });
+  const [{ file }] = await written.planFiles();
+  const positioned = await written.deletePositions([
+    { path: file.path, position: 0n },
+  ]);
+  const deleted = await positioned.deleteEqual(['id'], [{ id: 3n }]);
+  const upgraded = await (await deleted.upgrade(4)).append([{ id: 5n }]);
+  const { tasks } = await rest.planTableScan(id, options);
+  const paths = (tasks) => tasks.flatMap((task) => task.deletes.map(
+    ({ file }) => [file.path, file.referencedDataFile ?? null],
+  ));
+  assert.deepEqual(paths(tasks), paths(await upgraded.planFiles()));
+  assert.deepEqual(await Array.fromAsync(rest.scan(id, options)), [
+    { id: 2n }, { id: 4n }, { id: 5n },
+  ]);
+});
 
 test('updates metadata through SQLite and REST table handles', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'iceberg-table-edits-'));

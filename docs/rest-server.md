@@ -758,6 +758,14 @@ If you run several server copies, use shared durable storage with
 `IcebergRestScanPlanStore`. Clients can read a task again or cancel a plan
 early. Without a store, the handler returns the full plan in one response.
 
+For native draft v4 plans, the server includes an empty `column-files` list
+when a data file has no updates. It looks up each shared Puffin file's total
+size once per plan using the table's `FileIO.size`. Custom table loaders
+can provide `puffinFileSize(path, signal)` or include the full file size
+in each planned deletion vector.
+The client resolves relative paths for retained position and equality
+deletes against the table location after an upgrade.
+
 For a PostgreSQL-backed server, create the scan plan store from the same pool
 used by the catalog:
 

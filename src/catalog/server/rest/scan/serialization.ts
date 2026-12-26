@@ -131,7 +131,11 @@ function wireFileMetrics(file: ContentFileDescriptor) {
 function wireFileDetails(
   file: ContentFileDescriptor,
   path: (value: string) => string,
+  relativePaths: boolean,
 ) {
+  // Native v4 data tasks must distinguish no overlays from an omitted list.
+  const columns = file.columnFiles ??
+    (relativePaths && file.content === FileContent.Data ? [] : undefined);
   return {
     ...(file.keyMetadata != null && { 'key-metadata': hex(file.keyMetadata) }),
     ...(file.splitOffsets != null && { 'split-offsets': file.splitOffsets }),
@@ -147,8 +151,8 @@ function wireFileDetails(
     ...(file.contentSize != null && {
       'content-size-in-bytes': file.contentSize,
     }),
-    ...(file.columnFiles && {
-      'column-files': file.columnFiles.map((column) => ({
+    ...(columns && {
+      'column-files': columns.map((column) => ({
         location: path(column.location),
         'file-format': column.fileFormat,
         'field-ids': column.fieldIds,
@@ -185,7 +189,7 @@ function wireContentFile(
     'record-count': file.recordCount,
     'file-size-in-bytes': file.fileSize,
     ...wireFileMetrics(file),
-    ...wireFileDetails(file, path),
+    ...wireFileDetails(file, path, relativePaths),
     ...wireContentStats(file),
     ...(dataSequenceNumber !== undefined && {
       'data-sequence-number': dataSequenceNumber,

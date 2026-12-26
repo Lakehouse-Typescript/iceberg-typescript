@@ -3,6 +3,7 @@ import {
   getIcebergErrorCode,
 } from '../../../errors.js';
 import { parseRestPredicate } from '../../../../expression-json/decode.js';
+import { validateDeletionVectorMetadata } from '../../../../manifests/model.js';
 import {
   asLong,
   array,
@@ -310,6 +311,65 @@ function scanSnapshot(
   return selectSnapshot(metadata, { snapshotId });
 }
 
+async function resolveVectorSizes(
+  table: IcebergRestTableAccessTable,
+  tasks: FileScanTask[],
+  requestSignal: AbortSignal,
+): Promise<FileScanTask[]> {
+  // A native v4 manifest records only the blob range. REST requires the
+  // total size, even when vectors from one Puffin span multiple plan pages.
+  const paths = new Set<string>();
+  for (const task of tasks) {
+    for (const { file } of task.deletes) {
+      if (file.colocated && file.fileSize === 0n) {
+        paths.add(file.path);
+      }
+    }
+  }
+  if (!paths.size) {
+    return tasks;
+  }
+  const sizes = new Map<string, bigint>();
+  const pending = paths.values();
+  const cancel = new AbortController();
+  const signal = AbortSignal.any([requestSignal, cancel.signal]);
+  async function worker(): Promise<void> {
+    try {
+      for (const path of pending) {
+        signal.throwIfAborted();
+        const size = await table.puffinFileSize?.(path, signal);
+        if (size === undefined) {
+          throw catalogError(
+            'UNSUPPORTED_FEATURE',
+            'Server planning requires the size of each v4 Puffin file',
+          );
+        }
+        sizes.set(path, size);
+      }
+    } catch (error) {
+      cancel.abort(error);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(paths.size, 8) }, worker));
+  signal.throwIfAborted();
+  return tasks.map((task) => {
+    if (!task.deletes.length) {
+      return task;
+    }
+    const deletes = task.deletes.map((deletion) => {
+      const { file } = deletion;
+      const fileSize = sizes.get(file.path);
+      if (fileSize === undefined || !file.colocated || file.fileSize !== 0n) {
+        return deletion;
+      }
+      const resolved = { ...file, fileSize };
+      validateDeletionVectorMetadata(resolved, 4);
+      return { ...deletion, file: resolved };
+    });
+    return { ...task, deletes };
+  });
+}
+
 export async function planTableScan(
   context: RestTableAccessContext,
   request: Request,
@@ -336,10 +396,12 @@ export async function planTableScan(
   const selection = readScanRequest(
     body, metadata, inclusive, readRestrictions,
   );
-  const tasks = await planScanFiles(table, selection);
+  const planned = await planScanFiles(table, selection);
   request.signal.throwIfAborted();
   const snapshot = scanSnapshot(metadata, selection);
   const relativePaths = snapshot?.['root-manifest'] !== undefined;
+  const tasks = relativePaths
+    ? await resolveVectorSizes(table, planned, request.signal) : planned;
   const initialTaskCount = initialPlanTaskCount(
     tasks,
     selection.minRowsRequested,

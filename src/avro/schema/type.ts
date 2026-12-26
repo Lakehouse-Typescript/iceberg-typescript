@@ -50,8 +50,12 @@ export class AvroDatumType {
 
   toBuffer(value: unknown, collectionItems?: number): Buffer {
     const writer = new AvroWriter(collectionItems);
-    this.layout.write(writer, value);
+    this.writeTo(writer, value);
     return writer.finish();
+  }
+
+  writeTo(writer: AvroWriter, value: unknown): void {
+    this.layout.write(writer, value);
   }
 
   fromBuffer(bytes: Buffer, resolver?: ReadDatum): unknown {

@@ -6,7 +6,7 @@ import type { AvroNonUnionSchema } from '../schema/index.js';
 import { fileFields, fileValue } from '../../values/file-value.js';
 import { mapWriteEntries } from '../../values/map-write.js';
 import {
-  isArray, isRecord, object, positiveLongProperty,
+  isArray, isRecord, nullPrototypeRecord, object, positiveLongProperty,
 } from '../../metadata/schema/values.js';
 import { IcebergError } from '../../errors.js';
 import {
@@ -79,12 +79,20 @@ function avroDefault(value: unknown): unknown {
   return value;
 }
 
+interface RowEncoding {
+  budget: AvroCollectionBudget;
+  records: WeakMap<Field[], {
+    names: Set<string>;
+    columns: { field: Field; name: string }[];
+  }>;
+}
+
 function encodeValue(
   type: IcebergType,
   value: unknown,
   required: boolean,
   context: string,
-  budget?: AvroCollectionBudget,
+  state?: RowEncoding,
 ): unknown {
   if (value == null) {
     if (required) {
@@ -98,7 +106,7 @@ function encodeValue(
   if (typeof type !== 'string') {
     switch (type.type) {
       case 'struct':
-        return encodeRecord(type.fields, value, budget);
+        return encodeRecord(type.fields, value, state);
       case 'list':
         if (!isArray(value)) {
           throw new IcebergError(
@@ -106,26 +114,26 @@ function encodeValue(
             `Expected a list for ${context}`,
           );
         }
-        budget?.take(value.length);
+        state?.budget.take(value.length);
         return Array.from(value, (item) =>
           encodeValue(
             type.element,
             item,
             type['element-required'],
             'list element',
-            budget,
+            state,
           ),
         );
       case 'map': {
-        const entries = mapEntries(value, type.key, context, budget);
+        const entries = mapEntries(value, type.key, context, state?.budget);
         return Array.from(entries, ([key, item]) => ({
-          key: encodeValue(type.key, key, true, 'map key', budget),
+          key: encodeValue(type.key, key, true, 'map key', state),
           value: encodeValue(
             type.value,
             item,
             type['value-required'],
             'map value',
-            budget,
+            state,
           ),
         }));
       }
@@ -139,11 +147,11 @@ function encodeValue(
     };
   }
   if (type === 'file') {
-    return encodeRecord(fileFields(0), fileValue(value), budget);
+    return encodeRecord(fileFields(0), fileValue(value), state);
   }
   if (isVectorType(type)) {
     const vector = vectorValue(type, value);
-    budget?.take(vector.length);
+    state?.budget.take(vector.length);
     return vector;
   }
   const canonical = primitiveValueForWrite(type, value);
@@ -185,29 +193,35 @@ function* mapEntries(
 function encodeRecord(
   fields: Field[],
   value: unknown,
-  budget?: AvroCollectionBudget,
+  state?: RowEncoding,
 ): Row {
   const source = object(value, 'row');
-  const names = new Set(fields.map((field) => field.name));
+  let plan = state?.records.get(fields);
+  if (!plan) {
+    plan = {
+      names: new Set(fields.map((field) => field.name)),
+      columns: avroFieldNames(fields, (field) => field.id),
+    };
+    state?.records.set(fields, plan);
+  }
   for (const key of Object.keys(source)) {
-    if (!names.has(key)) {
+    if (!plan.names.has(key)) {
       throw new IcebergError('INVALID_ARGUMENT', `Unknown field ${key}`);
     }
   }
-  return Object.fromEntries(
-    avroFieldNames(fields, (field) => field.id).map(({ field, name }) => [
-      name,
-      encodeValue(
-        field.type,
-        Object.hasOwn(source, field.name)
-          ? source[field.name]
-          : jsonDefault(field.type, field['write-default'], 'write-default'),
-        field.required,
-        field.name,
-        budget,
-      ),
-    ]),
-  );
+  const row = nullPrototypeRecord<unknown>();
+  for (const { field, name } of plan.columns) {
+    row[name] = encodeValue(
+      field.type,
+      Object.hasOwn(source, field.name)
+        ? source[field.name]
+        : jsonDefault(field.type, field['write-default'], 'write-default'),
+      field.required,
+      field.name,
+      state,
+    );
+  }
+  return row;
 }
 
 function* encodeRecords(
@@ -215,10 +229,14 @@ function* encodeRecords(
   rows: Iterable<unknown, unknown, unknown>,
   collectionItems: number,
 ): Generator<Row, void, unknown> {
+  // Field names and collisions depend on the schema, not the row values.
+  const state: RowEncoding = {
+    records: new WeakMap(),
+    budget: new AvroCollectionBudget(collectionItems),
+  };
   for (const row of rows) {
-    yield encodeRecord(
-      schema.fields, row, new AvroCollectionBudget(collectionItems),
-    );
+    state.budget.items = 0;
+    yield encodeRecord(schema.fields, row, state);
   }
 }
 

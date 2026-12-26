@@ -113,16 +113,27 @@ export class AvroCursor extends WireCursor {
 export class AvroWriter {
   private buffer = Buffer.allocUnsafe(128);
   private length = 0;
+  private recordLimit = MAX_BLOCK_BYTES;
   private readonly collections: AvroCollectionBudget;
 
   constructor(collectionItems = maxAvroCollectionItems) {
     this.collections = new AvroCollectionBudget(collectionItems);
   }
 
+  get size(): number {
+    return this.length;
+  }
+
+  beginRecord(): number {
+    this.collections.items = 0;
+    this.recordLimit = this.length + MAX_BLOCK_BYTES;
+    return this.length;
+  }
+
   private reserve(count: number): number {
     const start = this.length;
     const end = start + count;
-    if (end > MAX_BLOCK_BYTES) {
+    if (end > this.recordLimit) {
       throw new IcebergError(
         'DATA_SIZE_LIMIT',
         'Avro record exceeds the block size limit',
@@ -131,7 +142,7 @@ export class AvroWriter {
     if (end > this.buffer.length) {
       const capacity = Math.min(
         Math.max(end, this.buffer.length * 2),
-        MAX_BLOCK_BYTES,
+        this.recordLimit,
       );
       const expanded = Buffer.allocUnsafe(capacity);
       this.buffer.copy(expanded, 0, 0, start);
@@ -160,12 +171,21 @@ export class AvroWriter {
       this.int(Number(value));
       return;
     }
-    let bits = (value << 1n) ^ (value >> 63n);
-    while (bits > 127n) {
-      this.byte(Number(bits & 127n) | 128);
-      bits >>= 7n;
+    // Outside INT32 the first four groups always have a continuation.
+    // Split on a group boundary so both parts are exact JS numbers.
+    const bits = (value << 1n) ^ (value >> 63n);
+    const low = Number(bits & 0x0fff_ffffn);
+    let high = Number(bits >> 28n);
+    const pos = this.reserve(4);
+    for (let group = 0; group < 4; group++) {
+      this.buffer[pos + group] = ((low >>> (7 * group)) & 127) | 128;
     }
-    this.byte(Number(bits));
+    while (high > 127) {
+      this.byte((high & 127) | 128);
+      // The upper part can still have 36 bits on the first iteration.
+      high = Math.floor(high / 128);
+    }
+    this.byte(high);
   }
 
   collectionCount(count: number): void {

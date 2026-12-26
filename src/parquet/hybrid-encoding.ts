@@ -1,4 +1,5 @@
 import { requiredValue } from '../required-value.js';
+import { littleEndian } from './format.js';
 import type { DecodedArray } from './types.js';
 import type { ByteWriter as Writer } from './write/pages/byte-writer.js';
 
@@ -192,6 +193,45 @@ export function packUnsigned32(
   for (; used > 0; used -= 8) {
     bytes[offset++] = word;
     word >>>= 8;
+  }
+  bytes.fill(0, offset);
+}
+
+export function packUnsigned64(
+  bytes: Uint8Array,
+  values: BigUint64Array,
+  start: number,
+  end: number,
+  width: number,
+): void {
+  if (width === 64 && littleEndian) {
+    const length = (end - start) * 8;
+    bytes.set(new Uint8Array(
+      values.buffer, values.byteOffset + start * 8, length,
+    ));
+    bytes.fill(0, length);
+    return;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 0;
+  let word = 0n;
+  let used = 0;
+  for (let index = start; index < end; index++) {
+    const value = requiredValue(values[index], 'packed INT64 value');
+    word |= value << BigInt(used);
+    const bits = used + width;
+    if (bits < 64) {
+      used = bits;
+    } else {
+      view.setBigUint64(offset, word, true);
+      offset += 8;
+      word >>= 64n;
+      used = bits - 64;
+    }
+  }
+  for (; used > 0; used -= 8) {
+    bytes[offset++] = Number(word & 0xffn);
+    word >>= 8n;
   }
   bytes.fill(0, offset);
 }

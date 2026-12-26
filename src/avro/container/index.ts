@@ -8,7 +8,9 @@ import type { AvroCodec } from './block-codecs.js';
 import { MAX_BLOCK_BYTES, compressBlock, decompress } from './block-codecs.js';
 import { checkReadLimit, readLimit } from '../../io/read/limits.js';
 import type { AvroReadLimitOptions, ReadLimits } from '../../io/read/limits.js';
-import { AvroCursor, maxAvroCollectionItems } from '../records/datum.js';
+import {
+  AvroCursor, AvroWriter, maxAvroCollectionItems,
+} from '../records/datum.js';
 import { TruncatedAvroRecord } from './wire-cursor.js';
 import {
   AVRO_SYNC_BYTES, containerSchema, corruptData, headerSchema, magic,
@@ -166,52 +168,47 @@ function encodeAvroChunks(
 ) {
   const header = avroHeader(schemaBytes, metadata, codec);
   const sync = header[2];
+  function* emit(raw: Buffer, count: number) {
+    const data = compressBlock(codec, raw, level);
+    if (data.length > MAX_BLOCK_BYTES) {
+      throw new IcebergError(
+        'DATA_SIZE_LIMIT',
+        'Compressed Avro block exceeds the size limit',
+      );
+    }
+    yield longType.toBuffer(BigInt(count));
+    yield longType.toBuffer(BigInt(data.length));
+    yield data;
+    yield sync;
+  }
   function* blocks(
     records: Iterable<unknown, unknown, unknown>,
   ): Generator<Buffer, void, unknown> {
-    let block: Buffer[] = [];
-    let size = 0;
-    function* flush(): Generator<Buffer, void, unknown> {
-      const first = block[0];
-      if (first === undefined) {
-        return;
-      }
-      const raw = block.length === 1 ? first : Buffer.concat(block, size);
-      const data = compressBlock(codec, raw, level);
-      if (data.length > MAX_BLOCK_BYTES) {
-        throw new IcebergError(
-          'DATA_SIZE_LIMIT',
-          'Compressed Avro block exceeds the size limit',
-        );
-      }
-      yield longType.toBuffer(BigInt(block.length));
-      yield longType.toBuffer(BigInt(data.length));
-      yield data;
-      yield sync;
-      block = [];
-      size = 0;
-    }
+    let block: AvroWriter | undefined;
+    let count = 0;
     for (const row of records) {
-      const bytes = type.toBuffer(row, collectionItems);
-      if (bytes.length > MAX_BLOCK_BYTES) {
-        throw new IcebergError(
-          'DATA_SIZE_LIMIT',
-          'Avro record exceeds the block size limit',
-        );
+      block ??= new AvroWriter(collectionItems);
+      const start = block.beginRecord();
+      type.writeTo(block, row);
+      count++;
+      if (block.size < 64 * bytesPerKibibyte && count < bytesPerKibibyte) {
+        continue;
       }
-      if (size + bytes.length > MAX_BLOCK_BYTES) {
-        yield* flush();
+      const raw = block.finish();
+      // A legal record can put the block over the hard limit. Split at its
+      // start without reading the input a second time.
+      if (raw.length > MAX_BLOCK_BYTES) {
+        yield* emit(raw.subarray(0, start), count - 1);
+        yield* emit(raw.subarray(start), 1);
+      } else {
+        yield* emit(raw, count);
       }
-      block.push(bytes);
-      size += bytes.length;
-      if (
-        size >= 64 * bytesPerKibibyte ||
-        block.length >= bytesPerKibibyte
-      ) {
-        yield* flush();
-      }
+      block = undefined;
+      count = 0;
     }
-    yield* flush();
+    if (block) {
+      yield* emit(block.finish(), count);
+    }
   }
   return { header, blocks };
 }

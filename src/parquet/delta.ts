@@ -2,9 +2,10 @@ import { requiredValue } from '../required-value.js';
 import { IcebergError } from '../errors.js';
 import { INT_MAX } from '../metadata/schema/values.js';
 import { bytesPerMebibyte } from '../units/bytes.js';
+import { littleEndian } from './format.js';
 import type { DecodedArray } from './types.js';
 import type { ByteWriter as Writer } from './write/pages/byte-writer.js';
-import { packUnsigned32 } from './hybrid-encoding.js';
+import { packUnsigned32, packUnsigned64 } from './hybrid-encoding.js';
 
 const blockSize = 128;
 const miniBlockSize = 32;
@@ -110,7 +111,6 @@ function writePackedInt32Block(
   widths: Uint8Array,
   packed: Uint8Array,
 ): void {
-  writer.appendZigZag(min);
   for (let block = 0; block < miniBlocks; block++) {
     const start = block * miniBlockSize;
     const end = Math.min(start + miniBlockSize, count);
@@ -229,6 +229,7 @@ export function writeDeltaInt32(
       min = Math.min(min, delta);
       previous = value;
     }
+    writer.appendZigZag(min);
     writePackedInt32Block(
       writer, count, min, deltas, adjusted, widths, packed,
     );
@@ -241,37 +242,6 @@ export function writeDeltaInt32(
   }
 }
 
-function packUnsigned64(
-  bytes: Uint8Array,
-  values: BigUint64Array,
-  start: number,
-  end: number,
-  width: number,
-): void {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let offset = 0;
-  let word = 0n;
-  let used = 0;
-  for (let index = start; index < end; index++) {
-    const value = requiredValue(values[index], "packUnsigned64 values element");
-    word |= value << BigInt(used);
-    const bits = used + width;
-    if (bits < 64) {
-      used = bits;
-    } else {
-      view.setBigUint64(offset, word, true);
-      offset += 8;
-      word >>= 64n;
-      used = bits - 64;
-    }
-  }
-  for (; used > 0; used -= 8) {
-    bytes[offset++] = Number(word & 0xffn);
-    word >>= 8n;
-  }
-  bytes.fill(0, offset);
-}
-
 export function writeDeltaInt64(writer: Writer, values: DecodedArray): void {
   let previous = values.length ? int64(values[0]) : 0n;
   deltaHeader(writer, values.length, previous);
@@ -281,6 +251,9 @@ export function writeDeltaInt64(writer: Writer, values: DecodedArray): void {
 
   const deltas = new BigInt64Array(blockSize);
   const adjusted = new BigUint64Array(deltas.buffer);
+  const words = new Int32Array(deltas.buffer);
+  const unsigned = new Uint32Array(deltas.buffer);
+  const lowWord = littleEndian ? 0 : 1;
   const widths = new Uint8Array(miniBlocks);
   const packed = new Uint8Array(miniBlockSize * 8);
   let index = 1;
@@ -303,6 +276,20 @@ export function writeDeltaInt64(writer: Writer, values: DecodedArray): void {
     writer.appendZigZag(min);
     if (min === max) {
       writer.appendUint32(0);
+      continue;
+    }
+    if (max - min <= 0xffff_ffffn) {
+      // Each delta minus the minimum fits in 32 bits, even if the minimum
+      // itself is wide. Compact low words in place and subtract modulo 2^32.
+      for (let slot = 0; slot < count; slot++) {
+        words[slot] = requiredValue(
+          words[slot * 2 + lowWord], 'INT64 delta low word',
+        );
+      }
+      writePackedInt32Block(
+        writer, count, Number(BigInt.asIntN(32, min)), words, unsigned,
+        widths, packed,
+      );
       continue;
     }
     for (let block = 0; block < miniBlocks; block++) {

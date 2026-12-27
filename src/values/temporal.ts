@@ -284,3 +284,44 @@ export function civilDate(
   const day = dayOfYear - (153n * marchMonth + 2n) / 5n + 1n;
   return [yearOfEra + era * 400n + (month <= 2n ? 1n : 0n), month, day];
 }
+
+export function datePartition(
+  kind: 'year' | 'month' | 'day',
+  days: bigint,
+): number {
+  if (kind === 'day') {
+    return int32(Number(days), 'day transform');
+  }
+  const [year, month] = civilDate(days);
+  const result =
+    kind === 'year' ? year - 1970n : (year - 1970n) * 12n + month - 1n;
+  return int32(Number(result), `${kind} transform`);
+}
+
+// Called after transformType has validated the source and transform.
+export function bindDateTransform(transform: string, source: IcebergType) {
+  if (
+    typeof source !== 'string' ||
+    (transform !== 'year' && transform !== 'month' && transform !== 'day')
+  ) {
+    return;
+  }
+  const units = source.endsWith('_ns') ? nanosecondsPerDay : microsecondsPerDay;
+  let lastDay: bigint | undefined;
+  let result = 0;
+  return (value: unknown): number | null => {
+    if (value == null) {
+      return null;
+    }
+    // Validate every value, including mutable Dates. Only cache the result
+    // for the last whole day, after resolving offsets and negative timestamps.
+    const days = source === 'date'
+      ? BigInt(parseDate(value))
+      : floorDivide(parseTimestamp(source, value), units);
+    if (days !== lastDay) {
+      result = datePartition(transform, days);
+      lastDay = days;
+    }
+    return result;
+  };
+}

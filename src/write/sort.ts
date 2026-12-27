@@ -13,6 +13,7 @@ import type { TransformResolver } from '../partition/runtime-transform.js';
 import {
   applyTransform, decimalValue, isKnownTransform, transformType, uuidBytes,
 } from '../values/index.js';
+import { bindDateTransform } from '../values/temporal.js';
 
 type SortKey = readonly unknown[];
 type SortComparator = (left: unknown, right: unknown) => number;
@@ -118,6 +119,7 @@ function bindBuiltInSort(schema: Schema, field: SortOrder['fields'][number]) {
     );
   }
   const resultType = transformType(field.transform, type);
+  const dateTransform = bindDateTransform(field.transform, type);
   // Preparing these identity keys already validates the source. Avoid
   // formatting it as canonical text only to parse it again.
   const direct = field.transform === 'identity' &&
@@ -126,6 +128,9 @@ function bindBuiltInSort(schema: Schema, field: SortOrder['fields'][number]) {
     type: resultType,
     read(row: Row, readSource: typeof valueForWrite) {
       const value = readSource(row, path);
+      if (dateTransform) {
+        return dateTransform(value);
+      }
       return direct ? value : applyTransform(field.transform, type, value);
     },
   };

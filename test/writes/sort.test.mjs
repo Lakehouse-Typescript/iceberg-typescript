@@ -69,6 +69,17 @@ test('sorts by the truncated decimal before applying the tie breaker', () => {
   ]);
 });
 
+test('sorts by UTC month with ties across days and the epoch', () => {
+  checkOrder(ordering('timestamp_ns', 'month'), [
+    { key: null, id: 6 },
+    { key: 86_400_000_000_000n, id: 1 },
+    { key: 1n, id: 2 },
+    { key: 0n, id: 3 },
+    { key: -1n, id: 4 },
+    { key: -2n, id: 5 },
+  ]);
+});
+
 test('rejects invalid sort keys even for a single row', () => {
   for (const [type, key] of [
     ['uuid', 'invalid'], ['decimal(3,2)', '10.00'], ['decimal(3,2)', '1.001'],

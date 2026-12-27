@@ -32,6 +32,44 @@ test('interleaved partition routes preserve signed zero and binary content', () 
   assert.notEqual(binary({ group: bytes }).key, first.key);
 });
 
+test('calendar routing uses UTC days and revalidates each source value', () => {
+  function reader(type, transform) {
+    const route = partitionRouter({
+      ...partitionedSchema,
+      fields: [{ id: 2, name: 'group', type, required: false }],
+    }, {
+      ...partitionSpec,
+      fields: [{ ...partitionSpec.fields[0], name: 'period', transform }],
+    });
+    return (group) => route({ group }).partition.period;
+  }
+
+  const month = reader('timestamptz_ns', 'month');
+  assert.equal(month(-1n), -1);
+  assert.equal(month(0n), 0);
+  assert.equal(month(1n), 0);
+  assert.equal(month(null), null);
+  assert.equal(month('1970-01-01T00:30:00+01:00'), -1);
+  assert.equal(month('1969-12-31T23:30:00-01:00'), 0);
+  assert.equal(month(-(1n << 63n)), -3508);
+  assert.equal(month((1n << 63n) - 1n), 3507);
+  assert.throws(() => month(1n << 63n), { icebergCode: 'INVALID_ARGUMENT' });
+
+  const day = reader('timestamp', 'day');
+  const date = new Date(0);
+  assert.equal(day(date), 0);
+  date.setTime(-1);
+  assert.equal(day(date), -1);
+  assert.equal(day(-86_400_000_000n), -1);
+  assert.equal(day(-86_400_000_001n), -2);
+
+  const year = reader('date', 'year');
+  assert.equal(year('2000-02-29'), 30);
+  assert.throws(() => year('1900-02-29'), { icebergCode: 'INVALID_ARGUMENT' });
+  assert.equal(year(-2_147_483_648), -5_879_611);
+  assert.equal(year(2_147_483_647), 5_879_610);
+});
+
 test('bucket routing keeps source integers across packed and ordinary rows',
   async (t) => {
     const spec = {

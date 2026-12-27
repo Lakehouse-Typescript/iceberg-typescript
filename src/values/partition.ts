@@ -9,7 +9,8 @@ import {
 } from './conversion.js';
 import { primitiveValue } from './primitive.js';
 import {
-  canonicalTemporalLiteral, civilDate, isTemporalLiteralType, pad,
+  canonicalTemporalLiteral, civilDate, datePartition, isTemporalLiteralType,
+  pad,
 } from './temporal.js';
 import {
   microsecondsPerHour,
@@ -517,11 +518,5 @@ export function applyTransform(
     return Number(BigInt.asIntN(32, floorDivide(n, unitsPerHour)));
   }
   const days = primitive === 'date' ? n : floorDivide(n, unitsPerHour * 24n);
-  if (kind === 'day') {
-    return int32(Number(days), 'day transform');
-  }
-  const [year, month] = civilDate(days);
-  const result =
-    kind === 'year' ? year - 1970n : (year - 1970n) * 12n + month - 1n;
-  return int32(Number(result), `${kind} transform`);
+  return datePartition(kind, days);
 }

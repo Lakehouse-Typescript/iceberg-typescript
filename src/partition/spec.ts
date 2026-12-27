@@ -31,6 +31,7 @@ import {
   transformType,
 } from '../values/index.js';
 import { bucketIndex } from '../values/partition.js';
+import { bindDateTransform } from '../values/temporal.js';
 
 export function partitionReaders(
   schema: Schema,
@@ -71,6 +72,13 @@ export function partitionReaders(
           const value = readSource(row, path);
           return value == null ? null : bucketIndex(type, value, width);
         },
+      };
+    }
+    const dateTransform = bindDateTransform(transform, type);
+    if (dateTransform) {
+      return {
+        name,
+        read: (row: Row) => dateTransform(readSource(row, path)),
       };
     }
     const read =

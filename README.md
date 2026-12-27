@@ -34,8 +34,10 @@ Install the package:
 npm install iceberg-typescript
 ```
 
-Save this as `example.mjs`. It creates an analytics table, writes two events,
-and prints each event with its channel. In TypeScript, `LocalTable.create`
+Save this as `example.mjs`. It writes two events to a temporary table and
+removes the directory after the scan. Each run starts with a fresh table.
+
+In TypeScript, `LocalTable.create`
 infers append rows from `defineSchema` and preserves them across appends.
 Use `bindTable` for typed scans and schema checks at publication. An explicit
 `SchemaInput` or a reopened table supports dynamic rows. Bind again after a
@@ -77,7 +79,9 @@ purchase via web
 page_view via mobile
 ```
 
-See the [API guide](docs/api.md) for more examples.
+Use the handle returned by `append` to read the new snapshot. For a wider
+table, list just the columns you need in `scan` and process rows as they
+arrive. See the [API guide](docs/api.md) for more examples.
 
 To read data from a Delta application, open the [ecosystem guides][lh-hub]
 and choose **Read Delta rows with Spark and Iceberg**. The example builds

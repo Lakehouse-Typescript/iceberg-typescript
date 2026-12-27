@@ -96,13 +96,14 @@ export async function prepareSnapshotManifests(
     const { rewrite } = change;
     const manifests: ManifestFile[] = [];
     for (const { spec, content, entries, historicalLayout } of rewrite.groups) {
-      manifests.push(...stager.stage(
+      const staged = stager.stage(
         spec,
         content,
         await stager.fileSequences.recover(entries),
         rewrite.targetSizeBytes,
         historicalLayout,
-      ));
+      );
+      for (const manifest of staged) {manifests.push(manifest);}
     }
     return stager.finish([...manifests, ...rewrite.kept]);
   }
@@ -118,44 +119,43 @@ export async function prepareSnapshotManifests(
         table, MIN_MANIFESTS_TO_MERGE, DEFAULT_MIN_MANIFESTS_TO_MERGE,
       )
     : 0;
-  const manifests =
-    imported?.flatMap((manifest) => stager.importManifest(manifest)) ?? [];
-  manifests.push(
-    ...groups.flatMap(
-      ({ spec, content, files, dataSequenceNumber, historicalLayout }) => {
-        const entries = files.map<ManifestEntry>((file) => {
-          stager.recordChangedPartition(spec, file, true, historicalLayout);
-          return {
-            status: EntryStatus.Added,
-            snapshotId,
-            dataSequenceNumber: dataSequenceNumber ?? null,
-            fileSequenceNumber: null,
-            file,
-          };
-        });
-        return stager.stage(
-          spec,
-          content,
-          entries,
-          targetSize,
-          historicalLayout,
-        );
-      },
-    ),
-  );
-  if (removed.length) {
-    manifests.push(
-      ...(await withRemovedFiles(
-        stager,
-        prior,
-        removed,
+  const manifests: ManifestFile[] = [];
+  // Preserve manifest order without passing a whole snapshot as arguments.
+  function append(batch: readonly ManifestFile[]): void {
+    for (const manifest of batch) {manifests.push(manifest);}
+  }
+  for (const manifest of imported ?? []) {
+    append(stager.importManifest(manifest));
+  }
+  for (const group of groups) {
+    const {
+      spec, content, files, dataSequenceNumber, historicalLayout,
+    } = group;
+    const entries = files.map<ManifestEntry>((file) => {
+      stager.recordChangedPartition(spec, file, true, historicalLayout);
+      return {
+        status: EntryStatus.Added,
         snapshotId,
-        loaded,
-        mergeEnabled && packRewrittenManifests ? targetSize : undefined,
-      )),
-    );
+        dataSequenceNumber: dataSequenceNumber ?? null,
+        fileSequenceNumber: null,
+        file,
+      };
+    });
+    append(stager.stage(
+      spec, content, entries, targetSize, historicalLayout,
+    ));
+  }
+  if (removed.length) {
+    append(await withRemovedFiles(
+      stager,
+      prior,
+      removed,
+      snapshotId,
+      loaded,
+      mergeEnabled && packRewrittenManifests ? targetSize : undefined,
+    ));
   } else {
-    manifests.push(...prior);
+    append(prior);
   }
   const merged =
     mergeEnabled &&

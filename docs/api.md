@@ -661,6 +661,12 @@ column lists when you call the method. Retries use those same values.
 The writer consumes input rows as it iterates. Update callbacks can run
 again if a retry needs a new plan.
 
+Use `expectedSnapshotId` to pin a write to a branch head, or pass `null` to
+require an empty branch. Use `expectedSchema` to check field IDs, names,
+types, and requiredness. Writes that accept these options check them before
+reading input and again on retry. Each REST transaction step checks the
+branch and schema produced by the preceding steps.
+
 - **`append(rows, options)`**. Add iterable or async iterable rows to a
   snapshot.
 - **`replacePartitions(rows, options)`**. Replace the partitions represented by
@@ -668,12 +674,16 @@ again if a retry needs a new plan.
   explicit `overwriteByRowFilter` replaces whole files matching the filter
   even with empty input. Setting it to `true` with empty input removes all
   rows from the target branch. On an unpartitioned table, a nonempty input
-  replaces the branch contents by default. For ambiguous wide
+  replaces the branch contents by default. A retry preserves concurrent
+  changes in other partitions and reports a conflict for changes in the
+  target partitions. Choose `conflict: 'replace-latest'` to replace the latest
+  contents of those partitions using the prepared files. For ambiguous wide
   integer truncation partitions shared with Java, use `deleteWhere()` and
   `append()` in one transaction to replace rows by predicate.
 - **`deleteWhere(where, options)`**. Delete matching visible rows.
 - **`updateWhere(where, patch, options)`**. Change top-level fields on matching
-  visible rows. A struct assignment replaces the whole struct.
+  visible rows. A struct assignment replaces the whole struct. Use
+  [column files](feature-status.md#column-files) for draft v4 updates.
 - **`mergeInto(rows, options)`**. Insert, update, or delete by key in one
   commit. Give each source row a unique key. The merge checks keys before
   writing files.

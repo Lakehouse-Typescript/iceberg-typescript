@@ -10,10 +10,9 @@ import { primitiveValue } from '../../values/index.js';
 
 import type { ReadonlyRow } from '../../rows/index.js';
 
-export interface ColumnPatch {
-  fixedColumns?: readonly string[];
-  apply(row: ReadonlyRow): Promise<ReadonlyRow>;
-}
+export type ColumnPatch =
+  | { fixed: [string, unknown][] }
+  | { apply(row: ReadonlyRow): Promise<ReadonlyRow> };
 
 function sameValue(field: Field, before: unknown, after: unknown): boolean {
   if (isDeepStrictEqual(before, after)) {
@@ -49,9 +48,12 @@ interface ColumnRead {
   timestamp: Field;
 }
 
-async function rowChanges({ fields, patch }: ColumnRead, row: ReadonlyRow) {
-  const result = await patch.apply(row);
-  return Object.entries(result).filter(([name, value]) => {
+function rowChanges(
+  { fields }: ColumnRead,
+  row: ReadonlyRow,
+  entries: [string, unknown][],
+) {
+  return entries.filter(([name, value]) => {
     const field = fields.get(name);
     if (!field) {
       throw new IcebergError(
@@ -67,9 +69,9 @@ export async function readAlignedRows(
   settings: ColumnRead,
   task: FileScanTask,
 ) {
-  const { io, table, read, predicate, protectedNames, sequence,
-    timestamp, patch } =
-    settings;
+  const {
+    io, table, read, predicate, protectedNames, sequence, timestamp, patch,
+  } = settings;
   const { file } = task;
   if (file.recordCount > 0xffffffffn) {
     throw new IcebergError(
@@ -101,12 +103,16 @@ export async function readAlignedRows(
       );
     }
     fillUntil(index);
-    const update = predicate.evaluate(row) === true
-      ? await rowChanges(settings, row)
-      : undefined;
+    let update: [string, unknown][] | undefined;
+    if (predicate.evaluate(row) === true) {
+      const entries = 'fixed' in patch
+        ? patch.fixed
+        : Object.entries(await patch.apply(row));
+      update = rowChanges(settings, row, entries);
+    }
     for (const [name] of update ?? []) {
       if (protectedNames.has(name)) {
-        if (patch.fixedColumns) {
+        if ('fixed' in patch) {
           return null;
         }
         throw new IcebergError(

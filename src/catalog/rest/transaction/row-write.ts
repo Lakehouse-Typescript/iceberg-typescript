@@ -11,10 +11,31 @@ import {
 import type { ReplacePartitionsOptions, Rows } from '../../../write/index.js';
 import { shouldCommitEmpty } from '../../../write/rows/change-input.js';
 
+export async function prepareRowContent(
+  io: WritableFileIO,
+  table: TableMetadata,
+  parent: Snapshot | undefined,
+  plan: RowWritePlan,
+  options: ReplacePartitionsOptions,
+  created: string[],
+  committed: TableMetadata,
+) {
+  const prior = parent
+    ? await loadSnapshotManifests(io, parent, table, options.encryption)
+    : [];
+  const content = await plan.prepareContent(
+    io, table, prior, committed['last-sequence-number'] ?? 0n,
+  );
+  if (content) {
+    return { ...content, stageOnly: options.stageOnly === true, created };
+  }
+}
+
 export function prepareRowWrite(
   rows: Rows,
   options: ReplacePartitionsOptions,
   operation: RowWriteOperation,
+  committed: TableMetadata,
 ) {
   const staging = stagedWriteSummary(options);
   return async (
@@ -29,22 +50,23 @@ export function prepareRowWrite(
     }
     const created = prepared.files.map((file) => file.path);
     try {
-      const prior = parent
-        ? await loadSnapshotManifests(io, parent, base, options.encryption)
-        : [];
       const plan = new RowWritePlan(
         prepared,
         operation,
         staging,
         options,
       );
-      const content = await plan.prepareContent(io, base, prior);
+      const content = await prepareRowContent(
+        io, base, parent, plan, options, created, committed,
+      );
       if (!content) {
         options.signal?.throwIfAborted();
         await cleanupFiles(io, created);
         return;
       }
-      return { ...content, stageOnly: options.stageOnly === true, created };
+      return operation === 'partition replacement'
+        ? { ...content, replacement: plan }
+        : content;
     } catch (error) {
       await cleanupFiles(io, created);
       throw error;

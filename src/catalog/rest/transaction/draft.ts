@@ -1,3 +1,4 @@
+import { snapshotSchemaGuard } from '../../../write/guards.js';
 import { assertNoReadRestrictions } from '../catalog/restriction-shape.js';
 import { collectDataFiles, prepareFileAppend }
   from '../../../write/append/file-import.js';
@@ -243,7 +244,7 @@ export class RestTransactionDraft<
     data: DataFiles,
     options: AppendFilesOptions = {},
   ): Promise<void> {
-    const settings = { ...options };
+    const settings = snapshotSchemaGuard(options);
     await this.writeOperation(settings, async (io, table, parent) => {
       const files = await collectDataFiles(table, data, settings.signal);
       if (!files.length) {
@@ -269,7 +270,7 @@ export class RestTransactionDraft<
     data: ManifestPaths,
     options: AppendFilesOptions = {},
   ): Promise<void> {
-    const settings = { ...options };
+    const settings = snapshotSchemaGuard(options);
     await appendDraftManifests(this.maintenanceDraft(), data, settings);
   }
 
@@ -285,7 +286,7 @@ export class RestTransactionDraft<
     files: DataFiles,
     options: OverwriteFilesOptions = {},
   ): Promise<void> {
-    const settings = { ...options };
+    const settings = snapshotSchemaGuard(options);
     const filter = clonePredicate(where);
     await this.writeOperation(settings, (io, table) =>
       prepareFileOverwrite(io, table, filter, files, settings),
@@ -296,8 +297,9 @@ export class RestTransactionDraft<
     rows: Rows, options: ReplacePartitionsOptions, operation: RowWriteOperation,
   ): Promise<void> {
     const settings = snapshotRowWriteOptions(options);
-    return this.writeOperation(settings,
-      prepareRowWrite(rows, settings, operation));
+    return this.writeOperation(settings, prepareRowWrite(
+      rows, settings, operation, this.base.metadata,
+    ));
   }
 
   async deleteWhere(
@@ -380,7 +382,7 @@ export class RestTransactionDraft<
     update: RowUpdate,
     options: UpdateOptions = {},
   ): Promise<void> {
-    const settings = { ...options };
+    const settings = snapshotSchemaGuard(options);
     const { filter, change } = snapshotUpdate(where, update);
     await this.writeOperation(settings, (io, table, _, root) =>
       prepareUpdate(io, table, root, filter, change, settings),
@@ -401,7 +403,7 @@ export class RestTransactionDraft<
         'Partial compaction requires a committed table outside a transaction',
       );
     }
-    const settings = { ...options };
+    const settings = snapshotSchemaGuard(options);
     await this.writeOperation(settings, (io, table, _, root) =>
       prepareCompaction(io, table, root, settings),
     );

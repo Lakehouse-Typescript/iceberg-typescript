@@ -3,7 +3,7 @@ import type { Predicate } from '../../predicate/index.js';
 import type { PositionDeleteOptions } from '../delete/types.js';
 import type { ReplacePartitionsOptions } from '../types.js';
 import type { RowWriteOperation } from './plan.js';
-import { snapshotSchemaGuard } from './schema-guard.js';
+import { snapshotSchemaGuard } from '../guards.js';
 import type { MergeOptions } from '../merge/index.js';
 import type { RowUpdate } from '../update.js';
 
@@ -16,7 +16,7 @@ export function snapshotUpdate(where: Predicate, update: RowUpdate) {
 }
 
 export function snapshotMergeOptions<T extends MergeOptions>(options: T): T {
-  const settings = { ...options };
+  const settings = snapshotSchemaGuard(options);
   if (settings.targetFilter) {
     settings.targetFilter = clonePredicate(settings.targetFilter);
   }

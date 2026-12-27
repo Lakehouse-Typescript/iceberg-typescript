@@ -28,21 +28,9 @@ import { CatalogSnapshots } from './snapshots.js';
 import { snapshotWriteAttempt, writableRestStorage } from './publication.js';
 import { shouldCommitEmpty, snapshotRowWriteOptions }
   from '../../../write/rows/change-input.js';
-import { assertExpectedSnapshot } from '../../../write/expected-snapshot.js';
-import type {
-  ExpectedSnapshotOptions,
-} from '../../../write/expected-snapshot.js';
-
-function assertExpectedHead(
-  metadata: TableMetadata,
-  branch: string,
-  options: ExpectedSnapshotOptions,
-  operation: string,
-): void {
-  assertExpectedSnapshot(
-    metadata, branch, options.expectedSnapshotId, operation,
-  );
-}
+import {
+  assertWriteRequirements, snapshotSchemaGuard, type WriteRequirements,
+} from '../../../write/guards.js';
 
 export abstract class CatalogStagedWrites extends CatalogSnapshots {
   /** @internal */
@@ -60,11 +48,12 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
     data: DataFiles,
     options: RestTableWriteOptions<AppendFilesOptions> = {},
   ): Promise<RestTableResponse> {
+    const settings = snapshotSchemaGuard(options);
     const { collectDataFiles, prepareFileAppend } =
       await import('../../../write/append/file-import.js');
     return this.appendExternalFiles(
       id,
-      options,
+      settings,
       (table, signal) => collectDataFiles(table, data, signal),
       prepareFileAppend,
     );
@@ -80,11 +69,12 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
     data: ManifestPaths,
     options: RestTableWriteOptions<AppendFilesOptions> = {},
   ): Promise<RestTableResponse> {
+    const settings = snapshotSchemaGuard(options);
     const { collectManifestPaths, prepareManifestAppend } =
       await import('../../../write/append/manifest-import.js');
     return this.appendExternalFiles(
       id,
-      options,
+      settings,
       (_, signal) => collectManifestPaths(data, signal),
       prepareManifestAppend,
     );
@@ -92,7 +82,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
 
   private async appendExternalFiles<Input>(
     id: TableIdentifier,
-    options: RestTableWriteOptions<AppendFilesOptions>,
+    settings: RestTableWriteOptions<AppendFilesOptions>,
     collect: (table: TableMetadata, signal?: AbortSignal) => Promise<Input[]>,
     prepare: (
       io: WritableFileIO,
@@ -102,14 +92,13 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
       options: AppendFilesOptions,
     ) => Promise<Omit<SnapshotChanges, 'removed'>>,
   ): Promise<RestTableResponse> {
-    const settings = { ...options };
     const control = new WriteControl(settings);
     const table = await this.loadTableForWrite(id, {
       signal: control.signal,
       expectedUuid: settings.expectedUuid,
     });
     const branch = settings.branch ?? mainBranch;
-    assertExpectedHead(table.metadata, branch, settings, 'File append');
+    assertWriteRequirements(table.metadata, branch, settings, 'File append');
     const uuid = table.metadata['table-uuid'];
     const files = await collect(table.metadata, control.signal);
     if (!files.length) {
@@ -121,9 +110,11 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
       id,
       table,
       waitForRetry,
-      async (current) => {
+      async (current, attempt) => {
         const base = current.metadata;
-        assertExpectedHead(base, branch, settings, 'File append');
+        if (attempt) {
+          assertWriteRequirements(base, branch, settings, 'File append');
+        }
         if (base['table-uuid'] !== uuid) {
           throw catalogError(
             'COMMIT_BASE_REPLACED',
@@ -176,7 +167,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
 
   protected async applyRowChange(
     id: TableIdentifier,
-    options: RestTableWriteOptions<DeleteOptions & ExpectedSnapshotOptions>,
+    options: RestTableWriteOptions<DeleteOptions & WriteRequirements>,
     prepare: (
       io: WritableFileIO,
       table: TableMetadata,
@@ -212,9 +203,10 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
         table,
         waitForRetry,
         async (current, attempt) => {
-          assertExpectedHead(current.metadata, branch, options, 'Row change');
+          const base = current.metadata;
+          assertWriteRequirements(base, branch, options, 'Row change');
           if (attempt && !retained) {
-            validateRowChangeRetry(initial, current.metadata);
+            validateRowChangeRetry(initial, base);
           }
           assertClientPlanning(current);
           const { parent, write } = snapshotWriteAttempt(
@@ -229,7 +221,6 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
           );
           const io = control.fileIO(storage);
           control.signal?.throwIfAborted();
-          const base = current.metadata;
           let planned: PreparedChange | undefined;
           if (retained) {
             const { rebaseRowChange } =
@@ -307,7 +298,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
       expectedUuid: options.expectedUuid,
     });
     const branch = options.branch ?? mainBranch;
-    assertExpectedHead(table.metadata, branch, options, operation);
+    assertWriteRequirements(table.metadata, branch, options, operation);
     const initialAttempt = snapshotWriteAttempt(
       table,
       branch,
@@ -334,19 +325,16 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
       const { RowWritePlan } = await import('../../../write/rows/plan.js');
       const { loadSnapshotManifests } =
         await import('../../../manifests/snapshot-manifests.js');
-      const plan = new RowWritePlan(
-        prepared,
-        operation,
-        staging,
-        options,
-      );
+      const plan = new RowWritePlan(prepared, operation, staging, options);
       return await this.retrySnapshotPublication(
         id,
         table,
         waitForRetry,
         async (current, attempt) => {
           const base = current.metadata;
-          assertExpectedHead(base, branch, options, operation);
+          if (attempt) {
+            assertWriteRequirements(base, branch, options, operation);
+          }
           if (base['table-uuid'] !== uuid) {
             throw catalogError(
               'COMMIT_BASE_REPLACED',

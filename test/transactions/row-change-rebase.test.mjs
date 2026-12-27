@@ -56,6 +56,10 @@ async function restConflictCatalog(tables, concurrent) {
         state.snapshots.push(snapshot);
         state['current-snapshot-id'] = snapshot['snapshot-id'];
         state['last-sequence-number'] = snapshot['sequence-number'];
+        if (snapshot['first-row-id'] !== undefined) {
+          state['next-row-id'] =
+            snapshot['first-row-id'] + snapshot['added-rows'];
+        }
       } else if (update.action === 'set-snapshot-ref') {
         state.refs[update['ref-name']] = {
           ...state.refs[update['ref-name']],
@@ -304,6 +308,60 @@ test('REST row update safely retries after a disjoint append', async (t) => {
   );
 });
 
+test('REST transaction checks the snapshot before consuming input', async t => {
+  const base = await start(t);
+  const rest = await restConflictCatalog({ table: base }, () => base);
+  const id = rest.id('table');
+  const options = { expectedSnapshotId: null };
+  const input = {
+    [Symbol.iterator]() { assert.fail('stale snapshot reached the input'); },
+  };
+  for (const run of [
+    tx => tx.append(input, options),
+    tx => tx.appendFiles(input, options),
+    tx => tx.appendManifests(input, options),
+    tx => tx.replacePartitions(input, options),
+    tx => tx.mergeInto(input, options),
+    tx => tx.updateWhere(where, { id: 3n }, options),
+  ]) {
+    await assert.rejects(rest.catalog.transaction(id, run), {
+      icebergCode: 'COMMIT_CONFLICT',
+    });
+  }
+  assert.equal(rest.commits(), 0);
+});
+
+for (const multi of [false, true]) {
+  const kind = multi ? 'multi-table' : 'single-table';
+  test('REST ' + kind + ' retry keeps the original snapshot requirement',
+    async t => {
+      const base = await start(t);
+      const tables = multi ? { first: base, second: await start(t) }
+        : { first: base };
+      const rest = await restConflictCatalog(tables, table =>
+        table.append([{ id: 2n }]));
+      const [first, second] = rest.names.map(rest.id);
+      const options = {
+        expectedSnapshotId: base.metadata['current-snapshot-id'],
+      };
+      await assert.rejects(rest.catalog.transaction(
+        multi ? [first, second] : first,
+        async tx => {
+          const target = multi ? tx.table(first) : tx;
+          await target.append([{ id: 3n }], options);
+          if (multi) {
+            await tx.table(second).append([{ id: 4n }]);
+          }
+        },
+      ), { icebergCode: 'COMMIT_CONFLICT' });
+      assert.equal(rest.commits(), 1);
+      assert.deepEqual(await ids(await rest.catalog.openTable(first)), [1, 2]);
+      if (multi) {
+        assert.deepEqual(await ids(await rest.catalog.openTable(second)), [1]);
+      }
+    });
+}
+
 test('file overwrite follows the current head through repeated conflicts',
 async (
   t,
@@ -427,6 +485,87 @@ test('merge captures keys, null matching and the target filter', async t => {
   nullKeysMatch.length = 0;
   targetFilter.value = 2n;
   assert.deepEqual(await ids(await pending), []);
+});
+
+for (const conflict of ['fail', 'replace-latest']) {
+  test('REST transaction replaces an overlapping partition with ' + conflict,
+    async t => {
+      const base = await start(t);
+      const rest = await restConflictCatalog({ table: base }, table =>
+        table.append([{ id: 2n }]));
+      const id = rest.id('table');
+      let reads = 0;
+      const input = {
+        *[Symbol.iterator]() {
+          assert.equal(++reads, 1);
+          yield { id: 3n };
+        },
+      };
+      const pending = rest.catalog.transaction(id, tx =>
+        tx.replacePartitions(input, { conflict }));
+      if (conflict === 'fail') {
+        await assert.rejects(pending, { icebergCode: 'COMMIT_CONFLICT' });
+        assert.equal(rest.commits(), 1);
+        assert.deepEqual(await ids(await rest.catalog.openTable(id)), [1, 2]);
+      } else {
+        await pending;
+        assert.equal(rest.commits(), 2);
+        assert.deepEqual(await ids(await rest.catalog.openTable(id)), [3]);
+      }
+      assert.equal(reads, 1);
+    });
+}
+
+for (const formatVersion of [3, 4]) {
+  test(`REST v${formatVersion} retries a disjoint replacement`, async t => {
+    const dir = await mkdtemp(join(tmpdir(), 'iceberg-replace-partition-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const table = await LocalTable.create(dir, schema, {
+      formatVersion,
+      properties: { 'commit.retry.min-wait-ms': '0' },
+      partitionSpec: {
+        'spec-id': 0,
+        fields: [{
+          'field-id': 1000, name: 'key', 'source-id': 1, transform: 'identity',
+        }],
+      },
+    });
+    const base = await table.append([{ id: 1n }, { id: 1n }]);
+    const rest = await restConflictCatalog({ table: base }, current =>
+      current.append([{ id: 2n }]));
+    const id = rest.id('table');
+    await rest.catalog.transaction(id, async tx => {
+      // A replay assigns the staged append a new sequence number.
+      await tx.append([{ id: 1n }]);
+      await tx.replacePartitions([{ id: 1n }].values());
+    });
+    assert.equal(rest.commits(), 2);
+    assert.deepEqual(await ids(await rest.catalog.openTable(id)), [1, 2]);
+  });
+}
+
+test('row-filter replacements protect matching equality deletes', async t => {
+  const base = await start(t);
+  const rest = await restConflictCatalog({ table: base }, table =>
+    table.deleteEqual(['id'], [{ id: 1n }]));
+  const id = rest.id('table');
+  await assert.rejects(rest.catalog.replacePartitions(id, [{ id: 1n }], {
+    overwriteByRowFilter: where,
+  }), { icebergCode: 'COMMIT_CONFLICT' });
+  assert.equal(rest.commits(), 1);
+  assert.deepEqual(await ids(await rest.catalog.openTable(id)), []);
+});
+
+test('v4 filter replacements detect column updates on the same path', async t => {
+  const base = await start(t, 4);
+  const rest = await restConflictCatalog({ table: base }, table =>
+    table.updateWhere(where, { id: 4n }, { columnFiles: true }));
+  const id = rest.id('table');
+  await assert.rejects(rest.catalog.replacePartitions(id, [{ id: 3n }], {
+    overwriteByRowFilter: true,
+  }), { icebergCode: 'COMMIT_CONFLICT' });
+  assert.equal(rest.commits(), 1);
+  assert.deepEqual(await ids(await rest.catalog.openTable(id)), [4]);
 });
 
 test('empty REST replacements honor explicit filters across retries', async (t) => {

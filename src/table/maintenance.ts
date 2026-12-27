@@ -1,3 +1,4 @@
+import { snapshotSchemaGuard } from '../write/guards.js';
 import { join } from 'node:path';
 import { coordinateLocalFiles } from './local/coordination.js';
 import { requiredValue } from '../required-value.js';
@@ -53,7 +54,7 @@ import { cleanupLocalExpiredFiles } from './setup.js';
 export abstract class LocalTableMaintenance extends LocalTableStorage {
   async compact(options: CompactOptions = {}): Promise<LocalTable> {
     const self = this.localTableHandle();
-    const settings = { ...options };
+    const settings = snapshotSchemaGuard(options);
     const { commitPartialCompaction, planCompaction, prepareCompaction } =
       await import('../maintenance/compaction/index.js');
     const apply = (

@@ -6,6 +6,7 @@ readers. Each comparison uses the same local TypeScript build.
 On this page
 
 - [Set up](#set-up)
+- [Measure row changes](#measure-row-changes)
 - [Compare Arrow scans end to end](arrow-end-to-end.md)
 - [Compare with Iceberg Go](#iceberg-go-comparison)
 - [Compare with Iceberg Rust](#iceberg-rust-comparison)
@@ -23,6 +24,24 @@ npm run build
 bench_dir="${TMPDIR:-/tmp}/iceberg-benchmarks"
 mkdir -p "$bench_dir"
 ```
+
+## Measure row changes
+
+Measure a draft v4 column update on a 22-column table or a merge-on-read
+delete on a two-column table. Each invocation creates one Parquet data file
+in a separate process. The main process reports wall time, CPU time, and peak
+resident memory through commit, then reopens the table and checks the rows.
+
+```sh
+node --expose-gc benchmarks/row-change-performance.mjs --operation update
+node --expose-gc benchmarks/row-change-performance.mjs --operation delete \
+  --version 3
+node --expose-gc benchmarks/row-change-performance.mjs --operation partial \
+  --version 4
+```
+
+Use `--rows` to set the input size and `--build` to select a compiled
+directory. For comparisons, alternate builds and compare the median results.
 
 ## Iceberg Go comparison
 

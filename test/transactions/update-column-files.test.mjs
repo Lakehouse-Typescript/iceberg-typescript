@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { LocalTable } from '../../dist/entrypoints/table.js';
+import { localFileIO } from '../../dist/entrypoints/storage.js';
+import { prepareUpdate } from '../../dist/write/update.js';
 import { selectSnapshot } from '../../dist/entrypoints/metadata.js';
 import {
   fixtureEncryption as encryption,
@@ -143,6 +145,105 @@ test(
     ]);
   },
 );
+
+for (const race of ['update', 'delete', 'matching append', 'other append']) {
+  test('column update handles concurrent ' + race, async (t) => {
+    const { dir, table } = await create(t, {
+      properties: { 'commit.retry.min-wait-ms': '0' },
+    });
+    const base = await table.append(initial);
+    const [task] = await base.planFiles();
+    let attempts = 0;
+    let winner;
+    const pending = base.updateWhere(eq(1), { value: 100n }, {
+      columnFiles: true,
+      async onProgress(event) {
+        if (event.phase !== 'commit' || ++attempts !== 1) {
+          return;
+        }
+        if (race === 'update') {
+          winner = await base.updateWhere(eq(2), { value: 200n }, {
+            columnFiles: true,
+          });
+        } else if (race === 'delete') {
+          winner = await base.deletePositions([
+            { path: task.file.path, position: 1n },
+          ]);
+        } else {
+          const id = race === 'matching append' ? 1 : 4;
+          winner = await base.append([{ id, value: 40n, label: 'new' }]);
+        }
+      },
+    });
+    if (race === 'other append') {
+      const updated = await pending;
+      assert.equal(attempts, 2);
+      const rows = await Array.fromAsync(updated.scan());
+      assert.deepEqual(rows.sort((a, b) => a.id - b.id), [
+        { ...initial[0], value: 100n }, initial[1], initial[2],
+        { id: 4, value: 40n, label: 'new' },
+      ]);
+    } else {
+      await assert.rejects(pending, { icebergCode: 'COMMIT_CONFLICT' });
+      assert.equal(attempts, 1);
+      const current = await LocalTable.open(dir);
+      assert.equal(current.metadataLocation, winner.metadataLocation);
+      assert.deepEqual(
+        await Array.fromAsync(current.scan()),
+        await Array.fromAsync(winner.scan()),
+      );
+    }
+  });
+}
+
+test('fixed column patches skip unrelated Parquet data', async (t) => {
+  const { table } = await create(t, {
+    properties: {
+      'write.parquet.compression-codec': 'uncompressed',
+      'parquet.enable.dictionary': 'false',
+    },
+  });
+  const label = 'x'.repeat(200_000);
+  const base = await table.append([{ ...initial[0], label }, initial[1]]);
+  const [{ file }] = await base.planFiles();
+  let bytes = 0;
+  const io = { ...localFileIO };
+  for (const method of ['read', 'readRange']) {
+    io[method] = async (path, ...args) => {
+      const data = await localFileIO[method](path, ...args);
+      if (path === file.path) {
+        bytes += data.byteLength;
+      }
+      return data;
+    };
+  }
+  const planned = await prepareUpdate(
+    io, base.metadata, base.metadata.location, eq(1), { value: 99n },
+    { columnFiles: true },
+  );
+  assert.equal(planned.columnUpdates.size, 1);
+  assert.ok(bytes > 0 && bytes < label.length, `read ${bytes} bytes`);
+  const updated = await base.updateWhere(eq(1), (row) => {
+    assert.deepEqual(row, { ...initial[0], label });
+    return { value: BigInt(row.label.length) };
+  }, { columnFiles: true });
+  assert.deepEqual(await Array.fromAsync(updated.scan()), [
+    { ...initial[0], value: BigInt(label.length), label }, initial[1],
+  ]);
+});
+
+test('column updates validate the original schema before invoking a patch',
+  async (t) => {
+    const { table } = await create(t);
+    const base = await table.append(initial);
+    const expectedSchema = structuredClone(schema);
+    expectedSchema.fields[1].name = 'renamed';
+    const pending = base.updateWhere(eq(1), () => {
+      assert.fail('stale schema reached the patch callback');
+    }, { columnFiles: true, expectedSchema });
+    expectedSchema.fields[1].name = 'value';
+    await assert.rejects(pending, { icebergCode: 'SCHEMA_MISMATCH' });
+  });
 
 test(
   'a v4 column update bakes inherited equality deletes into its replacement data age',

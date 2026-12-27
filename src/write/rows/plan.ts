@@ -27,7 +27,6 @@ import {
   transformSourceIds,
 } from '../../metadata/index.js';
 import type { TableMetadata } from '../../metadata/index.js';
-import { assertSchemaFields } from '../../metadata/schema/binding.js';
 import { compareValues, decodeSingleValue, hasBounds }
   from '../../metrics/index.js';
 import { requiresJavaCompatibleTruncate, validatePartitionWrite }
@@ -39,11 +38,11 @@ import type { SnapshotContent } from '../snapshot/prepare.js';
 import {
   ambiguousUuidBounds, isKnownTransform, partitionKey,
 } from '../../values/index.js';
-import { replacementPartitionGuard } from '../partitions/replacement.js';
+import { ReplacementFiles, replacementPartitionGuard }
+  from '../partitions/replacement.js';
 import {
   appendSummary,
   defaultPartitionSpec,
-  fileIdentity,
   replacementSummary,
 } from '../index.js';
 import type {
@@ -114,9 +113,6 @@ export class RowWritePlan {
   ) {}
 
   validateMetadata(initial: TableMetadata, active: TableMetadata): void {
-    if (this.options.expectedSchema) {
-      assertSchemaFields(this.options.expectedSchema, schemaFor(active));
-    }
     if (active === initial) {
       return;
     }
@@ -179,6 +175,7 @@ export class RowWritePlan {
     io: FileIO,
     table: TableMetadata,
     prior?: ManifestFile[],
+    committedSequence?: bigint,
   ): Promise<SnapshotContent | undefined> {
     const { files, spec, schema } = this.written;
     const group: ContentGroup = { content: ManifestContent.Data, files, spec };
@@ -198,6 +195,8 @@ export class RowWritePlan {
         summary: { ...appendSummary(files), ...this.staging },
       };
     }
+    const watched = this.options.conflict === 'replace-latest'
+      ? undefined : new ReplacementFiles(committedSequence);
     if (this.options.overwriteByRowFilter) {
       const { prepareWrittenFileOverwrite } = await import(
         '../overwrite-files.js'
@@ -208,22 +207,12 @@ export class RowWritePlan {
         this.options.overwriteByRowFilter,
         this.written,
         this.options,
+        watched,
       );
       // A retry re-reads the latest table. Rows that another writer added
       // under the filter since the first attempt were never read by this
       // overwrite, so replacing them would drop them silently.
-      const targets = new Set(
-        (change?.removed ?? []).map((file) => fileIdentity(file)),
-      );
-      this.startingFiles ??= targets;
-      if (
-        this.options.conflict !== 'replace-latest' &&
-        !sameReplacement(this.startingFiles, targets)
-      ) {
-        throw new CommitConflictError(
-          'Data or deletes changed in the overwritten rows',
-        );
-      }
+      this.validateReplacement(watched, 'the overwritten rows');
       return change
         ? { ...change, summary: { ...change.summary, ...this.staging } }
         : undefined;
@@ -234,22 +223,15 @@ export class RowWritePlan {
         'Partition replacement requires prior manifests',
       );
     }
-    const { removed, watched, loaded } = await partitionReplacement(
+    const { removed, loaded } = await partitionReplacement(
       io,
       table,
       prior,
       this.written,
+      watched,
       this.options.transformResolver,
     );
-    this.startingFiles ??= watched;
-    if (
-      this.options.conflict !== 'replace-latest' &&
-      !sameReplacement(this.startingFiles, watched)
-    ) {
-      throw new CommitConflictError(
-        'Data or deletes changed in a replaced partition',
-      );
-    }
+    this.validateReplacement(watched, 'a replaced partition');
     return {
       groups: [group],
       removed,
@@ -258,6 +240,19 @@ export class RowWritePlan {
       summary: { ...replacementSummary(files, removed), ...this.staging },
     };
   }
+
+  private validateReplacement(
+    watched: ReplacementFiles | undefined,
+    scope: string,
+  ): void {
+    if (
+      watched && this.startingFiles &&
+      !sameReplacement(this.startingFiles, watched.keys)
+    ) {
+      throw new CommitConflictError('Data or deletes changed in ' + scope);
+    }
+    this.startingFiles ??= watched?.keys;
+  }
 }
 
 function collectReplacedEntries(
@@ -265,7 +260,7 @@ function collectReplacedEntries(
   matchesPartition: (file: ContentFileDescriptor) => boolean,
   globalDeletes: boolean,
   removed: ContentFileDescriptor[],
-  watched: Set<string>,
+  watched: ReplacementFiles | undefined,
 ): void {
   for (const entry of entries) {
     if (entry.status === EntryStatus.Deleted) {
@@ -284,16 +279,7 @@ function collectReplacedEntries(
       matches ||
       (globalDeletes && file.content === FileContent.EqualityDeletes)
     ) {
-      watched.add(
-        JSON.stringify([
-          fileIdentity(file),
-          entry.dataSequenceNumber?.toString(),
-          entry.fileSequenceNumber?.toString(),
-        ]),
-      );
-      if (vector) {
-        watched.add(fileIdentity(vector));
-      }
+      watched?.add(entry);
     }
   }
 }
@@ -303,6 +289,7 @@ async function partitionReplacement(
   table: TableMetadata,
   manifests: ManifestFile[],
   prepared: PreparedAppend,
+  watched: ReplacementFiles | undefined,
   transformResolver?: TransformResolver,
 ) {
   const specId = prepared.spec['spec-id'];
@@ -318,7 +305,6 @@ async function partitionReplacement(
   const specs = partitionSpecsById(table);
   let mightReplace: ReturnType<typeof partitionSummaryFilter> | undefined;
   const removed: ContentFileDescriptor[] = [];
-  const watched = new Set<string>();
   const loaded = new Map<string, LoadedManifest>();
   for (const manifest of manifests) {
     if (!mayHaveAddedOrExistingFiles(manifest)) {
@@ -368,7 +354,7 @@ async function partitionReplacement(
       watched,
     );
   }
-  return { removed, watched, loaded };
+  return { removed, loaded };
 }
 
 function partitionSummaryFilter(
@@ -451,8 +437,13 @@ function sameReplacement(
   before: ReadonlySet<string>,
   after: ReadonlySet<string>,
 ): boolean {
-  return (
-    before.size === after.size &&
-    [...before].every((identity) => after.has(identity))
-  );
+  if (before.size !== after.size) {
+    return false;
+  }
+  for (const identity of before) {
+    if (!after.has(identity)) {
+      return false;
+    }
+  }
+  return true;
 }

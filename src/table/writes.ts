@@ -28,7 +28,8 @@ import { cleanupFailedCommit } from './setup.js';
 import type { LocalSnapshotPublication } from './setup.js';
 import { shouldCommitEmpty, snapshotRowWriteOptions }
   from '../write/rows/change-input.js';
-import { assertExpectedSnapshot } from '../write/expected-snapshot.js';
+import { assertWriteRequirements, snapshotSchemaGuard }
+  from '../write/guards.js';
 import { measureWriteTiming } from '../write/timing.js';
 
 function recordSnapshot(
@@ -81,7 +82,7 @@ export abstract class LocalTableWrites extends LocalTableStorage {
     options: AppendFilesOptions = {},
   ): Promise<LocalTable> {
     const self = this.localTableHandle();
-    const settings = { ...options };
+    const settings = snapshotSchemaGuard(options);
     const control = new WriteControl(settings);
     if (!self.store) {
       control.imports = new LocalImports();
@@ -89,9 +90,7 @@ export abstract class LocalTableWrites extends LocalTableStorage {
     const io = control.fileIO(self.io);
     const starting = await self.writeBase(control.signal);
     const branch = settings.branch ?? mainBranch;
-    assertExpectedSnapshot(
-      starting, branch, settings.expectedSnapshotId, 'File append',
-    );
+    assertWriteRequirements(starting, branch, settings, 'File append');
     const { collectDataFiles, prepareFileAppend } =
       await import('../write/append/file-import.js');
     const files = await collectDataFiles(starting, data, settings.signal);
@@ -101,11 +100,11 @@ export abstract class LocalTableWrites extends LocalTableStorage {
     const waitForRetry = commitRetryPolicy(starting, settings);
     return self.retryWriteCommit(
       waitForRetry,
-      (table) => {
+      (table, attempt) => {
         const base = table[metadataState];
-        assertExpectedSnapshot(
-          base, branch, settings.expectedSnapshotId, 'File append',
-        );
+        if (attempt) {
+          assertWriteRequirements(base, branch, settings, 'File append');
+        }
         return prepareFileAppend(
           io,
           base,
@@ -138,7 +137,7 @@ export abstract class LocalTableWrites extends LocalTableStorage {
     options: AppendFilesOptions = {},
   ): Promise<LocalTable> {
     const self = this.localTableHandle();
-    const settings = { ...options };
+    const settings = snapshotSchemaGuard(options);
     const control = new WriteControl(settings);
     if (!self.store) {
       control.imports = new LocalImports();
@@ -146,9 +145,7 @@ export abstract class LocalTableWrites extends LocalTableStorage {
     const io = control.fileIO(self.io);
     const starting = await self.writeBase(control.signal);
     const branch = settings.branch ?? mainBranch;
-    assertExpectedSnapshot(
-      starting, branch, settings.expectedSnapshotId, 'Manifest append',
-    );
+    assertWriteRequirements(starting, branch, settings, 'Manifest append');
     const { collectManifestPaths, prepareManifestAppend } =
       await import('../write/append/manifest-import.js');
     const paths = await collectManifestPaths(data, control.signal);
@@ -158,11 +155,11 @@ export abstract class LocalTableWrites extends LocalTableStorage {
     const waitForRetry = commitRetryPolicy(starting, settings);
     return self.retryWriteCommit(
       waitForRetry,
-      (table) => {
+      (table, attempt) => {
         const base = table[metadataState];
-        assertExpectedSnapshot(
-          base, branch, settings.expectedSnapshotId, 'Manifest append',
-        );
+        if (attempt) {
+          assertWriteRequirements(base, branch, settings, 'Manifest append');
+        }
         return prepareManifestAppend(
           io,
           base,
@@ -211,9 +208,7 @@ export abstract class LocalTableWrites extends LocalTableStorage {
       await import('../write/index.js');
     const staging = stagedWriteSummary(options);
     const branch = options.branch ?? mainBranch;
-    assertExpectedSnapshot(
-      base, branch, options.expectedSnapshotId, operation,
-    );
+    assertWriteRequirements(base, branch, options, operation);
     if (branch !== mainBranch) {
       assertSnapshotRefsWritable(base);
     }
@@ -243,19 +238,14 @@ export abstract class LocalTableWrites extends LocalTableStorage {
       const { RowWritePlan } = await import('../write/rows/plan.js');
       const { loadSnapshotManifests } =
         await import('../manifests/snapshot-manifests.js');
-      const plan = new RowWritePlan(
-        prepared,
-        operation,
-        staging,
-        options,
-      );
+      const plan = new RowWritePlan(prepared, operation, staging, options);
       return await this.retryWriteCommit(
         waitForRetry,
-        async (table) => {
+        async (table, attempt) => {
           const active = table[metadataState];
-          assertExpectedSnapshot(
-            active, branch, options.expectedSnapshotId, operation,
-          );
+          if (attempt) {
+            assertWriteRequirements(active, branch, options, operation);
+          }
           plan.validateMetadata(base, active);
           const parent = overwrite
             ? writeBranchSnapshot(active, branch)

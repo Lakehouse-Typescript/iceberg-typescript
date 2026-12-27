@@ -37,6 +37,7 @@ import {
 } from './index.js';
 import type { PreparedAppend, PreparedChange } from './index.js';
 import type { ContentGroup } from './types.js';
+import type { ReplacementFiles } from './partitions/replacement.js';
 
 export interface OverwriteFilesOptions extends Omit<
   AppendFilesOptions,
@@ -183,6 +184,7 @@ function finishFileOverwrite(
   additions: ContentFileDescriptor[],
   options: OverwriteFilesOptions,
   validateAdditions = true,
+  watched?: ReplacementFiles,
 ): PreparedChange | undefined {
   if (validateAdditions) {
     validateOverwriteAdditions(groups, capture.matches);
@@ -192,6 +194,17 @@ function finishFileOverwrite(
   }
 
   const removedPaths = new Set(capture.removed.map((file) => file.path));
+  if (watched) {
+    for (const task of capture.tasks) {
+      if (removedPaths.has(task.file.path)) {
+        watched.add(task);
+        // Shared deletes can affect replaced rows and remain live elsewhere.
+        for (const deletion of task.deletes) {
+          watched.add(deletion);
+        }
+      }
+    }
+  }
   const deletes = unusedDeletesAfterRemovingFiles(
     capture.tasks,
     removedPaths,
@@ -240,6 +253,7 @@ export async function prepareWrittenFileOverwrite(
   where: Predicate | true,
   written: PreparedAppend,
   options: OverwriteFilesOptions,
+  watched: ReplacementFiles | undefined,
 ): Promise<PreparedChange | undefined> {
   options.signal?.throwIfAborted();
   assertWritableMetadata(table, options.encryption);
@@ -252,11 +266,7 @@ export async function prepareWrittenFileOverwrite(
       }]
     : [];
   return finishFileOverwrite(
-    capture,
-    where,
-    groups,
-    written.files,
-    options,
+    capture, where, groups, written.files, options, true, watched,
   );
 }
 

@@ -1,3 +1,4 @@
+import { snapshotSchemaGuard } from '../../../write/guards.js';
 import { requiredValue } from '../../../required-value.js';
 import { assertNoReadRestrictions } from './restriction-shape.js';
 import {
@@ -277,7 +278,7 @@ export abstract class CatalogMaintenance extends CatalogRowUpdates {
     id: TableIdentifier,
     options: CompactOptions = {},
   ): Promise<RestTableResponse> {
-    const settings = { ...options };
+    const settings = snapshotSchemaGuard(options);
     const { commitPartialCompaction, prepareCompaction } =
       await import('../../../maintenance/compaction/index.js');
     const apply = (settings: CompactOptions, batch?: CompactionBatch) =>

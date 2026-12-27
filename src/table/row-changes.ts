@@ -37,9 +37,8 @@ import type { LocalTableInternal } from './local-table-internal.js';
 import { LocalTableStorage } from './storage.js';
 import { cleanupFailedCommit } from './setup.js';
 import {
-  assertExpectedSnapshot,
-  type ExpectedSnapshotOptions,
-} from '../write/expected-snapshot.js';
+  assertWriteRequirements, snapshotSchemaGuard, type WriteRequirements,
+} from '../write/guards.js';
 
 export abstract class LocalTableRowChanges extends LocalTableStorage {
   async overwriteFiles(
@@ -48,7 +47,7 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
     options: OverwriteFilesOptions = {},
   ): Promise<LocalTable> {
     const self = this.localTableHandle();
-    const settings = { ...options };
+    const settings = snapshotSchemaGuard(options);
     const filter = clonePredicate(where);
     const { prepareFileOverwrite } =
       await import('../write/overwrite-files.js');
@@ -97,7 +96,7 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
     options: UpdateOptions = {},
   ): Promise<LocalTable> {
     const self = this.localTableHandle();
-    const settings = { ...options };
+    const settings = snapshotSchemaGuard(options);
     const { filter, change } = snapshotUpdate(where, update);
     const { prepareUpdate } = await import('../write/update.js');
     return self.applyRowChange(
@@ -143,7 +142,7 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
 
   async applyRowChange(
     this: LocalTableInternal,
-    options: DeleteOptions & ExpectedSnapshotOptions,
+    options: DeleteOptions & WriteRequirements,
     prepare: (
       io: WritableFileIO,
       base: TableMetadata,
@@ -160,8 +159,8 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
     control.signal?.throwIfAborted();
     const initial = await this.writeBase(control.signal);
     const branch = options.branch ?? mainBranch;
-    assertExpectedSnapshot(
-      initial, branch, options.expectedSnapshotId, 'Row change',
+    assertWriteRequirements(
+      initial, branch, options, 'Row change',
     );
     if (options.branch !== undefined && options.branch !== mainBranch) {
       assertSnapshotRefsWritable(initial);
@@ -186,10 +185,8 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
         waitForRetry,
         async (table, attempt) => {
           const active = table[metadataState];
-          assertExpectedSnapshot(
-            active, branch, options.expectedSnapshotId, 'Row change',
-          );
           if (attempt) {
+            assertWriteRequirements(active, branch, options, 'Row change');
             if (retained) {
               const { rebaseRowChange } =
                 await import('../write/rows/change-rebase.js');

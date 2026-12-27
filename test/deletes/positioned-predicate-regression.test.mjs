@@ -14,6 +14,41 @@ const schema = {
   ],
 };
 
+for (const formatVersion of [2, 3, 4]) {
+  test(`v${formatVersion} counts whole files, prefixes and gaps`, async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'iceberg-delete-matches-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const table = await LocalTable.create(root, schema, {
+      formatVersion,
+      properties: { 'write.delete.mode': 'merge-on-read' },
+    });
+    const rows = [1, 1, 1, 1, 1, 0, 1, 0, 1].map((bucket, id) => ({
+      id, bucket, value: id,
+    }));
+    const base = await table.append(rows, { maxRowsPerFile: 3 });
+    assert.equal((await base.planFiles()).length, 3);
+    const filtered = await base.deleteWhereWithCount({
+      op: 'eq', column: 'bucket', value: 1,
+    });
+    assert.equal(filtered.rowsAffected, 7n);
+    const survivors = await Array.fromAsync(filtered.table.scan());
+    survivors.sort((a, b) => a.id - b.id);
+    assert.deepEqual(survivors, [rows[5], rows[7]]);
+    const cleared = await filtered.table.deleteWhereWithCount({
+      op: 'gte', column: 'id', value: 0,
+    });
+    assert.equal(cleared.rowsAffected, 2n);
+    assert.equal(await cleared.table.countRows(), 0n);
+    const fresh = await cleared.table.append(rows);
+    const removed = await fresh.deleteWhereWithCount({
+      op: 'gte', column: 'id', value: 0,
+    });
+    assert.equal(removed.rowsAffected, 9n);
+    assert.equal(await removed.table.countRows(), 0n);
+    assert.equal(await base.countRows(), 9n);
+  });
+}
+
 for (const formatVersion of [2, 3]) {
   test(`v${formatVersion} preserves row positions`, async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'iceberg-positioned-predicate-'));

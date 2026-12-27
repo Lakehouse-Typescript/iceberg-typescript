@@ -23,6 +23,7 @@ import {
   writeOverlay, type OverlayWriter,
 } from './write.js';
 import type { UpdateOptions } from '../update.js';
+import { predicateColumns } from '../rows/projection.js';
 import { isKnownTransform } from '../../values/index.js';
 import {
   assertWritableMetadata, cleanupFiles, schemaForPartitionSpec, writeFileFormat,
@@ -116,7 +117,12 @@ export async function prepareColumnFileUpdate(
   const columnUpdates = new Map<string, ContentFileDescriptor>();
   const vectors: ColumnDeleteVectors = [];
   const reader = {
-    io, table, patch, read, predicate, fields, protectedNames,
+    io, table, patch, predicate, fields, protectedNames,
+    // Keep every physical position. Callbacks can inspect arbitrary columns.
+    read: 'fixed' in patch ? {
+      ...read,
+      ...predicateColumns(schema, predicate, patch.fixed.map(([name]) => name)),
+    } : read,
     sequence, timestamp,
   };
   const writer: OverlayWriter = {
@@ -170,6 +176,9 @@ export async function prepareColumnFileUpdate(
       removed: [],
       created,
       columnUpdates,
+      // Each overlay replaces values for the entire base file, including
+      // rows outside the filter. Retrying must protect both sets of rows.
+      conflictScope: { filter: where, targets: new Set(columnUpdates.keys()) },
       summary: { operation: 'overwrite' },
       preservesUnchangedRows: true,
     };

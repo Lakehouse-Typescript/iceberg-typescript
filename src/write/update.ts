@@ -217,17 +217,15 @@ export async function prepareUpdate(
     ...(options.signal && { signal: options.signal }),
   };
   if (options.columnFiles && !options.orcEncryption && !orcTablePolicy(table)) {
-    const columns = patch.fixed ? Object.keys(patch.fixed) : undefined;
+    const { callback } = patch;
     const planned = await prepareColumnFileUpdate(
       io,
       table,
       tableLocation,
       where,
-      {
-        ...(columns && { fixedColumns: columns }),
-        apply: async (row) =>
-          patch.callback ? patchRow(patch.callback, row) : patch.fixed,
-      },
+      callback
+        ? { apply: (row) => patchRow(callback, row) }
+        : { fixed: Object.entries(patch.fixed) },
       read,
       options,
     );

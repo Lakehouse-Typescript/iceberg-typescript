@@ -1,3 +1,4 @@
+import { snapshotSchemaGuard } from '../../../write/guards.js';
 import type { TableIdentifier } from '../../types.js';
 import type { DataFiles } from '../../../write/append/index.js';
 import type {
@@ -42,7 +43,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     files: DataFiles,
     options: RestTableWriteOptions<OverwriteFilesOptions> = {},
   ): Promise<RestTableResponse> {
-    const settings = { ...options };
+    const settings = snapshotSchemaGuard(options);
     const filter = clonePredicate(where);
     const { prepareFileOverwrite } =
       await import('../../../write/overwrite-files.js');
@@ -217,7 +218,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     update: RowUpdate,
     options: RestTableWriteOptions<UpdateOptions> = {},
   ): Promise<RestTableResponse> {
-    const settings = { ...options };
+    const settings = snapshotSchemaGuard(options);
     const { filter, change } = snapshotUpdate(where, update);
     const { prepareUpdate } = await import('../../../write/update.js');
     return this.applyRowChange(

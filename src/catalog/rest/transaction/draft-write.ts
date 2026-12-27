@@ -6,19 +6,23 @@ import {
 } from '../../../metadata/schema/constraints.js';
 import { writeBranchSnapshot } from '../../../metadata/snapshot/index.js';
 import { mainBranch } from '../../../metadata/schema/values.js';
-import { schemaFor } from '../../../metadata/index.js';
-import type { SchemaInput, Snapshot, TableMetadata }
-  from '../../../metadata/index.js';
-import { assertSchemaFields } from '../../../metadata/schema/binding.js';
+import type { Snapshot, TableMetadata } from '../../../metadata/index.js';
+import { assertWriteRequirements, type WriteRequirements }
+  from '../../../write/guards.js';
 import { WriteControl } from '../../../write/control.js';
 import type { DeleteOptions } from '../../../write/delete/index.js';
 import { assertWritableMetadata, cleanupFiles } from '../../../write/index.js';
 import type { PreparedChange } from '../../../write/index.js';
+import { validateRowChangeRetry, type RowWritePlan }
+  from '../../../write/rows/plan.js';
 import type { RestDraftOptions } from './metadata.js';
+import { prepareRowContent } from './row-write.js';
 import { stageSnapshot, type SnapshotChanges } from './stage-snapshot.js';
 
 type PreparedOperation = SnapshotChanges &
-  Pick<PreparedChange, 'created' | 'conflictScope'>;
+  Pick<PreparedChange, 'created' | 'conflictScope'> & {
+    replacement?: RowWritePlan;
+  };
 
 export type PrepareDraftWrite = (
   io: WritableFileIO,
@@ -30,7 +34,7 @@ export type PrepareDraftWrite = (
 export async function writeDraftSnapshot(
   files: TransactionFiles,
   base: TableMetadata,
-  options: DeleteOptions,
+  options: DeleteOptions & WriteRequirements,
   draftOptions: RestDraftOptions,
   prepare: PrepareDraftWrite,
   record: (
@@ -44,6 +48,7 @@ export async function writeDraftSnapshot(
   control.signal?.throwIfAborted();
   const io = control.fileIO(files.io);
   const branch = options.branch ?? mainBranch;
+  assertWriteRequirements(base, branch, options, 'Transaction write');
   const parent = writeBranchSnapshot(base, branch);
   const guarded = draftOptions.metadataLocationGuard === true &&
     base['format-version'] === 4;
@@ -90,12 +95,18 @@ export function replayDraftWrite(
   base: TableMetadata,
   parent: Snapshot | undefined,
   planned: PreparedOperation,
-  options: DeleteOptions & { expectedSchema?: SchemaInput },
+  options: DeleteOptions,
 ): PrepareDraftWrite {
   const branch = options.branch ?? mainBranch;
   return async (io, refreshed, newParent) => {
-    if (options.expectedSchema) {
-      assertSchemaFields(options.expectedSchema, schemaFor(refreshed));
+    if (planned.replacement) {
+      // Re-evaluate the target partitions against the new head using the
+      // original data files. The input iterator has already been consumed.
+      validateRowChangeRetry(base, refreshed);
+      return prepareRowContent(
+        io, refreshed, newParent, planned.replacement, options, planned.created,
+        latest,
+      );
     }
     const { prior: _prior, loaded: _loaded, ...change } = planned;
     const from = writeBranchSnapshot(initial, branch);

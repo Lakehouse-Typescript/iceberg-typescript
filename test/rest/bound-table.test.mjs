@@ -67,6 +67,55 @@ test('binds and appends through a REST table', async (t) => {
   assert.equal(commits(), 1);
 });
 
+test('each REST transaction write checks its own branch head', async t => {
+  const { catalog, commits } = await fixture(t);
+  const empty = { expectedSnapshotId: null };
+  await assert.rejects(catalog.transaction(id, async tx => {
+    await tx.append([{ id: 1n }], empty);
+    await tx.append([{ id: 2n }], empty);
+  }), { icebergCode: 'COMMIT_CONFLICT' });
+  assert.equal(commits(), 0);
+  await catalog.transaction(id, async tx => {
+    await tx.append([{ id: 1n }], empty);
+    await tx.append([{ id: 2n }], {
+      expectedSnapshotId: tx.table.metadata['current-snapshot-id'],
+    });
+  });
+  assert.equal(commits(), 1);
+  assert.equal(await (await catalog.loadTable(id)).countRows(), 2n);
+});
+
+test('schema guards are captured before reading files or merge rows', async t => {
+  const { catalog, local, commits } = await fixture(t);
+  const rest = await catalog.loadTable(id);
+  const where = { op: 'eq', column: 'id', value: 1n };
+  const input = {
+    [Symbol.iterator]() { assert.fail('stale schema reached the input'); },
+  };
+  for (const run of [
+    (table, options) => table.appendFiles(input, options),
+    (table, options) => table.appendManifests(input, options),
+    (table, options) => table.overwriteFiles(where, input, options),
+    (table, options) => table.mergeInto(input, { keys: ['id'], ...options }),
+    (table, options) => table.updateWhere(where, { id: 2n }, options),
+  ]) {
+    const attempt = table => {
+      const expectedSchema = structuredClone(schema);
+      expectedSchema.fields[0].name = 'key';
+      const pending = run(table, { expectedSchema });
+      expectedSchema.fields[0].name = 'id';
+      return pending;
+    };
+    for (const table of [local, rest]) {
+      await assert.rejects(attempt(table), { icebergCode: 'SCHEMA_MISMATCH' });
+    }
+    await assert.rejects(catalog.transaction(id, attempt), {
+      icebergCode: 'SCHEMA_MISMATCH',
+    });
+  }
+  assert.equal(commits(), 0);
+});
+
 test('catalog capability checks use advertised REST endpoints', async () => {
   for (const [endpoints, expected] of [
     [undefined, [true, false, true]],

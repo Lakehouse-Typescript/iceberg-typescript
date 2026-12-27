@@ -3,7 +3,7 @@ import type { WriteFormat } from '../io/files/formats.js';
 import type {
   BranchCommitOptions, SnapshotWriteOptions,
 } from './control.js';
-import type { ExpectedSnapshotOptions } from './expected-snapshot.js';
+import type { WriteRequirements } from './guards.js';
 import type { PartitionWriterOptions } from '../partition/writer.js';
 import type { EncryptionWriteOptions } from '../encryption/index.js';
 import type { TableOrcEncryptionOptions } from '../orc/table-encryption.js';
@@ -17,8 +17,7 @@ import type {
   ManifestFile,
   LoadedManifest,
 } from '../manifests/index.js';
-import type { LongLike, PartitionSpec, Schema, SchemaInput }
-  from '../metadata/index.js';
+import type { LongLike, PartitionSpec, Schema } from '../metadata/index.js';
 
 interface AppendFileLayout {
   format?: WriteFormat;
@@ -63,10 +62,7 @@ interface AppendEvaluation {
 
 export interface AppendOptions extends SnapshotWriteOptions,
   BranchCommitOptions, AppendFileLayout, AppendEncryption, AppendPublication,
-  AppendEvaluation, ExpectedSnapshotOptions {
-  /** Require these field IDs, names, types and nullability at publication. */
-  expectedSchema?: SchemaInput;
-}
+  AppendEvaluation, WriteRequirements {}
 
 export type { WriteFormat } from '../io/files/formats.js';
 

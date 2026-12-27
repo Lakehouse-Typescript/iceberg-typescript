@@ -2,6 +2,7 @@ import { requiredValue } from '../../required-value.js';
 import { IcebergError } from '../../errors.js';
 import { compactionOrder } from './order.js';
 import { CommitConflictError } from '../../commit/errors.js';
+import { assertWriteRequirements } from '../../write/guards.js';
 import type {
   CompactionGroupOptions,
   CompactionGroupResult,
@@ -55,6 +56,7 @@ export async function executeCompactionGroup(
   }
   assertWorkerOptions(options, plan);
   assertPlanTable(table, metadataLocation, plan);
+  assertWriteRequirements(table, plan.branch, options, 'Compaction');
   const planned = await selectCompaction(
     io,
     table,

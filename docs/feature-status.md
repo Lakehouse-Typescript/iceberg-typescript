@@ -245,6 +245,12 @@ to a column file. The base data file and its row IDs stay in place. The
 default format is Parquet. Pass `format: 'avro'` or `format: 'orc'` to choose
 another format.
 
+For a fixed patch such as `{ status: 'paid' }`, the writer projects the
+filter and patch columns along with the fields needed for deletes and row
+lineage. A callback receives the complete row. When reusing a prepared column
+file on retry, the writer checks the entire base file for concurrent changes
+because the column file covers every row position.
+
 Scans match column-file values to the base file by row position and Iceberg
 field ID, then apply deletes and filters. Keep nested value shapes aligned
 between the two files. For lists, elements match by position. For maps, values

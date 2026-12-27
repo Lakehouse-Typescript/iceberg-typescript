@@ -1,6 +1,6 @@
 import { IcebergError } from '../../errors.js';
 import type {
-  ContentFileDescriptor, Partition,
+  ContentFileDescriptor, ManifestEntry, Partition,
 } from '../../manifests/index.js';
 import { indexSchema, singleTransformSource } from '../../metadata/index.js';
 import { decodeSingleValue } from '../../metrics/index.js';
@@ -9,6 +9,34 @@ import {
   maxIntTruncateWidthWithoutOverflow, overflowedJavaIntTruncate,
 } from '../../values/partition.js';
 import type { PreparedAppend } from '../types.js';
+
+export class ReplacementFiles {
+  readonly keys = new Set<string>();
+
+  constructor(private readonly committedSequence?: bigint) {}
+
+  private sequence(value: bigint | null) {
+    // Earlier steps of a REST transaction get new sequence numbers on replay.
+    // Compare their position in the transaction, keeping committed IDs exact.
+    const base = this.committedSequence;
+    return base !== undefined && value != null && value > base
+      ? '+' + (value - base)
+      : value?.toString();
+  }
+
+  add({ file, dataSequenceNumber, fileSequenceNumber }: Pick<
+    ManifestEntry, 'file' | 'dataSequenceNumber' | 'fileSequenceNumber'
+  >) {
+    // A v4 column update can change visible rows under the same base path.
+    const vector = file.deletionVector;
+    this.keys.add(JSON.stringify([
+      file.path, file.contentOffset?.toString(),
+      this.sequence(dataSequenceNumber), this.sequence(fileSequenceNumber),
+      vector && [vector.location, vector.offset.toString()],
+      file.columnFiles?.map(({ location, fieldIds }) => [location, fieldIds]),
+    ]));
+  }
+}
 
 export function replacementPartitionGuard(
   { schema, spec, files }: PreparedAppend,

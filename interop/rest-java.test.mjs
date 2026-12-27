@@ -1699,6 +1699,7 @@ test(
         const expired = await catalog.expireSnapshots(target, {
           olderThan: now,
           now,
+          cleanupLevel: 'metadata-only',
         });
         assert.notEqual(expired.metadataLocation, tagged.metadataLocation);
         assert.ok(!expired.metadata.snapshots.some(

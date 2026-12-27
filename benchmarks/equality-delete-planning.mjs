@@ -10,6 +10,7 @@ const { values } = parseArgs({ options: {
   'compare-build': { type: 'string' },
   files: { type: 'string', default: '2048' },
   runs: { type: 'string', default: '5' },
+  wide: { type: 'boolean', default: false },
 } });
 const files = Number(values.files);
 const runs = Number(values.runs);
@@ -40,7 +41,14 @@ try {
   const rows = Array.from({ length: files * 2 }, (_, i) => ({ id: BigInt(i) }));
   const data = await empty.append(rows, { format: 'avro', maxRowsPerFile: 2 });
   const keys = rows.filter((_, i) => i % 2 === 0);
-  await data.deleteEqual(['id'], keys, { format: 'avro', maxRowsPerFile: 1 });
+  const deleted = await data.deleteEqual(['id'], keys, {
+    format: 'avro', maxRowsPerFile: 1,
+  });
+  if (values.wide) {
+    await deleted.deleteEqual(['id'], [rows[0], rows.at(-1)], {
+      format: 'avro',
+    });
+  }
 
   for (let run = 0; run <= runs; run++) {
     for (const { build, LocalTable, times } of builds) {
@@ -51,10 +59,14 @@ try {
       const ms = performance.now() - start;
       assert.equal(tasks.length, files);
       for (const { file, deletes } of tasks) {
-        assert.equal(deletes.length, 1);
+        assert.equal(deletes.length, values.wide ? 2 : 1);
+        const point = deletes.find(({ file }) => file.recordCount === 1n);
         assert.deepEqual(
-          deletes[0].file.lowerBounds.get(1), file.lowerBounds.get(1),
+          point.file.lowerBounds.get(1), file.lowerBounds.get(1),
         );
+        if (values.wide) {
+          assert.ok(deletes.some(({ file }) => file.recordCount === 2n));
+        }
       }
       if (run) {
         times.push(ms);
@@ -67,7 +79,7 @@ try {
     const sorted = times.toSorted((a, b) => a - b);
     const medianMs = (sorted[Math.floor(runs / 2)] +
       sorted[Math.floor((runs - 1) / 2)]) / 2;
-    console.log({ build, files, runs, medianMs });
+    console.log({ build, files, wide: values.wide, runs, medianMs });
   }
 } finally {
   await rm(root, { recursive: true, force: true });

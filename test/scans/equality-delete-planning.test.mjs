@@ -63,6 +63,59 @@ function file(path, lower, upper, options = {}) {
   };
 }
 
+test('keeps wide deletes without rechecking every nested range', async (t) => {
+  const index = new ScanDeleteIndex(new Set([1]), schema, () => new Set());
+  const entries = [file('wide', -1n, 128n)];
+  for (let i = 0; i < 128; i++) {
+    const id = BigInt((i * 37) % 128);
+    entries.push(file(String(id), id, id));
+    if (i % 32 === 0) {
+      entries.push(file(`group-${i}`, BigInt(i), BigInt(i + 31)));
+    }
+  }
+  for (const entry of entries) {
+    index.add(entry);
+  }
+  await index.prepareEquality();
+  const check = t.mock.method(EqualityDeleteMetrics.prototype, 'mightMatch');
+  for (let i = 0; i < 128; i++) {
+    const data = file('data', BigInt(i), BigInt(i), {
+      content: FileContent.Data, equalityIds: null,
+    });
+    data.dataSequenceNumber = 3n;
+    const group = `group-${i - i % 32}`;
+    const expected = entries.filter(({ file: { path } }) =>
+      path === 'wide' || path === group || path === String(i)
+    );
+    assert.deepEqual(index.forData(data), expected);
+  }
+  // Allow one full pass to build the index, then only overlapping deletes.
+  assert.ok(check.mock.callCount() <= entries.length + 127 * 3);
+});
+
+test('falls back without truncating a dense set of earlier deletes',
+  async () => {
+    const index = new ScanDeleteIndex(new Set([1]), schema, () => new Set());
+    const entries = Array.from({ length: 96 }, (_, i) =>
+      file(String(i), BigInt(i), i % 2 ? 100n : BigInt(i))
+    );
+    for (const entry of entries) {
+      index.add(entry);
+    }
+    await index.prepareEquality();
+    const lookup = (id) => {
+      const data = file('data', id, id, {
+        content: FileContent.Data, equalityIds: null,
+      });
+      data.dataSequenceNumber = 3n;
+      return index.forData(data);
+    };
+    assert.deepEqual(lookup(0n), [entries[0]]);
+    assert.deepEqual(lookup(100n), entries.filter((_, i) => i % 2 === 1));
+    assert.deepEqual(lookup(101n), []);
+    assert.deepEqual(lookup(-1n), []);
+  });
+
 test('preserves overlapping ranges, null matches and mixed delete order',
   async () => {
     const index = new ScanDeleteIndex(new Set(), schema, () => new Set());

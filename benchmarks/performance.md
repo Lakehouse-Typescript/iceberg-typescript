@@ -12,6 +12,7 @@ node benchmarks/arrow-dictionary-performance.mjs --rows 100000 --runs 5
 node benchmarks/append-performance.mjs --rows 1000000 --runs 3
 node benchmarks/sorted-append.mjs --rows 50000 --runs 5
 node --expose-gc benchmarks/equality-delete-planning.mjs --files 4096 --runs 5
+node --expose-gc benchmarks/equality-delete-planning.mjs --files 4096 --wide
 ```
 
 The scan benchmark creates a table when the supplied path is new and reuses it
@@ -49,10 +50,12 @@ every row ID in order. Keep the input small enough to fit one file.
 Use `--build` to compare against a saved build.
 
 The equality delete benchmark times `planFiles()` on a local v2 table with
-one two-row data file and one single-key delete file per pair. It checks that
-each task gets exactly the delete for its first row. Use `--compare-build`
-to alternate two builds on the same table. Timings exclude the warm-up,
-table creation, reopening and result checks.
+one two-row data file and one single-key delete file per pair. Use `--wide`
+to add a delete file containing the first and last keys in the table. Its
+bounds overlap every data file. Each task must get the delete for its first
+row and, when enabled, the wide delete. Use `--compare-build` to alternate
+two builds on the same table. Timings exclude the warm-up, table creation,
+reopening and result checks.
 
 The position delete benchmark streams every even position from a single file.
 It measures the delete commit and peak process RSS, then reopens the table

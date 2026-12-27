@@ -18,7 +18,7 @@ interface KeyRange {
 interface DeleteInterval {
   entry: IndexedDelete;
   lower: NonNullable<KeyRange['lower']>;
-  maxUpper: NonNullable<KeyRange['upper']>;
+  upper: NonNullable<KeyRange['upper']>;
 }
 
 export type EqualityRangeLookup = (
@@ -80,32 +80,44 @@ export class EqualityDeleteMetrics {
           return null;
         }
       } else {
-        intervals.push({ entry, lower: range.lower, maxUpper: range.upper });
+        intervals.push({ entry, lower: range.lower, upper: range.upper });
       }
     }
 
-    sortIntervals(intervals, type);
+    intervals.sort((a, b) => compareValues(type, a.lower, b.lower));
     const at = (index: number) =>
       requiredValue(intervals[index], 'Delete interval');
+    const nested = intervals.some(({ upper }, i) =>
+      i > 0 && compareValues(type, at(i - 1).upper, upper) > 0
+    );
+    const collectEarlier =
+      nested ? indexEarlierIntervals(intervals, type) : undefined;
     return (data, sequenceCandidates) => {
       const range = this.range(data, id, type);
       if (!range || range.lower === undefined || range.upper === undefined) {
         return;
       }
       const { lower, upper } = range;
-      const start = lowerBound(intervals.length, (index) =>
-        compareValues(type, at(index).maxUpper, lower),
-      );
       const end = lowerBound(intervals.length, (index) =>
         compareValues(type, at(index).lower, upper) <= 0 ? -1 : 0,
       );
+      // Ordered ends allow two binary searches. For nested intervals, first
+      // take all deletes starting inside the data range, then check earlier
+      // starts whose upper bound still reaches it.
+      const start = lowerBound(end, (index) =>
+        compareValues(type, nested ? at(index).lower : at(index).upper, lower),
+      );
       // Avoid copying and reordering broad matches.
-      if (end - start + other.length >= sequenceCandidates / reductionFactor) {
+      const limit = sequenceCandidates / reductionFactor;
+      if (end - start + other.length >= limit) {
         return;
       }
       const matches = other.slice();
       for (let i = start; i < end; i++) {
         matches.push(at(i).entry);
+      }
+      if (collectEarlier && !collectEarlier(start, lower, matches, limit)) {
+        return;
       }
       return matches.sort((a, b) => a.order - b.order);
     };
@@ -166,18 +178,41 @@ export class EqualityDeleteMetrics {
   }
 }
 
-function sortIntervals(intervals: DeleteInterval[], type: Primitive): void {
-  intervals.sort((a, b) => compareValues(type, a.lower, b.lower));
-  // A previous interval may extend past many shorter ones. Prefix maxima
-  // let us binary search both ends without skipping those earlier deletes.
-  let previous: DeleteInterval | undefined;
-  for (const current of intervals) {
-    if (previous &&
-        compareValues(type, previous.maxUpper, current.maxUpper) > 0) {
-      current.maxUpper = previous.maxUpper;
+// A Fenwick tree stores the maximum upper bound in each block ending at i
+// (one-based). A wide delete only affects blocks that actually contain it.
+function indexEarlierIntervals(intervals: DeleteInterval[], type: Primitive) {
+  // The lowest set bit gives the number of intervals in the block.
+  const blockSize = (i: number) => (i & -i) >>> 0;
+  const maxima = intervals.map(({ upper }) => upper);
+  const maximum = (i: number) =>
+    requiredValue(maxima[i - 1], 'Delete block maximum');
+  for (let i = 1; i <= maxima.length; i++) {
+    const parent = i + blockSize(i);
+    if (parent <= maxima.length &&
+        compareValues(type, maximum(i), maximum(parent)) > 0) {
+      maxima[parent - 1] = maximum(i);
     }
-    previous = current;
   }
+  return (
+    end: number, lower: DeleteInterval['lower'],
+    matches: IndexedDelete[], limit: number,
+  ): boolean => {
+    while (end > 0) {
+      if (compareValues(type, maximum(end), lower) < 0) {
+        end -= blockSize(end);
+        continue;
+      }
+      // Check the last interval, exposing smaller blocks for the next step.
+      const interval = requiredValue(intervals[--end], 'Delete interval');
+      if (compareValues(type, interval.upper, lower) >= 0) {
+        matches.push(interval.entry);
+        if (matches.length >= limit) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
 }
 
 function readKeyRange(

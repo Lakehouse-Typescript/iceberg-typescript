@@ -462,8 +462,12 @@ export function checkedRangeFile(
       if (count === 0) {
         return Buffer.alloc(0);
       }
-      const bytes = await read(offset, count, active);
-      active?.throwIfAborted();
+      let bytes: Uint8Array;
+      try {
+        bytes = await read(offset, count, active);
+      } finally {
+        active?.throwIfAborted();
+      }
       if (bytes.byteLength !== count) {
         throw new IcebergError(
           'INVALID_RESPONSE',

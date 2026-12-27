@@ -157,3 +157,4 @@ export type {
   GeoJSONGeometry,
   GeoJSONPosition,
 } from './geospatial/geojson.js';
+export { isIcebergError } from './error-definitions.js';

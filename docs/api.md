@@ -1168,6 +1168,23 @@ values.
 `decodeParquetFileRows()` returns the requested rows as an array and holds
 them in memory.
 
+### Read byte ranges from one file
+
+`openRangeSource` binds a `FileIO` to one location. Pass its result directly
+to a reader that uses `size` and `readRange(offset, length, signal?)`.
+Use an immutable location throughout the read. Supply `{ size: length }`
+with a known `bigint` length or let the source query `io.size` once.
+
+```js
+import { localFileIO, openRangeSource } from 'iceberg-typescript/storage';
+
+const source = await openRangeSource(localFileIO, 'orders.parquet');
+const header = await source.readRange(0, 4);
+```
+
+Pass `{ signal }` when opening to cancel the whole operation, or a signal
+to one read to stop just that range. The caller owns the underlying FileIO.
+
 ### Filter a single Parquet file
 
 `decodeParquet()`, `decodeParquetFile()` and `decodeParquetFileRows()` accept

@@ -155,6 +155,13 @@ see the [browser setup guide](docs/configuration.md).
 - [Troubleshooting](docs/api.md#troubleshoot-common-failures)
 - [Share a table between Bun and Node.js](docs/bun.md)
 
+## Narrow caught errors
+
+Import `isIcebergError` from `iceberg-typescript` or
+`iceberg-typescript/errors`. `isIcebergError(error, 'COMMIT_CONFLICT')`
+narrows `error.icebergCode` to `'COMMIT_CONFLICT'`. Pass several values to
+match any of them, or just `error` to match the class.
+
 ## Development
 
 Published Node.js modules retain readable line breaks and include linked source

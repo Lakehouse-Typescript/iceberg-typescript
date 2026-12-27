@@ -529,3 +529,22 @@ export class TruncatedAvroRecord extends IcebergError<'CORRUPT_DATA'> {
     super('CORRUPT_DATA', 'Truncated Avro record');
   }
 }
+
+/** Match IcebergError and optionally narrow its icebergCode. */
+export function isIcebergError<
+  Value extends IcebergError['icebergCode'],
+>(
+  error: unknown, code: Value, ...others: Value[]
+): error is IcebergError & { readonly icebergCode: Value };
+export function isIcebergError(
+  error: unknown, ...codes: IcebergError['icebergCode'][]
+): error is IcebergError;
+export function isIcebergError(
+  error: unknown, ...codes: IcebergError['icebergCode'][]
+): error is IcebergError {
+  if (!(error instanceof IcebergError)) {
+    return false;
+  }
+  const failure: IcebergError = error;
+  return codes.length === 0 || codes.includes(failure.icebergCode);
+}

@@ -15,16 +15,19 @@ const { values } = parseArgs({ options: {
 } });
 const { operation } = values;
 const update = operation === 'update';
-const positions = operation === 'positions';
+const merge = operation === 'merge';
+const positions = operation === 'positions' || merge;
 const version = Number(values.version);
 const rows = Number(values.rows ?? (update ? 30_000 : 220_000));
 const half = Math.floor(rows / 2);
-if (!['update', 'delete', 'partial', 'positions'].includes(operation) ||
+const operations = ['update', 'delete', 'partial', 'positions', 'merge'];
+if (!operations.includes(operation) ||
+    (merge && version < 3) ||
     ![2, 3, 4].includes(version) || (update && version !== 4) ||
     !Number.isSafeInteger(rows) || rows < 2) {
   throw new RangeError(
-    'Choose update (v4), delete, partial or positions (v2–v4) ' +
-      'with at least two rows',
+    'Choose update (v4), merge (v3–v4), delete, partial or positions ' +
+      '(v2–v4) with at least two rows',
   );
 }
 const build = pathToFileURL(resolve(values.build) + '/');
@@ -60,7 +63,11 @@ async function prepare(root) {
     }
   }
   const base = await table.append(input(), { maxRowsPerFile: rows });
-  assert.equal((await base.planFiles()).length, 1);
+  const tasks = await base.planFiles();
+  assert.equal(tasks.length, 1);
+  if (merge) {
+    await base.deletePositions(evenPositions(tasks[0].file.path));
+  }
 }
 
 function* evenPositions(path) {
@@ -71,8 +78,9 @@ function* evenPositions(path) {
 
 async function measure(root) {
   const table = await LocalTable.open(root);
-  assert.equal(await table.countRows(), BigInt(rows));
-  const remaining = operation === 'partial' || positions ? half : 0;
+  assert.equal(await table.countRows(), BigInt(merge ? half : rows));
+  const remaining = operation === 'partial' || positions
+    ? half - Number(merge) : 0;
   const [target] = positions ? await table.planFiles() : [];
   globalThis.gc?.();
   const cpu = process.cpuUsage();
@@ -82,6 +90,9 @@ async function measure(root) {
     await table.updateWhere(
       { op: 'lt', column: 'id', value: half }, { n: -1 }, { columnFiles: true },
     );
+  } else if (merge) {
+    const { path } = target.file;
+    await table.deletePositions([{ path, position: 0 }, { path, position: 1 }]);
   } else if (positions) {
     await table.deletePositions(evenPositions(target.file.path));
   } else {
@@ -96,9 +107,10 @@ async function measure(root) {
   if (!update && !positions) {
     assert.equal(result.rowsAffected, BigInt(rows - remaining));
   }
+  const firstOdd = merge ? 3 : 1;
   let count = 0;
   for await (const row of reopened.scan()) {
-    assert.equal(row.id, positions ? 2 * count + 1 : count);
+    assert.equal(row.id, positions ? 2 * count + firstOdd : count);
     count++;
     assert.equal(row.n, update && row.id < half ? -1 : row.id);
     if (update) {

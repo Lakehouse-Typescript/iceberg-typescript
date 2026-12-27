@@ -6,7 +6,7 @@ import {
   dataLocation,
   partitionDirectory,
 } from '../../io/locations/data-location.js';
-import { validateDeletionVectorPositions }
+import { mergeDeletionVector, validateDeletionVectorPositions }
   from '../../deletes/deletion-vector.js';
 import { writeDeletionVectorPuffin }
   from '../../deletes/write-vector-puffin.js';
@@ -243,9 +243,7 @@ export async function migratePositionDeletes(
       options.signal,
       ({ recordCount, values }, vector) => {
         validateDeletionVectorPositions(vector, recordCount);
-        for (const position of vector.positions()) {
-          values.add(position);
-        }
+        mergeDeletionVector(values, vector);
       },
     );
   }

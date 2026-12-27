@@ -1,4 +1,5 @@
 import { IcebergError } from '../errors.js';
+import { countByteBits } from '../rows/validity-bitmap.js';
 import { lowerBound } from '../values/binary-search.js';
 
 export const MAX_ARRAY_CARDINALITY = 4096;
@@ -8,6 +9,8 @@ export const RUN_COOKIE = 12347;
 
 export interface Container {
   cardinality: number;
+  /** Bulk union for dense containers. The caller owns the destination. */
+  unionInto?(bits: Buffer): void;
   contains(value: number): boolean;
   positions(start: number, end: number): Iterable<number, unknown, unknown>;
   markRows(
@@ -16,6 +19,20 @@ export interface Container {
     offset: number,
     mask: Uint8Array,
   ): number;
+}
+
+function setRun(bits: Buffer, first: number, last: number): void {
+  const from = first >>> 3;
+  const to = last >>> 3;
+  const left = 0xff << (first & 7);
+  const right = 0xff >>> (7 - (last & 7));
+  if (from === to) {
+    bits[from] = bits.readUInt8(from) | (left & right);
+  } else {
+    bits[from] = bits.readUInt8(from) | left;
+    bits.fill(0xff, from + 1, to);
+    bits[to] = bits.readUInt8(to) | right;
+  }
 }
 
 function sortedContains(
@@ -147,6 +164,11 @@ function readRunContainer(
   ): Uint32Array[K] => ranges[index];
   const container: Container = {
     cardinality,
+    unionInto(bits) {
+      for (const range of ranges) {
+        setRun(bits, range & 0xffff, range >>> 16);
+      }
+    },
     contains: (value) =>
       sortedContains(runs, (index) => {
         const range = rangeAt(index);
@@ -268,10 +290,7 @@ function readBitsetContainer(
     Boolean(bytes.readUInt8(data + (value >> 3)) & (1 << (value & 7)));
   let realCount = 0;
   for (let j = data; j < endOffset; j++) {
-    let value = bytes.readUInt8(j);
-    for (; value; value &= value - 1) {
-      realCount++;
-    }
+    realCount += countByteBits(bytes.readUInt8(j));
   }
   if (realCount !== cardinality) {
     throw new IcebergError(
@@ -281,6 +300,11 @@ function readBitsetContainer(
   }
   const container: Container = {
     cardinality,
+    unionInto(bits) {
+      for (let i = 0; i < bits.length; i++) {
+        bits[i] = bits.readUInt8(i) | bytes.readUInt8(data + i);
+      }
+    },
     contains: set,
     markRows(start, end, offset, mask) {
       const first = start >>> 3;

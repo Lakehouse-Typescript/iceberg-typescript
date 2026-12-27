@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { scanRangeOpeners } from '../../dist/io/files/file-io.js';
 import { migratePositionDeletes } from '../../dist/write/delete/vectors.js';
+import { PositionSet } from '../../dist/deletes/position-set.js';
 import { puffinVectorBlob } from '../../dist/deletes/puffin-vector.js';
 import {
   writeDeletionVectorPuffin,
@@ -123,7 +124,7 @@ test('merges interleaved vectors with one footer read per container', async () =
       };
       (rounds[j] ??= []).push([vectors[j].path, {
         task: { file: { recordCount: 4n }, deletes: [{ file }] },
-        values: new Set([1n, 2n]),
+        values: PositionSet.from([1n, 2n]),
       }]);
     }
   }
@@ -141,7 +142,9 @@ test('merges interleaved vectors with one footer read per container', async () =
   const removed = await migratePositionDeletes(io, {}, positions, {});
   assert.equal(removed.length, positions.size);
   for (const { values } of positions.values()) {
-    assert.deepEqual(values, new Set([0n, 1n, 2n]));
+    assert.deepEqual([...values], [0n, 1n, 2n]);
+    assert.equal(values.size, 3);
+    assert.equal(values.max, 2n);
   }
   for (const [path, bytes] of containers) {
     const footerSize = bytes.readUInt32LE(bytes.length - 12) + 4;

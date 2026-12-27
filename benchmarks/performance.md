@@ -50,6 +50,9 @@ Use `--build` to compare against a saved build.
 The position delete benchmark streams every even position from a single file.
 It measures the delete commit and peak process RSS, then reopens the table
 and checks every surviving row. Fixture creation runs in a separate process.
+Use `--operation merge` on v3 or v4 to start with the even positions already
+deleted and time a second commit deleting positions 0 and 1. The scan checks
+that position 0 stays deleted and only one additional row disappears.
 Use `--operation partial` to include predicate evaluation, or pass `--build`
 to compare with a saved build.
 

@@ -37,6 +37,28 @@ export function validateDeletionVectorPositions(
 
 type OrderedContainer = { key: number; container: Container };
 
+// Keep decoded containers private to the implementation. Cached vectors
+// can be merged into multiple writers without sharing mutable bitsets.
+const decodedContainers = new WeakMap<
+  DeletionVector, readonly OrderedContainer[]
+>();
+
+export function mergeDeletionVector(
+  positions: PositionSet,
+  vector: DeletionVector,
+): void {
+  const ordered = decodedContainers.get(vector);
+  if (!ordered) {
+    for (const position of vector.positions()) {
+      positions.add(position);
+    }
+    return;
+  }
+  for (const { key, container } of ordered) {
+    positions.mergeContainer(key, container);
+  }
+}
+
 function deletionVector(
   containers: ReadonlyMap<number, Container>,
   ordered: readonly OrderedContainer[],
@@ -106,6 +128,7 @@ function deletionVector(
       }
     },
   };
+  decodedContainers.set(vector, ordered);
   vectorMaskReaders.set(vector, (start, mask) => {
     let added = 0;
     for (const span of containerSpans(start, start + BigInt(mask.length))) {
@@ -214,6 +237,30 @@ function selectRunContainers(encoded: EncodedContainer[]): boolean {
   return hasRuns;
 }
 
+function writeBitsetRuns(output: Buffer, offset: number, bits: Buffer): void {
+  // XOR each bit with its predecessor to visit only run boundaries. A
+  // trailing zero byte closes a run ending at the last position.
+  let carry = 0;
+  let start = -1;
+  for (let i = 0; i <= bits.length; i++) {
+    const byte = bits[i] ?? 0;
+    let changes = (byte ^ ((byte << 1) | carry)) & 0xff;
+    carry = byte >>> 7;
+    while (changes) {
+      const boundary = (i << 3) + 31 - Math.clz32(changes & -changes);
+      if (start < 0) {
+        start = boundary;
+      } else {
+        output.writeUInt16LE(start, offset);
+        output.writeUInt16LE(boundary - start - 1, offset + 2);
+        offset += 4;
+        start = -1;
+      }
+      changes &= changes - 1;
+    }
+  }
+}
+
 function writeContainer(
   output: Buffer,
   offset: number,
@@ -225,6 +272,10 @@ function writeContainer(
     if (positions.size === CONTAINER_SIZE) {
       output.writeUInt16LE(0, offset);
       output.writeUInt16LE(CONTAINER_SIZE - 1, offset + 2);
+      return;
+    }
+    if (positions.bits) {
+      writeBitsetRuns(output, offset, positions.bits);
       return;
     }
     let start = -1;

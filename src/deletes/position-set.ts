@@ -2,7 +2,7 @@ import { IcebergError } from '../errors.js';
 import { asLong } from '../metadata/schema/values.js';
 import type { LongLike } from '../metadata/types.js';
 import { countByteBits, setBit } from '../rows/validity-bitmap.js';
-import { CONTAINER_SIZE } from './roaring-bitmap.js';
+import { CONTAINER_SIZE, type Container } from './roaring-bitmap.js';
 
 // A growing JS Set costs more than the 8 KiB bitset well before the
 // portable Roaring format switches from array to bitset on disk.
@@ -14,6 +14,17 @@ export class PositionContainer {
 
   constructor(readonly key: number) {}
 
+  private ensureBits(): Buffer {
+    if (this.data instanceof Set) {
+      const bits = Buffer.alloc(CONTAINER_SIZE / 8);
+      for (const value of this.data) {
+        setBit(bits, value);
+      }
+      this.data = bits;
+    }
+    return this.data;
+  }
+
   add(low: number): boolean {
     const data = this.data;
     if (data instanceof Set) {
@@ -22,11 +33,7 @@ export class PositionContainer {
         return false;
       }
       if (data.size > sparseLimit) {
-        const bits = Buffer.alloc(CONTAINER_SIZE / 8);
-        for (const value of data) {
-          setBit(bits, value);
-        }
-        this.data = bits;
+        this.ensureBits();
       }
     } else {
       const index = low >>> 3;
@@ -39,6 +46,36 @@ export class PositionContainer {
     }
     this.size++;
     return true;
+  }
+
+  // Return a high-water mark for this merge. The caller also keeps the
+  // previous maximum, so the sparse path only needs the last input value.
+  merge(source: Container): number {
+    if (source.cardinality <= sparseLimit || !source.unionInto) {
+      let last = -1;
+      for (const low of source.positions(0, CONTAINER_SIZE)) {
+        this.add(low);
+        last = low;
+      }
+      return last;
+    }
+
+    const bits = this.ensureBits();
+    source.unionInto(bits);
+    if (this.size === 0 || source.cardinality === CONTAINER_SIZE) {
+      this.size = source.cardinality;
+    } else {
+      let total = 0;
+      for (let i = 0; i < bits.length; i++) {
+        total += countByteBits(bits.readUInt8(i));
+      }
+      this.size = total;
+    }
+    let last = bits.length - 1;
+    while (!bits.readUInt8(last)) {
+      last--;
+    }
+    return (last << 3) + 31 - Math.clz32(bits.readUInt8(last));
   }
 
   get bits(): Buffer | undefined {
@@ -111,17 +148,33 @@ export class PositionSet {
     }
     // Split before converting to numbers so all signed long positions fit.
     const key = Number(position >> 16n);
-    let container = this.containers.get(key);
-    if (!container) {
-      container = new PositionContainer(key);
-      this.containers.set(key, container);
-    }
+    const container = this.container(key);
     if (container.add(Number(position & 0xffffn))) {
       this.size++;
       if (position > this.max) {
         this.max = position;
       }
     }
+  }
+
+  mergeContainer(key: number, source: Container): void {
+    const container = this.container(key);
+    const before = container.size;
+    const last = container.merge(source);
+    this.size += container.size - before;
+    const position = (BigInt(key) << 16n) | BigInt(last);
+    if (position > this.max) {
+      this.max = position;
+    }
+  }
+
+  private container(key: number): PositionContainer {
+    let container = this.containers.get(key);
+    if (!container) {
+      container = new PositionContainer(key);
+      this.containers.set(key, container);
+    }
+    return container;
   }
 
   orderedContainers(): PositionContainer[] {

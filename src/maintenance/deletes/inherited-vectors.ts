@@ -1,5 +1,5 @@
 import { PositionSet } from '../../deletes/position-set.js';
-import { validateDeletionVectorPositions }
+import { mergeDeletionVector, validateDeletionVectorPositions }
   from '../../deletes/deletion-vector.js';
 import { encryptionWriter } from '../../encryption/writer-options.js';
 import type { WritableFileIO } from '../../io/files/file-io.js';
@@ -50,7 +50,8 @@ export async function migrateInheritedVectors(
       options.signal?.throwIfAborted();
       const bitmap = await readVector(io, vector.file);
       validateDeletionVectorPositions(bitmap, task.file.recordCount);
-      const values = PositionSet.from(bitmap.positions());
+      const values = new PositionSet();
+      mergeDeletionVector(values, bitmap);
       positions.set(task.file.path, { task, values });
     }
   }

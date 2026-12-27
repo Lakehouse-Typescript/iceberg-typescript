@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { mergeDeletionVector } from '../../dist/deletes/deletion-vector.js';
+import { PositionSet } from '../../dist/deletes/position-set.js';
 import {
   decodeDeletionVector,
   encodeDeletionVector,
@@ -50,4 +52,61 @@ test('deletion vectors preserve empty frames and reject invalid positions', () =
       icebergCode: 'INVALID_ARGUMENT',
     });
   }
+});
+
+test('merges mixed Roaring containers without changing the source vector', () => {
+  const width = 65536;
+  const high = 1n << 53n;
+  const last = (1n << 63n) - 1n;
+  const prior = [
+    // Full run, sparse array, alternating bitset and unaligned partial runs.
+    ...Array.from({ length: width }, (_, i) => i),
+    width, width + 3, width + 21,
+    ...Array.from({ length: width / 2 }, (_, i) => 2 * width + 2 * i),
+    3 * width + 1, 3 * width + 2, 3 * width + 6,
+    ...Array.from({ length: 513 }, (_, i) => 3 * width + 13 + i),
+    ...Array.from({ length: 600 }, (_, i) => 4 * width - 600 + i),
+    high - 1n, high, high + 1n,
+    ...Array.from({ length: 4097 }, (_, i) => last - 2n * BigInt(i)),
+  ];
+  const { bytes } = encodeDeletionVector(prior);
+  const original = Buffer.from(bytes);
+  const vector = decodeDeletionVector(bytes);
+  const extra = [
+    0, width - 1, width + 7, 2 * width, 2 * width + 1,
+    3 * width, 3 * width + 3, 3 * width + 12, 3 * width + 526,
+    high, high + 3n, last - 1n,
+  ];
+  const expected = PositionSet.from([...prior, ...extra]);
+  const merged = PositionSet.from(extra);
+  mergeDeletionVector(merged, vector);
+  mergeDeletionVector(merged, vector);
+  assert.equal(merged.size, expected.size);
+  assert.equal(merged.max, last);
+  assert.deepEqual([...merged], [...expected]);
+  assert.deepEqual(
+    encodeDeletionVector(merged), encodeDeletionVector(expected),
+  );
+  assert.deepEqual(bytes, original);
+
+  const copy = new PositionSet();
+  mergeDeletionVector(copy, vector);
+  assert.deepEqual(encodeDeletionVector(copy).bytes, original);
+  copy.add(2 * width + 1);
+  assert.equal(vector.has(BigInt(2 * width + 1)), false);
+});
+
+test('merging empty or overlapping vectors preserves the previous maximum', () => {
+  const positions = PositionSet.from([100000n]);
+  for (const prior of [[], [5, 9], Array.from({ length: 600 }, (_, i) => i)]) {
+    const vector = decodeDeletionVector(encodeDeletionVector(prior).bytes);
+    mergeDeletionVector(positions, vector);
+    assert.equal(positions.max, 100000n);
+  }
+  assert.equal(positions.size, 601);
+  // A structurally compatible vector can supply only the public iterator.
+  const vector = decodeDeletionVector(encodeDeletionVector([9, 100001]).bytes);
+  mergeDeletionVector(positions, { ...vector });
+  assert.equal(positions.size, 602);
+  assert.equal(positions.max, 100001n);
 });

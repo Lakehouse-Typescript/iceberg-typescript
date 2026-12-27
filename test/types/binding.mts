@@ -45,7 +45,7 @@ declare const postgres: PostgreSQLCatalog;
 
 export async function boundOperations() {
   const reopened = await LocalTable.openBound('events', schema);
-  const typed: AsyncIterable<Event> = reopened.scan();
+  const typed: AsyncIterable<Event, unknown, unknown> = reopened.scan();
   void typed;
   // @ts-expect-error Reopening keeps the declared bigint input.
   await reopened.append([{ id: 7 }]);

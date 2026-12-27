@@ -32,6 +32,7 @@ import {
 import type { WrittenParquetMetadata } from './layout.js';
 import {
   prepareParquetBatch,
+  type ParquetColumnBatch,
   type VariantLayouts,
 } from './column/prepare-batch.js';
 import {
@@ -78,7 +79,7 @@ export function encodeParquetMetadata(
 
 export function encodeParquetForRoll(
   schema: Schema,
-  input: unknown[] | FlatParquetRows,
+  input: unknown[] | ParquetColumnBatch,
   properties: Readonly<Record<string, string>> = {},
   deleteFile = false,
   fileLimit?: bigint,

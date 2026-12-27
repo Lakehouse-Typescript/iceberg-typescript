@@ -1,4 +1,5 @@
 import type { PositionSet } from '../../deletes/position-set.js';
+import type { Row } from '../../rows/index.js';
 import { requiredValue } from '../../required-value.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import { METRICS_DEFAULT } from '../../table/properties.js';
@@ -32,6 +33,7 @@ import {
   type ContentGroup,
   type PreparedChange,
 } from '../index.js';
+import { PositionDeleteColumns } from './position-columns.js';
 import { positionDeleteSpec } from './partition.js';
 import { positionDeleteSummary } from './summary.js';
 import type { Positions, RowDeleteOptions } from './types.js';
@@ -75,14 +77,16 @@ function orderedDeleteRows(
   entries: PositionDeleteGroup['entries'],
   payload?: PositionDeletePayload,
 ) {
-  entries.sort(([left], [right]) => compareValues('string', left, right));
-  return entries.flatMap(([path, values]) =>
-    Array.from(values, (pos) => ({
-      file_path: path,
-      pos,
-      ...(payload && { row: payload.rows.get(path)?.get(pos) }),
-    })),
-  );
+  const rows: { file_path: string; pos: bigint; row?: Row | undefined }[] = [];
+  for (const [path, values] of entries) {
+    const records = payload?.rows.get(path);
+    for (const pos of values) {
+      rows.push({
+        file_path: path, pos, ...(payload && { row: records?.get(pos) }),
+      });
+    }
+  }
+  return rows;
 }
 
 interface PositionDeleteFileWriter {
@@ -127,27 +131,31 @@ async function writePositionDeleteGroup(
     partitionPaths.set(manifestKey, partitionPath);
   }
   const directory = partitionPath(task.file.partition);
-  const rows = orderedDeleteRows(entries, payload);
-  for await (const batch of encodeRolledFiles(
-    schema,
-    rows,
-    format,
-    table.properties,
-    fileSize,
-    undefined,
-    true,
-  )) {
+  entries.sort(([left], [right]) => compareValues('string', left, right));
+  const rows = format === 'parquet' && !payload
+    ? PositionDeleteColumns.fromSorted(entries)
+    : orderedDeleteRows(entries, payload);
+  const batches = Array.isArray(rows)
+    ? encodeRolledFiles(
+        schema, rows, format, table.properties, fileSize, undefined, true,
+      )
+    : (await import('../../parquet/write/rolling.js')).encodeRolledParquetFiles(
+        schema, rows, table.properties, fileSize, undefined, true,
+      );
+  for await (const batch of batches) {
     const target = location(`${randomUUID()}-pos.${format}`, directory);
-    const [first] = batch.rows;
-    const path = requiredValue(
-      first,
-      "writePositionDeleteGroup first value",
-    ).file_path;
-    const single = path === batch.rows.at(-1)?.file_path;
-    const measured =
-      single || payload
-        ? metrics(batch.rows, batch.columnSizes)
-        : undefined;
+    const first = requiredValue(batch.rows.at(0), 'First position delete');
+    const last = requiredValue(batch.rows.at(-1), 'Last position delete');
+    const path = first.file_path;
+    const single = path === last.file_path;
+    // For a single path, the two endpoints give exact file and position
+    // bounds. Payload fields still need statistics from every row.
+    let measured: ReturnType<typeof metrics> | undefined;
+    if (payload && Array.isArray(batch.rows)) {
+      measured = metrics(batch.rows, batch.columnSizes);
+    } else if (single) {
+      measured = metrics([first, last], batch.columnSizes);
+    }
     const { lowerBounds = null, upperBounds = null } = measured ?? {};
     if (
       mayStage &&

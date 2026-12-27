@@ -159,10 +159,9 @@ function sliceRowGroupColumns(
       ? columns
       : columns.map(({ name, data }) => ({
           name,
-          data:
-            data instanceof Int32Array || data instanceof Uint8Array
-              ? data.subarray(start, end)
-              : data.slice(start, end),
+          data: Array.isArray(data)
+            ? data.slice(start, end)
+            : data.subarray(start, end),
         }));
 }
 

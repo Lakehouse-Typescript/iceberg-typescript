@@ -2,7 +2,7 @@ import type { EncryptionWriter } from '../../encryption/index.js';
 import type { Schema } from '../../metadata/index.js';
 import { ParquetEncryptionSizeError } from '../encryption/modules.js';
 import { sealParquet } from '../encryption/write.js';
-import type { FlatParquetRows } from './column/flat-rows.js';
+import type { ParquetColumnBatch } from './column/prepare-batch.js';
 import { ParquetDataSizeLimitError } from './size.js';
 import { parquetFileLayout } from './layout.js';
 import { encodeParquetForRoll } from './index.js';
@@ -71,7 +71,7 @@ function parquetCandidateLayout<Batch>(
 
 type SliceableParquetBatch<Batch> = {
   slice(start: number, end: number): Batch;
-} & (unknown[] | FlatParquetRows);
+} & (unknown[] | ParquetColumnBatch);
 
 export function* encodeRolledParquetFiles<
   Batch extends SliceableParquetBatch<Batch>,

@@ -2,14 +2,13 @@ import { requiredValue } from '../../../required-value.js';
 import { IcebergError } from '../../../errors.js';
 import { projJsonProperty } from '../../../geospatial/index.js';
 import { isRecord } from '../../../metadata/schema/values.js';
-import type { Schema } from '../../../metadata/index.js';
+import type { Field, Schema } from '../../../metadata/index.js';
 import type { Variant } from '../../../variant/index.js';
 import {
   planVariantShredding,
   variantInferenceRows,
 } from '../../../variant/shredding.js';
-import type { SchemaElement } from '../../types.js';
-import type { FlatParquetRows } from './flat-rows.js';
+import type { DecodedArray, SchemaElement } from '../../types.js';
 import { physicalParquetColumns } from './record-columns.js';
 import { element } from '../schema-elements.js';
 
@@ -27,9 +26,15 @@ export type VariantLayouts = Map<
   ReturnType<typeof planVariantShredding>
 >;
 
+/** Already validated physical values, in schema order. */
+export interface ParquetColumnBatch {
+  readonly length: number;
+  physicalColumns(): { field: Field; data: DecodedArray }[];
+}
+
 export function prepareParquetBatch(
   schema: Schema,
-  input: unknown[] | FlatParquetRows,
+  input: unknown[] | ParquetColumnBatch,
   properties: Readonly<Record<string, string>>,
   deleteFile: boolean,
   variantLayouts: VariantLayouts = new Map(),

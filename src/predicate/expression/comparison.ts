@@ -3,7 +3,7 @@ import { decimalParts } from '../../metadata/schema/schema.js';
 import { string } from '../../metadata/schema/values.js';
 import type { Primitive } from '../../metadata/index.js';
 import { compareValues } from '../../metrics/bounds-values.js';
-import { decimalValue, uuidBytes } from '../../values/index.js';
+import { decimalValue, floorDivide, uuidBytes } from '../../values/index.js';
 import { isVectorType } from '../../metadata/schema/vector.js';
 import { vectorsEqual } from '../../values/vector.js';
 import { IcebergError } from '../../errors.js';
@@ -13,11 +13,25 @@ export function ownedLiteral(value: unknown): unknown {
   return value instanceof Uint8Array ? Uint8Array.from(value) : value;
 }
 
+// A valid source can truncate below its declared minimum. Keep the result
+// unscaled so only the source and the predicate literals need to fit.
+export function truncatedCoefficient(
+  value: bigint | null, width: bigint,
+): bigint | null {
+  return value === null ? null : floorDivide(value, width) * width;
+}
+
+export function coefficientSet(type: Primitive, literals: readonly unknown[]) {
+  const members = new Set(literals.map((value) => decimalValue(type, value)));
+  return (value: unknown) => typeof value === 'bigint' && members.has(value);
+}
+
 export function compareExpressionValues(
   type: Primitive,
   op: Comparison,
   left: unknown,
   right: unknown,
+  compare = compareValues,
 ): boolean {
   if (
     left == null || right == null || Number.isNaN(left) || Number.isNaN(right)
@@ -35,7 +49,7 @@ export function compareExpressionValues(
     }
     return vectorsEqual(type, left, right) === (op === 'eq');
   }
-  return testComparison(op, compareValues(type, left, right));
+  return testComparison(op, compare(type, left, right));
 }
 
 export function sortBoundValues(

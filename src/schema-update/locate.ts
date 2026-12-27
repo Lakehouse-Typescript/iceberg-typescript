@@ -9,6 +9,23 @@ import type {
   Schema,
 } from '../metadata/index.js';
 
+export function fieldLookup(
+  fields: readonly Field[],
+  caseSensitive: boolean,
+): (name: string) => Field | undefined {
+  const key = (name: string) => caseSensitive ? name : name.toLowerCase();
+  const index = new Map<string, Field | null>();
+  for (const field of fields) {
+    const name = key(field.name);
+    index.set(name, index.has(name) ? null : field);
+  }
+  return (name) => {
+    const field = index.get(key(name));
+    // Resolve duplicate names only when requested, just like direct edits.
+    return field === null ? namedField(fields, name, caseSensitive) : field;
+  };
+}
+
 export function pathParts(
   fields: readonly Field[],
   ref: ColumnReference,

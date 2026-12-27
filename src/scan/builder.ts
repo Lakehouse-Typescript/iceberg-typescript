@@ -1,11 +1,10 @@
 import type { ColumnReference } from '../metadata/schema/fields.js';
 import type { LongLike } from '../metadata/index.js';
 import type { Row, RowBatchStream, RowStream } from '../rows/index.js';
-import { clonePredicate } from '../predicate/clone.js';
+import { copyScanOptions } from './copy-options.js';
 import type { ProjectedRow } from './projection-types.js';
 import type { ColumnBatch } from './output/index.js';
-import { assertScanPredicateDepth } from './predicate-depth.js';
-import { asLong, isStringArray } from '../metadata/schema/values.js';
+import { asLong } from '../metadata/schema/values.js';
 import type {
   ColumnScanOptions,
   ScanOptions,
@@ -70,7 +69,7 @@ export class TableScan<
     options: Options,
     createScan?: ScanFactory<TRow, Options, Executor>,
   ) {
-    this.settings = copyOptions(options);
+    this.settings = copyScanOptions(options);
     this.createScan = createScan ?? (
       <TNextOutput extends object>(next: Options) =>
         new TableScan<TRow, Options, TNextOutput, Executor>(executor, next)
@@ -98,7 +97,8 @@ export class TableScan<
       delete updated.snapshotId;
       delete updated.ref;
     }
-    return copyOptions(updated);
+    // The new scan captures these options in its constructor.
+    return updated;
   }
 
   withOptions<const Patch extends Partial<Options>>(
@@ -317,22 +317,4 @@ export class IcebergTableScan<
         ),
     );
   }
-}
-
-function copyOptions<
-  TRow extends object,
-  Options extends ColumnScanOptions<TRow>,
->(options: Options): Options {
-  const copy: Options = { ...options };
-  if (copy.columns !== undefined) {
-    Object.assign(copy, { columns: [...copy.columns] });
-  }
-  if ('statsFields' in copy && isStringArray(copy.statsFields)) {
-    Object.assign(copy, { statsFields: [...copy.statsFields] });
-  }
-  if (copy.where !== undefined) {
-    assertScanPredicateDepth(copy.where);
-    Object.assign(copy, { where: clonePredicate(copy.where) });
-  }
-  return copy;
 }

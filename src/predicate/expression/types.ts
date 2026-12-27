@@ -157,6 +157,7 @@ export interface BoundValue {
   type: IcebergType;
   fieldIds: ReadonlySet<number>;
   evaluate(row: Row): unknown;
+  decimalCoefficient?(row: Row): bigint | null;
   field?: MetricsField;
   variant?: VariantField;
   statsKey?: string | undefined;

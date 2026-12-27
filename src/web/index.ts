@@ -12,13 +12,11 @@ export type {
   RangeFile,
 } from '../io/files/file-io.js';
 
-export {
-  countRows,
-  planFiles,
-} from '../scan/index.js';
-export { scanColumns, scanRowBatches, scanRows } from '../scan/public.js';
-export { aggregateRows } from '../scan/aggregates.js';
-export type { ScanAggregate, ScanAggregateValue } from '../scan/aggregates.js';
+export { countRows, planFiles, scanColumns, scanRowBatches, scanRows }
+  from '../scan/public.js';
+export { aggregateRows } from '../scan/public.js';
+export type { ScanAggregate, ScanAggregateResults, ScanAggregateValue }
+  from '../scan/aggregates.js';
 export type {
   ColumnBatch,
   ColumnScanOptions,

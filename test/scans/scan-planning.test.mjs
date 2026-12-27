@@ -572,6 +572,47 @@ test('keeps repeated projected metrics independent across files', async (t) => {
   }), { icebergCode: 'DATA_SIZE_LIMIT' });
 });
 
+for (const formatVersion of [2, 3]) {
+  test(`v${formatVersion} scans keep files with inverted bounds`, async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'iceberg-inverted-bounds-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const fields = [
+      { id: 1, name: 'id', type: 'int', required: true },
+      { id: 2, name: 'label', type: 'string', required: true },
+    ];
+    const initial = await LocalTable.create(dir, { ...schema, fields }, {
+      formatVersion,
+    });
+    const target = { id: 7, label: 'seven' };
+    const written = await initial.append([target, { id: 30, label: 'thirty' }],
+      { maxRowsPerFile: 1, format: 'avro' });
+    const table = await replaceManifest(written, (_, entries) => {
+      const file = entries.find(({ data_file: file }) =>
+        Buffer.from(file.lower_bounds[0].value).readInt32LE() === 7).data_file;
+      for (const [key, type, low, high] of [
+        [1, 'int', 9, 1], [2, 'string', 'z', 'a'],
+      ]) {
+        file.lower_bounds.find((b) => b.key === key).value =
+          encodeSingleValue(type, low);
+        file.upper_bounds.find((b) => b.key === key).value =
+          encodeSingleValue(type, high);
+      }
+    });
+    for (const where of [
+      { op: 'eq', column: 'id', value: 7 },
+      { op: 'in', column: 'id', values: [0, 1, 2, 3, 4, 5, 6, 7] },
+      { op: 'eq', column: 'label', value: 'seven' },
+      { op: 'starts-with', column: 'label', value: 'sev' },
+    ]) {
+      const tasks = await table.planFiles({ where, statsFields: [] });
+      assert.equal(tasks.length, 1);
+      assert.deepEqual(await Array.fromAsync(table.scan({}, tasks)), [target]);
+      assert.deepEqual(await Array.fromAsync(table.scan({ where })), [target]);
+      assert.equal(await table.countRows({ where }), 1n);
+    }
+  });
+}
+
 test('ignores legacy NaN manifest bounds on floating columns', async (t) => {
   for (const type of ['float', 'double']) {
     const directory = await mkdtemp(join(tmpdir(), 'iceberg-nan-bounds-'));

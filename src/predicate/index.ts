@@ -1,5 +1,6 @@
 import { IcebergError } from '../errors.js';
 import type { IcebergType, Primitive, Schema } from '../metadata/index.js';
+import { rowFields } from '../metadata/schema/fields.js';
 import { bindColumn, bindPrefix, bindSpecial } from './columns/index.js';
 import { bindComparison } from './columns/comparison.js';
 import { bindSpatial } from './spatial.js';
@@ -162,29 +163,7 @@ function bindRuntimePredicate(
       'Runtime predicates require an evaluate function',
     );
   }
-  const ids: number[] = [];
-  const collectType = (type: IcebergType) => {
-    if (typeof type === 'string') {
-      return;
-    }
-    if (type.type === 'struct') {
-      for (const field of type.fields) {
-        ids.push(field.id);
-        collectType(field.type);
-      }
-    } else if (type.type === 'list') {
-      ids.push(type['element-id']);
-      collectType(type.element);
-    } else {
-      ids.push(type['key-id'], type['value-id']);
-      collectType(type.key);
-      collectType(type.value);
-    }
-  };
-  for (const field of schema.fields) {
-    ids.push(field.id);
-    collectType(field.type);
-  }
+  const ids = Array.from(rowFields(schema.fields), ({ id }) => id);
   const fieldIds = new Set(ids);
   return {
     fieldIds,

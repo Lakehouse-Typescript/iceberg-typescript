@@ -6,15 +6,14 @@ export { IcebergTableScan, TableScan } from '../scan/builder.js';
 
 export type { StatsFunctionResolver } from '../derived-file-metrics/index.js';
 export type { ScanFunctionResolver } from '../scan/planning/index.js';
+export { splitScanTasks } from '../scan/index.js';
 export {
-  countRows,
-  planFiles,
-  splitScanTasks,
-} from '../scan/index.js';
-export { scanAppends, scanColumns, scanRowBatches, scanRows }
-  from '../scan/public.js';
-export { aggregateRows } from '../scan/aggregates.js';
-export type { ScanAggregate, ScanAggregateValue } from '../scan/aggregates.js';
+  countRows, iterateTaskGroups, planFiles, planTasks, scanChanges,
+  scanAppends, scanColumns, scanRowBatches, scanRows,
+} from '../scan/public.js';
+export { aggregateRows } from '../scan/public.js';
+export type { ScanAggregate, ScanAggregateResults, ScanAggregateValue }
+  from '../scan/aggregates.js';
 export type {
   ColumnBatch,
   ColumnScanOptions,
@@ -27,7 +26,6 @@ export type {
   RowBatchScanOptions,
   ScanOptions,
 } from '../scan/index.js';
-export { iterateTaskGroups, planTasks } from '../scan/planning/task-groups.js';
 export type { PlanTasksOptions } from '../scan/planning/task-groups.js';
 export type {
   ScanExecutionMetricsReporter,
@@ -37,7 +35,6 @@ export type {
   ScanPlanReport,
 } from '../scan/metadata/metrics.js';
 export { flushScanMetrics } from '../scan/metadata/metrics.js';
-export { scanChanges } from '../scan/changes/changelog.js';
 export type { ChangelogEntry, ChangelogScanOptions }
   from '../scan/changes/changelog.js';
 export { diffSnapshotFiles } from '../scan/changes/snapshot-diff.js';

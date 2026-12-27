@@ -2,7 +2,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { IcebergError } from '../errors.js';
 import { fileChildCount } from '../values/file-value.js';
 import { allowsPrimitivePromotion } from '../values/index.js';
-import { namedField } from '../metadata/schema/fields.js';
 import type {
   Field,
   FormatVersion,
@@ -10,6 +9,7 @@ import type {
 } from '../metadata/index.js';
 import { rekeyDefault } from './defaults.js';
 import { assignFieldIds, assignTypeIds } from './field-ids.js';
+import { fieldLookup } from './locate.js';
 
 type UnionContext = {
   version: FormatVersion;
@@ -115,10 +115,11 @@ export function unionFields(
   incoming: readonly Field[],
   context: UnionContext,
 ): Field[] {
+  const findField = fieldLookup(before, context.caseSensitive);
   const updates = new Map<string, Field>();
   const additions: Field[] = [];
   for (const field of incoming) {
-    const old = namedField(before, field.name, context.caseSensitive);
+    const old = findField(field.name);
     if (!old) {
       additions.push(field);
       continue;
@@ -144,7 +145,7 @@ export function unionFields(
         field.type,
         type,
         field['write-default'],
-        true,
+        context,
       );
     } else if (old['write-default'] !== undefined) {
       result['write-default'] = rekeyDefault(

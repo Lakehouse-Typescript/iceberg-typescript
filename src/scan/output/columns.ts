@@ -9,6 +9,7 @@ import {
 import { scanSchema } from '../planning/scan-schema.js';
 import type { FileScanTask } from '../planning/plan-types.js';
 import { scanResult } from './snapshot.js';
+import { plannedScanOptions } from '../tasks/context.js';
 import type { ColumnOutput, LazyColumnOutput } from './table.js';
 
 export async function* scanWithColumnOutput<T>(
@@ -19,6 +20,7 @@ export async function* scanWithColumnOutput<T>(
   tasks?: readonly FileScanTask[],
 ): AsyncGenerator<T, void, unknown> {
   options.signal?.throwIfAborted();
+  options = plannedScanOptions(options, tasks);
   const snapshot = selectSnapshot(metadata, options);
   const schema = snapshot
     ? scanSchema(metadata, snapshot, options)

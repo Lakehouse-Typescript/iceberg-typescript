@@ -310,7 +310,7 @@ fixture, then enables this check.
 
 The job also runs the unpatched fixture with
 `ICEBERG_REST_NATIVE_LINEAGE=0`. This checks the error shown when a
-server-only scan needs a sequence number that the plan does not include.
+server-only scan needs a sequence number omitted from the plan.
 
 Run `npm run ci -- java-rest` for the REST and SQLite suites with the
 fixture JAR. Run `npm run ci -- storage` with the JAR and all three storage

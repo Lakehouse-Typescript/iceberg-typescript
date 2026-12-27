@@ -2,6 +2,7 @@ import { tableScanOutput } from '../scan/output/table.js';
 import type { ColumnOutput, LazyColumnOutput } from '../scan/output/table.js';
 import { IcebergError } from '../errors.js';
 import { IcebergTableScan } from '../scan/builder.js';
+import { copyScanOptions } from '../scan/copy-options.js';
 import type {
   DataFileDescriptor,
   DescribeDataFileOptions,
@@ -25,7 +26,6 @@ import {
   isBuiltInLocalRead, isLocalFileIO, localFileIO,
 } from '../io/local/file-io.js';
 import type { ManifestFile } from '../manifests/index.js';
-import { parseMetadata, schemaFor } from '../metadata/index.js';
 import {
   freezeOwnedSnapshot,
   frozenSnapshot,
@@ -39,13 +39,10 @@ import {
   tableUuid,
 } from './metadata-accessors.js';
 import { isValidatedTableMetadata } from './validated-metadata.js';
-import type {
-  LongLike,
-  DeepReadonly,
-  ParseMetadataOptions,
-  Schema,
-  TableMetadata,
-  ValidatedTableMetadata,
+import {
+  parseMetadata, schemaFor, type LongLike, type DeepReadonly,
+  type ParseMetadataOptions, type Schema, type TableMetadata,
+  type ValidatedTableMetadata,
 } from '../metadata/index.js';
 import type {
   MetadataScanOptions,
@@ -59,7 +56,8 @@ import type {
   ReadPartitionStatisticsOptions,
 } from '../partition-statistics/index.js';
 import type { PuffinBlob, PuffinFile } from '../puffin/index.js';
-import type { ScanAggregate, ScanAggregateValue } from '../scan/aggregates.js';
+import type { ScanAggregate, ScanAggregateResults }
+  from '../scan/aggregates.js';
 import {
   registerLocalScanManifestCache, scanManifestCacheFor, type ScanManifestCache,
 } from '../scan/metadata/manifest-cache.js';
@@ -206,7 +204,8 @@ export class IcebergTable<Location extends string | undefined = string> {
     cache?.rememberList(snapshot, manifests, bytes);
   }
 
-  async planFiles(options?: PlanOptions): Promise<FileScanTask[]> {
+  async planFiles(input: PlanOptions = {}): Promise<FileScanTask[]> {
+    const options = copyScanOptions(input);
     const opening = openRemoteManifestList(this.io, this.state, options);
     try {
       if (opening) {
@@ -246,7 +245,8 @@ export class IcebergTable<Location extends string | undefined = string> {
       );
   }
 
-  async planTasks(options?: PlanTasksOptions): Promise<FileScanTask[][]> {
+  async planTasks(input: PlanTasksOptions = {}): Promise<FileScanTask[][]> {
+    const options = copyScanOptions(input);
     const { planTasks } = await import('../scan/planning/task-groups.js');
     return planTasks(this.io, this.state, options);
   }
@@ -259,7 +259,7 @@ export class IcebergTable<Location extends string | undefined = string> {
   iterateTaskGroups(
     options: PlanTasksOptions = {},
   ): AsyncGenerator<FileScanTask[], void, unknown> {
-    return deferredRead(options, async (settings) =>
+    return deferredRead(copyScanOptions(options), async (settings) =>
       (await import('../scan/planning/task-groups.js')).iterateTaskGroups(
         this.io,
         this.state,
@@ -298,10 +298,7 @@ export class IcebergTable<Location extends string | undefined = string> {
       options,
       async (settings) =>
         (await import('../scan/index.js')).scanRows<TRow, TOutput>(
-          this.io,
-          this.state,
-          settings,
-          tasks,
+          this.io, this.state, settings, tasks,
         ),
       this.needsScanCancellation(options),
     );
@@ -311,7 +308,7 @@ export class IcebergTable<Location extends string | undefined = string> {
     options: RowBatchScanOptions = {},
     tasks?: readonly FileScanTask[],
   ): RowBatchStream {
-    return this.scanRowsBatched<Row>(options, tasks);
+    return this.scanRowsBatched<Row>(copyScanOptions(options), tasks);
   }
 
   private scanRowsBatched<TOutput extends object>(
@@ -333,13 +330,10 @@ export class IcebergTable<Location extends string | undefined = string> {
     tasks?: readonly FileScanTask[],
   ): AsyncGenerator<ColumnBatch, void, unknown> {
     return deferredRead(
-      options,
+      copyScanOptions(options),
       async (settings) =>
         (await import('../scan/index.js')).scanColumns<Row>(
-          this.io,
-          this.state,
-          settings,
-          tasks,
+          this.io, this.state, settings, tasks,
         ),
       this.needsScanCancellation(options),
     );
@@ -369,7 +363,7 @@ export class IcebergTable<Location extends string | undefined = string> {
     output: ColumnOutput<T> | LazyColumnOutput<T>,
     tasks?: readonly FileScanTask[],
   ): AsyncGenerator<T, void, unknown> {
-    return deferredRead(options, async (settings) => {
+    return deferredRead(copyScanOptions(options), async (settings) => {
       const opening =
         typeof output !== 'function' && tasks === undefined
         ? openRemoteManifestList(this.io, this.state, settings)
@@ -415,17 +409,24 @@ export class IcebergTable<Location extends string | undefined = string> {
         return cached;
       }
     }
-    return import('../scan/index.js').then(({ countRows }) =>
-      countRows(this.io, this.state, options),
-    );
+    return this.countWithOptions(options);
   }
 
-  async aggregate(
-    requests: readonly ScanAggregate[],
-    options?: CountRowsOptions,
-  ): Promise<ScanAggregateValue[]> {
+  private async countWithOptions(options: CountRowsOptions = {}) {
+    const settings = copyScanOptions(options);
+    const { countRows } = await import('../scan/index.js');
+    return countRows(this.io, this.state, settings);
+  }
+
+  /** Compute exact aggregates in request order over the selected snapshot. */
+  async aggregate<const Requests extends readonly ScanAggregate[]>(
+    requests: Requests,
+    options: CountRowsOptions = {},
+  ): Promise<ScanAggregateResults<Requests>> {
+    const settings = copyScanOptions(options);
+    const selection = structuredClone(requests);
     const { aggregateRows } = await import('../scan/aggregates.js');
-    return aggregateRows(this.io, this.state, requests, options);
+    return aggregateRows(this.io, this.state, selection, settings);
   }
 
   async describeDataFile(
@@ -437,20 +438,19 @@ export class IcebergTable<Location extends string | undefined = string> {
   }
 
   async planAppendFiles(
-    options?: IncrementalAppendPlanOptions,
+    options: IncrementalAppendPlanOptions = {},
   ): Promise<FileScanTask[]> {
+    const settings = copyScanOptions(options);
     const { planAppendFiles } = await import('../scan/changes/incremental.js');
-    return planAppendFiles(this.io, this.state, options);
+    return planAppendFiles(this.io, this.state, settings);
   }
 
   scanAppends(
     options: IncrementalAppendScanOptions = {},
   ): RowStream {
-    return deferredRead(options, async (settings) =>
+    return deferredRead(copyScanOptions(options), async (settings) =>
       (await import('../scan/changes/incremental.js')).scanAppends<Row>(
-        this.io,
-        this.state,
-        settings,
+        this.io, this.state, settings,
       ),
     );
   }
@@ -458,11 +458,9 @@ export class IcebergTable<Location extends string | undefined = string> {
   scanChanges(
     options: ChangelogScanOptions = {},
   ): AsyncGenerator<ChangelogEntry, void, unknown> {
-    return deferredRead(options, async (settings) =>
+    return deferredRead(copyScanOptions(options), async (settings) =>
       (await import('../scan/changes/changelog.js')).scanChanges(
-        this.io,
-        this.state,
-        settings,
+        this.io, this.state, settings,
       ),
     );
   }

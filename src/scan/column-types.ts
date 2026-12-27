@@ -1,4 +1,5 @@
 import type { ColumnReference } from '../metadata/schema/fields.js';
+import type { Primitive, VectorType } from '../metadata/types.js';
 import type { FieldDefinition, TypeDefinition }
   from '../metadata/schema/define-schema.js';
 import type { Predicate, ValueExpression }
@@ -25,13 +26,15 @@ type ChildField<Type extends TypeDefinition, Collections extends boolean> =
 type Prepend<Name extends string, Path> =
   Path extends readonly string[] ? readonly [Name, ...Path] : never;
 
-type FieldPaths<Field, Collections extends boolean> =
+type FieldPaths<Field, Collections extends boolean, Allowed> =
   Field extends {
     name: infer Name extends string; type: infer Type extends TypeDefinition;
   }
     ? string extends Name ? never
-      : readonly [Name] |
-        Prepend<Name, FieldPaths<ChildField<Type, Collections>, Collections>>
+      : ([Type] extends [Allowed] ? readonly [Name] : never) |
+        (TypeDefinition extends Type ? never : Prepend<Name, FieldPaths<
+          ChildField<Type, Collections>, Collections, Allowed
+        >>)
     : never;
 
 type JoinedPath<Path> =
@@ -52,14 +55,33 @@ type JoinedSegments<Path extends readonly string[]> =
       : Rest extends readonly [] ? Name : `${Name}.${JoinedSegments<Rest>}`
     : never;
 
+type FieldReference<Paths, Names extends string> =
+  Paths extends readonly [string] ? Paths | JoinedPath<Paths>
+    : Paths | Exclude<JoinedPath<Paths>, Names>;
+
 /** Schema references, optionally including collection paths for projections. */
 export type SchemaColumnReference<
   Fields extends readonly FieldDefinition[],
   Collections extends boolean = false,
+  Allowed = TypeDefinition,
 > = ColumnReference & (string extends Fields[number]['name'] ? ColumnReference
-  : FieldPaths<Fields[number], Collections> extends infer Paths
-    ? Paths | (Paths extends unknown ? JoinedPath<Paths> : never)
+  : FieldPaths<Fields[number], Collections, Allowed> extends infer Paths
+    ? FieldReference<Paths, Fields[number]['name']>
     : never);
+
+type Comparable = Exclude<
+  Primitive, 'file' | 'unknown' | 'variant' | VectorType |
+    `geometry${string}` | `geography${string}`
+>;
+
+/** Counts accept whole fields. Extrema use comparable primitive fields. */
+export type SchemaAggregate<Fields extends readonly FieldDefinition[]> =
+  | { op: 'count'; column?: SchemaColumnReference<Fields> }
+  | { op: 'count-null'; column: SchemaColumnReference<Fields> }
+  | {
+      op: 'min' | 'max';
+      column: SchemaColumnReference<Fields, false, Comparable>;
+    };
 
 /** Values produced for explicitly selected Iceberg scan metadata columns. */
 export interface ScanMetadataRow {

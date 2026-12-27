@@ -13,7 +13,8 @@ pinned v4 draft.
 
 Node.js 22.15+ · [`iceberg-typescript` on npm][lh-pkg] · [Ecosystem][lh-hub]
 
-[Quick start](#quickstart) · [Features][features] · [Guides](#guides) ·
+[Quick start](#quickstart) · [Browser](#browser-quickstart) ·
+[Catalogs](#connect-a-catalog) · [Features][features] · [Guides](#guides) ·
 [Development](#development) · [License](#license)
 
 For embedded SQL, use [`iceberg-sql`][sql-start]. To host a REST catalog,
@@ -87,9 +88,10 @@ For a single example row, put `break` after `console.log` inside the
 `for await` loop. The iterator closes on exit and the `finally` block
 still removes the temporary table.
 
-To read data from a Delta application, open the [ecosystem guides][lh-hub]
-and choose **Read Delta rows with Spark and Iceberg**. The example builds
-Iceberg metadata for a Delta table and scans the result with `LocalTable`.
+To query the same files from two engines, follow [Read Delta rows with Spark
+and Iceberg](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/delta-spark-iceberg.md).
+The example builds Iceberg metadata for an existing Delta table, then scans
+the same Parquet files with `LocalTable`.
 
 ## Browser quickstart
 

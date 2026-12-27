@@ -526,8 +526,8 @@ warehouse path. A new table's custom `location` must be an empty child of that
 namespace location.
 
 The catalog checks that table metadata, data, manifests, statistics, and
-snapshot files stay under the table root. It also checks that table locations
-do not overlap. Credential vendors and request signers can then use this
+snapshot files stay under the table root. It also checks that each table has a distinct,
+non-overlapping storage root. Credential vendors and request signers can then use this
 single root to limit access to each table.
 
 For REST `stage-create`, the catalog assigns a unique location beneath the

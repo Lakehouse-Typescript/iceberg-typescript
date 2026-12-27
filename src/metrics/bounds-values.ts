@@ -297,7 +297,14 @@ export function decodeMetricBounds(
 ): readonly [
   ReturnType<typeof decodeMetricBound>, ReturnType<typeof decodeMetricBound>,
 ] {
-  return type === 'uuid' && ambiguousUuidBounds(lower, upper)
-    ? [undefined, undefined]
-    : [decodeMetricBound(type, lower), decodeMetricBound(type, upper)];
+  if (type === 'uuid' && ambiguousUuidBounds(lower, upper)) {
+    return [undefined, undefined];
+  }
+  const min = decodeMetricBound(type, lower);
+  const max = decodeMetricBound(type, upper);
+  if (min !== undefined && max !== undefined &&
+      compareValues(type, min, max) > 0) {
+    return [undefined, undefined];
+  }
+  return [min, max];
 }

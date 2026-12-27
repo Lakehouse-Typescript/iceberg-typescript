@@ -1,8 +1,10 @@
 import {
   bindTable, defineSchema, optional, required,
 } from 'iceberg-typescript';
-import type { Predicate } from 'iceberg-typescript';
+import type { Predicate, TypeDefinition } from 'iceberg-typescript';
 import type { LocalTableInstance } from 'iceberg-typescript/table';
+import type { ScanAggregate, ScanAggregateValue }
+  from 'iceberg-typescript/scan';
 
 const schema = defineSchema([
   required('id', 'long'),
@@ -24,6 +26,59 @@ const schema = defineSchema([
 ]);
 
 declare const table: LocalTableInstance;
+
+export async function dynamicColumn(type: TypeDefinition) {
+  const bound = bindTable(table, defineSchema([required('payload', type)]));
+  const scan = bound.scan({ columns: ['payload'] });
+  const [count] = await bound.aggregate([{ op: 'count', column: 'payload' }]);
+  // @ts-expect-error The field may be a collection at runtime.
+  bound.aggregate([{ op: 'min', column: 'payload' }]);
+  return { scan, count };
+}
+
+export async function boundAggregateTypes(
+  requests: readonly ScanAggregate[], op: 'count' | 'min',
+) {
+  const bound = bindTable(table, schema);
+  const count: bigint = await bound.countRows({
+    filter: (row) => row.id > 0n,
+    where: { op: 'not-null', column: 'details.name' },
+  });
+  const results: [bigint, bigint, bigint | null, number | null, string | null] =
+    await bound.aggregate([
+      { op: 'count' },
+      { op: 'count-null', column: 'items' },
+      { op: 'max', column: 'id' },
+      { op: 'min', column: ['details', 'a.b'] },
+      { op: 'max', column: 'literal.name' },
+    ], { filter: (row) => row.details?.name === 'Alpha' });
+  const dynamic: ScanAggregateValue[] = await table.aggregate(requests);
+  const plain: [bigint, ScanAggregateValue] = await table.aggregate([
+    { op: 'count-null', column: 'name' }, { op: 'min', column: 'id' },
+  ]);
+  // @ts-expect-error Counts use the bound predicate columns.
+  bound.countRows({ where: { op: 'is-null', column: 'missing' } });
+  // @ts-expect-error Aggregates check nested names.
+  bound.aggregate([{ op: 'count', column: 'details.missing' }]);
+  // @ts-expect-error Extrema require a comparable column.
+  bound.aggregate([{ op: 'min', column: 'items' }]);
+  const shadowed = bindTable(table, defineSchema([
+    required('d.x', { type: 'list', element: 'string' }),
+    required('d', { type: 'struct', fields: [required('x', 'string')] }),
+  ]));
+  // @ts-expect-error The exact name refers to the list.
+  shadowed.aggregate([{ op: 'min', column: 'd.x' }]);
+  const nested: [string | null] = await shadowed.aggregate([
+    { op: 'min', column: ['d', 'x'] },
+  ]);
+  const [minimum] = await bound.aggregate([{ op: 'min', column: 'id' }]);
+  // @ts-expect-error Every extremum can be null for an empty input.
+  const definite: bigint = minimum;
+  const [mixed] = await bound.aggregate([{ op, column: 'literal.name' }]);
+  // @ts-expect-error A runtime operation can also produce a string or null.
+  const countOnly: bigint = mixed;
+  return [count, results, dynamic, plain, definite, countOnly, nested];
+}
 
 export async function boundColumns() {
   const bound = bindTable(table, schema);

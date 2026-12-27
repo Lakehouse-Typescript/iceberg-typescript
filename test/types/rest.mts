@@ -177,6 +177,12 @@ export function typedRestScanOutputs(
     required('id', 'long'), required('label', 'string'),
   ]));
   const scan = bound.scan({ filter: (row) => row.id > 0n });
+  const count: Promise<bigint> = bound.countRows({
+    planning: 'client', filter: (row) => row.id > 0n,
+  });
+  void count;
+  // @ts-expect-error REST exposes counts and keeps aggregation server-specific.
+  bound.aggregate([{ op: 'count' }]);
   const iterable: AsyncIterable<Event, unknown, unknown> = scan;
   const next: Promise<IteratorResult<Event, unknown>> = scan.next();
   const rows: AsyncGenerator<Event, unknown, unknown> = scan.rows();

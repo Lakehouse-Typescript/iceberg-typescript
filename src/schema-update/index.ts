@@ -382,9 +382,17 @@ export class SchemaUpdate {
     return this;
   }
 
+  /**
+   * Merges fields by name and keeps existing field IDs and spelling.
+   * Case-insensitive matching requires unique names within each struct
+   * after lowercasing.
+   */
   unionByNameWith(schema: SchemaInput): this {
     const input = cloneSchema(schema);
     validateSchema(input);
+    if (!this.#caseSensitive) {
+      validateCaseInsensitiveNames(input.fields);
+    }
     const start = this.#lastId;
     try {
       this.#schema.fields = unionFields(this.#schema.fields, input.fields, {

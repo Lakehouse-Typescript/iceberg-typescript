@@ -20,7 +20,7 @@ import {
 import { scanSchema } from '../planning/scan-schema.js';
 import type { FileScanTask } from '../planning/index.js';
 import { rowsFromTasks } from '../tasks/processing.js';
-import { assertScanTaskContext } from '../tasks/context.js';
+import { assertScanTaskContext, plannedScanOptions } from '../tasks/context.js';
 
 export interface ScanResultPlan {
   tasks?: readonly FileScanTask[] | undefined;
@@ -171,6 +171,7 @@ export function scanResult<T>(
     readEqualityManifests = tasks === undefined,
   }: ScanResultPlan = {},
 ): AsyncGenerator<T, void, unknown> {
+  options = plannedScanOptions(options, tasks);
   if (hasLegacySpecs(metadata)) {
     return (async function* () {
       const table = await recoverLegacyScanSpecs(io, metadata, options);

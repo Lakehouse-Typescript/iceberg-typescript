@@ -106,6 +106,98 @@ test('binds schemas from another package entry point', async (t) => {
   });
 });
 
+test('bound counts and extrema follow the declared paths and snapshot', async (t) => {
+  let table = await create(t);
+  table = await table.updateSchema((edit) => edit.addColumn(
+    'detail.name', 'int',
+  ));
+  table = await table.append([
+    { id: 1n, detail: { name: 'z' }, 'detail.name': 10 },
+    { id: 2n, detail: null, 'detail.name': 20 },
+    { id: 3n, detail: { name: 'a' }, 'detail.name': 30 },
+  ]);
+  const bound = bindTable(table, contract);
+  const requests = [
+    { op: 'count' }, { op: 'count-null', column: 'detail.name' },
+    { op: 'min', column: 'detail.name' }, { op: 'max', column: 'id' },
+  ];
+  const options = { filter: (row) => row.id < 3n };
+  assert.equal(await bound.countRows(options), 2n);
+  assert.deepEqual(await bound.aggregate(requests, options), [2n, 1n, 'z', 2n]);
+  assert.deepEqual(await bound.aggregate(requests, { filter: () => false }),
+    [0n, 0n, null, null]);
+  const where = { op: 'eq', column: 'detail.name', value: 'a' };
+  const query = bound.scan({ where, columns: ['detail.name'] });
+  assert.deepEqual(await Array.fromAsync(query), [{ detail: { name: 'a' } }]);
+  assert.deepEqual((await query.planFiles())[0].scanContext.where.column,
+    ['detail', 'name']);
+  assert.equal(await bound.countRows({ where }), 1n);
+  const expression = {
+    op: 'eq', left: { type: 'reference', name: 'detail.name' },
+    right: { type: 'literal', value: 'z' },
+  };
+  assert.deepEqual(await bound.aggregate(requests, {
+    where: { op: 'or', predicates: [where, expression] },
+  }), [2n, 0n, 'a', 3n]);
+  const exact = bindTable(table, defineSchema([
+    optional('detail.name', 'int'),
+  ]));
+  assert.deepEqual(await exact.aggregate([
+    { op: 'max', column: 'detail.name' },
+  ]), [30]);
+});
+
+test('bound paths keep their shape with case-insensitive reads', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'iceberg-bound-dots-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const definition = defineSchema([
+    required('DETAIL.NAME', 'int'),
+    required('detail', {
+      type: 'struct', fields: [required('name', 'string')],
+    }),
+  ]);
+  const table = await LocalTable.create(dir, definition);
+  const saved = await table.append([
+    { 'DETAIL.NAME': 5, detail: { name: 'ok' } },
+  ], { format: 'avro' });
+  const bound = bindTable(saved, definition);
+  const options = { caseSensitive: false };
+  assert.deepEqual(await bound.aggregate([
+    { op: 'min', column: 'detail.name' },
+    { op: 'min', column: 'DETAIL.NAME' },
+  ], options), ['ok', 5]);
+  assert.deepEqual(await Array.fromAsync(bound.scan({
+    ...options, columns: ['detail.name'],
+    where: { op: 'eq', column: 'detail.name', value: 'ok' },
+  })), [{ detail: { name: 'ok' } }]);
+});
+
+test('extra data fields cannot change bound metadata types', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'iceberg-bound-metadata-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const definition = defineSchema([
+    required('id', 'int'), required('_file', 'int'), required('_POS', 'string'),
+  ]);
+  const table = await LocalTable.create(dir, definition);
+  const rows = [{ id: 1, _file: 5, _POS: 'text' }];
+  const saved = await table.append(rows, { format: 'avro' });
+  const partial = bindTable(saved, defineSchema([required('id', 'int')]));
+  const mismatch = { icebergCode: 'SCHEMA_MISMATCH' };
+  await assert.rejects(Array.fromAsync(partial.scan().select(['_file'])),
+    mismatch);
+  await assert.rejects(Array.fromAsync(partial.scan({
+    columns: [['_pos']], caseSensitive: false,
+  })), mismatch);
+  await assert.rejects(partial.countRows({
+    where: { op: 'not-null', column: '_file' },
+  }), mismatch);
+  assert.deepEqual(await Array.fromAsync(partial.scan().select(['_pos'])),
+    [{ _pos: 0n }]);
+  const explicit = bindTable(saved, definition);
+  assert.deepEqual(await Array.fromAsync(explicit.scan().select(['_file'])),
+    [{ _file: 5 }]);
+});
+
 test('checks nested types and requiredness when binding', async (t) => {
   const table = await create(t);
   const wrong = defineSchema([
@@ -140,6 +232,11 @@ test('accepts additions and rejects renames on refresh and scan', async (t) => {
   const renamedBound = bindTable(renamed, defineSchema([
     required('key', 'long'),
   ]));
+  const earlier = { snapshotId: oldSnapshot };
+  await assert.rejects(renamedBound.countRows(earlier),
+    { icebergCode: 'SCHEMA_MISMATCH' });
+  await assert.rejects(renamedBound.aggregate([{ op: 'count' }], earlier),
+    { icebergCode: 'SCHEMA_MISMATCH' });
   await assert.rejects(
     Array.fromAsync(renamedBound.scan().useSnapshot(oldSnapshot)),
     { icebergCode: 'SCHEMA_MISMATCH' },

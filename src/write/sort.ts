@@ -11,7 +11,8 @@ import { bindRuntimeTransform, tryBindRuntimeTransform }
   from '../partition/runtime-transform.js';
 import type { TransformResolver } from '../partition/runtime-transform.js';
 import {
-  applyTransform, decimalValue, isKnownTransform, transformType, uuidBytes,
+  applyTransform, decimalValue, floorDivide, partitionParameter, transformType,
+  uuidBytes,
 } from '../values/index.js';
 import { bindDateTransform } from '../values/temporal.js';
 
@@ -55,7 +56,8 @@ export function rowOrdering(
       throw new IcebergError('INVALID_ARGUMENT', 'Invalid sort field');
     }
     const { transform } = field;
-    const binding = isKnownTransform(transform)
+    const parameter = partitionParameter(transform);
+    const binding = parameter
       ? bindBuiltInSort(schema, field)
       : bind(schema, field, resolve);
     if (!binding) {
@@ -68,8 +70,14 @@ export function rowOrdering(
       prepare = uuidSortKey;
       compare = (a, b) => compareValues('binary', a, b);
     } else if (decimalParts(type)) {
-      // All keys have the same scale. Keep the full precision coefficient.
-      prepare = (value) => decimalValue(type, value);
+      if (parameter?.kind === 'truncate') {
+        // The floor can exceed the source precision. Its quotient preserves
+        // both order and ties without converting the result back to decimal.
+        const width = BigInt(parameter.width);
+        prepare = (value) => floorDivide(decimalValue(type, value), width);
+      } else {
+        prepare = (value) => decimalValue(type, value);
+      }
       compare = (a, b) => compareIntegers(type, a, b);
     } else {
       compare = (a, b) => compareValues(type, a, b);
@@ -120,10 +128,9 @@ function bindBuiltInSort(schema: Schema, field: SortOrder['fields'][number]) {
   }
   const resultType = transformType(field.transform, type);
   const dateTransform = bindDateTransform(field.transform, type);
-  // Preparing these identity keys already validates the source. Avoid
-  // formatting it as canonical text only to parse it again.
-  const direct = field.transform === 'identity' &&
-    (type === 'uuid' || decimalParts(type) !== undefined);
+  // UUID and decimal key preparation validates the original source value.
+  const direct = field.transform !== 'void' &&
+    (resultType === 'uuid' || decimalParts(resultType) !== undefined);
   return {
     type: resultType,
     read(row: Row, readSource: typeof valueForWrite) {

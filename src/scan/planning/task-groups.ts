@@ -3,12 +3,11 @@ import {
   cancellableReadIterator,
   withReadSignal,
 } from '../../io/files/file-io.js';
-import { asLong, selectSnapshot } from '../../metadata/index.js';
+import { asLong } from '../../metadata/index.js';
 import type { LongLike, TableMetadata } from '../../metadata/index.js';
 import type { FileIO } from '../../io/files/file-io.js';
 import { iterateFileTaskBatches, planFiles } from './file-plans.js';
 import { parquetSplitOffsets } from './splits.js';
-import { bindScanTasks, scanTaskContext } from '../tasks/context.js';
 import type {
   FileScanRange,
   FileScanTask,
@@ -96,19 +95,12 @@ export function iterateTaskGroups(
   options: PlanTasksOptions = {},
 ): AsyncGenerator<FileScanTask[], void, unknown> {
   return cancellableReadIterator(options.signal, async function* (signal) {
-    const context = scanTaskContext(
-      metadata,
-      selectSnapshot(metadata, options),
-      options,
-    );
-    for await (const group of packTaskGroups(
+    yield* packTaskGroups(
       iterateFileTaskBatches(withReadSignal(io, signal), metadata, options),
       metadata,
       options,
       signal,
-    )) {
-      yield bindScanTasks(group, context);
-    }
+    );
   });
 }
 

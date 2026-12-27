@@ -19,6 +19,7 @@ import type {
 import type { RestScanOptions } from './scan/index.js';
 import { scanNeedsCancellation } from '../../scan/planning/options.js';
 import { TableScan } from '../../scan/builder.js';
+import { copyScanOptions } from '../../scan/copy-options.js';
 import type { ColumnBatch, ScanOutput } from '../../scan/output/index.js';
 import type {
   MetadataScanOptions, MetadataTableRows, MetadataTableType,
@@ -123,7 +124,7 @@ export class RestTableReader {
   scanRowBatches(
     options: RestBatchScanOptions = {},
   ): RowBatchStream {
-    return this.scanRowsBatched<Row>(options);
+    return this.scanRowsBatched<Row>(copyScanOptions(options));
   }
 
   private scanRowsBatched<TOutput extends object>(
@@ -149,7 +150,7 @@ export class RestTableReader {
     options: RestBatchScanOptions = {},
   ): AsyncGenerator<ColumnBatch, void, unknown> {
     return deferredRead(
-      options,
+      copyScanOptions(options),
       async ({ batchSize, ...settings }) => {
         const { columnScanOutput } = await import('../../scan/output/index.js');
         const output = columnScanOutput(
@@ -168,7 +169,7 @@ export class RestTableReader {
     options: RestBatchScanOptions,
     output: ColumnOutput<T> | LazyColumnOutput<T>,
   ): AsyncGenerator<T, void, unknown> {
-    return deferredRead(options, async (settings) => {
+    return deferredRead(copyScanOptions(options), async (settings) => {
       const makeOutput = typeof output === 'function'
         ? output : await output.load();
       return this.#read(settings, (schema, version) =>
@@ -179,7 +180,7 @@ export class RestTableReader {
   async countRows(
     options: RestCountRowsOptions = {},
   ): Promise<bigint> {
-    const settings = { ...options };
+    const settings = copyScanOptions(options);
     const { countScanRows } = await import('../../scan/index.js');
     const read = this.#read;
     return countScanRows(settings, async function* (scoped, output) {

@@ -6,11 +6,15 @@ import {
   nestedValue,
 } from '../../metadata/schema/fields.js';
 import { jsonDefault } from '../../metadata/schema/field-values.js';
-import { validateIcebergType } from '../../metadata/schema/schema.js';
+import { decimalParts, validateIcebergType }
+  from '../../metadata/schema/schema.js';
 import { isArray } from '../../metadata/schema/values.js';
-import type { IcebergType, Schema } from '../../metadata/index.js';
+import type { IcebergType, Primitive, Schema } from '../../metadata/index.js';
+import type { Row } from '../../rows/index.js';
 import { hasBounds } from '../../metrics/bounds-values.js';
-import { applyTransform, int32, transformType } from '../../values/index.js';
+import { applyTransform, decimalValue, formatDecimal, int32, transformType }
+  from '../../values/index.js';
+import { truncatedCoefficient } from './comparison.js';
 import { extractVariant, normalizedVariantPath } from '../../variant/values.js';
 import { statsTransformKey } from '../statistics.js';
 import type {
@@ -146,6 +150,16 @@ function bindVariantExtract(
   };
 }
 
+export function decimalOperand(
+  source: BoundValue, type: Primitive, row: Row,
+): bigint | null {
+  if (source.decimalCoefficient) {
+    return source.decimalCoefficient(row);
+  }
+  const value = evaluateAs(source, type, row);
+  return value == null ? null : decimalValue(type, value);
+}
+
 function bindConditional(
   expression: Expression<'apply'>,
   bind: BindValue,
@@ -171,11 +185,16 @@ function bindConditional(
   const test = bindPredicate(condition);
   const [yes, no] = bindPair(bind, whenTrue, whenFalse, hint);
   const type = alignedType(yes.type, no.type, onFloatPromotion);
+  const selected = (row: Row) => test.evaluate(row) === true ? yes : no;
   return {
     type,
     fieldIds: combinedFieldIds([test, yes, no]),
-    evaluate: (row) =>
-      evaluateAs(test.evaluate(row) === true ? yes : no, type, row),
+    evaluate: (row) => evaluateAs(selected(row), type, row),
+    ...(typeof type === 'string' &&
+      (yes.decimalCoefficient || no.decimalCoefficient) && {
+        decimalCoefficient: (row: Row) =>
+          decimalOperand(selected(row), type, row),
+      }),
   };
 }
 
@@ -207,7 +226,7 @@ function bindSizedTransform(
   }
   const source = bind(input, kind === 'truncate' ? hint : undefined);
   const type = transformType(`${kind}[1]`, source.type);
-  const transform = (value: unknown): string | null => {
+  const sizeOf = (value: unknown): number | null => {
     if (value == null) {
       return null;
     }
@@ -218,26 +237,46 @@ function bindSizedTransform(
         `${kind} width must be positive`,
       );
     }
-    return `${kind}[${size}]`;
+    return size;
   };
-  const fixed =
-    parameter.type === 'literal'
-      ? transform(width.evaluate({}))
-      : undefined;
+  const size = parameter.type === 'literal'
+    ? sizeOf(width.evaluate({})) : undefined;
+  const sizeFor = (row: Row) => size === undefined
+    ? sizeOf(width.evaluate(row)) : size;
+  const fixed = size == null ? size : `${kind}[${size}]`;
   const statsKey =
     fixed &&
     source.field &&
     statsTransformKey(source.field.id, source.type, fixed);
-  return {
+  const common = {
     type,
     fieldIds: combinedFieldIds([width, source]),
     ...(statsKey && { statsKey }),
+  };
+  const decimal = kind === 'truncate' && decimalParts(type);
+  if (decimal) {
+    const decimalCoefficient = (row: Row) => {
+      const actual = sizeFor(row);
+      return actual === null ? null : truncatedCoefficient(
+        decimalOperand(source, type, row), BigInt(actual),
+      );
+    };
+    return {
+      ...common,
+      decimalCoefficient,
+      evaluate(row) {
+        const value = decimalCoefficient(row);
+        return value === null ? null : formatDecimal(value, decimal[1]);
+      },
+    };
+  }
+  return {
+    ...common,
     evaluate: (row) => {
-      const actual =
-        fixed === undefined ? transform(width.evaluate(row)) : fixed;
-      return actual === null
-        ? null
-        : applyTransform(actual, source.type, source.evaluate(row));
+      const actual = sizeFor(row);
+      return actual === null ? null : applyTransform(
+        fixed ?? `${kind}[${actual}]`, source.type, source.evaluate(row),
+      );
     },
   };
 }
@@ -305,6 +344,9 @@ function bindUnaryTransform(
   }
   const source = bind(input, kind === 'identity' ? hint : undefined);
   const type = transformType(kind, source.type);
+  if (kind === 'identity' && source.decimalCoefficient) {
+    return source;
+  }
   return {
     type,
     fieldIds: source.fieldIds,

@@ -33,6 +33,8 @@ export interface ScanTaskContext {
   readonly schemaId: number;
   readonly snapshotId: bigint | null;
   readonly where?: Predicate;
+  /** Evaluate the full filter with the row's metadata columns. */
+  readonly metadataFilter?: true;
   readonly caseSensitive: boolean;
 }
 

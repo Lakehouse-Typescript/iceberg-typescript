@@ -228,7 +228,7 @@ one minute.
   `max-files-to-rewrite` to control the work. Set `target-file-size-bytes` for
   a policy override; the table's Iceberg property supplies the fallback.
 - `system.manifest-rewrite` consolidates manifests. Set `skip-if-optimal` to
-  `true` to retain clean manifests that cannot be combined within the target
+  `true` to retain clean manifests when combining them would exceed the target
   size. Use `target-size-bytes` for a policy override and `content` to select
   `data`, `deletes`, or `all`.
 
@@ -287,7 +287,7 @@ The REST client uses that prefix in later requests, so one handler can serve
 several warehouses. Set `serverOptions.basePath` when the REST API is under a
 path such as `/catalog/v1`.
 
-Each warehouse has its own storage root, and the registry checks that roots
-do not overlap across projects. The registry stores a credential reference so
+Each warehouse has its own storage root, and the registry checks that storage roots
+are disjoint across projects. The registry stores a credential reference so
 your application can resolve secrets with its chosen vault or cloud secret
 manager.

@@ -329,6 +329,75 @@ test('schema union handles unknown types and preserves map keys', () => {
   );
 });
 
+test('case-insensitive unions reject ambiguous input before changing the schema', () => {
+  const both = [field(20, 'id', 'int', true), field(21, 'ID', 'long')];
+  const ambiguous = { icebergCode: 'INVALID_ARGUMENT', message: /Ambiguous/ };
+  const update = new SchemaUpdate(schema, 10, 3).caseSensitive(false);
+  for (const fields of [
+    both,
+    both.toReversed(),
+    [field(11, 'items', {
+      ...schema.fields[2].type,
+      element: struct(field(12, 'label'), field(13, 'LABEL')),
+    })],
+  ]) {
+    assert.throws(() => update.unionByNameWith({ ...schema, fields }),
+      ambiguous);
+    assert.deepEqual(update.proposal(), schema);
+  }
+  const exact = new SchemaUpdate(schema, 10, 3)
+    .unionByNameWith({ ...schema, fields: both }).proposal();
+  assert.deepEqual(exact.fields.at(-1), field(11, 'ID', 'long'));
+  assert.throws(() => new SchemaUpdate(exact, 11, 3).caseSensitive(false)
+    .unionByNameWith(schema), ambiguous);
+});
+
+test('case-insensitive unions remap collection defaults to the retained field IDs', async (t) => {
+  const incoming = {
+    'schema-id': 1,
+    ...struct(
+      {
+        ...field(21, 'ITEMS', {
+          ...schema.fields[2].type,
+          'element-id': 22,
+          element: struct(field(23, 'extra'), field(24, 'LABEL')),
+        }),
+        'write-default': [{ 23: 'first', 24: 'second' }],
+      },
+      {
+        ...field(25, 'LOOKUP', {
+          ...schema.fields[3].type,
+          'key-id': 26,
+          'value-id': 27,
+          value: struct(field(28, 'Label')),
+        }),
+        'write-default': { keys: ['key'], values: [{ 28: 'value' }] },
+      },
+    ),
+  };
+  let table = await create(t);
+  table = await table.append([{ id: 1n }]);
+  table = await table.updateSchema((edit) =>
+    edit.caseSensitive(false).unionByNameWith(incoming));
+  assert.deepEqual(table.schema.fields[2]['write-default'], [
+    { 6: 'second', 11: 'first' },
+  ]);
+  assert.deepEqual(table.schema.fields[3]['write-default'], {
+    keys: ['key'], values: [{ 10: 'value' }],
+  });
+  table = await table.append([{ id: 2n }]);
+  const rows = await Array.fromAsync(table.scan());
+  assert.deepEqual(rows.sort((a, b) => Number(a.id - b.id)), [
+    { id: 1n, detail: null, items: null, lookup: null },
+    {
+      id: 2n,
+      detail: null,
+      items: [{ label: 'second', extra: 'first' }],
+      lookup: new Map([['key', { label: 'value' }]]),
+    },
+  ]);
+});
+
 test('v2 promotes list elements and map values with stable IDs', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'iceberg-collection-promotion-'));
   t.after(() => rm(root, { recursive: true, force: true }));

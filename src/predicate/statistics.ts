@@ -122,6 +122,10 @@ export function prefixBoundsMightMatch(
   prefix: string,
   matchesPrefix: boolean,
 ): boolean {
+  if (min !== undefined && max !== undefined &&
+      compareValues('string', min, max) > 0) {
+    return true;
+  }
   if (!matchesPrefix) {
     return !min?.startsWith(prefix) || !max?.startsWith(prefix);
   }

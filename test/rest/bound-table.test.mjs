@@ -64,6 +64,18 @@ test('binds and appends through a REST table', async (t) => {
   const bound = bindTable(await catalog.loadTable(id), schema);
   const updated = await bound.append([{ id: 3n }], { format: 'avro' });
   assert.deepEqual(await Array.fromAsync(updated.scan()), [{ id: 3n }]);
+  assert.equal(await updated.countRows({ filter: (row) => row.id === 3n }), 1n);
+  assert.equal('aggregate' in updated, false);
+  const where = { op: 'in', column: 'id', values: [3n] };
+  const pending = updated.countRows({ where });
+  const batches = updated.table.scanRowBatches({ where });
+  const columns = catalog.scanColumns(id, { where });
+  where.values[0] = 2n;
+  assert.equal(await pending, 1n);
+  assert.deepEqual(await Array.fromAsync(batches), [[{ id: 3n }]]);
+  assert.deepEqual(await Array.fromAsync(columns), [
+    { rowCount: 1, columns: { id: [3n] } },
+  ]);
   assert.equal(commits(), 1);
 });
 

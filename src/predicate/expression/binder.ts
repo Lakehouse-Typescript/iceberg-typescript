@@ -1,5 +1,4 @@
-import { types } from 'node:util';
-import { isPlainPredicate, ownPredicateValue }
+import { directTerms, integerComparison, isPlainPredicate, ownPredicateValue }
   from './plain-predicate.js';
 import { IcebergError } from '../../errors.js';
 import type { Schema } from '../../metadata/index.js';
@@ -11,29 +10,6 @@ import type {
 } from './types.js';
 
 type PlanningBinder = typeof import('../index.js').bindScanPredicate;
-const arrayMap = Array.prototype.map;
-
-function integerComparison(value: unknown): value is ComparisonPredicate {
-  if (!isPlainPredicate(value) || 'transform' in value) {
-    return false;
-  }
-  const op = ownPredicateValue(value, 'op');
-  const literal = ownPredicateValue(value, 'value');
-  return (op === 'eq' || op === 'neq' || op === 'lt' || op === 'lte' ||
-    op === 'gt' || op === 'gte') &&
-    typeof ownPredicateValue(value, 'column') === 'string' &&
-    Number.isSafeInteger(literal);
-}
-
-function directTerms(value: unknown):
-  value is [ComparisonPredicate, ComparisonPredicate] {
-  return !types.isProxy(value) && Array.isArray(value) && value.length === 2 &&
-    Object.getPrototypeOf(value) === Array.prototype &&
-    !Object.hasOwn(value, 'map') && !Object.hasOwn(value, 'constructor') &&
-    Array.prototype.map === arrayMap &&
-    integerComparison(ownPredicateValue(value, '0')) &&
-    integerComparison(ownPredicateValue(value, '1'));
-}
 
 function bindDirectComparison(
   schema: Schema, predicate: ComparisonPredicate, caseSensitive: boolean,

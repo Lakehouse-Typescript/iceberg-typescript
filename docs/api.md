@@ -84,7 +84,7 @@ A copied local directory still refers to the original files. You can read
 the copy while those files are available. If neither the table location nor
 the previous metadata directory matches, `LocalTable.open()` blocks writes.
 Use `{ allowLocationMismatch: true }` only if you intend to write to the
-original location. This option does not make the copy independent.
+original location. The copy continues to share the original storage.
 
 `table.metadata` and `table.schema` are cached, deeply read-only values. Clone
 either value before editing it, for example with
@@ -284,6 +284,10 @@ first. REST scans apply filters with signed-zero literals on the client.
 - **`aggregate(requests, options)`**. Results in request order for `count`,
   `count-null`, `min`, and `max`
 
+Each call captures its column paths, filter values, and snapshot selection.
+You can reuse and edit those inputs for a later call. A scan keeps its
+original selection while you iterate.
+
 For example, use column names in aggregate requests and read the current
 snapshot ID from the table metadata.
 
@@ -308,17 +312,16 @@ and `planTasks()` plan the configured scan.
 `limit(n)` sets the maximum number of visible rows after filters and deletes.
 Server-planned REST scans request more task pages as needed. Use
 `minRowsRequested(n)` to suggest a row target for the REST planner's first
-task response. This hint does not change the number of rows returned.
+task response. The scan still returns the same number of rows.
 
 In TypeScript, bind a table to a schema created with `defineSchema()` to type
 its rows and custom `filter` callbacks. The binding checks the table's fields
 and tracks their Iceberg IDs across schema changes. Bound scans check column
 names in `select()`, `where()`, and scan options using the schema's spelling.
 `select()` narrows the output to the chosen fields. Nested struct paths, list
-elements, and map values keep
-their types. Use a path tuple for a field name containing a dot. The filter
-callback receives the full source row. For names supplied at runtime, use the
-underlying table's `scan()` method.
+elements, and map values keep their types. Use a path tuple for a field name
+containing a dot. The filter callback receives the full source row. For names
+supplied at runtime, use the underlying table's `scan()` method.
 
 ```ts
 import { bindTable } from 'iceberg-typescript';
@@ -349,6 +352,28 @@ bind in one call. It matches the declared fields by name, type and requiredness,
 then tracks their stored IDs. Additional table fields are welcome. A mismatch
 raises `SCHEMA_MISMATCH` before the first scan or append. Use `events.table`
 for the underlying local handle.
+
+Bound handles expose the counting and aggregation methods supported by the
+table. For example, a local table with a `long` ID and a string message
+returns a `bigint` count and a `string | null` minimum. TypeScript infers
+each result in request order.
+
+```ts
+const [count, firstMessage] = await events.aggregate([
+  { op: 'count' },
+  { op: 'min', column: 'message' },
+], { where: { op: 'gte', column: 'id', value: 10n } });
+const withMessages = await events.countRows({
+  where: { op: 'not-null', column: 'message' },
+});
+```
+
+Use `count` with a column to count its non-null values, or `count-null` to
+count its null values. For a nested path, a null parent contributes a null
+value. Bound references use the declared schema to distinguish a nested path
+from a top-level name containing a dot. If a data field shares a name with
+a metadata column such as `_file`, include that field in the binding to read
+it with its stored type.
 
 Writable table handles also expose `events.append(rows)`. It returns an updated
 bound handle. Scans and appends check the fields used by the binding, including
@@ -402,8 +427,8 @@ matching value is `NaN`.
   - **Parquet read-ahead.** `readAheadBufferBytes` shares a byte budget across
     Parquet files and row groups. Before fetching ranges, speculative groups
     reserve space for input bytes. The reader also counts decoded buffers
-    while it keeps them. If a combined range request does not fit, the reader
-    tries its required ranges directly. If a speculative group does not fit,
+    while it keeps them. If a combined request exceeds the budget, the reader
+    tries the required ranges directly. If a speculative group exceeds it,
     the reader waits and reads it in scan order. The current group follows the
     per-page limits below. Adapters without range support wait until a file is
     needed before reading it. Standalone Parquet range readers accept this
@@ -563,7 +588,7 @@ Pass planned file tasks as the third argument to `scanArrow` or
 `planFiles()` returns tasks for data files and the deletes that apply to each
 file. A task can include a `residual` filter that your reader must still apply
 to rows. Use `statsFields` to choose which stored column metrics to include;
-an empty array omits them. Planning skips metric arrays that are not needed for
+an empty array omits them. Planning loads only the metric arrays needed for
 pruning or delete matching.
 If your reader handles filtering separately, set `ignoreResiduals` to omit
 these filters.
@@ -572,6 +597,25 @@ these filters.
 `iterateTaskGroups()` to process each group as soon as it is ready. The loop
 may read manifests, so handle errors around the whole loop. Pass a group as the
 second argument to `scan()` or `scanColumns()`.
+
+Local plans capture the filter and its case sensitivity when you start
+planning. Pass the tasks back to the same table to apply the remaining filter.
+This example reads the row at position zero in each file when that row is
+visible. The result contains just the table columns.
+
+```ts
+const tasks = await table.planFiles({
+  where: { op: 'eq', column: '_pos', value: 0n },
+});
+for await (const row of table.scan({}, tasks)) {
+  console.log(row);
+}
+```
+
+You can combine metadata and data columns in one filter. The planner uses
+data conditions to skip files when possible. The reader checks the full
+filter with the row metadata. Keep plans with runtime predicates in the
+process that created them so the reader can call the original function.
 
 When several workers scan groups, give them the same metadata version,
 snapshot, and filters. Each task carries this information so a scan can detect
@@ -589,8 +633,8 @@ callbacks see the result. See
 For server plans, the client checks delete references against each data file.
 Equality deletes apply to older data in the same partition, or across
 partitions if the delete spec is unpartitioned. Position deletes can also
-apply to data with the same sequence number. When either sequence number
-is missing, the client relies on the server for that comparison.
+apply to data with the same sequence number. When the plan omits either sequence number,
+the client relies on the server for that comparison.
 
 #### Distributed REST scans
 
@@ -754,7 +798,7 @@ new rows, use `append()`. For historical files, pass
 `{ allowMissingWriteDefaults: true }` to `appendFiles()` or
 `appendManifests()` to use the schema's initial defaults for missing fields.
 For files with file-level encryption, supply key metadata. V3 and v4 imports
-assign row lineage when the files do not already have it.
+preserve existing row lineage and assign it to files that need it.
 
 ### Write or import row deletes
 
@@ -917,8 +961,8 @@ waits use jittered exponential backoff with a 100 ms minimum, capped at
 `commit.retry.max-wait-ms`, and `commit.retry.total-timeout-ms` to tune the
 retry policy.
 
-These operations retry a conflict only when the changed files do not overlap
-the prepared operation. Predicate deletes can rebase a prepared change when it
+These operations retry a conflict only when the changed files are disjoint
+from the prepared operation. Predicate deletes can rebase a prepared change when it
 is still valid. With `conflict: 'delete-latest'`, they can evaluate the
 predicate against a newer snapshot. `LocalTable.updateWhere()` rebases a
 prepared update when concurrent changes are disjoint. A table returned by
@@ -987,8 +1031,8 @@ with your references in place, scan a specific snapshot. [Snapshot scans]
   positions before applying the correction.
 - **`rewriteManifests()`**. Consolidate live manifest entries by partition spec.
   Select data, deletes, or both with `content`. Set `skipIfOptimal: true` to
-  retain clean manifests that cannot be combined with adjacent manifests of
-  the same content and spec within the target size. If all selected manifests
+  retain clean manifests when every merge with a compatible neighbor would
+  exceed the target size. Neighbors must share the same content and spec. If all selected manifests
   are retained, the current snapshot is unchanged. Explicit clustering,
   statistics refreshes, encryption settings, and snapshot annotations still
   run the rewrite. Omit the option to rewrite for metadata repair.

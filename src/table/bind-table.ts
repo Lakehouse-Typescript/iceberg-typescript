@@ -1,19 +1,27 @@
 import type { CatalogScan, CatalogScanOptions } from '../catalog/api.js';
 import type { CatalogOperationOptions } from '../catalog/types.js';
 import { IcebergError } from '../errors.js';
-import type { DeepReadonly, SchemaInput, SnapshotSelection, TableMetadata }
+import type { DeepReadonly, SchemaInput, TableMetadata }
   from '../metadata/index.js';
 import { assertDefinedSchema, type FieldDefinition, type SchemaWithRow }
   from '../metadata/schema/define-schema.js';
 import { assertSchemaFields, bindSchemaFields }
   from '../metadata/schema/binding.js';
+import { scanMetadataFields } from '../metadata/schema/columns.js';
+import type { ColumnReference } from '../metadata/schema/fields.js';
+import { copyScanOptions } from '../scan/copy-options.js';
 import { isRecord } from '../metadata/schema/values.js';
 import { schemaFor, selectSnapshot } from '../metadata/index.js';
 import { IcebergTableScan, TableScan, type ScanOutputForOptions,
   type TableScanExecutor }
   from '../scan/builder.js';
-import type { ScanColumnReference, SchemaColumnReference, SchemaPredicate }
+import type {
+  ScanColumnReference, SchemaAggregate, SchemaColumnReference, SchemaPredicate,
+}
   from '../scan/column-types.js';
+import type { ScanAggregate, ScanAggregateResults, ScanAggregateValue }
+  from '../scan/aggregates.js';
+import type { CountRowsOptions } from '../scan/planning/options.js';
 import type { FileScanTask, PlanOptions } from '../scan/planning/index.js';
 import type { PlanTasksOptions } from '../scan/planning/task-groups.js';
 import { scanSchema } from '../scan/planning/scan-schema.js';
@@ -31,6 +39,10 @@ export interface BindableTable {
   ): AsyncIterable<ColumnBatch, unknown, unknown>;
   planFiles?(options?: PlanOptions): Promise<FileScanTask[]>;
   planTasks?(options?: PlanTasksOptions): Promise<FileScanTask[][]>;
+  countRows?(options?: CountRowsOptions): Promise<bigint>;
+  aggregate?(
+    requests: readonly ScanAggregate[], options?: CountRowsOptions,
+  ): Promise<ScanAggregateValue[]>;
   /** Implementations must honor expectedSchema when committing. */
   append?(rows: Rows, options?: AppendOptions): Promise<BindableTable>;
   refresh?(options?: CatalogOperationOptions): Promise<BindableTable>;
@@ -76,6 +88,32 @@ export interface BoundTableReader<
   >;
 }
 
+type BoundCountOptions<
+  TRow extends object, Fields extends readonly FieldDefinition[],
+  Options = CountRowsOptions,
+> = Omit<Options, 'where' | 'filter'> &
+  Pick<BoundScanOptions<TRow, Fields>, 'where' | 'filter'>;
+
+type BoundCounts<
+  TTable, TRow extends object, Fields extends readonly FieldDefinition[],
+> = TTable extends { countRows(options?: infer Options): Promise<bigint> }
+  ? {
+      countRows(options?: BoundCountOptions<TRow, Fields, Options>):
+        Promise<bigint>;
+    }
+  : object;
+
+type BoundAggregates<
+  TTable, TRow extends object, Fields extends readonly FieldDefinition[],
+> = TTable extends Required<Pick<BindableTable, 'aggregate'>>
+  ? {
+      aggregate<const Requests extends readonly SchemaAggregate<Fields>[]>(
+        requests: Requests,
+        options?: BoundCountOptions<TRow, Fields>,
+      ): Promise<ScanAggregateResults<Requests, TRow>>;
+    }
+  : object;
+
 type BoundWrites<
   TTable extends BindableTable, TRow extends object,
   Fields extends readonly FieldDefinition[],
@@ -109,6 +147,7 @@ export type BoundTable<
   TTable extends BindableTable, TRow extends object,
   Fields extends readonly FieldDefinition[] = readonly FieldDefinition[],
 > = BoundTableReader<TTable, TRow, Fields> & BoundWrites<TTable, TRow, Fields> &
+  BoundCounts<TTable, TRow, Fields> & BoundAggregates<TTable, TRow, Fields> &
   BoundRefresh<TTable, TRow, Fields>;
 
 interface Binding {
@@ -126,17 +165,55 @@ function assertIdentity(table: BindableTable, binding: Binding): void {
   }
 }
 
-function assertScanSchema(
-  table: BindableTable,
-  binding: Binding,
-  options: SnapshotSelection & { useSnapshotSchema?: boolean },
-): void {
+const metadataNames = new Set(scanMetadataFields.map((field) => field.name));
+
+function columnResolver(
+  declared: SchemaInput, actual: SchemaInput, caseSensitive = true,
+) {
+  if (!actual.fields.some(({ name }) =>
+    name.includes('.') || name.startsWith('_'))) {
+    return;
+  }
+  const key = (name: string) => caseSensitive ? name : name.toLowerCase();
+  const names = new Set(declared.fields.map((field) => field.name));
+  const folded = caseSensitive ? undefined : new Set(Array.from(names, key));
+  const conflicts = new Set(actual.fields.map(({ name }) => key(name))
+    .filter((name) => metadataNames.has(name)));
+  return (column: ColumnReference) => {
+    if (typeof column === 'string' && names.has(column)) {
+      return column;
+    }
+    const parts = typeof column === 'string' ? column.split('.') : column;
+    const head = parts[0];
+    if (head === undefined) {
+      return column;
+    }
+    if (!names.has(head) && conflicts.has(key(head))) {
+      throw new IcebergError(
+        'SCHEMA_MISMATCH',
+        `Metadata column ${head} conflicts with a table field`,
+      );
+    }
+    // Exact bound paths take priority over extra or case-folded dotted names.
+    return typeof column === 'string' && parts.length > 1 &&
+        (names.has(head) || !folded?.has(key(column)))
+      ? parts : column;
+  };
+}
+
+function checkedOptions<
+  Options extends PlanOptions & { columns?: readonly ColumnReference[] },
+>(table: BindableTable, binding: Binding, options: Options) {
   assertIdentity(table, binding);
   const snapshot = selectSnapshot(table.metadata, options);
   const schema = snapshot
     ? scanSchema(table.metadata, snapshot, options)
     : schemaFor(table.metadata);
   assertSchemaFields(binding.schema, schema);
+  const resolve = columnResolver(binding.schema, schema, options.caseSensitive);
+  return {
+    settings: resolve ? copyScanOptions(options, resolve) : options, resolve,
+  };
 }
 
 // The scan schema has been checked against the binding before decoding rows.
@@ -184,43 +261,61 @@ function boundTable<
     async *rows<TOutput extends object>(
       options: BoundScanOptions<TRow, Fields>,
     ): RowStream<TOutput> {
-      assertScanSchema(table, binding, options);
-      return yield* boundRows<TOutput>(table.scan(scanOptions(options)).rows());
+      const { settings } = checkedOptions(table, binding, options);
+      const rows = table.scan(scanOptions(settings)).rows();
+      return yield* boundRows<TOutput>(rows);
     },
     async *rowBatches<TOutput extends object>(
       options: BoundScanOptions<TRow, Fields>,
     ): RowBatchStream<TOutput> {
-      assertScanSchema(table, binding, options);
-      const batches = table.scan(scanOptions(options)).rowBatches();
+      const { settings } = checkedOptions(table, binding, options);
+      const batches = table.scan(scanOptions(settings)).rowBatches();
       yield* boundBatches<TOutput>(batches);
     },
     async *columns(options: BoundScanOptions<TRow, Fields>):
       AsyncGenerator<ColumnBatch, void, unknown> {
-      assertScanSchema(table, binding, options);
-      yield* table.scanColumns(scanOptions(options));
+      const { settings } = checkedOptions(table, binding, options);
+      yield* table.scanColumns(scanOptions(settings));
     },
   };
-  const { planFiles, planTasks, append, refresh } = table;
+  const { planFiles, planTasks, countRows, aggregate, append, refresh } = table;
   const result = {
     table,
     scan: (options: BoundScanOptions<TRow, Fields> = {}) => {
       if (planFiles && planTasks) {
         return new IcebergTableScan<TRow, BoundScanOptions<TRow, Fields>>({
           ...executor,
-          planFiles: (settings) => {
-            assertScanSchema(table, binding, settings);
-            return planFiles.call(table, settings);
-          },
-          planTasks: (settings) => {
-            assertScanSchema(table, binding, settings);
-            return planTasks.call(table, settings);
-          },
+          planFiles: (input) => planFiles.call(
+            table, checkedOptions(table, binding, input).settings,
+          ),
+          planTasks: (input) => planTasks.call(
+            table, checkedOptions(table, binding, input).settings,
+          ),
         }, options);
       }
       return new TableScan<TRow, BoundScanOptions<TRow, Fields>>(
         executor, options,
       );
     },
+    ...(countRows && {
+      countRows: async (options: BoundCountOptions<TRow, Fields> = {}) => {
+        const { settings } = checkedOptions(table, binding, options);
+        return countRows.call(table, scanOptions(settings));
+      },
+    }),
+    ...(aggregate && {
+      aggregate: async (
+        requests: readonly ScanAggregate[],
+        options: BoundCountOptions<TRow, Fields> = {},
+      ) => {
+        const { settings, resolve } = checkedOptions(table, binding, options);
+        const resolved = resolve ? requests.map((request) =>
+          request.column === undefined ? request :
+            { ...request, column: resolve(request.column) },
+        ) : requests;
+        return aggregate.call(table, resolved, scanOptions(settings));
+      },
+    }),
     ...(append && {
       append: async (rows: Rows, options: AppendOptions = {}) => {
         assertIdentity(table, binding);

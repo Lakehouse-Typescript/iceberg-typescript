@@ -5,7 +5,7 @@ import type { ScanMetadataRow } from './column-types.js';
 type SplitPath<Path extends string> = Path extends
   `${infer Head}.${infer Tail}` ? [Head, ...SplitPath<Tail>] : [Path];
 
-type ColumnPath<TRow, Column> = Column extends readonly string[] ? Column
+export type ColumnPath<TRow, Column> = Column extends readonly string[] ? Column
   : Column extends string ? Column extends keyof TRow ? [Column]
     : SplitPath<Column>
   : never;

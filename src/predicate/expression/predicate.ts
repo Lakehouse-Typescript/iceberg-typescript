@@ -3,12 +3,13 @@ import { sameIcebergType } from '../../metadata/schema/schema.js';
 import { string } from '../../metadata/schema/values.js';
 import type { Primitive } from '../../metadata/index.js';
 import { isVectorType } from '../../metadata/schema/vector.js';
-import { compareValues, hasBounds } from '../../metrics/bounds-values.js';
+import { compareIntegers, compareValues, hasBounds }
+  from '../../metrics/bounds-values.js';
 import {
-  bindIn, bindNullPredicate, compareExpressionValues, equalityTest,
-  ownedLiteral, testSpecial,
+  bindIn, bindNullPredicate, coefficientSet, compareExpressionValues,
+  equalityTest, ownedLiteral, testSpecial,
 } from './comparison.js';
-import { bindPair, checkedConstant, type BindValue }
+import { bindPair, checkedConstant, decimalOperand, type BindValue }
   from './values.js';
 import {
   mayMatchKind, prefixMightMatch,
@@ -154,14 +155,18 @@ function bindExpressionComparison(
     bloomField = undefined;
   }
   const bloomLiteral = literalSide && evaluateAs(literalSide, type, {});
+  const unscaled = left.decimalCoefficient || right.decimalCoefficient;
+  const operand = unscaled ? decimalOperand : evaluateAs;
+  const compare = unscaled ? compareIntegers : compareValues;
   return expressionFilter(
     [left, right],
     (row) =>
       compareExpressionValues(
         type,
         op,
-        evaluateAs(left, type, row),
-        evaluateAs(right, type, row),
+        operand(left, type, row),
+        operand(right, type, row),
+        compare,
       ),
     (file, negated = false) => {
       if (file.recordCount === 0n) {
@@ -248,11 +253,13 @@ function bindExpressionSet(
     );
   });
   const bloomField = type === childType ? child.field : undefined;
-  const contains = bindIn(type, values);
+  const contains = child.decimalCoefficient
+    ? coefficientSet(type, values) : bindIn(type, values);
   return expressionFilter(
     [child],
     (row) => {
-      const value = evaluateAs(child, type, row);
+      const value = child.decimalCoefficient
+        ? child.decimalCoefficient(row) : evaluateAs(child, type, row);
       return value != null && !Number.isNaN(value) && contains(value);
     },
     (file, negated = false) => {

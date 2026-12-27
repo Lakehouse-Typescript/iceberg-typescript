@@ -69,6 +69,22 @@ test('sorts by the truncated decimal before applying the tie breaker', () => {
   ]);
 });
 
+test('sorts truncated decimals below the minimum source value', () => {
+  for (const precision of [3, 38]) {
+    const order = ordering(`decimal(${precision},2)`, 'truncate[10]');
+    const whole = '9'.repeat(precision - 2);
+    checkOrder(order, [
+      { key: null, id: 4 },
+      { key: `-${whole}.90`, id: 3 },
+      { key: `-${whole}.99`, id: 1 },
+      { key: `-${whole}.91`, id: 2 },
+    ]);
+    const outside = `-1${'0'.repeat(precision - 2)}.00`;
+    assert.throws(() => sortRows([{ key: outside, id: 5 }], order),
+      { icebergCode: 'INVALID_ARGUMENT' });
+  }
+});
+
 test('sorts by UTC month with ties across days and the epoch', () => {
   checkOrder(ordering('timestamp_ns', 'month'), [
     { key: null, id: 6 },

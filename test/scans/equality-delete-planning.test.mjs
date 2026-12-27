@@ -47,6 +47,52 @@ test('plans sparse global deletes without comparing every pair of files',
     );
   });
 
+test('prunes disjoint nested equality keys and keeps null parent matches',
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'iceberg-nested-delete-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const shape = {
+      ...schema,
+      fields: [schema.fields[0], {
+        id: 2, name: 'profile', required: false,
+        type: {
+          type: 'struct',
+          fields: [{ id: 3, name: 'key', type: 'int', required: true }],
+        },
+      }],
+    };
+    let table = await LocalTable.create(root, shape, { formatVersion: 2 });
+    table = await table.append([
+      { id: 0n, profile: null },
+      { id: 1n, profile: { key: 2 } },
+      { id: 2n, profile: { key: 7 } },
+      { id: 3n, profile: { key: 30 } },
+    ], { format: 'avro', maxRowsPerFile: 1 });
+    table = await table.deleteEqual(['profile.key'], [
+      { profile: null }, { profile: { key: 7 } },
+    ], { format: 'avro' });
+    const tasks = await table.planFiles();
+    const files = new Map(tasks.map((task) =>
+      [task.file.lowerBounds.get(1).readBigInt64LE(), task],
+    ));
+    const count = (id) => files.get(id).deletes.length;
+    assert.deepEqual([0n, 1n, 2n, 3n].map(count), [1, 0, 1, 0]);
+    const rows = await Array.fromAsync(table.scan({ columns: ['id'] }, tasks));
+    assert.deepEqual(rows.map((row) => row.id).sort(), [1n, 3n]);
+    const data = files.get(1n).file;
+    const deletion = files.get(0n).deletes[0].file;
+    const metrics = new EqualityDeleteMetrics(shape, new Set());
+    assert.equal(metrics.mightMatch(data, deletion), false);
+    for (const incomplete of [
+      { nullCounts: null }, { valueCounts: new Map([[3, 0n]]) },
+      { tightStats: false }, { lowerBounds: null, upperBounds: null },
+    ]) {
+      assert.ok(metrics.mightMatch({ ...data, ...incomplete }, deletion));
+    }
+    const promoted = new EqualityDeleteMetrics(shape, new Set([3]));
+    assert.ok(promoted.mightMatch(data, deletion));
+  });
+
 function file(path, lower, upper, options = {}) {
   const bound = (value) => new Map([[1, encodeSingleValue('long', value)]]);
   return {

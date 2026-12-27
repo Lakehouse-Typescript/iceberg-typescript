@@ -1,3 +1,4 @@
+import { copyScanOptions } from '../../../scan/copy-options.js';
 import { assertNoReadRestrictions } from './restriction-shape.js';
 import type { RestBatchScanOptions, RestCountRowsOptions }
   from '../scan/types.js';
@@ -496,7 +497,7 @@ export abstract class CatalogTables extends CatalogTableOperations {
     options: RestIncrementalAppendOptions = {},
   ): RowStream {
     return deferredRead(
-      options,
+      copyScanOptions(options),
       async (settings) => {
         const { streamScanRows } = await import('../../../scan/index.js');
         const scans = await this.scans();
@@ -517,7 +518,7 @@ export abstract class CatalogTables extends CatalogTableOperations {
     id: TableIdentifier,
     options: RestChangelogScanOptions = {},
   ): AsyncGenerator<ChangelogEntry, void, unknown> {
-    return deferredRead(options, async (settings) =>
+    return deferredRead(copyScanOptions(options), async (settings) =>
       (await this.scans()).scanChanges(id, settings),
     );
   }

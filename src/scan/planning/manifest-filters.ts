@@ -1,5 +1,5 @@
-import { types } from 'node:util';
-import { requiredValue } from '../../required-value.js';
+import { intBound, integerBoundsExclude }
+  from '../../metrics/integer-bounds.js';
 import { partitionTypeChange } from '../../table-evolution/partition-type.js';
 import type { ContentFileDescriptor, ManifestFile }
   from '../../manifests/index.js';
@@ -7,9 +7,8 @@ import type { Field, PartitionSpec, Schema, TableMetadata }
   from '../../metadata/index.js';
 import { bindDirectPlanningPredicate, bindPlanningPredicate }
   from '../../predicate/expression/binder.js';
-import { isPlainPredicate, ownPredicateValue }
-  from '../../predicate/expression/plain-predicate.js';
-import type { BoundPredicate, IntegerRange, Predicate, PredicateMetrics }
+import { scanRangeCacheKey } from './filter-key.js';
+import type { BoundPredicate, IntegerRange, PredicateMetrics }
   from '../../predicate/expression/types.js';
 import type { statsFieldsForPruning }
   from '../../derived-file-metrics/pruning.js';
@@ -23,68 +22,6 @@ const boundRanges = new WeakMap<
   TableMetadata,
   { schema: Schema; key: string; predicate: BoundPredicate }
 >();
-const arrayMap = Array.prototype.map;
-
-function rangeKeyTerm(
-  term: unknown,
-): readonly [string, string, number] | undefined {
-  if (!isPlainPredicate(term) || 'transform' in term) {
-    return;
-  }
-  const op = ownPredicateValue(term, 'op');
-  if (
-    op !== 'eq' &&
-    op !== 'gt' &&
-    op !== 'gte' &&
-    op !== 'lt' &&
-    op !== 'lte'
-  ) {
-    return;
-  }
-  const column = ownPredicateValue(term, 'column');
-  const value = ownPredicateValue(term, 'value');
-  if (
-    typeof column === 'string' &&
-    typeof value === 'number' &&
-    Number.isSafeInteger(value)
-  ) {
-    return [op, column, value];
-  }
-}
-
-function scanRangeCacheKey(
-  where: Predicate,
-  { caseSensitive = true, functions, metricsReporter }: PlanOptions,
-): string | undefined {
-  if (typeof caseSensitive !== 'boolean' || functions || metricsReporter ||
-      !isPlainPredicate(where)) {
-    return;
-  }
-  if (ownPredicateValue(where, 'op') === 'and') {
-    const terms = ownPredicateValue(where, 'predicates');
-    if (
-      types.isProxy(terms) ||
-      !Array.isArray(terms) ||
-      terms.length !== 2 ||
-      Object.getPrototypeOf(terms) !== Array.prototype ||
-      Object.hasOwn(terms, 'map') ||
-      Object.hasOwn(terms, 'constructor') ||
-      Array.prototype.map !== arrayMap
-    ) {
-      return;
-    }
-    const lower = rangeKeyTerm(ownPredicateValue(terms, '0'));
-    const upper = rangeKeyTerm(ownPredicateValue(terms, '1'));
-    if (lower && upper) {
-      return JSON.stringify([caseSensitive, lower, upper]);
-    }
-    return;
-  }
-  const term = rangeKeyTerm(where);
-  if (term) {
-    return JSON.stringify([caseSensitive, term]);
-  }
-}
 
 export function bindLocalScanRange(
   metadata: TableMetadata,
@@ -216,8 +153,9 @@ export async function filtersForPlanningPredicate(
 }
 
 function outsideIntegerRange(
-  file: PredicateMetrics, { id, lower, upper }: IntegerRange,
+  file: PredicateMetrics, range: IntegerRange,
 ): boolean {
+  const { id } = range;
   const minimum = file.lowerBounds?.get(id);
   const maximum = file.upperBounds?.get(id);
   if (
@@ -227,15 +165,7 @@ function outsideIntegerRange(
   ) {
     return false;
   }
-  return (minimum !== undefined && intBound(minimum) >= upper) ||
-    (maximum !== undefined && intBound(maximum) < lower);
-}
-
-function intBound(bytes: Uint8Array): number {
-  return (
-    requiredValue(bytes[0], 'integer bound byte 0') |
-    (requiredValue(bytes[1], 'integer bound byte 1') << 8) |
-    (requiredValue(bytes[2], 'integer bound byte 2') << 16) |
-    (requiredValue(bytes[3], 'integer bound byte 3') << 24)
+  return integerBoundsExclude(
+    minimum && intBound(minimum), maximum && intBound(maximum), range,
   );
 }

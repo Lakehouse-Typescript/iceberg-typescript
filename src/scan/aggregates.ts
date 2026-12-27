@@ -1,4 +1,3 @@
-import type { Row } from '../rows/index.js';
 import {
   hasLegacySpecs, recoverLegacyScanSpecs,
 } from '../manifests/legacy-specs.js';
@@ -36,14 +35,42 @@ import { scanSchema, sourceTypeChangesForPlan }
   from './planning/manifest-pruning.js';
 import { planSnapshotFiles } from './planning/snapshot-plan.js';
 import type { FileScanTask } from './planning/index.js';
-import { countRows, scanRows, scanRowsFromSnapshotTasks } from './index.js';
+import { countRows } from './count.js';
+import { columnScanOutput, type ColumnBatch } from './output/index.js';
+import { scanResult } from './output/snapshot.js';
+import { cancellableScan } from './row-stream.js';
+import { requiredValue } from '../required-value.js';
 import { primitiveValue } from '../values/index.js';
+import type { ColumnPath } from './projection-types.js';
+import type { Row } from '../rows/index.js';
 
 export type ScanAggregate =
   | { op: 'count'; column?: ColumnReference }
-  | { op: 'count-null' | 'min' | 'max'; column: ColumnReference };
+  | { op: 'count-null'; column: ColumnReference }
+  | { op: 'min' | 'max'; column: ColumnReference };
 export type ScanAggregateValue =
   bigint | number | string | boolean | Uint8Array | null;
+
+type Extremum<Value, Path> =
+  Path extends readonly [infer Head, ...infer Tail]
+    ? Head extends keyof Value
+      ? Extremum<NonNullable<Value[Head]>, Tail>
+      : ScanAggregateValue
+    : Value extends ScanAggregateValue ? Value | null : ScanAggregateValue;
+
+type AggregateResult<Request, TRow> = Request extends {
+  op: infer Operation; column?: infer Column;
+} ? Operation extends 'min' | 'max'
+    ? Extremum<TRow, ColumnPath<TRow, Column>>
+    : bigint
+  : never;
+
+/** One result per request, with exact counts and nullable extrema. */
+export type ScanAggregateResults<
+  Requests extends readonly ScanAggregate[], TRow extends object = Row,
+> = {
+  -readonly [Index in keyof Requests]: AggregateResult<Requests[Index], TRow>;
+};
 
 type BoundAggregate =
   | {
@@ -122,18 +149,34 @@ function add(aggregate: BoundAggregate, value: ScanAggregateValue): void {
   }
 }
 
-function rowValue(
-  aggregate: BoundAggregate,
-  row: Row,
-): ScanAggregateValue {
-  const value = aggregate.path && nestedValue(row, aggregate.path);
-  if (aggregate.op === 'count') {
-    return aggregate.path && value == null ? 0n : 1n;
+function addBatch(aggregate: BoundAggregate, batch: ColumnBatch): void {
+  const { path } = aggregate;
+  if (!path) {
+    add(aggregate, BigInt(batch.rowCount));
+    return;
   }
-  if (aggregate.op === 'count-null') {
-    return value == null ? 1n : 0n;
+  const [head, ...children] = path;
+  const name = requiredValue(head, 'Aggregate column').name;
+  const column = requiredValue(batch.columns[name], 'Aggregate values');
+  if (aggregate.op === 'count' || aggregate.op === 'count-null') {
+    let nulls = 0;
+    for (const entry of column) {
+      const value = children.length ? nestedValue(entry, children) : entry;
+      if (value == null) {
+        nulls++;
+      }
+    }
+    aggregate.value += BigInt(
+      aggregate.op === 'count' ? batch.rowCount - nulls : nulls,
+    );
+    return;
   }
-  return value == null ? null : primitiveValue(aggregate.type, value);
+  for (const entry of column) {
+    const value = children.length ? nestedValue(entry, children) : entry;
+    if (value != null) {
+      add(aggregate, primitiveValue(aggregate.type, value));
+    }
+  }
 }
 
 function fileValue(
@@ -273,6 +316,10 @@ function boundedExtremum(
 }
 
 /** Computes whole-table aggregates over visible rows in request order. */
+export function aggregateRows<const Requests extends readonly ScanAggregate[]>(
+  io: FileIO, metadata: TableMetadata, requests: Requests,
+  options?: CountRowsOptions,
+): Promise<ScanAggregateResults<Requests>>;
 export async function aggregateRows(
   io: FileIO,
   metadata: TableMetadata,
@@ -304,21 +351,6 @@ export async function aggregateRows(
   if (!snapshot || !aggregates.length) {
     return aggregates.map((item) => item.value);
   }
-  if (metadataColumns?.hasPredicate) {
-    if (aggregates.every(({ op, path }) => op === 'count' && !path)) {
-      const count = await countRows(io, metadata, options);
-      return aggregates.map(() => count);
-    }
-    io = withReadSignal(
-      withReadBudget(io, options.readLimits?.inFlightReadBytes), signal,
-    );
-    await aggregateMetadataRows(io, metadata, options, aggregates);
-    return aggregates.map((item) =>
-      item.value instanceof Uint8Array
-        ? Uint8Array.from(item.value)
-        : item.value,
-    );
-  }
   if (aggregates.every(({ op, path }) => op === 'count' && !path)) {
     const count = await countRows(io, metadata, options);
     return aggregates.map(() => count);
@@ -326,9 +358,13 @@ export async function aggregateRows(
   io = withReadSignal(
     withReadBudget(io, options.readLimits?.inFlightReadBytes), signal,
   );
-  await aggregatePlannedFiles(
-    io, metadata, schema, snapshot, options, aggregates, predicate,
-  );
+  if (metadataColumns?.hasPredicate) {
+    await aggregateBatches(io, metadata, options, aggregates);
+  } else {
+    await aggregatePlannedFiles(
+      io, metadata, schema, snapshot, options, aggregates, predicate,
+    );
+  }
   return aggregates.map((item) =>
     item.value instanceof Uint8Array ? Uint8Array.from(item.value) : item.value,
   );
@@ -401,23 +437,7 @@ async function aggregatePlannedFiles(
     }
   }
   if (fallback.length) {
-    await aggregateScannedRows(io, metadata, options, fallback, aggregates);
-  }
-}
-
-async function aggregateMetadataRows(
-  io: FileIO,
-  metadata: TableMetadata,
-  options: CountRowsOptions,
-  aggregates: readonly BoundAggregate[],
-): Promise<void> {
-  const columns = aggregates.flatMap(({ path }) =>
-    path ? [path.map((field) => field.name)] : [],
-  );
-  for await (const row of scanRows(io, metadata, { ...options, columns })) {
-    for (const aggregate of aggregates) {
-      add(aggregate, rowValue(aggregate, row));
-    }
+    await aggregateBatches(io, metadata, options, aggregates, fallback);
   }
 }
 
@@ -429,24 +449,26 @@ function requiresRowAggregation(
     (!!options.orc && task.file.format === 'ORC');
 }
 
-async function aggregateScannedRows(
+// Both metadata filters and files with inconclusive statistics use the
+// ordinary scan pipeline so deletes and row positions stay aligned.
+async function aggregateBatches(
   io: FileIO,
   metadata: TableMetadata,
   options: CountRowsOptions,
-  tasks: readonly FileScanTask[],
   aggregates: readonly BoundAggregate[],
+  tasks?: readonly FileScanTask[],
 ): Promise<void> {
   const columns = aggregates.flatMap(({ path }) =>
     path ? [path.map((field) => field.name)] : [],
   );
-  for await (const row of scanRowsFromSnapshotTasks(
-    io,
-    metadata,
-    { ...options, columns },
-    tasks,
-  )) {
+  const batches = cancellableScan({ ...options, columns }, (settings) =>
+    scanResult(io, metadata, settings, columnScanOutput(
+      undefined, settings.signal,
+    ), { tasks, readEqualityManifests: true }),
+  );
+  for await (const batch of batches) {
     for (const aggregate of aggregates) {
-      add(aggregate, rowValue(aggregate, row));
+      addBatch(aggregate, batch);
     }
   }
 }

@@ -1,52 +1,32 @@
-import { types } from 'node:util';
-import { isPlainPredicate, ownPredicateValue }
+import { directTerms, integerComparison, isPlainPredicate, ownPredicateValue }
   from '../../predicate/expression/plain-predicate.js';
 import { columnPath } from '../../metadata/schema/fields.js';
+import { intBound, integerBoundsExclude }
+  from '../../metrics/integer-bounds.js';
 import type { PartitionSpec, Schema, TableMetadata }
   from '../../metadata/index.js';
 import type { manifestFilters } from './manifest-filters.js';
 import type { FileScanTask, PlanOptions } from './plan-types.js';
 
-const arrayMap = Array.prototype.map;
-
-function comparison(value: unknown, op: 'gte' | 'lt' | 'eq') {
-  if (isPlainPredicate(value) && ownPredicateValue(value, 'op') === op &&
-      !('transform' in value)) {
-    const name = ownPredicateValue(value, 'column');
-    const limit = ownPredicateValue(value, 'value');
-    if (typeof name === 'string' && typeof limit === 'number' &&
-        (limit | 0) === limit) {
-      return { name, limit };
-    }
-  }
-}
-
 function halfOpenRange(where: unknown) {
-  const point = comparison(where, 'eq');
-  if (point) {
-    return { name: point.name, lower: point.limit, upper: point.limit + 1 };
+  if (integerComparison(where) && where.op === 'eq' &&
+      (where.value | 0) === where.value) {
+    return { name: where.column, lower: where.value, upper: where.value + 1 };
   }
   if (!isPlainPredicate(where) || ownPredicateValue(where, 'op') !== 'and') {
     return;
   }
   const terms = ownPredicateValue(where, 'predicates');
-  if (!Array.isArray(terms) || types.isProxy(terms) || terms.length !== 2 ||
-      Object.getPrototypeOf(terms) !== Array.prototype ||
-      Object.hasOwn(terms, 'map') || Object.hasOwn(terms, 'constructor') ||
-      Array.prototype.map !== arrayMap) {
+  if (!directTerms(terms)) {
     return;
   }
-  const left = ownPredicateValue(terms, '0');
-  const right = ownPredicateValue(terms, '1');
-  const lower = comparison(left, 'gte') ?? comparison(right, 'gte');
-  const upper = comparison(right, 'lt') ?? comparison(left, 'lt');
-  if (lower && upper && lower.name === upper.name) {
-    return { name: lower.name, lower: lower.limit, upper: upper.limit };
+  const lower = terms[0].op === 'gte' ? terms[0] : terms[1];
+  const upper = lower === terms[0] ? terms[1] : terms[0];
+  if (lower.op === 'gte' && upper.op === 'lt' &&
+      lower.column === upper.column && (lower.value | 0) === lower.value &&
+      (upper.value | 0) === upper.value) {
+    return { name: lower.column, lower: lower.value, upper: upper.value };
   }
-}
-
-function intBound(bytes: Uint8Array): number {
-  return new DataView(bytes.buffer, bytes.byteOffset, 4).getInt32(0, true);
 }
 
 /** An identity partition fixes the value for every row in its data file. */
@@ -108,9 +88,9 @@ export function planIdentityRange(
       if (lowerBound?.byteLength !== 4 || upperBound?.byteLength !== 4) {
         return true;
       }
-      const minimum = intBound(lowerBound);
-      const maximum = intBound(upperBound);
-      return minimum > maximum || (minimum < upper && maximum >= lower);
+      return !integerBoundsExclude(
+        intBound(lowerBound), intBound(upperBound), range,
+      );
     },
   };
   return {

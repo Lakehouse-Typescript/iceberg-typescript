@@ -3,9 +3,12 @@ import { columnPath, nestedValue } from '../../metadata/schema/fields.js';
 import { string } from '../../metadata/schema/values.js';
 import type { Field, IcebergType, Schema } from '../../metadata/index.js';
 import type { Row } from '../../rows/index.js';
-import { applyTransform, primitiveValue, transformType }
-  from '../../values/index.js';
-import { bindNullPredicate, testSpecial } from '../expression/comparison.js';
+import {
+  applyTransform, decimalValue, partitionParameter, primitiveValue,
+  transformType,
+} from '../../values/index.js';
+import { bindNullPredicate, testSpecial, truncatedCoefficient }
+  from '../expression/comparison.js';
 import { projectField, projectPrefix } from '../partition.js';
 import {
   mayMatchKind, prefixMightMatch, statsMetricsField, statsTransformKey,
@@ -23,6 +26,8 @@ export interface BoundColumn {
   transform: string | undefined;
   /** The column type, or the transform's result type. */
   type: IcebergType;
+  /** Row and column tests receive an unscaled decimal coefficient. */
+  unscaledDecimal: boolean;
   name: string;
   metricsField(file: PredicateMetrics): MetricsField | undefined;
   /**
@@ -60,6 +65,10 @@ export function bindColumn(
   const sourceType = field.type;
   const type =
     transform === undefined ? sourceType : transformType(transform, sourceType);
+  const parameter = transform && typeof type === 'string' &&
+      type.startsWith('decimal(') ? partitionParameter(transform) : undefined;
+  const decimalWidth = parameter?.kind === 'truncate'
+    ? BigInt(parameter.width) : undefined;
   const statsKey = statsTransformKey(id, sourceType, transform ?? 'identity');
   const metric =
     transform === undefined
@@ -80,6 +89,14 @@ export function bindColumn(
     read: (input: Input) => unknown,
     test: Evaluate<unknown>,
   ): Evaluate<Input> {
+    if (decimalWidth !== undefined && typeof type === 'string') {
+      return (input) => {
+        const value = read(input);
+        return test(truncatedCoefficient(
+          value == null ? null : decimalValue(type, value), decimalWidth,
+        ));
+      };
+    }
     return transform === undefined
       ? (input) => test(read(input))
       : (input) => test(applyTransform(transform, sourceType, read(input)));
@@ -90,6 +107,7 @@ export function bindColumn(
     id,
     transform,
     type,
+    unscaledDecimal: decimalWidth !== undefined,
     name,
     metricsField: (file) => statsMetricsField(file, metric, statsKey),
     project: (test) =>

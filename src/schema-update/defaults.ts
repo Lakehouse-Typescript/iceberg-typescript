@@ -7,6 +7,7 @@ import {
   canonicalTemporalLiteral, dateToTimestamp, parseDate,
 } from '../values/index.js';
 import { floatingFromInteger } from '../values/floating.js';
+import { fieldLookup } from './locate.js';
 
 export function widenRetainedFloatDefaults(
   before: Schema, after: Schema,
@@ -34,7 +35,7 @@ export function rekeyDefault(
   before: IcebergType,
   after: IcebergType,
   value: unknown,
-  byName = false,
+  byName?: { caseSensitive: boolean },
 ): unknown {
   if (isStoredValueExpression(value)) {
     if (
@@ -72,9 +73,10 @@ export function rekeyDefault(
   }
   if (before.type === 'struct' && after.type === 'struct') {
     const row = object(value, 'struct default');
+    const findField = byName && fieldLookup(after.fields, byName.caseSensitive);
     const fields = before.fields.flatMap((field, fieldIndex) => {
-      const target = byName
-        ? after.fields.find((item) => item.name === field.name)
+      const target = findField
+        ? findField(field.name)
         : after.fields[fieldIndex];
       return target && Object.hasOwn(row, field.id)
         ? [

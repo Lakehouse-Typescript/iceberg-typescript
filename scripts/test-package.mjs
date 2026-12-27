@@ -178,7 +178,8 @@ try {
   );
   assert.equal(Object.hasOwn(exports, './sql'), false);
   for (const [subpath, entry] of Object.entries(exports)) {
-    for (const target of new Set(Object.values(entry))) {
+    const targets = typeof entry === 'string' ? [entry] : Object.values(entry);
+    for (const target of new Set(targets)) {
       if (target !== null) {
         const file = await stat(join(installed, target), {
           throwIfNoEntry: false,

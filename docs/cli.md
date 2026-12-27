@@ -384,8 +384,8 @@ multi-table transactions.
 Run `iceberg --help` for the complete command list and
 `iceberg COMMAND --help` for each command's arguments and options.
 
-Use `rewrite-manifests TABLE --skip-if-optimal` to retain clean manifests that
-cannot be combined within the target size. Pass `--options FILE` to set
+Use `rewrite-manifests TABLE --skip-if-optimal` to keep clean manifests when
+combining them would exceed the target size. Pass `--options FILE` to set
 `targetSizeBytes` or `content`. The `--refresh-statistics` flag still refreshes
 v4 statistics.
 

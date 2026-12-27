@@ -57,7 +57,7 @@ function visitPredicate(predicate: Predicate, visit: Visit): void {
     visitPredicate(predicate.predicate, visit);
   } else if ('child' in predicate) {
     visitExpression(predicate.child, visit);
-  } else {
+  } else if ('left' in predicate) {
     visitExpression(predicate.left, visit);
     visitExpression(predicate.right, visit);
   }

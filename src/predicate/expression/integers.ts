@@ -119,6 +119,9 @@ export function bindIntegerSetBounds(
     const min =
       lower === undefined ? -Infinity : decodeSingleValue(type, lower);
     const max = upper === undefined ? Infinity : decodeSingleValue(type, upper);
+    if (min > max) {
+      return true;
+    }
     if (negated) {
       return min !== max || !members.has(min);
     }

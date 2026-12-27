@@ -3,6 +3,9 @@ import { IcebergError } from '../errors.js';
 export const maximumScanPredicateDepth = 256;
 
 function childValues(value: object): unknown[] {
+  if (ArrayBuffer.isView(value)) {
+    return [];
+  }
   if (Array.isArray(value)) {
     const values: unknown[] = value;
     return values;

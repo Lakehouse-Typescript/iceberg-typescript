@@ -216,7 +216,7 @@ The table location is the base path for relative file paths. For example,
 `data/file.parquet` is resolved under the table location. New v4 paths are
 stored relative to that location.
 
-If the metadata does not include a table location, pass `{ tableLocation }` as
+For metadata without a table location, pass `{ tableLocation }` as
 the last argument to `IcebergTable.fromMetadata()` or
 `IcebergTable.fromMetadataJson()`. `LocalTable.open()` uses the table
 directory. If input metadata omits the location, local commits keep the

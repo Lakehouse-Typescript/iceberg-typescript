@@ -193,6 +193,8 @@ type PrimitiveValue<Type extends Primitive> =
                       : Type extends VectorType ? number[] : unknown;
 
 type IcebergValue<Type extends TypeDefinition> =
+  // A dynamic definition has no concrete element or map type to recurse into.
+  TypeDefinition extends Type ? unknown :
   Type extends Primitive ? PrimitiveValue<Type>
     : Type extends {
         type: 'struct';

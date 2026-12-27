@@ -4,6 +4,7 @@ import { schemaFor } from '../../metadata/index.js';
 import type { Snapshot, TableMetadata } from '../../metadata/index.js';
 import { scanSchema } from '../planning/scan-schema.js';
 import { assertScanPredicateDepth } from '../predicate-depth.js';
+import { clonePredicate } from '../../predicate/clone.js';
 import type { ScanOptions } from '../planning/options.js';
 import type {
   FileScanTask,
@@ -35,7 +36,7 @@ export function scanTaskContext(
       ? scanSchema(metadata, snapshot, options)
       : schemaFor(metadata))['schema-id'],
     snapshotId: snapshot?.['snapshot-id'] ?? null,
-    ...(options.where && { where: structuredClone(options.where) }),
+    ...(options.where && { where: clonePredicate(options.where) }),
     caseSensitive: options.caseSensitive !== false,
   };
 }
@@ -65,23 +66,72 @@ export function retainEmptyScanContext(
   return result;
 }
 
+export function plannedScanOptions<Options extends ScanOptions<object>>(
+  options: Options, tasks: readonly FileScanTask[] | undefined,
+): Options {
+  if (!tasks) {
+    return options;
+  }
+  const context = tasks[0]?.scanContext ?? emptyPlans.get(tasks);
+  const where = options.where ??
+    (context?.metadataFilter ? context.where : undefined);
+  if (where) {
+    assertScanPredicateDepth(where);
+  }
+  if (!context?.where && !where) {
+    return options;
+  }
+  // Normalize binary literals before both context and residual comparisons.
+  return {
+    ...options,
+    ...(where && { where: clonePredicate(where) }),
+    ...(context?.where && options.caseSensitive === undefined &&
+      { caseSensitive: context.caseSensitive }),
+  };
+}
+
+function matchesPlanFilter(
+  context: ScanTaskContext | undefined,
+  first: ScanTaskContext | undefined,
+  options: ScanOptions<object>,
+): boolean {
+  if (context === first) {
+    return !context?.where || (
+      (options.caseSensitive === undefined ||
+        context.caseSensitive === options.caseSensitive) &&
+      (!options.where || isDeepStrictEqual(context.where, options.where))
+    );
+  }
+  // All files share a case mode and a metadata filter, even when the caller
+  // relies entirely on the plan for filtering.
+  return context?.metadataFilter === first?.metadataFilter &&
+    (!context?.where || context.caseSensitive === first?.caseSensitive) &&
+    isDeepStrictEqual(context?.where, first?.where);
+}
+
 export function assertScanTaskContext(
   tasks: readonly FileScanTask[],
   metadata: TableMetadata,
   snapshot: Snapshot | undefined,
   options: ScanOptions<object>,
 ): void {
-  if (options.where) {
-    assertScanPredicateDepth(options.where);
-  }
-  const seen = new Set<ScanTaskContext>();
+  const first = tasks[0]?.scanContext ?? emptyPlans.get(tasks);
+  const seen = new Set<ScanTaskContext | undefined>();
   let schemaId: number | undefined;
-  let where: ScanOptions['where'];
   const check = (context?: ScanTaskContext) => {
-    if (!context || seen.has(context)) {
+    if (seen.has(context)) {
       return;
     }
     seen.add(context);
+    if (!matchesPlanFilter(context, first, options)) {
+      throw new IcebergError(
+        'INVALID_ARGUMENT',
+        'Scan tasks were planned with a different filter',
+      );
+    }
+    if (!context) {
+      return;
+    }
     if (
       context.tableUuid !== metadata['table-uuid'] ||
       context.tableLocation !== metadata.location ||
@@ -109,22 +159,10 @@ export function assertScanTaskContext(
         'Scan tasks were planned against a different schema',
       );
     }
-    if (context.where && options.where) {
-      where ??= options.where;
-    }
-    if (
-      context.where &&
-      ((where && !isDeepStrictEqual(context.where, where)) ||
-        (options.caseSensitive !== undefined &&
-          context.caseSensitive !== options.caseSensitive))
-    ) {
-      throw new IcebergError(
-        'INVALID_ARGUMENT',
-        'Scan tasks were planned with a different filter',
-      );
-    }
   };
-  check(emptyPlans.get(tasks));
+  if (!tasks.length) {
+    check(first);
+  }
   for (const task of tasks) {
     check(task.scanContext);
   }

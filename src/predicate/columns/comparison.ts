@@ -5,7 +5,7 @@ import { vectorValue, vectorsEqual } from '../../values/vector.js';
 import { string } from '../../metadata/schema/values.js';
 import type { Primitive } from '../../metadata/index.js';
 import {
-  compareValues, decodeMetricBounds, hasBounds,
+  compareIntegers, compareValues, decodeMetricBounds, hasBounds,
 } from '../../metrics/bounds-values.js';
 import {
   decimalValue, denseIntegerLookup, primitiveValue,
@@ -13,8 +13,8 @@ import {
 import { parseTimestampFilterValue } from '../../values/temporal.js';
 import type { BoundColumn } from './index.js';
 import {
-  bindIn, boundsMightMatch, comparisonTests, complement, equalityTest,
-  ownedLiteral, sortBoundValues, sortedValueStart, testComparison,
+  bindIn, boundsMightMatch, coefficientSet, comparisonTests, complement,
+  equalityTest, ownedLiteral, sortBoundValues, sortedValueStart, testComparison,
 } from '../expression/comparison.js';
 import {
   bindIntegerComparison, bindIntegerSetBounds, integerComparisonRange,
@@ -171,6 +171,7 @@ function bindLiteralMatch(
   op: Comparison,
   literals: readonly unknown[],
   contains: Evaluate<unknown> | undefined,
+  unscaledDecimal: boolean,
 ): Evaluate<unknown> {
   if (contains) {
     return contains;
@@ -184,6 +185,9 @@ function bindLiteralMatch(
   }
   if (literals.length === 1 && decimalParts(primitive)) {
     const bound = decimalValue(primitive, first);
+    if (unscaledDecimal) {
+      return (raw) => test(compareIntegers(primitive, raw, bound));
+    }
     const recent = new Map<string, bigint>();
     return (raw) => {
       let value = typeof raw === 'string' ? recent.get(raw) : undefined;
@@ -362,7 +366,8 @@ function bindColumnBounds(
   const { id, metricsField } = column;
   const integerSetBounds =
     integerType && members && bindIntegerSetBounds(id, integerType, members);
-  const setMetricBounds = !integerSetBounds && contains && literals.length >= 8
+  const setMetricBounds = column.transform === undefined &&
+      !integerSetBounds && contains && literals.length >= 8
     ? bindSetMetricBounds(id, primitive, literals, contains)
     : undefined;
   const floating = primitive === 'float' || primitive === 'double';
@@ -453,9 +458,9 @@ export function bindComparison(
   }
   const primitive = type;
   const literals = bindColumnLiterals(primitive, predicate, restResidual);
-  const membership = bindColumnMembership(
-    primitive, predicate.op === 'in', literals,
-  );
+  const membership = column.unscaledDecimal && predicate.op === 'in'
+    ? { contains: coefficientSet(primitive, literals) }
+    : bindColumnMembership(primitive, predicate.op === 'in', literals);
   const op = predicate.op === 'in' ? 'eq' : predicate.op;
   const matchesNull = restResidual
     ? literals.length > 0 && testComparison(op, -1)
@@ -469,7 +474,7 @@ export function bindComparison(
         )
       : op === 'neq');
   const matches = bindLiteralMatch(
-    primitive, op, literals, membership.contains,
+    primitive, op, literals, membership.contains, column.unscaledDecimal,
   );
   const withNulls =
     (test: Evaluate<unknown>): Evaluate<unknown> =>

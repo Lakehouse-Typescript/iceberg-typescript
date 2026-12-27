@@ -16,17 +16,20 @@ import type {
   LoadedManifest,
   ManifestFile,
 } from '../../manifests/index.js';
-import type { Predicate } from '../../predicate/index.js';
+import { scanRangeCacheKey } from './filter-key.js';
 import { readSignalSource } from '../../io/files/file-io.js';
 import { withReadBudget } from '../../io/read/budget.js';
 import { isBuiltInLocalRead } from '../../io/local/file-io.js';
 import { trackScanPlan } from '../metadata/metrics.js';
+import { dataPlanningPredicate, resolveScanMetadataColumns }
+  from '../metadata/columns.js';
 import { bindScanTasks, scanTaskContext } from '../tasks/context.js';
 import { readManifestBatches } from '../../manifests/read-batches.js';
 import type {
   PlanOptions,
   FileScanTask,
   ManifestPlanCounts,
+  ScanTaskContext,
 } from './plan-types.js';
 import { scanSchema, sourceTypeChangesForPlan } from './scan-schema.js';
 import { planIdentityRange } from './identity-range.js';
@@ -50,35 +53,10 @@ export async function planFiles(
   if (hasLegacySpecs(metadata)) {
     metadata = await recoverLegacyScanSpecs(io, metadata, options);
   }
-  const snapshot = selectSnapshot(metadata, options);
-  const context = scanTaskContext(metadata, snapshot, options);
-  const schema = snapshot
-    ? scanSchema(metadata, snapshot, options)
-    : schemaFor(metadata);
-  const sourceTypeChanges = sourceTypeChangesForPlan(metadata, schema);
-  const specs = specsFor(metadata);
-  const version = metadata['format-version'];
-  const identity = snapshot && options.where &&
-    (version === 2 || version === 3) &&
-    specs[0]?.fields[0]?.transform === 'identity'
-    ? planIdentityRange(
-        metadata, schema, specs, options, sourceTypeChanges,
-      )
-    : undefined;
-  const project = await outputProjection(
-    specs, schema, options, sourceTypeChanges, identity?.residual,
-  );
+  const {
+    snapshot, context, schema, planning, sourceTypeChanges, project, identity,
+  } = await prepareFilePlan(io, metadata, options);
   if (!snapshot) {
-    if (options.where) {
-      const { bindScanPredicate } = await import('../../predicate/index.js');
-      bindScanPredicate(
-        schema,
-        options.where,
-        false,
-        options.caseSensitive,
-        options.functions,
-      );
-    }
     return bindScanTasks([], context);
   }
   const scanContext = options.where ? undefined : context;
@@ -87,7 +65,7 @@ export async function planFiles(
     metadata,
     snapshot,
     schema,
-    options,
+    planning,
     undefined,
     undefined,
     undefined,
@@ -99,22 +77,52 @@ export async function planFiles(
   return scanContext ? tasks : bindScanTasks(tasks, context);
 }
 
-function outputProjection(
-  specs: readonly PartitionSpec[],
-  schema: Schema,
+async function prepareFilePlan(
+  io: FileIO,
+  metadata: TableMetadata,
   options: PlanOptions,
-  sourceTypeChanges: () => ReadonlySet<number>,
-  partitionResidual?: (task: FileScanTask) => PlanOptions['where'],
 ) {
-  return fileTaskProjection(
+  const snapshot = selectSnapshot(metadata, options);
+  const schema = snapshot
+    ? scanSchema(metadata, snapshot, options)
+    : schemaFor(metadata);
+  const context = scanTaskContext(metadata, snapshot, options);
+  const { where, caseSensitive, functions } = options;
+  const data = dataPlanningPredicate(schema, where, caseSensitive);
+  const hasMetadata = data !== where;
+  // Only data terms may prune files. Evaluate the complete predicate once
+  // positions, lineage and deletion status are available for each row.
+  if (where && (hasMetadata || !snapshot)) {
+    const columns = hasMetadata && await resolveScanMetadataColumns(
+      io, metadata, schema, options, snapshot,
+    );
+    const { bindScanPredicate } = await import('../../predicate/index.js');
+    bindScanPredicate(
+      columns ? columns.schema : schema, where, false, caseSensitive, functions,
+    );
+  }
+  const sourceTypeChanges = sourceTypeChangesForPlan(metadata, schema);
+  const specs = specsFor(metadata);
+  const identity = snapshot && where && !hasMetadata &&
+    specs[0]?.fields[0]?.transform === 'identity'
+    ? planIdentityRange(metadata, schema, specs, options, sourceTypeChanges)
+    : undefined;
+  const residual = hasMetadata ? () => where : identity?.residual;
+  const project = await fileTaskProjection(
     schema,
     specs,
-    options.where && !options.ignoreResiduals && !partitionResidual
-      ? sourceTypeChanges()
-      : new Set<number>(),
+    where && !options.ignoreResiduals && !residual
+      ? sourceTypeChanges() : new Set<number>(),
     options,
-    partitionResidual,
+    residual,
   );
+  return {
+    snapshot, schema, sourceTypeChanges, project, identity,
+    planning: hasMetadata ? { ...options, where: data } : options,
+    context: hasMetadata && !options.ignoreResiduals
+      ? { ...context, metadataFilter: true } satisfies ScanTaskContext
+      : context,
+  };
 }
 
 /** Retains original manifest entries and their layouts for a removal commit. */
@@ -155,34 +163,13 @@ export async function planFilesWithManifests(
   return { tasks, prior: capture.prior, loaded: capture.loaded };
 }
 
-function directReadPlanTerm(
-  term: Predicate,
-): term is Extract<Predicate, { value: unknown }> {
-  return (
-    'column' in term &&
-    typeof term.column === 'string' &&
-    term.transform === undefined &&
-    'value' in term &&
-    typeof term.value === 'number' &&
-    Number.isSafeInteger(term.value)
-  );
-}
-
 function readPlanFilter(io: FileIO, options: PlanOptions): string | undefined {
-  const where = options.where;
-  if (!where || options.functions || options.metricsReporter) {
-    return;
-  }
-  const source = readSignalSource(io);
-  if (!isBuiltInLocalRead(source, source.read)) {
-    return;
-  }
-  const terms = where.op === 'and' ? where.predicates : [where];
-  if (terms.length <= 2 && terms.every(directReadPlanTerm)) {
-    return JSON.stringify([
-      options.caseSensitive !== false,
-      terms.map((term) => [term.op, term.column, term.value]),
-    ]);
+  const { where } = options;
+  if (where) {
+    const source = readSignalSource(io);
+    if (isBuiltInLocalRead(source, source.read)) {
+      return scanRangeCacheKey(where, options);
+    }
   }
 }
 
@@ -237,25 +224,10 @@ export async function* iterateFileTaskBatches(
     metadata = await recoverLegacyScanSpecs(io, metadata, options);
   }
   io = withReadBudget(io, options.readLimits?.inFlightReadBytes);
-  const snapshot = selectSnapshot(metadata, options);
-  const schema = snapshot
-    ? scanSchema(metadata, snapshot, options)
-    : schemaFor(metadata);
-  const sourceTypeChanges = sourceTypeChangesForPlan(metadata, schema);
-  const project = await outputProjection(
-    specsFor(metadata), schema, options, sourceTypeChanges,
-  );
+  const {
+    snapshot, context, schema, planning, sourceTypeChanges, project, identity,
+  } = await prepareFilePlan(io, metadata, options);
   if (!snapshot) {
-    if (options.where) {
-      const { bindScanPredicate } = await import('../../predicate/index.js');
-      bindScanPredicate(
-        schema,
-        options.where,
-        false,
-        options.caseSensitive,
-        options.functions,
-      );
-    }
     return;
   }
   const report =
@@ -273,8 +245,8 @@ export async function* iterateFileTaskBatches(
     metadata,
     snapshot,
     schema,
-    options,
-    { counts: report?.counts, sourceTypeChanges },
+    planning,
+    { counts: report?.counts, sourceTypeChanges, pruning: identity?.pruning },
   );
   const deleteKeys = new Set<string>();
   for await (const loaded of readManifestBatches(
@@ -303,7 +275,9 @@ export async function* iterateFileTaskBatches(
     )) {
       const task = taskWithDeletes(item, index);
       report?.add(task);
-      yield project(task, loaded.statsReady);
+      const projected = project(task, loaded.statsReady);
+      projected.scanContext = context;
+      yield projected;
     }
   }
   for await (const loaded of readManifestBatches(

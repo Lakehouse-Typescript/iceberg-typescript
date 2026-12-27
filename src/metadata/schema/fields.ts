@@ -151,6 +151,18 @@ function selectPath(
   }
 }
 
+/** Fields with a single value per row, including collections as a whole. */
+export function* rowFields(
+  fields: readonly Field[],
+): Generator<Field, void, unknown> {
+  for (const field of fields) {
+    yield field;
+    if (typeof field.type !== 'string' && field.type.type === 'struct') {
+      yield* rowFields(field.type.fields);
+    }
+  }
+}
+
 export function fieldPath(
   fields: readonly Field[],
   id: number,

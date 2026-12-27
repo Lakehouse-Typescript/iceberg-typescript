@@ -27,6 +27,33 @@ import {
   sortOrder,
 } from './transform-compat-fixture.mjs';
 
+test('decimal partitions respect the source precision', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'iceberg-decimal-partition-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const table = await LocalTable.create(dir, {
+    type: 'struct', 'schema-id': 0,
+    fields: [
+      { id: 1, name: 'amount', type: 'decimal(3,2)', required: true },
+    ],
+  }, {
+    formatVersion: 2,
+    partitionSpec: {
+      'spec-id': 0,
+      fields: [{
+        'field-id': 1000, 'source-id': 1, name: 'price',
+        transform: 'truncate[10]',
+      }],
+    },
+  });
+  const rows = [{ amount: '-9.90' }];
+  const saved = await table.append(rows, { format: 'avro' });
+  await assert.rejects(saved.append([{ amount: '-9.99' }], { format: 'avro' }),
+    { icebergCode: 'INVALID_ARGUMENT', message: /-10\.00.*precision/ });
+  const reopened = await LocalTable.open(dir);
+  assert.equal(reopened.metadataLocation, saved.metadataLocation);
+  assert.deepEqual(await Array.fromAsync(reopened.scan()), rows);
+});
+
 test('microsecond hour ranges prune across Java wraps', () => {
   const definition = {
     type: 'struct',

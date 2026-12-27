@@ -2,6 +2,7 @@ import type { ContentFileDescriptor, EqualityDeleteFile }
   from '../../manifests/index.js';
 import { FileContent } from '../../manifests/wire.js';
 import type { Primitive, Schema } from '../../metadata/index.js';
+import { rowFields } from '../../metadata/schema/fields.js';
 import { compareValues, decodeMetricBounds, hasBounds }
   from '../../metrics/bounds-values.js';
 import { requiredValue } from '../../required-value.js';
@@ -41,7 +42,7 @@ export class EqualityDeleteMetrics {
   >();
 
   constructor(schema: Schema, changedTypes: ReadonlySet<number>) {
-    for (const { id, type } of schema.fields) {
+    for (const { id, type } of rowFields(schema.fields)) {
       if (
         typeof type === 'string' &&
         type !== 'float' &&
@@ -204,15 +205,11 @@ function readKeyRange(
   const allNull = nulls === recordCount;
   const lowerBytes = file.lowerBounds?.get(id);
   const upperBytes = file.upperBounds?.get(id);
+  if (allNull && (lowerBytes || upperBytes)) {
+    return;
+  }
   try {
     const [lower, upper] = decodeMetricBounds(type, lowerBytes, upperBytes);
-    if (
-      lower !== undefined &&
-      upper !== undefined &&
-      compareValues(type, lower, upper) > 0
-    ) {
-      return;
-    }
     return { nulls, allNull, lower, upper };
   } catch {
     return undefined;

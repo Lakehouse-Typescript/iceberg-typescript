@@ -11,18 +11,20 @@ import type {
 } from '../../avro/schema/index.js';
 import { isArray } from '../../metadata/schema/values.js';
 import { isDataFormat } from '../../io/files/formats.js';
+import { integerBoundsExclude } from '../../metrics/integer-bounds.js';
 import type { IntegerRange } from '../../predicate/expression/types.js';
 import { EntryStatus, FileContent, manifestField, manifestMetricFields }
   from '../wire.js';
 import { invalidIntBound, probeMetricArray } from './file-metrics.js';
 
-type Check = (cursor: AvroCursor, range: IntegerRange) => boolean;
+type Check = (cursor: AvroCursor) => boolean;
 type EntryCheck = (
   cursor: AvroCursor, range: IntegerRange, inherit?: (rows: bigint) => void,
 ) => boolean;
 
 interface FileProbe {
-  excludes: boolean;
+  minimum: number | undefined;
+  maximum: number | undefined;
   hasRowId: boolean;
   rows: bigint | undefined;
 }
@@ -59,9 +61,9 @@ function checkedFields(
     checks.push(check);
   }
   if (required.every((id) => ids.has(id))) {
-    return (cursor, range) => {
+    return (cursor) => {
       for (const check of checks) {
-        if (!check(cursor, range)) {
+        if (!check(cursor)) {
           return false;
         }
       }
@@ -84,10 +86,10 @@ function nullable(
   const real = type[realIndex];
   const read = real && check(real);
   if (read) {
-    return (cursor, range) => {
+    return (cursor) => {
       const index = cursor.readLong();
       return index === nullIndex ||
-        (index === realIndex && read(cursor, range));
+        (index === realIndex && read(cursor));
     };
   }
 }
@@ -107,10 +109,10 @@ function checkedArray(
   if (typeof type !== 'string' && !isArray(type) && type.type === 'array' &&
       type.items === item) {
     const read = item === 'int' ? skipInt : nonnegativeLong;
-    return (cursor, range) => {
+    return (cursor) => {
       let valid = true;
       readAvroCollection(cursor, () => {
-        valid = read(cursor, range) && valid;
+        valid = read(cursor) && valid;
       });
       return valid;
     };
@@ -148,9 +150,9 @@ function fileCheck(
     case ids.fileSize:
       return type === 'long' ? nonnegativeLong : undefined;
     case ids.firstRowId:
-      return nullable(type, (branch) => branch === 'long' ? (cursor, range) => {
+      return nullable(type, (branch) => branch === 'long' ? (cursor) => {
         probe.hasRowId = true;
-        return nonnegativeLong(cursor, range);
+        return nonnegativeLong(cursor);
       } : undefined);
     case ids.contentOffset:
     case ids.contentSize:
@@ -183,17 +185,14 @@ function metricCheck(
   const metric = manifestMetricFields.find((field) => field[2] === id);
   const read = metric && probeMetricArray(file, metric, fieldId);
   if (metric && read) {
-    const lower = metric[0] === 'lowerBounds';
-    return nullable(type, () => (cursor, range) => {
+    const side = metric[0] === 'lowerBounds' ? 'minimum' : 'maximum';
+    return nullable(type, () => (cursor) => {
       const bound = read(cursor);
       if (bound === invalidIntBound) {
         return false;
       }
-      if (
-        typeof bound === 'number' &&
-        (lower ? bound >= range.upper : bound < range.lower)
-      ) {
-        probe.excludes = true;
+      if (typeof bound === 'number') {
+        probe[side] = bound;
       }
       return true;
     });
@@ -209,7 +208,7 @@ function bindEntryCheck(
   }
   const ids = manifestField;
   const probe: FileProbe = {
-    excludes: false, hasRowId: false, rows: undefined,
+    minimum: undefined, maximum: undefined, hasRowId: false, rows: undefined,
   };
   const read = checkedFields(entry, ({ type, 'field-id': id }) => {
     switch (id) {
@@ -241,10 +240,12 @@ function bindEntryCheck(
   }, [ids.status, ids.dataFile]);
   if (read) {
     return (cursor, range, inherit) => {
-      probe.excludes = false;
+      probe.minimum = undefined;
+      probe.maximum = undefined;
       probe.hasRowId = false;
       probe.rows = undefined;
-      if (!read(cursor, range) || !probe.excludes) {
+      if (!read(cursor) ||
+          !integerBoundsExclude(probe.minimum, probe.maximum, range)) {
         return false;
       }
       const rows = probe.rows;

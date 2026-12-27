@@ -47,6 +47,8 @@
     "#package-metadata": "./package.json",
     "#parquet-runtime/*": "./dist/*"
   },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
     "./errors": {
       "types": "./dist/error-catalog.d.ts",
@@ -188,7 +190,8 @@
     "./variant": {
       "types": "./dist/entrypoints/variant.d.ts",
       "default": "./dist/entrypoints/variant.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "THIRD_PARTY_NOTICES",

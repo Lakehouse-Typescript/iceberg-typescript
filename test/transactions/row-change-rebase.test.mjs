@@ -344,6 +344,91 @@ test('equality delete keeps a concurrently appended matching row', async (
   assert.deepEqual(await ids(await base.refresh()), [1, 1]);
 });
 
+test('update captures the predicate and patch before yielding', async (t) => {
+  const base = await (await start(t)).append([{ id: 2n }]);
+  const values = [1n];
+  const patch = { id: 3n };
+  const pending = base.updateWhere({
+    op: 'and',
+    predicates: [
+      { op: 'in', column: 'id', values },
+      { op: 'runtime', evaluate: () => true },
+    ],
+  }, patch);
+  values[0] = 2n;
+  patch.id = 4n;
+  assert.deepEqual(await ids(await pending), [2, 3]);
+});
+
+test('update checks the original filter after a concurrent append', async t => {
+  const base = await start(t);
+  const filter = { ...where };
+  let attempts = 0;
+  await assert.rejects(base.updateWhere(filter, () => ({ id: 3n }), {
+    async onProgress(event) {
+      if (event.phase === 'commit' && ++attempts === 1) {
+        filter.value = 2n;
+        await base.append([{ id: 1n }]);
+      }
+    },
+  }), { icebergCode: 'COMMIT_CONFLICT' });
+  assert.equal(attempts, 1);
+  assert.deepEqual(await ids(await base.refresh()), [1, 1]);
+});
+
+test('REST update replans with the original filter and patch', async (t) => {
+  const base = await start(t);
+  const filter = { ...where };
+  const patch = { id: 3n };
+  const rest = await restConflictCatalog({ table: base }, table => {
+    filter.value = 2n;
+    patch.id = 4n;
+    return table.append([{ id: 1n }, { id: 2n }]);
+  });
+  const loaded = await rest.catalog.loadTable(rest.id('table'));
+  const result = await loaded.updateWhere(filter, patch);
+  assert.equal(rest.commits(), 2);
+  assert.deepEqual(await ids(result), [2, 3, 3]);
+});
+
+for (const action of ['update', 'delete', 'merge']) {
+  test('REST transaction keeps the original ' + action + ' filter', async t => {
+    const base = await start(t);
+    const filter = { ...where };
+    const rest = await restConflictCatalog({ table: base }, table => {
+      filter.value = 2n;
+      return table.append([{ id: 1n }]);
+    });
+    await assert.rejects(rest.catalog.transaction(rest.id('table'), tx => {
+      if (action === 'delete') {
+        return tx.deleteWhere(filter);
+      }
+      if (action === 'merge') {
+        return tx.mergeInto([{ id: 1n }], { targetFilter: filter });
+      }
+      return tx.updateWhere(filter, { id: 3n });
+    }), { icebergCode: 'COMMIT_CONFLICT' });
+    assert.equal(rest.commits(), 1);
+  });
+}
+
+test('merge captures keys, null matching and the target filter', async t => {
+  const base = await start(t);
+  const keys = ['id'];
+  const nullKeysMatch = [true];
+  const targetFilter = { ...where };
+  const pending = base.mergeInto([{ id: 1n }], {
+    keys,
+    nullKeysMatch,
+    targetFilter,
+    whenMatched: () => ({ action: 'delete' }),
+  });
+  keys[0] = 'other';
+  nullKeysMatch.length = 0;
+  targetFilter.value = 2n;
+  assert.deepEqual(await ids(await pending), []);
+});
+
 test('delete retries keep the predicate from the original call', async (t) => {
   const base = await start(t);
   const filter = { ...where };

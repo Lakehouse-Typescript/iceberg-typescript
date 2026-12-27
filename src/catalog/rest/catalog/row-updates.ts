@@ -14,6 +14,8 @@ import { clonePredicate } from '../../../predicate/clone.js';
 import type { RestTableResponse, RestTableWriteOptions } from '../types.js';
 import type { RestTable, RestTableWrites } from '../table.js';
 import type { RowUpdate, UpdateOptions } from '../../../write/update.js';
+import { snapshotMergeOptions, snapshotUpdate }
+  from '../../../write/rows/change-input.js';
 import type { Rows } from '../../../write/index.js';
 import type {
   FileDelta,
@@ -215,12 +217,13 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     options: RestTableWriteOptions<UpdateOptions> = {},
   ): Promise<RestTableResponse> {
     const settings = { ...options };
+    const { filter, change } = snapshotUpdate(where, update);
     const { prepareUpdate } = await import('../../../write/update.js');
     return this.applyRowChange(
       id,
       settings,
       (io, base, root) =>
-        prepareUpdate(io, base, root, where, update, settings),
+        prepareUpdate(io, base, root, filter, change, settings),
       // An UPDATE retries by planning again on the latest snapshot, so a
       // concurrent append never fails it and rows that append added under
       // the filter are updated too.
@@ -234,7 +237,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     rows: Rows,
     options: RestTableWriteOptions<MergeOptions> = {},
   ): Promise<RestTableResponse> {
-    const settings = { ...options };
+    const settings = snapshotMergeOptions(options);
     const { prepareMerge } = await import('../../../write/merge/index.js');
     return this.applyRowChange(
       id, settings,

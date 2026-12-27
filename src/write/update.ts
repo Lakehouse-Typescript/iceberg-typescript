@@ -88,7 +88,7 @@ function prepareRowPatch(
   const patch =
     typeof update === 'function'
       ? { callback: update }
-      : { fixed: structuredClone(validatePatch(update)) };
+      : { fixed: validatePatch(update) };
   async function patchRow(
     callback: UpdateCallback,
     row: RowPatch,

@@ -28,6 +28,8 @@ import type { Predicate } from '../predicate/index.js';
 import { clonePredicate } from '../predicate/clone.js';
 import type { WritableFileIO } from '../io/files/file-io.js';
 import type { RowUpdate, UpdateOptions } from '../write/update.js';
+import { snapshotMergeOptions, snapshotUpdate }
+  from '../write/rows/change-input.js';
 import { WriteControl } from '../write/control.js';
 import type { PreparedChange, Rows } from '../write/index.js';
 import type { LocalTable } from './local-table.js';
@@ -96,18 +98,19 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
   ): Promise<LocalTable> {
     const self = this.localTableHandle();
     const settings = { ...options };
+    const { filter, change } = snapshotUpdate(where, update);
     const { prepareUpdate } = await import('../write/update.js');
     return self.applyRowChange(
       settings,
       (io, base, root) =>
-        prepareUpdate(io, base, root, where, update, settings),
+        prepareUpdate(io, base, root, filter, change, settings),
       settings.retries ?? 'rebase',
     );
   }
 
   async mergeInto(rows: Rows, options: MergeOptions = {}): Promise<LocalTable> {
     const self = this.localTableHandle();
-    const settings = { ...options };
+    const settings = snapshotMergeOptions(options);
     const { prepareMerge } = await import('../write/merge/index.js');
     return self.applyRowChange(
       settings,

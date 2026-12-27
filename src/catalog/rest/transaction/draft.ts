@@ -29,17 +29,14 @@ import { IcebergTable } from '../../../table/iceberg-table.js';
 import { asLong, stringifyIcebergJson } from '../../../metadata/index.js';
 import type { CherryPickOptions } from '../../../table/cherry-pick/index.js';
 import type {
-  LongLike,
-  PartitionFieldUpdate,
-  Schema,
-  SchemaInput,
-  SortField,
+  LongLike, PartitionFieldUpdate, Schema, SchemaInput, SortField,
   UpgradeFormatVersion,
 } from '../../../metadata/index.js';
 import { prepareMerge, type MergeOptions } from '../../../write/merge/index.js';
 import { prepareFileOverwrite, type OverwriteFilesOptions }
   from '../../../write/overwrite-files.js';
 import type { Predicate } from '../../../predicate/index.js';
+import { clonePredicate } from '../../../predicate/clone.js';
 import type { SchemaEdit } from '../../../schema-update/index.js';
 import type { RestTableResponse } from '../types.js';
 import type { SnapshotWriteOptions } from '../../../write/control.js';
@@ -64,12 +61,12 @@ import type { AppendOptions, ReplacePartitionsOptions, Rows }
 import { RestDraftMetadata, replayTableOperations, verifyReplaySchema,
   type RestDraftOptions,
 } from './metadata.js';
-import {
-  RestDraftLifecycle,
-} from './draft-lifecycle.js';
+import { RestDraftLifecycle } from './draft-lifecycle.js';
 import { RestDraftSchemaOperations } from './draft-schema-operations.js';
 import { prepareRowWrite } from './row-write.js';
 import { snapshotSchemaGuard } from '../../../write/rows/schema-guard.js';
+import { snapshotMergeOptions, snapshotUpdate }
+  from '../../../write/rows/change-input.js';
 import type { RestTransaction } from './types.js';
 
 import { replayDraftWrite, writeDraftSnapshot } from './draft-write.js';
@@ -309,8 +306,9 @@ export class RestTransactionDraft<
     options: RowDeleteOptions = {},
   ): Promise<void> {
     const settings = { ...options };
+    const filter = clonePredicate(where);
     await this.writeOperation(settings, (io, table, _, root) =>
-      preparePredicateDelete(io, table, root, where, settings),
+      preparePredicateDelete(io, table, root, filter, settings),
     );
   }
 
@@ -383,13 +381,14 @@ export class RestTransactionDraft<
     options: UpdateOptions = {},
   ): Promise<void> {
     const settings = { ...options };
+    const { filter, change } = snapshotUpdate(where, update);
     await this.writeOperation(settings, (io, table, _, root) =>
-      prepareUpdate(io, table, root, where, update, settings),
+      prepareUpdate(io, table, root, filter, change, settings),
     );
   }
 
   async mergeInto(rows: Rows, options: MergeOptions = {}): Promise<void> {
-    const settings = { ...options };
+    const settings = snapshotMergeOptions(options);
     await this.writeOperation(settings, (io, table, _, root) =>
       prepareMerge(io, table, root, rows, settings),
     );

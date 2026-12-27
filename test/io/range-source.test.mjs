@@ -72,3 +72,11 @@ test('a cancelled request keeps its reason through I/O failure', async () => {
   await assert.rejects(file.readRange(0, 1, signal),
     error => error === reason);
 });
+
+test('an active range reader preserves the underlying file error', async () => {
+  const reason = new Error('read failed');
+  const file = await openRangeSource({
+    async readRange() { throw reason; },
+  }, 'data', { size: 2n });
+  await assert.rejects(file.readRange(0, 1), error => error === reason);
+});

@@ -37,8 +37,14 @@ export async function openRangeSource(
     );
   }
   const file = checkedRangeFile(location, Number(size),
-    (offset, count, active) =>
-      read(location, BigInt(offset), count, size, active),
+    async (offset, count, active) => {
+      try {
+        return await read(location, BigInt(offset), count, size, active);
+      } catch (error) {
+        active?.throwIfAborted();
+        throw error;
+      }
+    },
     signal,
   );
   return { size: file.size, readRange: file.read };

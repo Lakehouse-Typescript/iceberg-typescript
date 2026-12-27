@@ -343,6 +343,13 @@ for await (const rows of scan.rowBatches()) {
 const files = await scan.planFiles();
 ```
 
+For an existing local table, use
+`const events = await LocalTable.openBound(directory, schema)` to open and
+bind in one call. It matches the declared fields by name, type and requiredness,
+then tracks their stored IDs. Additional table fields are welcome. A mismatch
+raises `SCHEMA_MISMATCH` before the first scan or append. Use `events.table`
+for the underlying local handle.
+
 Writable table handles also expose `events.append(rows)`. It returns an updated
 bound handle. Scans and appends check the fields used by the binding, including
 when selecting a historical snapshot or retrying a write. Use `refresh()` to

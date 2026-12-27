@@ -3,7 +3,9 @@ import { localFilePaths } from '../io/local/path.js';
 import {
   storageLocationIdentity,
 } from '../io/locations/storage-location.js';
-import type { SchemaWithRow } from '../metadata/schema/define-schema.js';
+import type { FieldDefinition, SchemaWithRow }
+  from '../metadata/schema/define-schema.js';
+import { bindTable, type BoundTable } from './bind-table.js';
 import type { AppendOptions } from '../write/index.js';
 import { IcebergError } from '../errors.js';
 import { metadataState } from './iceberg-table.js';
@@ -173,6 +175,17 @@ export class LocalTable extends LocalTableStorage {
       identity,
       syncFiles,
     );
+  }
+
+  /** Open a local table and check the declared fields against its schema. */
+  static async openBound<
+    TRow extends object, Fields extends readonly FieldDefinition[],
+  >(
+    location: string | URL,
+    schema: SchemaWithRow<TRow, Fields>,
+    options: LocalTableOptions = {},
+  ): Promise<BoundTable<LocalTable, TRow, Fields>> {
+    return bindTable(await LocalTable.open(location, options), schema);
   }
 
   static async open(

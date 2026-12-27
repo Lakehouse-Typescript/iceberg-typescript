@@ -39,6 +39,26 @@ async function create(t) {
   });
 }
 
+test('openBound checks persisted fields and binds their table IDs', async (t) => {
+  const table = await create(t);
+  const bound = await LocalTable.openBound(table.directory, contract);
+  assert.equal(bound.table.schema.fields[0].id, 11);
+  const written = await bound.append([{ id: 9007199254740993n }]);
+  const reopened = await LocalTable.openBound(table.directory, contract);
+  assert.deepEqual(await Array.fromAsync(reopened.scan().select(['id'])), [
+    { id: 9007199254740993n },
+  ]);
+  assert.equal(
+    reopened.table.metadataVersion, written.table.metadataVersion,
+  );
+  await assert.rejects(
+    LocalTable.openBound(table.directory, defineSchema([
+      required('id', 'int'),
+    ])),
+    { icebergCode: 'SCHEMA_MISMATCH' },
+  );
+});
+
 test('defined schemas own and freeze nested values', () => {
   const defaultValue = ['one'];
   const definition = defineSchema([

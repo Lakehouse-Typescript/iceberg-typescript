@@ -44,6 +44,13 @@ declare const sqlite: SQLiteCatalog;
 declare const postgres: PostgreSQLCatalog;
 
 export async function boundOperations() {
+  const reopened = await LocalTable.openBound('events', schema);
+  const typed: AsyncIterable<Event> = reopened.scan();
+  void typed;
+  // @ts-expect-error Reopening keeps the declared bigint input.
+  await reopened.append([{ id: 7 }]);
+  // @ts-expect-error The projection uses the fields in the binding.
+  reopened.scan().select(['missing']);
   const bound = bindTable(local, schema);
   const rows: AsyncIterable<Event, unknown, unknown> = bound.scan();
   const next = await bound.append([{ id: 1n, message: 'hello' }]);

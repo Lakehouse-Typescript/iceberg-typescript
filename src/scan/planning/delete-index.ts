@@ -4,7 +4,8 @@ import {
 } from '../../deletes/applicability.js';
 import { partitionKey } from '../../values/index.js';
 import { IcebergError } from '../../errors.js';
-import type { EqualityDeleteMetrics } from '../metadata/equality-metrics.js';
+import type { EqualityDeleteMetrics, EqualityRangeLookup }
+  from '../metadata/equality-metrics.js';
 import type { Schema } from '../../metadata/index.js';
 import type {
   ContentFile, ContentFileDescriptor, EqualityDeleteFile,
@@ -14,7 +15,7 @@ import { FileContent, referencedPositionDeletePath }
 import { lowerBound } from '../../values/binary-search.js';
 import type { PlannedFile } from './plan-types.js';
 
-interface IndexedDelete {
+export interface IndexedDelete {
   deletion: PlannedFile<ContentFile>;
   order: number;
   applicableThrough: bigint;
@@ -24,6 +25,7 @@ interface DeleteSequenceRange {
   min: bigint;
   max: bigint;
   sorted?: IndexedDelete[];
+  byKey?: EqualityRangeLookup | null;
 }
 
 type FileWithSpec = Pick<PlannedFile, 'file' | 'specId'>;
@@ -148,13 +150,15 @@ export class ScanDeleteIndex {
 
   private candidates(
     entries: IndexedDelete[] | undefined,
-    sequence: bigint,
+    data: PlannedFile,
   ): readonly IndexedDelete[] | undefined {
     const first = entries?.[0];
     if (!first || entries.length < 16) {
       return entries;
     }
+    const sequence = data.dataSequenceNumber;
     let range = this.ranges.get(entries);
+    const repeated = range !== undefined;
     if (!range) {
       let min = first.applicableThrough;
       let max = min;
@@ -172,28 +176,25 @@ export class ScanDeleteIndex {
     if (sequence > range.max) {
       return;
     }
-    if (sequence <= range.min) {
-      return entries;
+    const low = sequence <= range.min
+      ? 0 : sequenceStart(entries, range, sequence);
+    const count = entries.length - low;
+    // A single lookup or a short sequence tail does not justify a key sort.
+    if (repeated && count >= 64 && this.equalityMetrics) {
+      if (range.byKey === undefined && count >= entries.length / 4) {
+        range.byKey = this.equalityMetrics.indexRanges(entries);
+      }
+      const matches = range.byKey?.(data.file, count);
+      if (matches) {
+        return matches;
+      }
     }
-    const sorted = (range.sorted ??= entries.toSorted((a, b) => {
-      if (a.applicableThrough < b.applicableThrough) {
-        return -1;
-      }
-      if (a.applicableThrough > b.applicableThrough) {
-        return 1;
-      }
-      return 0;
-    }));
-    const low = lowerBound(sorted.length, (index) => {
-      const entry = requiredValue(sorted[index], "candidates sorted element");
-      return entry.applicableThrough < sequence ? -1 : 0;
-    });
     // Most-match groups can be checked in manifest order without a copy or a
     // second sort.
-    if (low < sorted.length / 2) {
+    if (!range.sorted || low < entries.length / 2) {
       return entries;
     }
-    return sorted.slice(low).sort((a, b) => a.order - b.order);
+    return range.sorted.slice(low).sort((a, b) => a.order - b.order);
   }
 
   private appliesToData(
@@ -244,7 +245,7 @@ export class ScanDeleteIndex {
   forData(data: PlannedFile): PlannedFile[] {
     const sequence = data.dataSequenceNumber;
     const result: PlannedFile[] = [];
-    const global = this.candidates(this.global, sequence);
+    const global = this.candidates(this.global, data);
     if (global) {
       for (const { deletion, applicableThrough } of global) {
         if (
@@ -263,8 +264,8 @@ export class ScanDeleteIndex {
     }
     const key = partitionKey(data.file.partition);
     this.validateVectorSequence(data, specificEntries, key);
-    const specific = this.candidates(specificEntries, sequence);
-    const shared = this.candidates(partitions?.get(key), sequence);
+    const specific = this.candidates(specificEntries, data);
+    const shared = this.candidates(partitions?.get(key), data);
     let sharedIndex = 0;
     let specificIndex = 0;
     // Preserve manifest order across partition-wide and file-specific deletes.
@@ -293,4 +294,24 @@ export class ScanDeleteIndex {
     }
     return result;
   }
+}
+
+function sequenceStart(
+  entries: IndexedDelete[],
+  range: DeleteSequenceRange,
+  sequence: bigint,
+): number {
+  const sorted = (range.sorted ??= entries.toSorted((a, b) => {
+    if (a.applicableThrough < b.applicableThrough) {
+      return -1;
+    }
+    if (a.applicableThrough > b.applicableThrough) {
+      return 1;
+    }
+    return 0;
+  }));
+  return lowerBound(sorted.length, (index) => {
+    const entry = requiredValue(sorted[index], "candidates sorted element");
+    return entry.applicableThrough < sequence ? -1 : 0;
+  });
 }

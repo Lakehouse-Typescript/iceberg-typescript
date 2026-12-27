@@ -1,8 +1,12 @@
 import type { ContentFileDescriptor, EqualityDeleteFile }
   from '../../manifests/index.js';
+import { FileContent } from '../../manifests/wire.js';
 import type { Primitive, Schema } from '../../metadata/index.js';
 import { compareValues, decodeMetricBounds, hasBounds }
   from '../../metrics/bounds-values.js';
+import { requiredValue } from '../../required-value.js';
+import { lowerBound } from '../../values/binary-search.js';
+import type { IndexedDelete } from '../planning/delete-index.js';
 
 interface KeyRange {
   nulls: bigint;
@@ -10,6 +14,20 @@ interface KeyRange {
   lower: ReturnType<typeof decodeMetricBounds>[0];
   upper: ReturnType<typeof decodeMetricBounds>[1];
 }
+
+interface DeleteInterval {
+  entry: IndexedDelete;
+  lower: NonNullable<KeyRange['lower']>;
+  maxUpper: NonNullable<KeyRange['upper']>;
+}
+
+export type EqualityRangeLookup = (
+  data: ContentFileDescriptor,
+  sequenceCandidates: number,
+) => IndexedDelete[] | undefined;
+
+// Copy and restore manifest order only if the index removes at least 75%.
+const reductionFactor = 4;
 
 /**
  * Rules out equality deletes when any key column has no value in common with
@@ -34,6 +52,63 @@ export class EqualityDeleteMetrics {
         this.types.set(id, type);
       }
     }
+  }
+
+  /** Narrow a group by one equality field. The usual checks still apply. */
+  indexRanges(entries: readonly IndexedDelete[]): EqualityRangeLookup | null {
+    const first = entries.find(({ deletion }) =>
+      deletion.file.content === FileContent.EqualityDeletes
+    );
+    const id = first?.deletion.file.equalityIds?.find((key) =>
+      this.types.has(key)
+    );
+    if (id === undefined) {
+      return null;
+    }
+    const type = requiredValue(this.types.get(id), 'Equality key type');
+    const intervals: DeleteInterval[] = [];
+    const other: IndexedDelete[] = [];
+    for (const entry of entries) {
+      const { file } = entry.deletion;
+      const range = file.content === FileContent.EqualityDeletes &&
+        file.equalityIds.includes(id) && this.range(file, id, type);
+      // Nulls can match even when the non-null ranges are disjoint.
+      if (!range || range.nulls > 0n ||
+          range.lower === undefined || range.upper === undefined) {
+        other.push(entry);
+        if (other.length >= entries.length / reductionFactor) {
+          return null;
+        }
+      } else {
+        intervals.push({ entry, lower: range.lower, maxUpper: range.upper });
+      }
+    }
+
+    sortIntervals(intervals, type);
+    const at = (index: number) =>
+      requiredValue(intervals[index], 'Delete interval');
+    return (data, sequenceCandidates) => {
+      const range = this.range(data, id, type);
+      if (!range || range.lower === undefined || range.upper === undefined) {
+        return;
+      }
+      const { lower, upper } = range;
+      const start = lowerBound(intervals.length, (index) =>
+        compareValues(type, at(index).maxUpper, lower),
+      );
+      const end = lowerBound(intervals.length, (index) =>
+        compareValues(type, at(index).lower, upper) <= 0 ? -1 : 0,
+      );
+      // Avoid copying and reordering broad matches.
+      if (end - start + other.length >= sequenceCandidates / reductionFactor) {
+        return;
+      }
+      const matches = other.slice();
+      for (let i = start; i < end; i++) {
+        matches.push(at(i).entry);
+      }
+      return matches.sort((a, b) => a.order - b.order);
+    };
   }
 
   mightMatch(
@@ -88,6 +163,20 @@ export class EqualityDeleteMetrics {
       ranges.set(id, readKeyRange(file, id, type));
     }
     return ranges.get(id);
+  }
+}
+
+function sortIntervals(intervals: DeleteInterval[], type: Primitive): void {
+  intervals.sort((a, b) => compareValues(type, a.lower, b.lower));
+  // A previous interval may extend past many shorter ones. Prefix maxima
+  // let us binary search both ends without skipping those earlier deletes.
+  let previous: DeleteInterval | undefined;
+  for (const current of intervals) {
+    if (previous &&
+        compareValues(type, previous.maxUpper, current.maxUpper) > 0) {
+      current.maxUpper = previous.maxUpper;
+    }
+    previous = current;
   }
 }
 

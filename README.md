@@ -83,6 +83,10 @@ Use the handle returned by `append` to read the new snapshot. For a wider
 table, list just the columns you need in `scan` and process rows as they
 arrive. See the [API guide](docs/api.md) for more examples.
 
+For a single example row, put `break` after `console.log` inside the
+`for await` loop. The iterator closes on exit and the `finally` block
+still removes the temporary table.
+
 To read data from a Delta application, open the [ecosystem guides][lh-hub]
 and choose **Read Delta rows with Spark and Iceberg**. The example builds
 Iceberg metadata for a Delta table and scans the result with `LocalTable`.
@@ -106,7 +110,7 @@ async function readEventIds({ catalogUrl, token, warehouse }) {
 
   const table = { namespace: ['analytics'], name: 'events' };
   for await (const row of catalog.scan(table, { columns: ['event_id'] })) {
-    console.log(row.event_id);
+    console.log(String(row.event_id));
   }
 }
 
@@ -116,6 +120,10 @@ await readEventIds({
   warehouse: 'analytics',
 });
 ```
+
+Iceberg `long` IDs can exceed the exact integer range of a JavaScript
+`number`. Converting directly to a string keeps every digit for display
+and for JSON payloads.
 
 Pass a short-lived, read-only token from your backend. Configure the catalog
 and file host to allow your app's origin. For signed URLs and browser writes,

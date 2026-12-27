@@ -58,6 +58,26 @@ export interface Member {
   bytes: Uint8Array;
 }
 
+// Most writers store values in field order. Only allocate and sort
+// offsets when the physical order differs from the field order.
+function physicalFieldOrder(
+  count: number,
+  offsetAt: (index: number) => number,
+): { position: number; offset: number }[] | undefined {
+  let previous = -1;
+  for (let i = 0; i < count; i++) {
+    const current = offsetAt(i);
+    if (current < previous) {
+      return Array.from({ length: count }, (_, position) => ({
+        position,
+        offset: offsetAt(position),
+      })).sort((left, right) => left.offset - right.offset);
+    }
+    previous = current;
+  }
+  return undefined;
+}
+
 export function variantObjectMembers(
   value: Uint8Array,
   dict: VariantDictionary,
@@ -89,18 +109,19 @@ export function variantObjectMembers(
   if (count === 0 && start !== bytes.length) {
     throw new IcebergError('CORRUPT_DATA', 'Invalid empty Variant object');
   }
-  const members = Array.from({ length: count }, (_, index) => ({
-    id: bytes.readUIntLE(1 + countWidth + index * idWidth, idWidth),
-    offset: bytes.readUIntLE(offsets + index * offsetWidth, offsetWidth),
-  })).sort((left, right) => left.offset - right.offset);
-  const first = members[0];
-  if (first && first.offset !== 0) {
+  const offsetAt = (index: number) =>
+    bytes.readUIntLE(offsets + index * offsetWidth, offsetWidth);
+  const order = physicalFieldOrder(count, offsetAt);
+  let offset = order?.[0]?.offset ?? offsetAt(0);
+  if (offset !== 0) {
     throw new IcebergError('CORRUPT_DATA', 'Invalid Variant object offset');
   }
   const fields = new Map<string, Member>();
-  for (const [index, { id, offset }] of members.entries()) {
+  for (let index = 0; index < count; index++) {
+    const position = order?.[index]?.position ?? index;
+    const id = bytes.readUIntLE(1 + countWidth + position * idWidth, idWidth);
     const name = dict.names[id];
-    const end = members[index + 1]?.offset ?? bytes.length - start;
+    const end = order?.[index + 1]?.offset ?? offsetAt(index + 1);
     if (
       name === undefined ||
       fields.has(name) ||
@@ -113,6 +134,7 @@ export function variantObjectMembers(
       id,
       bytes: bytes.subarray(start + offset, start + end),
     });
+    offset = end;
   }
   return fields;
 }

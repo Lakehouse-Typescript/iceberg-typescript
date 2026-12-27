@@ -1,3 +1,4 @@
+import type { PositionSet } from '../../deletes/position-set.js';
 import { requiredValue } from '../../required-value.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import { METRICS_DEFAULT } from '../../table/properties.js';
@@ -39,7 +40,7 @@ interface PositionDeleteGroup {
   task: FileScanTask;
   manifestKey: string;
   historicalLayout: HistoricalPartitionLayout | undefined;
-  entries: [string, Set<bigint>][];
+  entries: [string, PositionSet][];
 }
 
 function groupPositionDeletes(
@@ -76,21 +77,11 @@ function orderedDeleteRows(
 ) {
   entries.sort(([left], [right]) => compareValues('string', left, right));
   return entries.flatMap(([path, values]) =>
-    [...values]
-      .sort((a, b) => {
-        if (a < b) {
-          return -1;
-        }
-        if (a > b) {
-          return 1;
-        }
-        return 0;
-      })
-      .map((pos) => ({
-        file_path: path,
-        pos,
-        ...(payload && { row: payload.rows.get(path)?.get(pos) }),
-      })),
+    Array.from(values, (pos) => ({
+      file_path: path,
+      pos,
+      ...(payload && { row: payload.rows.get(path)?.get(pos) }),
+    })),
   );
 }
 

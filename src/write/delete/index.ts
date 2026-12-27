@@ -1,3 +1,4 @@
+import { recordPosition } from '../../deletes/positions.js';
 import { mainBranch, asLong } from '../../metadata/schema/values.js';
 import { ManifestContent } from '../../manifests/wire.js';
 import { IcebergError } from '../../errors.js';
@@ -188,9 +189,7 @@ export async function prepareExplicitPositionDeletes(
         'Position delete row payloads require payloadColumns',
       );
     }
-    const entry = positions.get(path) ?? { task, values: new Set<bigint>() };
-    entry.values.add(position);
-    positions.set(path, entry);
+    recordPosition(positions, task, position);
   }
   if (!positions.size) {
     return;

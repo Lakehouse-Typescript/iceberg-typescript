@@ -1,3 +1,4 @@
+import { PositionSet } from '../../deletes/position-set.js';
 import type { FileIO } from '../../io/files/file-io.js';
 import { schemaFor, type TableMetadata } from '../../metadata/index.js';
 import { bindScanPredicate, type Predicate } from '../../predicate/index.js';
@@ -9,7 +10,7 @@ import type { Positions } from './types.js';
 interface Matches {
   task: FileScanTask;
   prefix: bigint;
-  values: Set<bigint>;
+  values: PositionSet;
 }
 
 function expandPrefix(entry: Matches) {
@@ -41,7 +42,7 @@ export async function matchDeletePositions(
       const { path } = task.file;
       let entry = matches.get(path);
       if (!entry) {
-        entry = { task, prefix: 0n, values: new Set() };
+        entry = { task, prefix: 0n, values: new PositionSet() };
         matches.set(path, entry);
       }
       // A full-file delete needs only a count. A gap (including a previously

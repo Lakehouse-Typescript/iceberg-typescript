@@ -47,6 +47,17 @@ decimal and UUID keys. It checks each file's sort order ID and reads back
 every row ID in order. Keep the input small enough to fit one file.
 Use `--build` to compare against a saved build.
 
+The position delete benchmark streams every even position from a single file.
+It measures the delete commit and peak process RSS, then reopens the table
+and checks every surviving row. Fixture creation runs in a separate process.
+Use `--operation partial` to include predicate evaluation, or pass `--build`
+to compare with a saved build.
+
+```sh
+node --expose-gc benchmarks/row-change-performance.mjs \
+  --operation positions --version 3 --rows 1000000
+```
+
 ## Engineering options
 
 The scores are design judgments on a 0–100 scale. The total weights

@@ -1,7 +1,7 @@
 import { IcebergError } from '../errors.js';
 import { crc32 } from 'node:zlib';
 import { lowerBound } from '../values/binary-search.js';
-import { asLong } from '../metadata/index.js';
+import { PositionSet, type PositionContainer } from './position-set.js';
 import type { LongLike } from '../metadata/index.js';
 import {
   CONTAINER_SIZE,
@@ -173,33 +173,10 @@ export function decodeDeletionVector(input: Uint8Array): DeletionVector {
 }
 
 interface EncodedContainer {
-  key: number;
-  values: number[];
-  runs: { start: number; length: number }[];
+  positions: PositionContainer;
   runBytes: number;
   ordinaryBytes: number;
   runEncoded: boolean;
-}
-
-function containerRuns(values: number[]): { start: number; length: number }[] {
-  if (values.length === 0) {
-    return [];
-  }
-  const runs: { start: number; length: number }[] = [];
-  let start = values[0] ?? 0;
-  let previous = start;
-  for (let index = 1; index < values.length; index++) {
-    const value = values[index] ?? 0;
-    if (value === previous + 1) {
-      previous = value;
-      continue;
-    }
-    runs.push({ start, length: previous - start + 1 });
-    start = value;
-    previous = value;
-  }
-  runs.push({ start, length: previous - start + 1 });
-  return runs;
 }
 
 function selectRunContainers(encoded: EncodedContainer[]): boolean {
@@ -237,52 +214,49 @@ function selectRunContainers(encoded: EncodedContainer[]): boolean {
   return hasRuns;
 }
 
-function encodeContainerPayload(container: EncodedContainer): Buffer {
-  const { values, runs, runEncoded } = container;
+function writeContainer(
+  output: Buffer,
+  offset: number,
+  { positions, runEncoded, runBytes }: EncodedContainer,
+): void {
   if (runEncoded) {
-    const payload = Buffer.alloc(2 + runs.length * 4);
-    payload.writeUInt16LE(runs.length);
-    for (const [index, run] of runs.entries()) {
-      const start = 2 + index * 4;
-      payload.writeUInt16LE(run.start, start);
-      payload.writeUInt16LE(run.length - 1, start + 2);
+    output.writeUInt16LE((runBytes - 2) / 4, offset);
+    offset += 2;
+    if (positions.size === CONTAINER_SIZE) {
+      output.writeUInt16LE(0, offset);
+      output.writeUInt16LE(CONTAINER_SIZE - 1, offset + 2);
+      return;
     }
-    return payload;
+    let start = -1;
+    let previous = -1;
+    for (const value of positions.values()) {
+      if (start < 0) {
+        start = value;
+      } else if (value !== previous + 1) {
+        output.writeUInt16LE(start, offset);
+        output.writeUInt16LE(previous - start, offset + 2);
+        offset += 4;
+        start = value;
+      }
+      previous = value;
+    }
+    output.writeUInt16LE(start, offset);
+    output.writeUInt16LE(previous - start, offset + 2);
+  } else if (positions.size <= MAX_ARRAY_CARDINALITY) {
+    for (const value of positions.values()) {
+      output.writeUInt16LE(value, offset);
+      offset += 2;
+    }
+  } else {
+    const bits = positions.bits;
+    if (!bits) {
+      throw new IcebergError('CORRUPT_DATA', 'Missing Roaring bitset');
+    }
+    output.set(bits, offset);
   }
-  if (values.length <= MAX_ARRAY_CARDINALITY) {
-    const payload = Buffer.alloc(values.length * 2);
-    values.forEach((value, index) => payload.writeUInt16LE(value, index * 2));
-    return payload;
-  }
-  const payload = Buffer.alloc(8192);
-  for (const value of values) {
-    const byte = value >> 3;
-    payload[byte] = payload.readUInt8(byte) | (1 << (value & 7));
-  }
-  return payload;
 }
 
-function encodeBitmap(positions: number[]): Buffer {
-  const containers = new Map<number, number[]>();
-  for (const position of positions) {
-    const key = position >>> 16;
-    const low = containers.get(key) ?? [];
-    low.push(position & 0xffff);
-    containers.set(key, low);
-  }
-
-  const encoded: EncodedContainer[] = [];
-  for (const [key, values] of containers) {
-    const runs = containerRuns(values);
-    const runBytes = 2 + runs.length * 4;
-    const ordinaryBytes = values.length <= MAX_ARRAY_CARDINALITY
-      ? values.length * 2
-      : 8192;
-    encoded.push({
-      key, values, runs, runBytes, ordinaryBytes, runEncoded: false,
-    });
-  }
-
+function encodeBitmap(encoded: EncodedContainer[]): Buffer {
   const count = encoded.length;
   const hasRuns = selectRunContainers(encoded);
   const flagsSize = hasRuns ? Math.ceil(count / 8) : 0;
@@ -290,78 +264,77 @@ function encodeBitmap(positions: number[]): Buffer {
   const offsets = keys + count * 4;
   const hasOffsets = !hasRuns || count >= 4;
   const headerSize = offsets + (hasOffsets ? count * 4 : 0);
-  const header = Buffer.alloc(headerSize);
+  const payloadSize = encoded.reduce(
+    (size, item) =>
+      size + (item.runEncoded ? item.runBytes : item.ordinaryBytes),
+    0,
+  );
+  const output = Buffer.alloc(headerSize + payloadSize);
   if (hasRuns) {
-    header.writeUInt32LE(RUN_COOKIE + (count - 1) * 0x10000);
+    output.writeUInt32LE(RUN_COOKIE + (count - 1) * 0x10000);
   } else {
-    header.writeUInt32LE(NO_RUN_COOKIE);
-    header.writeUInt32LE(count, 4);
+    output.writeUInt32LE(NO_RUN_COOKIE);
+    output.writeUInt32LE(count, 4);
   }
 
-  let cursor = header.length;
-  const chunks: Buffer[] = [header];
+  let cursor = headerSize;
   for (const [index, container] of encoded.entries()) {
-    const { key, values, runEncoded } = container;
+    const { positions, runEncoded } = container;
     if (runEncoded) {
       const flag = 4 + (index >> 3);
-      header[flag] = (header[flag] ?? 0) | (1 << (index & 7));
+      output[flag] = (output[flag] ?? 0) | (1 << (index & 7));
     }
     const entry = keys + index * 4;
-    header.writeUInt16LE(key, entry);
-    header.writeUInt16LE(values.length - 1, entry + 2);
+    output.writeUInt16LE(positions.key & 0xffff, entry);
+    output.writeUInt16LE(positions.size - 1, entry + 2);
     if (hasOffsets) {
-      header.writeUInt32LE(cursor, offsets + index * 4);
+      output.writeUInt32LE(cursor, offsets + index * 4);
     }
 
-    const payload = encodeContainerPayload(container);
-    chunks.push(payload);
-    cursor += payload.length;
+    writeContainer(output, cursor, container);
+    cursor += runEncoded ? container.runBytes : container.ordinaryBytes;
   }
-  return Buffer.concat(chunks, cursor);
+  return output;
 }
 
 export function encodeDeletionVector(
   positions: Iterable<LongLike, unknown, unknown>,
 ): { bytes: Buffer; cardinality: bigint } {
-  const buckets = new Map<number, Set<number>>();
-  let cardinality = 0n;
-  for (const item of positions) {
-    const position = asLong(item, 'row position');
-    if (position < 0n) {
-      throw new IcebergError(
-        'INVALID_ARGUMENT',
-        'Deletion vector positions must be nonnegative',
-      );
+  // Internal row changes already collected the positions in this form.
+  const values = PositionSet.from(positions);
+  const header = Buffer.alloc(16);
+  header.set(DV_MAGIC, 4);
+  const chunks: Buffer[] = [header];
+  let bitmapCount = 0;
+  let high = -1;
+  let group: EncodedContainer[] = [];
+  for (const container of values.orderedContainers()) {
+    const next = Math.floor(container.key / CONTAINER_SIZE);
+    if (next !== high) {
+      if (group.length) {
+        chunks.push(encodeBitmap(group));
+        group = [];
+      }
+      high = next;
+      bitmapCount++;
+      const key = Buffer.alloc(4);
+      key.writeUInt32LE(high);
+      chunks.push(key);
     }
-    const high = Number(position >> 32n);
-    const low = Number(position & 0xffffffffn);
-    let lows = buckets.get(high);
-    if (!lows) {
-      lows = new Set<number>();
-      buckets.set(high, lows);
-    }
-    if (!lows.has(low)) {
-      lows.add(low);
-      cardinality++;
-    }
+    group.push({
+      positions: container,
+      runBytes: 2 + container.runCount() * 4,
+      ordinaryBytes: Math.min(container.size * 2, CONTAINER_SIZE / 8),
+      runEncoded: false,
+    });
   }
-
-  const count = Buffer.alloc(8);
-  count.writeBigUInt64LE(BigInt(buckets.size));
-  const chunks: Buffer[] = [DV_MAGIC, count];
-  for (const high of [...buckets.keys()].sort((a, b) => a - b)) {
-    const key = Buffer.alloc(4);
-    key.writeUInt32LE(high);
-    const lows = [...(buckets.get(high) ?? [])].sort((a, b) => a - b);
-    chunks.push(key, encodeBitmap(lows));
+  if (group.length) {
+    chunks.push(encodeBitmap(group));
   }
-  const data = Buffer.concat(chunks);
-  const size = Buffer.alloc(4);
-  const checksum = Buffer.alloc(4);
-  size.writeUInt32BE(data.length);
-  checksum.writeUInt32BE(crc32(data));
-  return {
-    bytes: Buffer.concat([size, data, checksum]),
-    cardinality,
-  };
+  header.writeBigUInt64LE(BigInt(bitmapCount), 8);
+  chunks.push(Buffer.alloc(4));
+  const bytes = Buffer.concat(chunks);
+  bytes.writeUInt32BE(bytes.length - 8);
+  bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4);
+  return { bytes, cardinality: BigInt(values.size) };
 }

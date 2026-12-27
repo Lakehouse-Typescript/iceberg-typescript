@@ -5478,14 +5478,14 @@ test(
 
     // Serialized by Java's BitmapPositionDeleteIndex with a run crossing the
     // 32-bit boundary.
-    const java = decodeDeletionVector(
-      Buffer.from(
-        '00000046d1d339640200000000000000000000003b30000001ffff050001' +
-          '00faff0500010000003b30020007000021000100050002000c0001000000' +
-          '21000100faff0500010000000c0014551ab4',
-        'hex',
-      ),
+    const javaBytes = Buffer.from(
+      '00000046d1d339640200000000000000000000003b30000001ffff050001' +
+        '00faff0500010000003b30020007000021000100050002000c0001000000' +
+        '21000100faff0500010000000c0014551ab4',
+      'hex',
     );
+    const java = decodeDeletionVector(javaBytes);
+    assert.deepEqual(encodeDeletionVector(java.positions()).bytes, javaBytes);
     const boundary = high - 6n;
     assert.equal(java.cardinality, 59n);
     assert.equal(java.has(high - 1n), true);

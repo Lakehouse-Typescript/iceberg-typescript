@@ -1,3 +1,4 @@
+import type { PositionSet } from '../../deletes/position-set.js';
 import { requiredValue } from '../../required-value.js';
 import { mainBranch } from '../../metadata/schema/values.js';
 import { randomUUID } from 'node:crypto';
@@ -43,7 +44,7 @@ import type { DeleteOptions, Positions, RowDeleteOptions } from './types.js';
 
 interface DeletionVectorTarget {
   task: PlannedFile;
-  values: ReadonlySet<bigint>;
+  values: PositionSet;
   dataSequenceNumber?: bigint;
 }
 
@@ -183,7 +184,7 @@ async function readLegacyPositionFile(
     migrated: new Set<string>(),
   };
   let last: string | undefined;
-  let values: Set<bigint> | undefined;
+  let values: PositionSet | undefined;
   for await (const [path, position] of readPositionDeleteEntries(
     io, file, options.encryption, options.orc, { signal: options.signal },
   )) {
@@ -206,7 +207,7 @@ async function readLegacyPositionFile(
 interface PreviousVector {
   file: ContentFileDescriptor;
   recordCount: bigint;
-  values: Set<bigint>;
+  values: PositionSet;
 }
 
 export async function migratePositionDeletes(
@@ -249,13 +250,11 @@ export async function migratePositionDeletes(
     );
   }
   for (const [path, { task, values }] of positions) {
-    for (const position of values) {
-      if (position >= task.file.recordCount) {
-        throw new IcebergError(
-          'INVALID_ARGUMENT',
-          `Invalid position ${position} in ${path}`,
-        );
-      }
+    if (values.max >= task.file.recordCount) {
+      throw new IcebergError(
+        'INVALID_ARGUMENT',
+        `Invalid position ${values.max} in ${path}`,
+      );
     }
   }
   for (const file of await retiredPositionDeletes(

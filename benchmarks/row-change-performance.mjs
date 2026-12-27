@@ -15,14 +15,16 @@ const { values } = parseArgs({ options: {
 } });
 const { operation } = values;
 const update = operation === 'update';
+const positions = operation === 'positions';
 const version = Number(values.version);
 const rows = Number(values.rows ?? (update ? 30_000 : 220_000));
 const half = Math.floor(rows / 2);
-if (!['update', 'delete', 'partial'].includes(operation) ||
+if (!['update', 'delete', 'partial', 'positions'].includes(operation) ||
     ![2, 3, 4].includes(version) || (update && version !== 4) ||
     !Number.isSafeInteger(rows) || rows < 2) {
   throw new RangeError(
-    'Choose update (v4), delete or partial (v2–v4) with at least two rows',
+    'Choose update (v4), delete, partial or positions (v2–v4) ' +
+      'with at least two rows',
   );
 }
 const build = pathToFileURL(resolve(values.build) + '/');
@@ -61,30 +63,43 @@ async function prepare(root) {
   assert.equal((await base.planFiles()).length, 1);
 }
 
+function* evenPositions(path) {
+  for (let position = 0; position < rows; position += 2) {
+    yield { path, position };
+  }
+}
+
 async function measure(root) {
   const table = await LocalTable.open(root);
   assert.equal(await table.countRows(), BigInt(rows));
-  const remaining = operation === 'partial' ? half : 0;
+  const remaining = operation === 'partial' || positions ? half : 0;
+  const [target] = positions ? await table.planFiles() : [];
   globalThis.gc?.();
   const cpu = process.cpuUsage();
   const start = performance.now();
-  const result = update
-    ? await table.updateWhere(
+  let result;
+  if (update) {
+    await table.updateWhere(
       { op: 'lt', column: 'id', value: half }, { n: -1 }, { columnFiles: true },
-    )
-    : await table.deleteWhereWithCount({
+    );
+  } else if (positions) {
+    await table.deletePositions(evenPositions(target.file.path));
+  } else {
+    result = await table.deleteWhereWithCount({
       op: 'gte', column: 'id', value: remaining,
     });
+  }
   const elapsedMs = performance.now() - start;
   const used = process.cpuUsage(cpu);
   const peakRssKiB = process.resourceUsage().maxRSS;
   const reopened = await LocalTable.open(root);
-  if (!update) {
+  if (!update && !positions) {
     assert.equal(result.rowsAffected, BigInt(rows - remaining));
   }
   let count = 0;
   for await (const row of reopened.scan()) {
-    assert.equal(row.id, count++);
+    assert.equal(row.id, positions ? 2 * count + 1 : count);
+    count++;
     assert.equal(row.n, update && row.id < half ? -1 : row.id);
     if (update) {
       assert.equal(row.attr19, `${row.id}-field-19-keep-this-payload`);

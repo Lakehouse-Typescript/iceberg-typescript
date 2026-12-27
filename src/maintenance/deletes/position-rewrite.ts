@@ -1,3 +1,4 @@
+import { PositionSet } from '../../deletes/position-set.js';
 import { mainBranch } from '../../metadata/schema/values.js';
 import {
   recordPosition, type PositionsByFile,
@@ -255,7 +256,7 @@ async function migratePositionDeletes(
   const vectorByPath = indexVectors(data, vectors);
   const positions = new Map<
     string,
-    { task: FileScanTask; values: Set<bigint>; dataSequenceNumber: bigint }
+    { task: FileScanTask; values: PositionSet; dataSequenceNumber: bigint }
   >();
   const targetPartitions = new Map<string, bigint>();
   const merge = async (
@@ -304,7 +305,7 @@ async function migratePositionDeletes(
         }
         record = {
           task: target.task,
-          values: new Set(),
+          values: new PositionSet(),
           dataSequenceNumber: sequence,
         };
         positions.set(path, record);

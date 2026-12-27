@@ -1,3 +1,4 @@
+import { PositionSet } from '../../deletes/position-set.js';
 import { validateDeletionVectorPositions }
   from '../../deletes/deletion-vector.js';
 import { encryptionWriter } from '../../encryption/writer-options.js';
@@ -39,7 +40,7 @@ export async function migrateInheritedVectors(
     return;
   }
   const positions = new Map<
-    string, { task: FileScanTask; values: ReadonlySet<bigint> }
+    string, { task: FileScanTask; values: PositionSet }
   >();
   for (const task of tasks) {
     const vector = task.deletes.find(({ file }) =>
@@ -49,8 +50,8 @@ export async function migrateInheritedVectors(
       options.signal?.throwIfAborted();
       const bitmap = await readVector(io, vector.file);
       validateDeletionVectorPositions(bitmap, task.file.recordCount);
-      const values = bitmap.positions();
-      positions.set(task.file.path, { task, values: new Set(values) });
+      const values = PositionSet.from(bitmap.positions());
+      positions.set(task.file.path, { task, values });
     }
   }
   return prepareDeletionVectors(

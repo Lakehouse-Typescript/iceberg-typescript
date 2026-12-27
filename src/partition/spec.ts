@@ -26,9 +26,11 @@ import {
 import {
   applyTransform,
   isKnownTransform,
+  partitionParameter,
   primitiveValue,
   transformType,
 } from '../values/index.js';
+import { bucketIndex } from '../values/partition.js';
 
 export function partitionReaders(
   schema: Schema,
@@ -37,7 +39,8 @@ export function partitionReaders(
   resolve?: TransformResolver,
 ) {
   return spec.fields.map((partition) => {
-    if (!isKnownTransform(partition.transform)) {
+    const parameter = partitionParameter(partition.transform);
+    if (!parameter) {
       const { name } = partition;
       const binding = bindRuntimeTransform(schema, partition, resolve);
       return {
@@ -60,6 +63,16 @@ export function partitionReaders(
     }
     const type = field.type;
     transformType(transform, type);
+    if (parameter.kind === 'bucket' && typeof type === 'string') {
+      const { width } = parameter;
+      return {
+        name,
+        read(row: Row) {
+          const value = readSource(row, path);
+          return value == null ? null : bucketIndex(type, value, width);
+        },
+      };
+    }
     const read =
       transform === 'identity' && typeof type === 'string'
         ? (row: Row) => {

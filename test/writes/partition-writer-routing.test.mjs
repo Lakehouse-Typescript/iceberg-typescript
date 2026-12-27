@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 import { localFileIO } from '../../dist/entrypoints/storage.js';
 import { partitionRouter } from '../../dist/write/partitions/routing.js';
-import { partitionKey } from '../../dist/values/partition.js';
+import { murmur3, partitionKey } from '../../dist/values/partition.js';
 import { PartitionFileWriters } from '../../dist/partition/writer.js';
 import {
   directory,
@@ -31,6 +31,49 @@ test('interleaved partition routes preserve signed zero and binary content', () 
   bytes[0] = 2;
   assert.notEqual(binary({ group: bytes }).key, first.key);
 });
+
+test('bucket routing keeps source integers across packed and ordinary rows',
+  async (t) => {
+    const spec = {
+      ...partitionSpec,
+      fields: [{
+        ...partitionSpec.fields[0], name: 'bucket', transform: 'bucket[7]',
+      }],
+    };
+    const empty = await LocalTable.create(
+      await directory(t), partitionedSchema,
+      { formatVersion: 2, partitionSpec: spec },
+    );
+    const input = Array.from({ length: 16_400 }, (_, id) => {
+      const group = Math.imul(id, 0x9e3779b1);
+      return id % 3 === 0 ? { group, id } : { id, group };
+    });
+    const table = await empty.append(input);
+    const tasks = await table.planFiles();
+    assert.equal(tasks.length, 7);
+    const bytes = Buffer.alloc(8);
+    const found = [];
+    for (const task of tasks) {
+      for await (const row of table.scan({}, [task])) {
+        bytes.writeBigInt64LE(BigInt(row.group));
+        assert.equal(
+          task.file.partition.bucket, (murmur3(bytes) & 0x7fffffff) % 7,
+        );
+        found.push(row);
+      }
+    }
+    assert.deepEqual(found.sort((a, b) => a.id - b.id), input);
+
+    // -1 and 1 share bucket 5. The intervening 0 belongs to bucket 1.
+    const options = { partitionWriter: { mode: 'clustered' } };
+    const rows = [-1, 1, 0].map((group, id) => ({ id, group }));
+    const clustered = await table.append(rows, options);
+    await assert.rejects(
+      clustered.append([rows[0], rows[2], rows[1]], options),
+      /returned to a completed partition/,
+    );
+  },
+);
 
 test('string routing preserves partition keys beyond the cache limits', () => {
   const route = partitionRouter({

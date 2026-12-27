@@ -200,54 +200,72 @@ function rotate(value: number, bits: number): number {
   return (value << bits) | (value >>> (32 - bits));
 }
 
-export function murmur3(bytes: Uint8Array): number {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const mix = (value: number): number =>
-    Math.imul(rotate(Math.imul(value, 0xcc9e2d51), 15), 0x1b873593);
-  let hash = 0;
-  let offset = 0;
-  for (; offset + 4 <= bytes.length; offset += 4) {
-    hash ^= mix(view.getInt32(offset, true));
-    hash = (Math.imul(rotate(hash, 13), 5) + 0xe6546b64) | 0;
-  }
-  let tail = 0;
-  for (let i = offset; i < bytes.length; i++) {
-    tail |= view.getUint8(i) << ((i - offset) * 8);
-  }
-  hash ^= mix(tail);
-  hash ^= bytes.length;
+function mixWord(value: number): number {
+  return Math.imul(rotate(Math.imul(value, 0xcc9e2d51), 15), 0x1b873593);
+}
+
+function hashBlock(hash: number, word: number): number {
+  return (Math.imul(rotate(hash ^ mixWord(word), 13), 5) + 0xe6546b64) | 0;
+}
+
+function finishHash(hash: number, length: number): number {
+  hash ^= length;
   hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
   hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
   return hash ^ (hash >>> 16);
 }
 
+export function murmur3(bytes: Uint8Array): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let hash = 0;
+  let offset = 0;
+  for (; offset + 4 <= bytes.length; offset += 4) {
+    hash = hashBlock(hash, view.getInt32(offset, true));
+  }
+  let tail = 0;
+  for (let i = offset; i < bytes.length; i++) {
+    tail |= view.getUint8(i) << ((i - offset) * 8);
+  }
+  return finishHash(hash ^ mixWord(tail), bytes.length);
+}
+
+// Iceberg hashes the low word first, as in an 8-byte little-endian buffer.
+function hashLong(low: number, high: number): number {
+  return finishHash(hashBlock(hashBlock(0, low), high), 8);
+}
+
 export function bucketHash(type: Primitive, value: unknown): number {
+  if (type === 'int' || type === 'date') {
+    const low = primitiveValue(type, value);
+    // Sign extension keeps int buckets stable after promotion to long.
+    return hashLong(low, low >> 31);
+  }
   if (type === 'string') {
     return murmur3(Buffer.from(primitiveValue(type, value)));
   }
-  const canonical = primitiveValue(type, value);
   if (type === 'uuid') {
-    return murmur3(uuidBytes(canonical));
+    return murmur3(uuidBytes(value));
+  }
+  if (type.startsWith('decimal(') && decimalParts(type)) {
+    return murmur3(signedBytes(decimalValue(type, value)));
+  }
+  const canonical = primitiveValue(type, value);
+  if (typeof canonical === 'bigint') {
+    const n = type.endsWith('_ns')
+      ? floorDivide(canonical, nanosecondsPerMicrosecond)
+      : canonical;
+    return hashLong(Number(BigInt.asIntN(32, n)), Number(n >> 32n));
   }
   if (type === 'binary' || fixedSize(type)) {
     return murmur3(binary(canonical));
   }
-  if (decimalParts(type)) {
-    return murmur3(signedBytes(decimalValue(type, canonical)));
-  }
-  if (
-    typeof canonical !== 'bigint' &&
-    (typeof canonical !== 'number' || (type !== 'int' && type !== 'date'))
-  ) {
-    throw new IcebergError('UNSUPPORTED_FEATURE', `Cannot bucket ${type}`);
-  }
-  const bytes = Buffer.alloc(8);
-  let n = BigInt(canonical);
-  if (type.endsWith('_ns')) {
-    n = floorDivide(n, nanosecondsPerMicrosecond);
-  }
-  bytes.writeBigInt64LE(n);
-  return murmur3(bytes);
+  throw new IcebergError('UNSUPPORTED_FEATURE', `Cannot bucket ${type}`);
+}
+
+export function bucketIndex(
+  type: Primitive, value: unknown, width: number,
+): number {
+  return (bucketHash(type, value) & 0x7fffffff) % width;
 }
 
 type PartitionTransform =
@@ -456,7 +474,7 @@ export function applyTransform(
   }
   const primitive = source;
   if (kind === 'bucket') {
-    return (bucketHash(primitive, value) & 0x7fffffff) % parameter.width;
+    return bucketIndex(primitive, value, parameter.width);
   }
   if (kind === 'truncate' && primitive === 'string') {
     return truncateString(primitiveValue(primitive, value), parameter.width);
@@ -467,7 +485,10 @@ export function applyTransform(
   }
   if (kind === 'truncate') {
     if (primitive === 'binary') {
-      return binary(canonical).slice(0, parameter.width);
+      // Buffer.slice aliases the input and can retain a whole page.
+      return Uint8Array.prototype.slice.call(
+        binary(canonical), 0, parameter.width,
+      );
     }
     const divisor = BigInt(parameter.width);
     const decimal = decimalParts(primitive);

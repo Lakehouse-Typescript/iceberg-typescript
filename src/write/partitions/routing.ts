@@ -8,7 +8,9 @@ import { copyWriteValue } from '../rows/copy.js';
 import { valueForWrite } from '../../metadata/schema/field-values.js';
 import { partitionReaders } from '../../partition/spec.js';
 import type { TransformResolver } from '../../partition/runtime-transform.js';
-import { partitionKey } from '../../values/index.js';
+import {
+  bucketIndex, partitionKey, partitionParameter,
+} from '../../values/partition.js';
 import { runtimeCodeGeneration } from '../../runtime/codegen.js';
 import { isRecord, singleTransformSource } from '../../metadata/index.js';
 import type { Schema, PartitionSpec } from '../../metadata/index.js';
@@ -29,6 +31,7 @@ type IntRowCapture = (
   fallback: IntRowFallback,
 ) => true | Row | undefined;
 type IntRowRoute = (value: number) => IntPartitionGroup;
+type IntPartitionValue = (value: number) => number;
 export type IntRowCount = (count: number) => number;
 type IntRowOther = (
   row: Row,
@@ -44,6 +47,7 @@ interface IntRowReader {
     hasOwn: typeof Object.hasOwn,
     fallback: IntRowFallback,
     signal: AbortSignal | undefined,
+    partitionValue: IntPartitionValue,
     route: IntRowRoute,
     count: IntRowCount,
     other: IntRowOther,
@@ -206,6 +210,7 @@ function compileIntArrayReader(
     'fallback',
     'immediate',
     'signal',
+    'partitionValue',
     'route',
     'count',
     'other',
@@ -237,7 +242,7 @@ function compileIntArrayReader(
             `,
               false,
             )}
-            const partition = value${partitionIndex} | 0;
+            const partition = partitionValue(value${partitionIndex} | 0);
             if (group?.value !== partition) {
               group = route(partition);
               packed = group.rows.writableIntegerColumns;
@@ -256,7 +261,7 @@ function compileIntArrayReader(
         } else {
           captured = reorder(row, keys, values);
           if (captured === true) {
-            const partition = values[${partitionIndex}];
+            const partition = partitionValue(values[${partitionIndex}]);
             if (group?.value !== partition) group = route(partition);
             group.rows.pushInt32(values);
             packed = group.rows.writableIntegerColumns;
@@ -283,6 +288,7 @@ function compileIntArrayReader(
     hasOwn,
     fallback,
     signal,
+    partitionValue,
     route,
     count,
     other,
@@ -295,6 +301,7 @@ function compileIntArrayReader(
       fallback,
       isImmediateRow,
       signal,
+      partitionValue,
       route,
       count,
       other,
@@ -308,11 +315,18 @@ export function intPartitionInput(schema: Schema, spec: PartitionSpec) {
   if (
     !partition ||
     spec.fields.length !== 1 ||
-    partition.transform !== 'identity' ||
     !schema.fields.every((field) => field.type === 'int' && field.required)
   ) {
     return;
   }
+  const parameter = partitionParameter(partition.transform);
+  if (parameter?.kind !== 'identity' && parameter?.kind !== 'bucket') {
+    return;
+  }
+  // Transform only the routing key. The packed columns keep the source ints.
+  const partitionValue: IntPartitionValue = parameter.kind === 'bucket'
+    ? (value) => bucketIndex('int', value, parameter.width)
+    : (value) => value;
   const index = schema.fields.findIndex(
     (field) => field.id === singleTransformSource(partition),
   );
@@ -358,6 +372,7 @@ export function intPartitionInput(schema: Schema, spec: PartitionSpec) {
           Object.hasOwn,
           fallback,
           signal,
+          partitionValue,
           route,
           count,
           other,
@@ -367,7 +382,8 @@ export function intPartitionInput(schema: Schema, spec: PartitionSpec) {
       return { [partition.name]: value };
     },
     value(): number {
-      return requiredValue(values[index], "value values element");
+      const source = requiredValue(values[index], "value values element");
+      return partitionValue(source);
     },
     capture(
       row: Row,

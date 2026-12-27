@@ -4,6 +4,7 @@ import {
   applyTransform,
   bucketHash,
   isKnownTransform,
+  murmur3,
   overflowedJavaIntTruncate,
   partitionKey,
   partitionParameter,
@@ -146,6 +147,52 @@ test('truncates by code point and validates the entire string', () => {
   assert.equal(truncate('e\u0301x'), 'e\u0301');
   assert.throws(() => truncate('abc\ud800'),
     { icebergCode: 'INVALID_ARGUMENT' });
+});
+
+test('binary truncation owns its prefix even for a Buffer view', () => {
+  const page = Buffer.alloc(65_536, 7);
+  const view = page.subarray(100, 104);
+  view[0] = 12;
+  const prefix = applyTransform('truncate[2]', 'binary', view);
+  const full = applyTransform('truncate[8]', 'binary', view);
+  view.fill(0);
+  assert.deepEqual(prefix, Buffer.from([12, 7]));
+  assert.deepEqual(full, Buffer.from([12, 7, 7, 7]));
+  assert.notEqual(prefix.buffer, page.buffer);
+  prefix[1] = 99;
+  assert.equal(view[1], 0);
+});
+
+test('bucket hashes match Iceberg vectors and signed little-endian longs', () => {
+  assert.equal(bucketHash('int', 34), 2017239379);
+  assert.equal(bucketHash('date', '2017-11-16'), -653330422);
+  assert.equal(bucketHash('time', '22:31:08'), -662762989);
+  assert.equal(bucketHash('string', 'iceberg'), 1210000089);
+  assert.equal(bucketHash('binary', Buffer.of(0, 1, 2, 3)), -188683207);
+  assert.equal(bucketHash('timestamp_ns', -1n), bucketHash('long', -1n));
+  assert.equal(bucketHash('timestamp_ns', -1001n), bucketHash('long', -2n));
+
+  const bytes = Buffer.alloc(8);
+  for (const n of [
+    -(1n << 63n), -(1n << 53n) - 1n, -4294967297n, -2147483648n, -1n,
+    0n, 1n, 2147483647n, 2147483648n, 4294967295n, 4294967296n,
+    (1n << 53n) + 1n, (1n << 63n) - 1n,
+  ]) {
+    bytes.writeBigInt64LE(n);
+    const expected = murmur3(bytes);
+    assert.equal(bucketHash('long', n), expected);
+    if (n === BigInt.asIntN(32, n)) {
+      assert.equal(bucketHash('int', Number(n)), expected);
+      assert.equal(bucketHash('date', Number(n)), expected);
+    }
+  }
+  for (const [type, value] of [
+    ['int', 2147483648], ['long', 1n << 63n], ['time', -1n],
+    ['decimal(3,2)', '10.00'], ['uuid', 'bad'],
+  ]) {
+    assert.throws(() => bucketHash(type, value),
+      { icebergCode: 'INVALID_ARGUMENT' });
+  }
 });
 
 test('applies supported transforms and rejects unsupported value types', () => {

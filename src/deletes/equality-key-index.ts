@@ -3,7 +3,7 @@ import { IcebergError } from '../errors.js';
 import type { IcebergType, Primitive } from '../metadata/index.js';
 import { fixedSize } from '../metadata/index.js';
 import { hasBounds } from '../metrics/bounds-values.js';
-import { denseIntegerLookup } from '../values/index.js';
+import { Int32KeySet } from './int32-key-set.js';
 import { equalKey } from '../values/equality-key.js';
 
 export { equalKey } from '../values/equality-key.js';
@@ -116,34 +116,32 @@ function singleKeyIndex(
   int32 = false,
 ): EqualityKeyIndex {
   const keys = new Set<ScalarKey>();
-  let integers: ReturnType<typeof denseIntegerLookup> | undefined;
+  const integers = int32 ? new Int32KeySet() : undefined;
+  function has(value: ScalarKey): boolean {
+    return integers && typeof value === 'number' && (value | 0) === value
+      ? integers.has(value)
+      : keys.has(value);
+  }
   return {
-    ...(int32 && {
-      int32Members() {
-        if (!integers) {
-          const numeric = new Set<number>();
-          for (const value of keys) {
-            if (typeof value === 'number' && (value | 0) === value) {
-              numeric.add(value);
-            }
-          }
-          integers = denseIntegerLookup(numeric);
-        }
-        return integers;
-      },
-    }),
+    ...(integers && { int32Members: () => integers }),
     bind(read, reserve) {
       const get = key(read);
       return {
         add(source) {
           const value = get(source);
+          if (integers && typeof value === 'number' && (value | 0) === value) {
+            if (!integers.has(value)) {
+              reserve?.(keyEntryBytes);
+              integers.addNew(value);
+            }
+            return;
+          }
           if (reserve && !keys.has(value)) {
             reserve(keyEntryBytes + stringKeyBytes(value));
           }
           keys.add(value);
-          integers = undefined;
         },
-        has: (source) => keys.has(get(source)),
+        has: (source) => has(get(source)),
       };
     },
   };

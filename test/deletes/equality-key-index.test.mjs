@@ -45,6 +45,98 @@ test(
   },
 );
 
+test('shares integer delete keys across bindings and bitmap growth', () => {
+  const keys = equalityKeyIndex(['int']);
+  const expected = new Set();
+  let charged = 0;
+  const reserve = (bytes) => { charged += bytes; };
+  const rows = keys.bind([(row) => row.id], reserve);
+  const values = keys.bind([(value) => value], reserve);
+  const add = (id) => {
+    rows.add({ id });
+    values.add(id);
+    expected.add(id);
+  };
+
+  add(null);
+  for (let i = 0; i < 128; i++) {
+    add(i * 3);
+  }
+  const members = keys.int32Members();
+  for (let i = 1; i <= 8192; i++) {
+    add(-i * 2);
+    add(i * 3);
+  }
+  for (const id of [-2147483648, 2147483647, -1, 7, 8, 31, 32, 63, 64]) {
+    add(id);
+    assert.ok(members.has(id));
+  }
+  for (let id = -16400; id <= 24600; id++) {
+    const match = expected.has(id);
+    assert.equal(rows.has({ id }), match);
+    assert.equal(values.has(id), match);
+    assert.equal(members.has(id), match);
+  }
+  assert.equal(rows.has({ id: null }), true);
+  assert.equal(members.has(0n), false);
+  assert.equal(members.has(2 ** 32), false);
+  assert.equal(members.has(0.5), false);
+  assert.equal(charged, expected.size * 96);
+});
+
+test('failed reservations leave dense and sparse integer keys absent', () => {
+  const keys = equalityKeyIndex(['int']);
+  const values = keys.bind([(value) => value]);
+  for (let i = 0; i < 256; i++) {
+    values.add(i * 2);
+  }
+  const limited = keys.bind([(value) => value], () => {
+    throw new Error('budget exceeded');
+  });
+  limited.add(128);
+  for (const id of [129, -2147483648, 2147483647]) {
+    assert.throws(() => limited.add(id), /budget exceeded/);
+    assert.equal(values.has(id), false);
+    assert.equal(keys.int32Members().has(id), false);
+  }
+});
+
+test(
+  'applies dense integer deletes to row and column scans across files',
+  async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'iceberg-integer-keys-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const schema = {
+      type: 'struct',
+      'schema-id': 0,
+      fields: [{ id: 1, name: 'id', type: 'int', required: true }],
+    };
+    const created = await LocalTable.create(dir, schema, { formatVersion: 2 });
+    const input = Array.from({ length: 4096 }, (_, i) => ({ id: i - 2048 }));
+    const table = await created.append(input, { maxRowsPerFile: 1024 });
+    const removed = input.filter(({ id }) => id % 3 === 0);
+    const live = input.filter(({ id }) => id % 3 !== 0).map(({ id }) => id);
+    const updated = await table.deleteEqual(
+      ['id'], [...removed, ...removed], { format: 'parquet' },
+    );
+    const budget = removed.length * 96;
+    const options = {
+      fileConcurrency: 3,
+      readLimits: { equalityDeleteKeyBytes: budget },
+    };
+    const batches = await Array.fromAsync(updated.scanColumns(options));
+    const rows = await Array.fromAsync(updated.scan(options));
+    assert.deepEqual(
+      batches.flatMap(({ columns }) => columns.id).sort((a, b) => a - b),
+      live,
+    );
+    assert.deepEqual(rows.map(({ id }) => id).sort((a, b) => a - b), live);
+    await assert.rejects(updated.countRows({
+      readLimits: { equalityDeleteKeyBytes: budget - 1 },
+    }), { icebergCode: 'DATA_SIZE_LIMIT' });
+  },
+);
+
 test(
   'shares the equality-delete key budget across files and cached reads',
   async (t) => {

@@ -22,7 +22,7 @@ import {
 } from '../expression/integers.js';
 import {
   denseLookupSpanPerMember,
-  maxDenseLongLookupSpan,
+  maxDenseBitmapSpan,
   minimumDenseLookupMembers,
 } from '../../values/lookup-limits.js';
 import { valueKinds } from '../statistics.js';
@@ -100,7 +100,7 @@ function denseLongLookup(members: ReadonlySet<bigint>): IntegerLookup {
   const span = max - min + 1;
   if (
     span > Math.min(
-      maxDenseLongLookupSpan,
+      maxDenseBitmapSpan,
       denseLookupSpanPerMember * members.size,
     )
   ) {

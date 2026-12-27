@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   type UpgradeFormatVersion,
   mainBranch,
+  nextMetadataId,
   nextMetadataTimestamp,
 } from '../metadata/schema/values.js';
 import { ENCRYPTION_KEY_ID } from './properties.js';
@@ -140,7 +141,7 @@ export abstract class LocalTableEvolution extends LocalTableStorage {
       );
       const order: SortOrder = existing ?? {
         'order-id': input.length
-          ? Math.max(0, ...prior.map((order) => order['order-id'])) + 1
+          ? nextMetadataId(prior, 'order-id')
           : 0,
         fields: input,
       };
@@ -195,11 +196,12 @@ export abstract class LocalTableEvolution extends LocalTableStorage {
       return self;
     }
     const existing = prior.find((schema) =>
+      schema.fields.length === proposal.fields.length &&
       isDeepStrictEqual(schemaDefinition(schema), definition),
     );
     const schema = existing ?? {
       ...proposal,
-      'schema-id': Math.max(...prior.map((item) => item['schema-id'])) + 1,
+      'schema-id': nextMetadataId(prior, 'schema-id'),
     };
     const { planColumnPropertyChanges } =
       await import('../metadata/schema/column-properties.js');

@@ -1,5 +1,6 @@
-import { formatVersionProperty, mainBranch, tableCreationVersion }
-  from '../metadata/schema/values.js';
+import {
+  formatVersionProperty, mainBranch, nextMetadataId, tableCreationVersion,
+} from '../metadata/schema/values.js';
 import { ENCRYPTION_KEY_ID } from '../table/properties.js';
 import { catalogError } from './errors.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -268,11 +269,12 @@ export function planTableReplacement(
   validateNewSchemaDefaults(previous.fields, indexSchema(definition));
   const key = schemaDefinition(definition);
   const existing = prior.find((schema) =>
+    schema.fields.length === definition.fields.length &&
     isDeepStrictEqual(schemaDefinition(schema), key),
   );
   const current = existing ?? {
     ...definition,
-    'schema-id': Math.max(...prior.map((schema) => schema['schema-id'])) + 1,
+    'schema-id': nextMetadataId(prior, 'schema-id'),
   };
   const refs = { ...table.refs };
   delete refs[mainBranch];
@@ -380,7 +382,7 @@ function replaceSortOrder(
   );
   const order = oldOrder ?? {
     'order-id': fields.length
-      ? Math.max(0, ...orders.map((order) => order['order-id'])) + 1
+      ? nextMetadataId(orders, 'order-id')
       : 0,
     fields,
   };

@@ -181,6 +181,17 @@ export function metadataId(value: unknown, label: string): number {
   return id;
 }
 
+export function nextMetadataId<K extends 'schema-id' | 'spec-id' | 'order-id'>(
+  history: readonly Record<K, number>[],
+  key: K,
+): number {
+  let highest = 0;
+  for (const item of history) {
+    highest = Math.max(highest, item[key]);
+  }
+  return metadataId(highest + 1, key);
+}
+
 export function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 }

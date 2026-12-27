@@ -1,7 +1,7 @@
 import {
   requiresJavaCompatibleTruncate,
 } from '../metadata/partitioning/layout.js';
-import { INT_MAX } from '../metadata/schema/values.js';
+import { INT_MAX, nextMetadataId } from '../metadata/schema/values.js';
 import { nextV4PartitionFieldId } from '../metadata/schema/v4-field-ids.js';
 import {
   initialLastAssignedPartitionFieldId,
@@ -73,9 +73,9 @@ function lastAssignedPartitionFieldId(
   table: TableMetadata,
   historical: readonly PartitionSpec['fields'][number][],
 ): number {
-  return table['last-partition-id'] ?? Math.max(
+  return table['last-partition-id'] ?? historical.reduce(
+    (last, field) => Math.max(last, field['field-id']),
     initialLastAssignedPartitionFieldId,
-    ...historical.map((field) => field['field-id']),
   );
 }
 
@@ -188,11 +188,12 @@ export function planPartitionSpecChange(
   if (version >= 2) {
     inferRenamedPartitionIds(input, current, requestedFieldIds);
   }
-  let highest = Math.max(
-    initialLastAssignedPartitionFieldId,
-    last,
-    ...requestedFieldIds.map((id) => id ?? last),
-  );
+  let highest = Math.max(initialLastAssignedPartitionFieldId, last);
+  for (const id of requestedFieldIds) {
+    if (id !== undefined) {
+      highest = Math.max(highest, id);
+    }
+  }
   function nextId(): number {
     const candidateFieldId = highest + 1;
     highest = version === 4
@@ -201,7 +202,7 @@ export function planPartitionSpecChange(
     return highest;
   }
   const spec: PartitionSpec = {
-    'spec-id': Math.max(...specs.map((item) => item['spec-id'])) + 1,
+    'spec-id': nextMetadataId(specs, 'spec-id'),
     fields: input.map((field, i) => ({
       ...field,
       transform: partitionTransformKey(field.transform),

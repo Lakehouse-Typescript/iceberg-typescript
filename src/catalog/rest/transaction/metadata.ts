@@ -3,6 +3,7 @@ import { needsCatalogSpecRepair }
 import {
   type UpgradeFormatVersion,
   mainBranch,
+  nextMetadataId,
 } from '../../../metadata/schema/values.js';
 import { ENCRYPTION_KEY_ID } from '../../../table/properties.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -189,11 +190,11 @@ export class RestDraftMetadata {
     if (addSpec) {
       this.lastAssignedPartitionId =
         base['last-partition-id'] ??
-        Math.max(
-          initialLastAssignedPartitionFieldId,
-          ...specs.flatMap((item) =>
-            item.fields.map((field) => field['field-id']),
+        specs.reduce(
+          (last, item) => item.fields.reduce(
+            (max, field) => Math.max(max, field['field-id']), last,
           ),
+          initialLastAssignedPartitionFieldId,
         );
       this.updates.push({ action: 'add-spec', spec });
     }
@@ -257,6 +258,7 @@ export class RestDraftMetadata {
     );
     const definition = schemaDefinition(candidate);
     const existing = prior.find((schema) =>
+      schema.fields.length === candidate.fields.length &&
       isDeepStrictEqual(schemaDefinition(schema), definition),
     );
     if (existing?.['schema-id'] === before['schema-id']) {
@@ -265,7 +267,7 @@ export class RestDraftMetadata {
 
     const schema = existing ?? {
       ...candidate,
-      'schema-id': Math.max(...prior.map((item) => item['schema-id'])) + 1,
+      'schema-id': nextMetadataId(prior, 'schema-id'),
     };
     const properties = planColumnPropertyChanges(
       before,
@@ -395,7 +397,7 @@ export class RestDraftMetadata {
     const existing = prior.find((order) => sortOrderKey(order.fields) === key);
     const order = existing ?? {
       'order-id': fields.length
-        ? Math.max(0, ...prior.map((item) => item['order-id'])) + 1
+        ? nextMetadataId(prior, 'order-id')
         : 0,
       fields: structuredClone([...fields]),
     };

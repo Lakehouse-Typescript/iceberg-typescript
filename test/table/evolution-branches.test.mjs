@@ -9,6 +9,7 @@ import {
   LocalTable,
 } from '../../dist/entrypoints/table.js';
 import { stringifyIcebergJson } from '../../dist/index.js';
+import { nextMetadataId } from '../../dist/metadata/schema/values.js';
 
 const schema = {
   type: 'struct',
@@ -249,3 +250,15 @@ test('cleans failed v4 relocations and tracks staged manifest dependencies',
     assert.equal(relocated.metadata.location, pathToFileURL(target).href);
   },
 );
+
+test('allocates IDs across long and unordered metadata histories', () => {
+  for (const key of ['schema-id', 'spec-id', 'order-id']) {
+    const history = Array.from({ length: 150_000 }, (_, i) => ({ [key]: i }));
+    history[1][key] = 170_000;
+    assert.equal(nextMetadataId(history, key), 170_001);
+    history[1][key] = 2 ** 31 - 1;
+    assert.throws(() => nextMetadataId(history, key), {
+      icebergCode: 'INVALID_METADATA',
+    });
+  }
+});

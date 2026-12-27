@@ -166,6 +166,17 @@ and `npm test` to run the checks. See the
 [development guide](docs/development.md) for builds and interoperability.
 See [benchmark instructions](benchmarks/README.md) to compare engines.
 
+### Check how much a limited scan reads
+
+Compare the visible rows with the manifests and data files opened by the
+scan. The fixtures cover row, column and Arrow results across table versions
+1 through 3.
+
+```sh
+npm run build
+node --test test/scans/scan-limit.test.mjs
+```
+
 ## Lakehouse TypeScript ecosystem
 
 Open-source data infrastructure libraries for TypeScript and JavaScript.

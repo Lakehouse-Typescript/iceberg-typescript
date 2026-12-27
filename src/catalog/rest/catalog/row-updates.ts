@@ -14,7 +14,7 @@ import { clonePredicate } from '../../../predicate/clone.js';
 import type { RestTableResponse, RestTableWriteOptions } from '../types.js';
 import type { RestTable, RestTableWrites } from '../table.js';
 import type { RowUpdate, UpdateOptions } from '../../../write/update.js';
-import { snapshotMergeOptions, snapshotUpdate }
+import { snapshotDeleteOptions, snapshotMergeOptions, snapshotUpdate }
   from '../../../write/rows/change-input.js';
 import type { Rows } from '../../../write/index.js';
 import type {
@@ -134,7 +134,7 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     input: Iterable<PositionDelete, unknown, unknown>,
     options: RestTableWriteOptions<PositionDeleteOptions> = {},
   ): Promise<RestTableResponse> {
-    const settings = { ...options };
+    const settings = snapshotDeleteOptions(options);
     const { prepareExplicitPositionDeletes } =
       await import('../../../write/delete/index.js');
     return this.applyRowChange(
@@ -152,13 +152,14 @@ export abstract class CatalogRowUpdates extends CatalogStagedWrites {
     rows: Rows,
     options: RestTableWriteOptions<EqualityDeleteOptions> = {},
   ): Promise<RestTableResponse> {
-    const settings = { ...options };
+    const settings = snapshotDeleteOptions(options);
+    const keys = structuredClone(columns);
     const { prepareEqualityDelete } =
       await import('../../../write/delete/equality.js');
     return this.applyRowChange(
       id, settings,
       (io, base, root) =>
-        prepareEqualityDelete(io, base, root, columns, rows, settings),
+        prepareEqualityDelete(io, base, root, keys, rows, settings),
       'rebase',
     );
   }

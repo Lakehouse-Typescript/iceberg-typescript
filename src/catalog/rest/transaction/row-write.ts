@@ -9,14 +9,13 @@ import {
   cleanupFiles, stagedWriteSummary, writeDataFiles,
 } from '../../../write/index.js';
 import type { ReplacePartitionsOptions, Rows } from '../../../write/index.js';
-import { snapshotSchemaGuard } from '../../../write/rows/schema-guard.js';
+import { shouldCommitEmpty } from '../../../write/rows/change-input.js';
 
 export function prepareRowWrite(
   rows: Rows,
   options: ReplacePartitionsOptions,
   operation: RowWriteOperation,
 ) {
-  options = snapshotSchemaGuard(options);
   const staging = stagedWriteSummary(options);
   return async (
     io: WritableFileIO,
@@ -25,8 +24,7 @@ export function prepareRowWrite(
     root: string,
   ) => {
     const prepared = await writeDataFiles(io, base, root, rows, options);
-    if (!prepared.files.length &&
-      (operation !== 'append' || options.commitEmpty !== true)) {
+    if (!prepared.files.length && !shouldCommitEmpty(operation, options)) {
       return;
     }
     const created = prepared.files.map((file) => file.path);

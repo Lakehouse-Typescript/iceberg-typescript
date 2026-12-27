@@ -26,7 +26,8 @@ import type {
 } from '../../../write/index.js';
 import { CatalogSnapshots } from './snapshots.js';
 import { snapshotWriteAttempt, writableRestStorage } from './publication.js';
-import { snapshotSchemaGuard } from '../../../write/rows/schema-guard.js';
+import { shouldCommitEmpty, snapshotRowWriteOptions }
+  from '../../../write/rows/change-input.js';
 import { assertExpectedSnapshot } from '../../../write/expected-snapshot.js';
 import type {
   ExpectedSnapshotOptions,
@@ -299,7 +300,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
     options: RestTableWriteOptions<ReplacePartitionsOptions>,
     operation: RowWriteOperation,
   ): Promise<RestTableResponse> {
-    options = snapshotSchemaGuard(options);
+    options = snapshotRowWriteOptions(options);
     const control = new WriteControl(options);
     const table = await this.loadTableForWrite(id, {
       signal: control.signal,
@@ -325,8 +326,7 @@ export abstract class CatalogStagedWrites extends CatalogSnapshots {
     const stageOnly = options.stageOnly === true;
     const { staging, tablePath, storageError, initialIO, prepared } =
       await this.prepareRows(id, table, rows, options, control, operation);
-    if (!prepared.files.length &&
-      (operation !== 'append' || options.commitEmpty !== true)) {
+    if (!prepared.files.length && !shouldCommitEmpty(operation, options)) {
       return table;
     }
 

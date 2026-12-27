@@ -656,11 +656,19 @@ Manifest readers return `ContentFile`, a union of validated file types.
 Use `DataFile` for the data-file case. When registering existing data files
 with `appendFiles()`, import `DataFileDescriptor` from `iceberg-typescript`.
 
+Row changes capture filters, fixed update patches, merge keys and delete
+column lists when you call the method. Retries use those same values.
+The writer consumes input rows as it iterates. Update callbacks can run
+again if a retry needs a new plan.
+
 - **`append(rows, options)`**. Add iterable or async iterable rows to a
   snapshot.
 - **`replacePartitions(rows, options)`**. Replace the partitions represented by
-  incoming rows. Empty input keeps the current snapshot. On an unpartitioned
-  table, a nonempty input replaces the branch contents. For ambiguous wide
+  incoming rows. By default, empty input keeps the current snapshot. An
+  explicit `overwriteByRowFilter` replaces whole files matching the filter
+  even with empty input. Setting it to `true` with empty input removes all
+  rows from the target branch. On an unpartitioned table, a nonempty input
+  replaces the branch contents by default. For ambiguous wide
   integer truncation partitions shared with Java, use `deleteWhere()` and
   `append()` in one transaction to replace rows by predicate.
 - **`deleteWhere(where, options)`**. Delete matching visible rows.

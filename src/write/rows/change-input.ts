@@ -1,5 +1,9 @@
 import { clonePredicate } from '../../predicate/clone.js';
 import type { Predicate } from '../../predicate/index.js';
+import type { PositionDeleteOptions } from '../delete/types.js';
+import type { ReplacePartitionsOptions } from '../types.js';
+import type { RowWriteOperation } from './plan.js';
+import { snapshotSchemaGuard } from './schema-guard.js';
 import type { MergeOptions } from '../merge/index.js';
 import type { RowUpdate } from '../update.js';
 
@@ -23,4 +27,34 @@ export function snapshotMergeOptions<T extends MergeOptions>(options: T): T {
     settings.nullKeysMatch = [...settings.nullKeysMatch];
   }
   return settings;
+}
+
+export function snapshotDeleteOptions<T extends PositionDeleteOptions>(
+  options: T,
+): T {
+  const settings = { ...options };
+  if (settings.payloadColumns) {
+    settings.payloadColumns = structuredClone(settings.payloadColumns);
+  }
+  return settings;
+}
+
+export function snapshotRowWriteOptions<T extends ReplacePartitionsOptions>(
+  options: T,
+): T {
+  const settings = snapshotSchemaGuard(options);
+  const filter = settings.overwriteByRowFilter;
+  if (filter && filter !== true) {
+    settings.overwriteByRowFilter = clonePredicate(filter);
+  }
+  return settings;
+}
+
+export function shouldCommitEmpty(
+  operation: RowWriteOperation,
+  options: ReplacePartitionsOptions,
+): boolean {
+  return operation === 'append'
+    ? options.commitEmpty === true
+    : !!options.overwriteByRowFilter;
 }

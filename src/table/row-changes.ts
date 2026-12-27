@@ -28,7 +28,7 @@ import type { Predicate } from '../predicate/index.js';
 import { clonePredicate } from '../predicate/clone.js';
 import type { WritableFileIO } from '../io/files/file-io.js';
 import type { RowUpdate, UpdateOptions } from '../write/update.js';
-import { snapshotMergeOptions, snapshotUpdate }
+import { snapshotDeleteOptions, snapshotMergeOptions, snapshotUpdate }
   from '../write/rows/change-input.js';
 import { WriteControl } from '../write/control.js';
 import type { PreparedChange, Rows } from '../write/index.js';
@@ -124,7 +124,7 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
     options: PositionDeleteOptions = {},
   ): Promise<LocalTable> {
     const self = this.localTableHandle();
-    const settings = { ...options };
+    const settings = snapshotDeleteOptions(options);
     const { prepareExplicitPositionDeletes } =
       await import('../write/delete/index.js');
     return self.applyRowChange(
@@ -247,13 +247,14 @@ export abstract class LocalTableRowChanges extends LocalTableStorage {
     options: EqualityDeleteOptions = {},
   ): Promise<LocalTable> {
     const self = this.localTableHandle();
-    const settings = { ...options };
+    const settings = snapshotDeleteOptions(options);
+    const keys = structuredClone(columns);
     const { prepareEqualityDelete } =
       await import('../write/delete/equality.js');
     return self.applyRowChange(
       settings,
       (io, base, root) =>
-        prepareEqualityDelete(io, base, root, columns, rows, settings),
+        prepareEqualityDelete(io, base, root, keys, rows, settings),
       'rebase',
     );
   }

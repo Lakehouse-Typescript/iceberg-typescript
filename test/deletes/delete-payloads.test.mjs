@@ -69,16 +69,19 @@ for (const format of ['avro', 'parquet', 'orc']) {
       table.deletePositions([{ path, position: 0n, row: rows[0] }], { format }),
       /require payloadColumns/,
     );
-    table = await table.deletePositions(
+    const payloadColumns = [['detail', 'label']];
+    const pending = table.deletePositions(
       [
         { path, position: 1n, row: rows[1] },
         { path, position: 0n, row: rows[0] },
       ],
       {
         format,
-        payloadColumns: ['detail.label'],
+        payloadColumns,
       },
     );
+    payloadColumns[0][1] = 'note';
+    table = await pending;
     const first = (await table.planFiles())[0].deletes[0].file;
     assert.equal(first.format, format.toUpperCase());
     const [metadata] = await Array.fromAsync(
@@ -160,11 +163,16 @@ for (const formatVersion of [2, 3]) {
       }),
       /Missing delete payload value/,
     );
-    table = await table.deleteEqual(
-      ['id'],
+    const keys = [['id']];
+    const payloadColumns = [['detail', 'label']];
+    const pending = table.deleteEqual(
+      keys,
       [{ id: 1, detail: { label: 'recorded payload' } }],
-      { payloadColumns: ['detail.label'] },
+      { payloadColumns },
     );
+    keys[0].splice(0, 1, 'detail', 'label');
+    payloadColumns[0][1] = 'note';
+    table = await pending;
     assert.deepEqual(await ids(table), [2, 3, 4, 5]);
     const file = (await table.planFiles())[0].deletes[0].file;
     assert.deepEqual(file.equalityIds, [1]);

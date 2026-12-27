@@ -26,7 +26,8 @@ import type { Snapshot, TableMetadata } from '../metadata/index.js';
 import { LocalTableStorage } from './storage.js';
 import { cleanupFailedCommit } from './setup.js';
 import type { LocalSnapshotPublication } from './setup.js';
-import { snapshotSchemaGuard } from '../write/rows/schema-guard.js';
+import { shouldCommitEmpty, snapshotRowWriteOptions }
+  from '../write/rows/change-input.js';
 import { assertExpectedSnapshot } from '../write/expected-snapshot.js';
 import { measureWriteTiming } from '../write/timing.js';
 
@@ -200,7 +201,7 @@ export abstract class LocalTableWrites extends LocalTableStorage {
     options: ReplacePartitionsOptions,
     operation: RowWriteOperation,
   ): Promise<LocalTableInternal> {
-    options = snapshotSchemaGuard(options);
+    options = snapshotRowWriteOptions(options);
     const control = new WriteControl(options);
     const io = control.fileIO(this.io);
     const base = await this.writeBase(control.signal);
@@ -235,8 +236,7 @@ export abstract class LocalTableWrites extends LocalTableStorage {
       options,
       { overlapLocalWrites },
     );
-    if (!prepared.files.length &&
-      !(overwrite ? options.overwriteByRowFilter : options.commitEmpty)) {
+    if (!prepared.files.length && !shouldCommitEmpty(operation, options)) {
       return this;
     }
     try {

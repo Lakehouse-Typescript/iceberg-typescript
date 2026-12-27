@@ -429,6 +429,33 @@ test('merge captures keys, null matching and the target filter', async t => {
   assert.deepEqual(await ids(await pending), []);
 });
 
+test('empty REST replacements honor explicit filters across retries', async (t) => {
+  const base = await start(t);
+  const rest = await restConflictCatalog(
+    { table: base }, (table) => table.append([{ id: 2n }]),
+  );
+  const id = rest.id('table');
+  await rest.catalog.replacePartitions(id, []);
+  assert.equal(rest.commits(), 0);
+
+  const filter = { ...where };
+  const pending = rest.catalog.replacePartitions(id, [], {
+    overwriteByRowFilter: filter,
+  });
+  filter.value = 2n;
+  await pending;
+  assert.equal(rest.commits(), 2);
+  assert.deepEqual(await ids(await rest.catalog.openTable(id)), [2]);
+
+  await rest.catalog.transaction(id, async (tx) => {
+    await tx.replacePartitions([]);
+    assert.deepEqual(await ids(tx.table), [2]);
+    await tx.replacePartitions([], { overwriteByRowFilter: true });
+    assert.deepEqual(await ids(tx.table), []);
+  });
+  assert.deepEqual(await ids(await rest.catalog.openTable(id)), []);
+});
+
 test('delete retries keep the predicate from the original call', async (t) => {
   const base = await start(t);
   const filter = { ...where };

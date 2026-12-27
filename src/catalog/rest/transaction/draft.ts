@@ -1,7 +1,6 @@
 import { assertNoReadRestrictions } from '../catalog/restriction-shape.js';
-import {
-  collectDataFiles, prepareFileAppend,
-} from '../../../write/append/file-import.js';
+import { collectDataFiles, prepareFileAppend }
+  from '../../../write/append/file-import.js';
 import type {
   AppendFilesOptions, DataFiles, ManifestPaths,
 } from '../../../write/append/index.js';
@@ -15,9 +14,8 @@ import {
 import type {
   DeleteOptions, PositionDelete, PositionDeleteOptions, RowDeleteOptions,
 } from '../../../write/delete/index.js';
-import {
-  prepareEqualityDelete, type EqualityDeleteOptions,
-} from '../../../write/delete/equality.js';
+import { prepareEqualityDelete, type EqualityDeleteOptions }
+  from '../../../write/delete/equality.js';
 import { catalogError } from '../../errors.js';
 import type { ColumnReference } from '../../../metadata/schema/fields.js';
 import { prepareFileDelta } from '../../../write/file-delta/prepare.js';
@@ -53,9 +51,8 @@ import {
 } from '../../../maintenance/deletes/equality-conversion.js';
 import type { RowWriteOperation } from '../../../write/rows/plan.js';
 import { TransactionFiles } from '../../../commit/transaction-files.js';
-import {
-  prepareUpdate, type RowUpdate, type UpdateOptions,
-} from '../../../write/update.js';
+import { prepareUpdate, type RowUpdate, type UpdateOptions }
+  from '../../../write/update.js';
 import type { AppendOptions, ReplacePartitionsOptions, Rows }
   from '../../../write/index.js';
 import { RestDraftMetadata, replayTableOperations, verifyReplaySchema,
@@ -64,9 +61,10 @@ import { RestDraftMetadata, replayTableOperations, verifyReplaySchema,
 import { RestDraftLifecycle } from './draft-lifecycle.js';
 import { RestDraftSchemaOperations } from './draft-schema-operations.js';
 import { prepareRowWrite } from './row-write.js';
-import { snapshotSchemaGuard } from '../../../write/rows/schema-guard.js';
-import { snapshotMergeOptions, snapshotUpdate }
-  from '../../../write/rows/change-input.js';
+import {
+  snapshotDeleteOptions, snapshotMergeOptions, snapshotRowWriteOptions,
+  snapshotUpdate,
+} from '../../../write/rows/change-input.js';
 import type { RestTransaction } from './types.js';
 
 import { replayDraftWrite, writeDraftSnapshot } from './draft-write.js';
@@ -204,7 +202,7 @@ export class RestTransactionDraft<
   }
 
   async append(rows: Rows, options: AppendOptions = {}): Promise<void> {
-    await this.writeRows(rows, { ...options }, 'append');
+    await this.writeRows(rows, options, 'append');
   }
 
   async cherryPick(
@@ -279,7 +277,7 @@ export class RestTransactionDraft<
     rows: Rows,
     options: ReplacePartitionsOptions = {},
   ): Promise<void> {
-    await this.writeRows(rows, { ...options }, 'partition replacement');
+    await this.writeRows(rows, options, 'partition replacement');
   }
 
   async overwriteFiles(
@@ -288,7 +286,7 @@ export class RestTransactionDraft<
     options: OverwriteFilesOptions = {},
   ): Promise<void> {
     const settings = { ...options };
-    const filter = structuredClone(where);
+    const filter = clonePredicate(where);
     await this.writeOperation(settings, (io, table) =>
       prepareFileOverwrite(io, table, filter, files, settings),
     );
@@ -297,8 +295,9 @@ export class RestTransactionDraft<
   private writeRows(
     rows: Rows, options: ReplacePartitionsOptions, operation: RowWriteOperation,
   ): Promise<void> {
-    return this.writeOperation(snapshotSchemaGuard(options),
-      prepareRowWrite(rows, options, operation));
+    const settings = snapshotRowWriteOptions(options);
+    return this.writeOperation(settings,
+      prepareRowWrite(rows, settings, operation));
   }
 
   async deleteWhere(
@@ -339,7 +338,7 @@ export class RestTransactionDraft<
     input: Iterable<PositionDelete, unknown, unknown>,
     options: PositionDeleteOptions = {},
   ): Promise<void> {
-    const settings = { ...options };
+    const settings = snapshotDeleteOptions(options);
     await this.writeOperation(settings, (io, table, _, root) =>
       prepareExplicitPositionDeletes(io, table, root, input, settings),
     );
@@ -350,9 +349,10 @@ export class RestTransactionDraft<
     rows: Rows,
     options: EqualityDeleteOptions = {},
   ): Promise<void> {
-    const settings = { ...options };
+    const settings = snapshotDeleteOptions(options);
+    const keys = structuredClone(columns);
     await this.writeOperation(settings, (io, table, _, root) =>
-      prepareEqualityDelete(io, table, root, columns, rows, settings),
+      prepareEqualityDelete(io, table, root, keys, rows, settings),
     );
   }
 

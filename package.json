@@ -1,7 +1,7 @@
 {
   "name": "iceberg-typescript",
   "version": "0.13.0",
-  "description": "Read, write, and manage Apache Iceberg tables in TypeScript across Node.js, Bun, Deno, browsers, and Cloudflare Workers.",
+  "description": "Read, write, and manage Apache Iceberg tables in TypeScript.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Lakehouse-Typescript/iceberg-typescript.git"

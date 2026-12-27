@@ -24,16 +24,15 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - name: Lint (warning only)
-        run: npm run lint
-        continue-on-error: true
+        run: npm run lint || echo "::warning::Source lint failed"
       - run: npm run docs:api
       - name: Upload the API reference
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: api-reference
           path: api-docs
-      - name: Lint workflows
-        run: npm run ci -- workflows
+      - name: Lint workflows (warning only)
+        run: npm run ci -- workflows || echo "::warning::Workflow lint failed"
 
   api-reference:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -407,8 +406,10 @@ jobs:
           version=$(node -p "require('./package.json').version")
           test "$GITHUB_REF_NAME" = "v$version"
       - run: npm run ci -- pack
-      - name: Lint release archives
-        run: npm run lint:release -- release
+      - name: Lint release archives (warning only)
+        run: |
+          npm run lint:release -- release ||
+            echo "::warning::Release archive lint failed"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: release-candidate

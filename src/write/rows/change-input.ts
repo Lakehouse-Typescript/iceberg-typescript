@@ -23,8 +23,9 @@ export function snapshotMergeOptions<T extends MergeOptions>(options: T): T {
   if (settings.keys) {
     settings.keys = structuredClone(settings.keys);
   }
-  if (Array.isArray(settings.nullKeysMatch)) {
-    settings.nullKeysMatch = [...settings.nullKeysMatch];
+  const { nullKeysMatch } = settings;
+  if (nullKeysMatch !== undefined && typeof nullKeysMatch !== 'boolean') {
+    settings.nullKeysMatch = [...nullKeysMatch];
   }
   return settings;
 }

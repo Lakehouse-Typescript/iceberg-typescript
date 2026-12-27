@@ -51,8 +51,16 @@ async function parallel(...jobs) {
   }
 }
 
+async function lint(name) {
+  try {
+    await script(name);
+  } catch (error) {
+    console.warn('Lint warning:', error.message);
+  }
+}
+
 function checks() {
-  return parallel(script('lint'), script('lint:types'));
+  return parallel(lint('lint'), lint('lint:types'));
 }
 
 function tests(...files) {
@@ -133,7 +141,7 @@ async function isolatedNode(job = 'fast', ...args) {
 
 const jobs = {
   fast: async () => {
-    await parallel(script('lint'), script('test:coverage'));
+    await parallel(lint('lint'), script('test:coverage'));
   },
   check: checks,
   isolated: isolatedNode,

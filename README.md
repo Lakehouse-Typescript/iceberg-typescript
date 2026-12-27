@@ -1,6 +1,10 @@
 # Iceberg TypeScript — Read and write Apache Iceberg tables
 
-`iceberg-typescript` is an open-source TypeScript library for reading and writing Apache Iceberg tables in Node.js, Bun, Deno, browsers, and Cloudflare Workers. Define a schema, append rows, and scan selected columns. The [feature guide](docs/feature-status.md) covers Iceberg v1–v3 and opt-in support for the pinned v4 draft.
+`iceberg-typescript` is an open-source TypeScript library for reading and
+writing Apache Iceberg tables in Node.js, Bun, Deno, browsers, and Cloudflare
+Workers. Define a schema, append rows, and scan selected columns. The [feature
+guide](docs/feature-status.md) covers Iceberg v1–v3 and opt-in support for the
+pinned v4 draft.
 
 [![npm version][badge-version]][npm-package]
 [![weekly downloads][badge-downloads]][npm-package]
@@ -12,7 +16,8 @@ Node.js 22.15+ · [`iceberg-typescript` on npm][lh-pkg] · [Ecosystem][lh-hub]
 [Quick start](#quickstart) · [Features][features] · [Guides](#guides) ·
 [Development](#development) · [License](#license)
 
-For embedded SQL, use [`iceberg-sql`](https://github.com/Lakehouse-Typescript/iceberg-sql#quickstart). To host a REST catalog, use [`iceberg-catalog`](https://github.com/Lakehouse-Typescript/iceberg-catalog#quick-start).
+For embedded SQL, use [`iceberg-sql`][sql-start]. To host a REST catalog,
+use [`iceberg-catalog`][catalog-start].
 
 ## Quickstart
 
@@ -181,6 +186,10 @@ https://github.com/Lakehouse-Typescript/iceberg-typescript/blob/main/FEATURES.md
 [api-reference]: https://lakehouse-typescript.github.io/iceberg-typescript/
 [npm-package]: https://www.npmjs.com/package/iceberg-typescript
 [npm-delta]: https://www.npmjs.com/package/delta-typescript
+[sql-start]:
+  https://github.com/Lakehouse-Typescript/iceberg-sql#quickstart
+[catalog-start]:
+  https://github.com/Lakehouse-Typescript/iceberg-catalog#quick-start
 [npm-sql]: https://www.npmjs.com/package/iceberg-sql
 [npm-catalog]: https://www.npmjs.com/package/iceberg-catalog
 [npm-parquet]: https://www.npmjs.com/package/parquet-typescript

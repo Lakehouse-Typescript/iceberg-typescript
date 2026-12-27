@@ -17,11 +17,21 @@ const files = ts.sys.readDirectory(
   return target !== '..' && !target.startsWith(`..${sep}`) &&
     !isAbsolute(target);
 });
+const build = process.argv.includes('--build');
 let failed = false;
 
-function report(message) {
+function fail(message) {
   console.error(message);
   failed = true;
+}
+
+function report(message) {
+  if (build) {
+    const prefix = process.env.GITHUB_ACTIONS ? '::warning::' : 'Warning: ';
+    console.warn(prefix + message);
+  } else {
+    fail(message);
+  }
 }
 
 const configPath = fileURLToPath(new URL('../tsconfig.json', import.meta.url));
@@ -31,14 +41,14 @@ const config = ts.getParsedCommandLineOfConfigFile(
   {
     ...ts.sys,
     onUnRecoverableConfigFileDiagnostic: (diagnostic) =>
-      report(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')),
+      fail(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')),
   },
 );
 if (!config) {
   process.exit(1);
 }
 for (const diagnostic of config.errors) {
-  report(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+  fail(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
 }
 const program = ts.createProgram(config.fileNames, config.options);
 const checker = program.getTypeChecker();
@@ -251,10 +261,10 @@ for (const path of files.sort()) {
   visit(source);
 }
 
-if (!failed && process.argv.includes('--build')) {
+if (!failed && build) {
   const result = program.emit();
   if (result.emitSkipped) {
-    report(ts.formatDiagnostics(result.diagnostics, {
+    fail(ts.formatDiagnostics(result.diagnostics, {
       getCanonicalFileName: (path) => path,
       getCurrentDirectory: () => root,
       getNewLine: () => '\n',

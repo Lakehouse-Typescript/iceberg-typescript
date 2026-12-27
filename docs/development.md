@@ -193,6 +193,10 @@ functions within 120 lines, and files within 500 lines. Function and file
 sizes count the lines of code. Run `npm run lint:types` for the
 project-specific TypeScript rules.
 
+CI reports source, type, workflow, and package lint findings as warnings.
+Builds, public type checks, tests, and archive verification remain required.
+Run `npm run lint` and `npm run lint:types` directly for strict lint checks.
+
 Pull request CI runs the Node.js unit suite in two shards. Node.js coverage
 runs in four shards and the job merges the results. CI also checks Java,
 reference fixtures, and external REST catalogs. It installs the package in

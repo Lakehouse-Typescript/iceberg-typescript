@@ -11,59 +11,61 @@ export function applyParquetNameMapping(
   mapping: NameMappingField[],
   usedIds: Set<number>,
   identity?: ReadonlyMap<number, unknown>,
-  mapEntry = false,
 ): void {
+  // A list element can itself be a collection. Dispatch on the current
+  // logical type at every level, skipping only the physical wrappers.
+  const logicalType =
+    node.element.logical_type?.type ?? node.element.converted_type;
+  if (logicalType === 'LIST') {
+    const element = parquetListElement(node);
+    if (!element) {
+      return;
+    }
+    const mapped = mapping.find((field) => field.names.includes('element')) ??
+      mapping.find((field) => field.names.includes(element.element.name));
+    if (mapped) {
+      applyMappedField(element, mapped, usedIds, identity);
+    }
+    return;
+  }
+  const mapEntry = logicalType === 'MAP';
+  const parent = mapEntry ? node.children[0] : node;
+  if (!parent) {
+    return;
+  }
   for (const alias of mapping) {
     const id = alias['field-id'];
-    const child = (id === undefined ? undefined : parquetChildById(node, id)) ??
-      firstMappedField(alias, (name) => {
+    const child = (id === undefined ? undefined : parquetChildById(parent, id))
+      ?? firstMappedField(alias, (name) => {
         const position = mapEntry ? mapChildNames.indexOf(name) : -1;
         const match = position >= 0
-          ? node.children[position]
-          : node.children.find((child) => child.element.name === name &&
+          ? parent.children[position]
+          : parent.children.find((child) => child.element.name === name &&
             (id === undefined || child.element.field_id === undefined));
         if (id === undefined || match?.element.field_id === undefined) {
           return match;
         }
       });
-    if (!child) {
-      continue;
+    if (child) {
+      applyMappedField(child, alias, usedIds, identity);
     }
-    assignParquetMappedId(child, id, usedIds, identity);
-    if (!alias.fields) {
-      continue;
-    }
-    const logicalType =
-      child.element.logical_type?.type ?? child.element.converted_type;
-    if (logicalType === 'LIST') {
-      const element = parquetListElement(child);
-      const mapped =
-        element &&
-        alias.fields.find(
-          (field) =>
-            field.names.includes(element.element.name) ||
-            field.names.includes('element'),
-        );
-      if (!element || !mapped) {
-        continue;
-      }
-      const id = mapped['field-id'];
-      const storedId = element.element.field_id;
-      if (id !== undefined && storedId !== undefined && id !== storedId) {
-        continue;
-      }
-      assignParquetMappedId(element, id, usedIds, identity);
-      if (mapped.fields) {
-        applyParquetNameMapping(element, mapped.fields, usedIds, identity);
-      }
-      continue;
-    }
-    const wrapper = logicalType === 'MAP' ? child.children[0] : child;
-    if (wrapper) {
-      applyParquetNameMapping(
-        wrapper, alias.fields, usedIds, identity, logicalType === 'MAP',
-      );
-    }
+  }
+}
+
+function applyMappedField(
+  node: SchemaTree,
+  field: NameMappingField,
+  usedIds: Set<number>,
+  identity?: ReadonlyMap<number, unknown>,
+): void {
+  const id = field['field-id'];
+  const storedId = node.element.field_id;
+  if (id !== undefined && storedId !== undefined && id !== storedId) {
+    return;
+  }
+  assignParquetMappedId(node, id, usedIds, identity);
+  if (field.fields) {
+    applyParquetNameMapping(node, field.fields, usedIds, identity);
   }
 }
 

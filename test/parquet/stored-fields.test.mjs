@@ -124,6 +124,71 @@ test('maps names in Parquet files without field IDs', async () => {
   );
 });
 
+test('maps each logical element of nested Parquet lists and maps', async () => {
+  const list = (id, element) => ({
+    type: 'list', 'element-id': id, element, 'element-required': false,
+  });
+  const map = (id, value) => ({
+    type: 'map', 'key-id': id, key: 'string', 'value-id': id + 1, value,
+    'value-required': false,
+  });
+  const shape = schema([
+    {
+      id: 1, name: 'matrix', required: false,
+      type: list(2, list(3, 'int')),
+    },
+    {
+      id: 4, name: 'samples', required: false,
+      type: list(5, map(6, list(8, 'int'))),
+    },
+  ]);
+  const rows = [
+    {
+      matrix: [[1, null], [], null, [2]],
+      samples: [
+        new Map([['x', [3, null]], ['y', null], ['z', []]]),
+        null, new Map(),
+      ],
+    },
+    { matrix: [], samples: [] },
+    { matrix: null, samples: null },
+  ];
+  const mapped = (name, id, fields) => ({
+    names: [name], 'field-id': id, ...(fields && { fields }),
+  });
+  const nameMapping = [
+    mapped('matrix', 1, [mapped('element', 2, [mapped('element', 3)])]),
+    mapped('samples', 4, [
+      mapped('element', 5, [
+        mapped('key', 6),
+        mapped('value', 7, [mapped('element', 8)]),
+      ]),
+    ]),
+  ];
+  const encoded = encodeParquet(shape, rows);
+  const file = removeParquetFieldIds(encoded);
+  assert.deepEqual(await decodeParquet(file, shape, { nameMapping }), rows);
+  const source = {
+    size: file.length,
+    async read(start, length) {
+      return file.subarray(start, start + length);
+    },
+  };
+  const loaded = await decodeParquetFileRows(source, shape, { nameMapping });
+  assert.deepEqual(loaded, rows);
+
+  const conflicting = structuredClone(nameMapping);
+  conflicting[1].fields[0].fields[1].fields[0]['field-id'] = 3;
+  await assert.rejects(
+    decodeParquet(file, shape, { nameMapping: conflicting }),
+    /name mapping would duplicate field ID 3/,
+  );
+  const stored = await decodeParquet(encoded, shape, {
+    nameMapping: conflicting,
+  });
+  assert.deepEqual(stored, rows);
+});
+
 test('ignores name mappings for files with partial field IDs', async () => {
   const shape = schema([
     { id: 1, name: 'id', type: 'long', required: true },

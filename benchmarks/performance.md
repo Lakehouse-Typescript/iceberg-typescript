@@ -11,6 +11,7 @@ node benchmarks/scan-performance.mjs --rows 1000000 \
 node benchmarks/arrow-dictionary-performance.mjs --rows 100000 --runs 5
 node benchmarks/append-performance.mjs --rows 1000000 --runs 3
 node benchmarks/aggregate-performance.mjs --rows 100000 --runs 5
+node benchmarks/aggregate-performance.mjs --uuid-filters --rows 100000 --runs 5
 node benchmarks/sorted-append.mjs --rows 50000 --runs 5
 node --expose-gc benchmarks/equality-delete-planning.mjs --files 4096 --runs 5
 ```
@@ -49,6 +50,10 @@ each of three nullable Parquet columns (int, decimal and UUID). The manifest
 stores counts without bounds so each query must scan the column. Use
 `--compare-build` to alternate two builds on the same table. Timings exclude
 fixture creation, opening the table, warm-up and result checks.
+
+With `--uuid-filters`, the aggregate benchmark runs `countRows()` with UUID
+equality, a range predicate and `IN` lists of 4 and 256 values. It checks
+each count against the integer IDs used to generate the UUIDs.
 
 The sorted append benchmark measures buffered writes with shuffled integer,
 decimal and UUID keys. It checks each file's sort order ID and reads back

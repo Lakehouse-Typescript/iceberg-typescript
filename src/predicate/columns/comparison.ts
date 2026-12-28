@@ -5,7 +5,8 @@ import { vectorValue, vectorsEqual } from '../../values/vector.js';
 import { string } from '../../metadata/schema/values.js';
 import type { Primitive } from '../../metadata/index.js';
 import {
-  compareIntegers, compareValues, decodeMetricBounds, hasBounds,
+  compareCanonicalUuids, compareIntegers, compareValues, decodeMetricBounds,
+  hasBounds,
 } from '../../metrics/bounds-values.js';
 import {
   decimalValue, denseIntegerLookup, primitiveValue,
@@ -178,6 +179,11 @@ function bindLiteralMatch(
   }
   const test = comparisonTests[op];
   const first = literals[0];
+  if (primitive === 'uuid' && typeof first === 'string') {
+    return (raw) => test(compareCanonicalUuids(
+      primitiveValue('uuid', raw), first,
+    ));
+  }
   if (primitive === 'string' && (op === 'eq' || op === 'neq') &&
       typeof first === 'string') {
     return (raw) =>

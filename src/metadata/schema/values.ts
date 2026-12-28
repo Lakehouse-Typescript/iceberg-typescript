@@ -192,8 +192,27 @@ export function nextMetadataId<K extends 'schema-id' | 'spec-id' | 'order-id'>(
   return metadataId(highest + 1, key);
 }
 
+const uuidHex = new Uint8Array(128);
+for (const digit of '0123456789abcdefABCDEF') {
+  uuidHex[digit.charCodeAt(0)] = 1;
+}
+
+function uuidDigits(value: string, start: number, end: number): boolean {
+  for (let i = start; i < end; i++) {
+    if (!uuidHex[value.charCodeAt(i)]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+  return value.length === 36 &&
+    value[8] === '-' && value[13] === '-' &&
+    value[18] === '-' && value[23] === '-' &&
+    uuidDigits(value, 0, 8) && uuidDigits(value, 9, 13) &&
+    uuidDigits(value, 14, 18) && uuidDigits(value, 19, 23) &&
+    uuidDigits(value, 24, 36);
 }
 
 export function optionalMetadataValue(

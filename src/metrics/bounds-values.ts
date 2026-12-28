@@ -86,6 +86,14 @@ function compareStrings(a: unknown, b: unknown): number {
   return compareUtf8(left, right);
 }
 
+// Fixed separators and lowercase hex preserve unsigned byte order.
+export function compareCanonicalUuids(left: string, right: string): number {
+  if (left === right) {
+    return 0;
+  }
+  return left < right ? -1 : 1;
+}
+
 function compareFloatingPoint(
   type: Primitive,
   a: unknown,
@@ -136,7 +144,9 @@ export function compareValues(type: Primitive, a: unknown, b: unknown): number {
     case 'string':
       return compareStrings(a, b);
     case 'uuid':
-      return Buffer.compare(uuidBytes(a), uuidBytes(b));
+      return compareCanonicalUuids(
+        primitiveValue(type, a), primitiveValue(type, b),
+      );
     case 'float':
     case 'double':
       return compareFloatingPoint(type, a, b);

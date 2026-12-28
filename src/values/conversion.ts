@@ -284,14 +284,19 @@ export function formatUuid(value: Uint8Array): string {
   if (value.length !== 16) {
     throw new IcebergError('INVALID_ARGUMENT', 'UUID must have 16 bytes');
   }
-  const hex = Buffer.from(value).toString('hex');
-  return [
-    hex.slice(0, 8),
-    hex.slice(8, 12),
-    hex.slice(12, 16),
-    hex.slice(16, 20),
-    hex.slice(20),
-  ].join('-');
+  // Write all 32 hex digits and four separators in one pass.
+  const hex = '0123456789abcdef';
+  const text = Buffer.allocUnsafe(36);
+  let offset = 0;
+  for (let i = 0; i < 16; i++) {
+    if (i === 4 || i === 6 || i === 8 || i === 10) {
+      text[offset++] = 45; // '-'
+    }
+    const byte = value[i] ?? 0;
+    text[offset++] = hex.charCodeAt(byte >>> 4);
+    text[offset++] = hex.charCodeAt(byte & 15);
+  }
+  return text.toString('latin1');
 }
 
 export function int32(value: unknown, label: string): number {

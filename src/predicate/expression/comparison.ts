@@ -3,7 +3,8 @@ import { decimalParts } from '../../metadata/schema/schema.js';
 import { string } from '../../metadata/schema/values.js';
 import type { Primitive } from '../../metadata/index.js';
 import { compareValues } from '../../metrics/bounds-values.js';
-import { decimalValue, floorDivide, uuidBytes } from '../../values/index.js';
+import { decimalValue, floorDivide, primitiveValue }
+  from '../../values/index.js';
 import { isVectorType } from '../../metadata/schema/vector.js';
 import { vectorsEqual } from '../../values/vector.js';
 import { IcebergError } from '../../errors.js';
@@ -107,6 +108,11 @@ export function bindIn(
   if (isVectorType(type)) {
     return (value) => values.some((item) => vectorsEqual(type, value, item));
   }
+  if (type === 'uuid') {
+    // Column and expression literals are already canonical at binding time.
+    const members = new Set(values);
+    return (value) => members.has(primitiveValue(type, value));
+  }
   if (type === 'float' || type === 'double') {
     const negativeZero = Symbol('negative zero');
     const key = (value: unknown) => Object.is(value, -0) ? negativeZero : value;
@@ -146,10 +152,6 @@ export function bindIn(
     case 'timestamp_ns':
     case 'timestamptz_ns':
       key = (value) => (typeof value === 'number' ? BigInt(value) : value);
-      break;
-    case 'uuid':
-      keyType = 'binary';
-      key = uuidBytes;
       break;
     default:
       if (decimalParts(type)) {

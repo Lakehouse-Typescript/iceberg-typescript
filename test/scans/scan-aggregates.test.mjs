@@ -318,3 +318,71 @@ test('aggregates floating NaNs and scans when extrema bounds are absent', async 
     [3n, 1n, 1.5, 2.5],
   );
 });
+
+test('combines repeated decimal and UUID requests across column batches', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-aggregate-keys-'));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const table = await LocalTable.create(root, {
+    type: 'struct',
+    'schema-id': 0,
+    fields: [
+      { id: 1, name: 'amount', type: 'decimal(38,2)', required: false },
+      { id: 2, name: 'key', type: 'uuid', required: false },
+    ],
+  }, {
+    properties: { 'write.metadata.metrics.default': 'counts' },
+  });
+  const low = '7fffffff-ffff-ffff-ffff-ffffffffffff';
+  const high = '80000000-0000-0000-0000-000000000000';
+  const rows = Array(16_383).fill({ amount: null, key: null });
+  rows.unshift({ amount: '9007199254740992.01', key: high });
+  rows.push(
+    { amount: '-100.00', key: low.toUpperCase() },
+    { amount: '9007199254740992.02', key: null },
+  );
+  const data = await table.append(rows);
+  assert.deepEqual(await data.aggregate([
+    { op: 'count', column: 'AMOUNT' },
+    { op: 'min', column: 'key' },
+    { op: 'count-null', column: 'KEY' },
+    { op: 'max', column: 'amount' },
+    { op: 'max', column: 'key' },
+    { op: 'min', column: ['amount'] },
+    { op: 'count' },
+    { op: 'max', column: ['AMOUNT'] },
+    { op: 'count' },
+  ], { caseSensitive: false }), [
+    3n, low, 16_384n, '9007199254740992.02', high, '-100.00',
+    16_386n, '9007199254740992.02', 16_386n,
+  ]);
+});
+
+test('keeps nested nulls, signed zeros and NaNs in grouped aggregates', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-aggregate-nested-'));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const table = await LocalTable.create(root, {
+    type: 'struct', 'schema-id': 0, fields: [{
+      id: 1, name: 'info', required: false, type: {
+        type: 'struct', fields: [
+          { id: 2, name: 'x', required: false, type: 'double' },
+          { id: 3, name: 'y', required: false, type: 'double' },
+        ],
+      },
+    }],
+  });
+  const data = await table.append([
+    { info: { x: 0, y: NaN } },
+    { info: null },
+    { info: { x: -0, y: 1 } },
+    { info: { x: null, y: null } },
+  ]);
+  assert.deepEqual(await data.aggregate([
+    { op: 'count-null', column: 'info.x' },
+    { op: 'min', column: ['info', 'x'] },
+    { op: 'max', column: 'info.x' },
+    { op: 'count', column: 'info' },
+    { op: 'count', column: 'info.y' },
+    { op: 'min', column: 'info.y' },
+    { op: 'max', column: 'info.y' },
+  ]), [2n, -0, 0, 3n, 2n, 1, NaN]);
+});

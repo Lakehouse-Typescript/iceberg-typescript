@@ -10,6 +10,7 @@ import { withReadBudget } from '../io/read/budget.js';
 import type { FileIO } from '../io/files/file-io.js';
 import type { ContentFileDescriptor } from '../manifests/index.js';
 import {
+  decimalParts,
   indexSchema,
   schemaFor,
   selectSnapshot,
@@ -40,7 +41,8 @@ import { columnScanOutput, type ColumnBatch } from './output/index.js';
 import { scanResult } from './output/snapshot.js';
 import { cancellableScan } from './row-stream.js';
 import { requiredValue } from '../required-value.js';
-import { primitiveValue } from '../values/index.js';
+import { decimalValue, formatDecimal, primitiveValue }
+  from '../values/index.js';
 import type { ColumnPath } from './projection-types.js';
 import type { Row } from '../rows/index.js';
 
@@ -149,34 +151,72 @@ function add(aggregate: BoundAggregate, value: ScanAggregateValue): void {
   }
 }
 
-function addBatch(aggregate: BoundAggregate, batch: ColumnBatch): void {
-  const { path } = aggregate;
+type AggregateKey = NonNullable<ScanAggregateValue>;
+type BatchReducer = (batch: ColumnBatch) => void;
+
+function bindBatch(group: readonly BoundAggregate[]): BatchReducer {
+  const { path, type } = requiredValue(group[0], 'Aggregate request');
   if (!path) {
-    add(aggregate, BigInt(batch.rowCount));
-    return;
+    return ({ rowCount }) => {
+      for (const aggregate of group) {
+        add(aggregate, BigInt(rowCount));
+      }
+    };
   }
   const [head, ...children] = path;
   const name = requiredValue(head, 'Aggregate column').name;
-  const column = requiredValue(batch.columns[name], 'Aggregate values');
-  if (aggregate.op === 'count' || aggregate.op === 'count-null') {
+  const minimum = group.some(({ op }) => op === 'min');
+  const maximum = group.some(({ op }) => op === 'max');
+  const extrema = minimum || maximum;
+  const decimal = type && decimalParts(type);
+  // A fixed-scale coefficient preserves decimal order. Canonical UUID strings
+  // have fixed separators and lowercase hex digits in unsigned byte order.
+  const direct = decimal || type === 'uuid' || type === 'int' ||
+    type === 'long' || type === 'date';
+  function less(type: Primitive, left: AggregateKey, right: AggregateKey) {
+    return direct ? left < right : compareValues(type, left, right) < 0;
+  }
+  function result(value: ScanAggregateValue) {
+    return decimal && typeof value === 'bigint'
+      ? formatDecimal(value, decimal[1]) : value;
+  }
+  return ({ columns, rowCount }) => {
+    const column = requiredValue(columns[name], 'Aggregate values');
     let nulls = 0;
+    let min: ScanAggregateValue = null;
+    let max: ScanAggregateValue = null;
     for (const entry of column) {
-      const value = children.length ? nestedValue(entry, children) : entry;
-      if (value == null) {
+      const raw = children.length ? nestedValue(entry, children) : entry;
+      if (raw == null) {
         nulls++;
+      } else if (extrema && type) {
+        const value = decimal
+          ? decimalValue(type, raw) : primitiveValue(type, raw);
+        if (minimum && (min === null || less(type, value, min))) {
+          min = value;
+        }
+        if (maximum && (max === null || less(type, max, value))) {
+          max = value;
+        }
       }
     }
-    aggregate.value += BigInt(
-      aggregate.op === 'count' ? batch.rowCount - nulls : nulls,
-    );
-    return;
-  }
-  for (const entry of column) {
-    const value = children.length ? nestedValue(entry, children) : entry;
-    if (value != null) {
-      add(aggregate, primitiveValue(aggregate.type, value));
+    for (const aggregate of group) {
+      switch (aggregate.op) {
+        case 'count':
+          aggregate.value += BigInt(rowCount - nulls);
+          break;
+        case 'count-null':
+          aggregate.value += BigInt(nulls);
+          break;
+        case 'min':
+          add(aggregate, result(min));
+          break;
+        case 'max':
+          add(aggregate, result(max));
+          break;
+      }
     }
-  }
+  };
 }
 
 function fileValue(
@@ -458,17 +498,24 @@ async function aggregateBatches(
   aggregates: readonly BoundAggregate[],
   tasks?: readonly FileScanTask[],
 ): Promise<void> {
-  const columns = aggregates.flatMap(({ path }) =>
-    path ? [path.map((field) => field.name)] : [],
-  );
+  const groups = Map.groupBy(aggregates, ({ path }) => path?.at(-1)?.id);
+  const reducers: BatchReducer[] = [];
+  const columns: string[][] = [];
+  for (const group of groups.values()) {
+    reducers.push(bindBatch(group));
+    const path = group[0]?.path;
+    if (path) {
+      columns.push(path.map((field) => field.name));
+    }
+  }
   const batches = cancellableScan({ ...options, columns }, (settings) =>
     scanResult(io, metadata, settings, columnScanOutput(
       undefined, settings.signal,
     ), { tasks, readEqualityManifests: true }),
   );
   for await (const batch of batches) {
-    for (const aggregate of aggregates) {
-      addBatch(aggregate, batch);
+    for (const reduce of reducers) {
+      reduce(batch);
     }
   }
 }

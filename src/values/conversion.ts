@@ -255,12 +255,16 @@ export function decodeUtf8(bytes: Uint8Array): string {
   }
 }
 
-export function uuidBytes(value: unknown): Buffer {
+export function uuidText(value: unknown): string {
   const text = string(value, 'UUID');
   if (!isUuid(text)) {
     throw new IcebergError('INVALID_ARGUMENT', `Invalid UUID ${text}`);
   }
-  return Buffer.from(text.replaceAll('-', ''), 'hex');
+  return text;
+}
+
+export function uuidBytes(value: unknown): Buffer {
+  return Buffer.from(uuidText(value).replaceAll('-', ''), 'hex');
 }
 
 // Iceberg and Java 1.12 order UUID bytes differently. Equal endpoints

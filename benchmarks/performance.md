@@ -10,6 +10,7 @@ node benchmarks/scan-performance.mjs --rows 1000000 \
   --table /tmp/iceberg-performance --filter equality --columns id --metrics
 node benchmarks/arrow-dictionary-performance.mjs --rows 100000 --runs 5
 node benchmarks/append-performance.mjs --rows 1000000 --runs 3
+node benchmarks/aggregate-performance.mjs --rows 100000 --runs 5
 node benchmarks/sorted-append.mjs --rows 50000 --runs 5
 node --expose-gc benchmarks/equality-delete-planning.mjs --files 4096 --runs 5
 ```
@@ -42,6 +43,12 @@ table afterward. It reports elapsed time and CPU time for each run. Use
 `--durability buffered` for buffered writes and
 `--directory` to select a filesystem for temporary tables. Reported file
 sizes cover Parquet data files.
+
+The aggregate benchmark queries count, null count, min and max together for
+each of three nullable Parquet columns (int, decimal and UUID). The manifest
+stores counts without bounds so each query must scan the column. Use
+`--compare-build` to alternate two builds on the same table. Timings exclude
+fixture creation, opening the table, warm-up and result checks.
 
 The sorted append benchmark measures buffered writes with shuffled integer,
 decimal and UUID keys. It checks each file's sort order ID and reads back

@@ -198,6 +198,10 @@ test('bucket hashes match Iceberg vectors and signed little-endian longs', () =>
 test('applies supported transforms and rejects unsupported value types', () => {
   assert.equal(applyTransform('identity', 'int', null), null);
   assert.equal(applyTransform('identity', 'int', 8), 8);
+  const uuid = 'ab34cd56-ef78-11ee-99b4-0242ac120002';
+  assert.equal(applyTransform('identity', 'uuid', uuid.toUpperCase()), uuid);
+  assert.throws(() => applyTransform('identity', 'uuid', uuid.slice(1)),
+    { icebergCode: 'INVALID_ARGUMENT' });
   assert.equal(
     applyTransform('void', { type: 'struct', fields: [] }, {}),
     null,

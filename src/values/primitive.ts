@@ -5,7 +5,7 @@ import { decimalParts, fixedSize } from '../metadata/schema/schema.js';
 import { asLong, string } from '../metadata/schema/values.js';
 import type { Primitive } from '../metadata/index.js';
 import {
-  binary, decimalValue, formatDecimal, formatUuid, int32, uuidBytes,
+  binary, decimalValue, formatDecimal, int32, uuidText,
 } from './conversion.js';
 import {
   parseDate, parseTime, parseTimestamp, parseTimestampForWrite,
@@ -70,7 +70,7 @@ export function primitiveValue(
       return text;
     }
     case 'uuid':
-      return formatUuid(uuidBytes(value));
+      return uuidText(value).toLowerCase();
     case 'binary':
       return binary(value);
     default: {

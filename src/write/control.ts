@@ -1,5 +1,6 @@
 import type { LocalImports } from '../table/local/imports.js';
 import { awaitWithSignal } from '../runtime/abort.js';
+import { isImmediateRow } from './rows/input.js';
 import { IcebergError, withIcebergErrorCode } from '../errors.js';
 import type { ConstraintFunctionResolver } from './constraint-validation.js';
 import {
@@ -66,6 +67,12 @@ interface InputIterator<T> {
   return?(): InputResult<T>;
 }
 
+// Plain iterator results and rows cannot block. Keep the await boundary, but
+// only race potentially pending values against the signal.
+function inputValue<T>(value: T, signal: AbortSignal) {
+  return isImmediateRow(value) ? value : awaitWithSignal(value, signal);
+}
+
 async function* abortableInput<T>(
   rows: Iterable<T, unknown, unknown> | AsyncIterable<T, unknown, unknown>,
   signal: AbortSignal,
@@ -83,12 +90,15 @@ async function* abortableInput<T>(
   try {
     for (;;) {
       signal.throwIfAborted();
-      const result = await awaitWithSignal(iterator.next(), signal);
+      const result = await inputValue(iterator.next(), signal);
+      signal.throwIfAborted();
       if (result.done) {
         done = true;
         return;
       }
-      yield await awaitWithSignal(result.value, signal);
+      const row = await inputValue(result.value, signal);
+      signal.throwIfAborted();
+      yield row;
     }
   } finally {
     const finish = iterator.return;

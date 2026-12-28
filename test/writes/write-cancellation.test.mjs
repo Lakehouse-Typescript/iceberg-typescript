@@ -9,6 +9,7 @@ import { createMetadata, RestCatalog } from '../../dist/index.js';
 import { createS3FileIO } from '../../dist/entrypoints/s3.js';
 import { LocalTable } from '../../dist/entrypoints/table.js';
 import { SQLiteCatalog } from '../../dist/entrypoints/sql.js';
+import { writeInput } from '../../dist/write/control.js';
 import {
   directory,
   files,
@@ -16,6 +17,61 @@ import {
   rows,
   schema,
 } from './write-control-fixture.mjs';
+
+test('plain write inputs need no abort listeners and still close on abort',
+  async (t) => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const listen = t.mock.method(signal, 'addEventListener');
+    let closed = 0;
+    const reason = new Error('stop between rows');
+    function* input() {
+      try {
+        yield* rows;
+        queueMicrotask(() => controller.abort(reason));
+        yield { id: 3n };
+      } finally {
+        closed++;
+      }
+    }
+    const received = [];
+    await assert.rejects(async () => {
+      for await (const row of writeInput(input(), signal)) {
+        received.push(row);
+      }
+    }, (error) => error === reason);
+    assert.deepEqual(received, rows);
+    assert.equal(closed, 1);
+    assert.equal(listen.mock.callCount(), 0);
+  },
+);
+
+test('a synchronous producer can yield a pending row and still be cancelled',
+  { timeout: 5000 },
+  async () => {
+    const controller = new AbortController();
+    const reason = new Error('stop waiting for row');
+    let closed = false;
+    function* input() {
+      try {
+        yield rows[0];
+        yield {
+          // oxlint-disable-next-line unicorn/no-thenable
+          then() {
+            controller.abort(reason);
+          },
+        };
+      } finally {
+        closed = true;
+      }
+    }
+    await assert.rejects(
+      Array.fromAsync(writeInput(input(), controller.signal)),
+      (error) => error === reason,
+    );
+    assert.ok(closed);
+  },
+);
 
 test(
   'an aborted append stops waiting for an async row producer and removes completed files',

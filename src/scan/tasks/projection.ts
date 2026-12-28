@@ -343,11 +343,18 @@ export function taskColumnSelection<T, Task extends ScanSourceTask>(
     (file.format === 'PARQUET' ||
       file.format === 'ORC' ||
       file.format === 'AVRO') &&
-    !output.positioned &&
     !readLineage &&
     !restrictions &&
     !options.filter &&
     !metadataColumns;
+  if (output.positioned) {
+    const columnOutput = canSelectColumns
+      ? positionedColumnOutput(
+          output, task, position, predicate, residual, equalityDeletes,
+        )
+      : undefined;
+    return { columnOutput, selection: undefined };
+  }
   const columnOutput = canSelectColumns ? output.columns : undefined;
   const selectIntegerRows =
     canSelectColumns &&
@@ -368,6 +375,26 @@ export function taskColumnSelection<T, Task extends ScanSourceTask>(
         )
       : undefined;
   return { columnOutput, selection };
+}
+
+function positionedColumnOutput<T, Task extends ScanSourceTask>(
+  output: ScanContext<T, Task>['output'],
+  task: Task,
+  position: { row: bigint },
+  predicate: BoundPredicate | undefined,
+  residual: BoundPredicate | undefined,
+  equalityDeletes: readonly EqualityDelete[],
+): typeof output.columns {
+  const consume = output.positionedColumns;
+  if (!consume || task.file.format !== 'PARQUET' ||
+      predicate || residual || equalityDeletes.length) {
+    return;
+  }
+  // The callback needs the original offsets, including gaps in the mask.
+  return (source, exclusions) => {
+    consume(source, task, position.row, exclusions);
+    return [];
+  };
 }
 
 function projectedLineageColumns<T, Task extends ScanSourceTask>(

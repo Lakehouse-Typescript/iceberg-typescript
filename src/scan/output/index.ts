@@ -53,6 +53,13 @@ export interface ScanOutput<T, Task extends ScanSourceTask = ScanSourceTask> {
   decimalCoefficients?: boolean;
   retainFileUris?: true;
   positioned?: boolean;
+  /** Consume a batch in physical order, before applying position deletes. */
+  positionedColumns?(
+    source: RowBatchColumns,
+    task: Task,
+    start: bigint,
+    exclusions: ColumnExclusions | undefined,
+  ): void;
   finishTask?(task: Task): void;
   finish?(): T | undefined;
 }

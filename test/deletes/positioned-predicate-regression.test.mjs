@@ -50,6 +50,50 @@ for (const formatVersion of [2, 3, 4]) {
 }
 
 for (const formatVersion of [2, 3]) {
+  test(`v${formatVersion} range deletes keep nulls and skip prior positions`,
+    async (t) => {
+      const root = await mkdtemp(join(tmpdir(), 'iceberg-range-delete-'));
+      t.after(() => rm(root, { recursive: true, force: true }));
+      const nullable = {
+        ...schema,
+        fields: schema.fields.map((field) =>
+          field.name === 'value' ? { ...field, required: false } : field,
+        ),
+      };
+      const created = await LocalTable.create(root, nullable, {
+        formatVersion,
+        properties: {
+          'write.delete.mode': 'merge-on-read',
+          'write.parquet.page-row-limit': '512',
+          'write.metadata.metrics.default': 'none',
+        },
+      });
+      const rows = Array.from({ length: 20_003 }, (_, id) => ({
+        id, bucket: id % 3, value: id % 13 ? id % 97 - 48 : null,
+      }));
+      const base = await created.append(rows, { maxRowsPerFile: 10_000 });
+      const prior = await base.deleteWhere({
+        op: 'eq', column: 'bucket', value: 1,
+      });
+      const where = { op: 'and', predicates: [
+        { op: 'gte', column: 'value', value: -12 },
+        { op: 'lt', column: 'value', value: 7 },
+      ] };
+      const visible = rows.filter(({ bucket }) => bucket !== 1);
+      const expected = visible.filter(({ value }) =>
+        value === null || value < -12 || value >= 7,
+      );
+      const result = await prior.deleteWhereWithCount(where);
+      const removed = visible.length - expected.length;
+      assert.equal(result.rowsAffected, BigInt(removed));
+      const reopened = await LocalTable.open(root);
+      const actual = await Array.fromAsync(reopened.scan());
+      assert.deepEqual(actual.sort((a, b) => a.id - b.id), expected);
+      const repeated = await reopened.deleteWhereWithCount(where);
+      assert.equal(repeated.rowsAffected, 0n);
+    },
+  );
+
   test(`v${formatVersion} preserves row positions`, async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'iceberg-positioned-predicate-'));
     t.after(() => rm(root, { recursive: true, force: true }));

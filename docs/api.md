@@ -633,8 +633,8 @@ callbacks see the result. See
 For server plans, the client checks delete references against each data file.
 Equality deletes apply to older data in the same partition, or across
 partitions if the delete spec is unpartitioned. Position deletes can also
-apply to data with the same sequence number. When the plan omits either sequence number,
-the client relies on the server for that comparison.
+apply to data with the same sequence number. When the plan omits either
+sequence number, the client relies on the server for that comparison.
 
 #### Distributed REST scans
 
@@ -962,9 +962,9 @@ waits use jittered exponential backoff with a 100 ms minimum, capped at
 retry policy.
 
 These operations retry a conflict only when the changed files are disjoint
-from the prepared operation. Predicate deletes can rebase a prepared change when it
-is still valid. With `conflict: 'delete-latest'`, they can evaluate the
-predicate against a newer snapshot. `LocalTable.updateWhere()` rebases a
+from the prepared operation. Predicate deletes can rebase a prepared change
+when it is still valid. With `conflict: 'delete-latest'`, they can evaluate
+the predicate against a newer snapshot. `LocalTable.updateWhere()` rebases a
 prepared update when concurrent changes are disjoint. A table returned by
 a SQL catalog uses the same local behavior. `RestTable.updateWhere()` re-plans
 the update against the latest snapshot after a conflict and defaults to four
@@ -1032,8 +1032,9 @@ with your references in place, scan a specific snapshot. [Snapshot scans]
 - **`rewriteManifests()`**. Consolidate live manifest entries by partition spec.
   Select data, deletes, or both with `content`. Set `skipIfOptimal: true` to
   retain clean manifests when every merge with a compatible neighbor would
-  exceed the target size. Neighbors must share the same content and spec. If all selected manifests
-  are retained, the current snapshot is unchanged. Explicit clustering,
+  exceed the target size. Neighbors must share the same content and spec.
+  If all selected manifests are retained, the current snapshot is unchanged.
+  Explicit clustering,
   statistics refreshes, encryption settings, and snapshot annotations still
   run the rewrite. Omit the option to rewrite for metadata repair.
 - **`removeDanglingDeletes()`**. Clean up unused delete entries on the

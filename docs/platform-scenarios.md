@@ -68,8 +68,8 @@ Formation, S3 and Athena permissions on the sandbox database and bucket.
 - `ICEBERG_AWS_TEST_NAMESPACE`. A Glue database for temporary tables.
 - `ICEBERG_AWS_TEST_LOCATION`. An `s3://` prefix for table data.
 - `ICEBERG_AWS_TEST_ATHENA_WORKGROUP` and `_ATHENA_OUTPUT`. Optional. The
-  workgroup defaults to `primary`. Supply an output location here or configure it in the
-  workgroup.
+  workgroup defaults to `primary`. Supply an output location here or configure
+  it in the workgroup.
 - `ICEBERG_AWS_TEST_S3TABLES_WAREHOUSE` and `_S3TABLES_NAMESPACE`. Optional.
   Use a federated warehouse such as `123456789012:s3tablescatalog/bucket`.
 

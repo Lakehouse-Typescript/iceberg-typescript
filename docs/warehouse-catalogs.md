@@ -287,7 +287,7 @@ The REST client uses that prefix in later requests, so one handler can serve
 several warehouses. Set `serverOptions.basePath` when the REST API is under a
 path such as `/catalog/v1`.
 
-Each warehouse has its own storage root, and the registry checks that storage roots
-are disjoint across projects. The registry stores a credential reference so
+Each warehouse has its own storage root. The registry checks that roots are
+disjoint across projects. The registry stores a credential reference so
 your application can resolve secrets with its chosen vault or cloud secret
 manager.

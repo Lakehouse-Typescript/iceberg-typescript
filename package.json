@@ -6,7 +6,8 @@
     "type": "git",
     "url": "git+https://github.com/Lakehouse-Typescript/iceberg-typescript.git"
   },
-  "homepage": "https://github.com/Lakehouse-Typescript/iceberg-typescript",
+  "homepage":
+    "https://github.com/Lakehouse-Typescript/iceberg-typescript#readme",
   "bugs": {
     "url": "https://github.com/Lakehouse-Typescript/iceberg-typescript/issues"
   },
@@ -196,7 +197,9 @@
   "files": [
     "THIRD_PARTY_NOTICES",
     "docs/*.md",
-    "dist"
+    "dist",
+    "FEATURES.md",
+    "GUIDE.md"
   ],
   "scripts": {
     "test:readme-installs": "node scripts/check-readme-installs.mjs",

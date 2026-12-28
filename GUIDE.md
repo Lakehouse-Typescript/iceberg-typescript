@@ -30,8 +30,8 @@ For a single example row, put `break` after `console.log` inside the
 `for await` loop. The iterator closes on exit and the `finally` block
 still removes the temporary table.
 
-To query the same files from two engines, follow [Read Delta rows with Spark
-and Iceberg](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/delta-spark-iceberg.md).
+To query the same files from two engines, choose **Read Delta rows with
+Spark and Iceberg** in the [ecosystem examples][ecosystem-examples].
 The example builds Iceberg metadata for an existing Delta table, then scans
 the same Parquet files with `LocalTable`.
 
@@ -143,3 +143,6 @@ node --test test/scans/scan-limit.test.mjs
 [Fabric OneLake]: docs/cloud-catalogs.md#microsoft-fabric-onelake
 
 [api-reference]: https://lakehouse-typescript.github.io/iceberg-typescript/
+
+[ecosystem-examples]:
+https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs#quick-start

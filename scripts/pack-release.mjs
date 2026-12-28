@@ -201,6 +201,8 @@ export async function packRelease({
       'scripts',
       'docs',
       'README.md',
+      'FEATURES.md',
+      'GUIDE.md',
       'LICENSE',
       'THIRD_PARTY_NOTICES',
       'package.json',

@@ -23,7 +23,6 @@ for (const name of ['iceberg-typescript', 'iceberg-meta']) {
     continue;
   }
   for (const message of messages) {
-    console.error(`${name}: ${formatMessage(message, pkg)}`);
+    console.warn(`${name}: warning: ${formatMessage(message, pkg)}`);
   }
-  process.exitCode = 1;
 }

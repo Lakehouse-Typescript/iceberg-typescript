@@ -16,14 +16,14 @@ const schema = defineSchema([required('id', 'long')]);
 const id = { namespace: ['ns'], name: 'events' };
 const response = (body) => new Response(stringifyIcebergJson(body));
 
-async function fixture(t) {
+async function fixture(t, prepare) {
   const directory = await mkdtemp(join(tmpdir(), 'iceberg-rest-bound-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const local = await LocalTable.create(directory, schema, {
     formatVersion: 2,
     properties: { 'commit.retry.min-wait-ms': '0' },
   });
-  let current = local.metadata;
+  let current = prepare ? (await prepare(local)).metadata : local.metadata;
   let replacement;
   let commits = 0;
   const catalog = await RestCatalog.connect('https://catalog.invalid', {
@@ -169,3 +169,42 @@ for (const transaction of [false, true]) {
       assert.equal(commits(), 1);
     });
 }
+
+test('guarded REST appends check the observed head before staging', async t => {
+  const { catalog, commits } = await fixture(t);
+  const empty = bindTable(await catalog.loadTable(id), schema);
+  const first = await empty.appendIfHeadUnchanged([{ id: 1n }]);
+  const conflict = { icebergCode: 'COMMIT_CONFLICT' };
+  await assert.rejects(empty.appendIfHeadUnchanged([{ id: 2n }]), conflict);
+  await first.append([{ id: 3n }]);
+  await assert.rejects(first.appendIfHeadUnchanged([{ id: 4n }]), conflict);
+  assert.equal(commits(), 2);
+  assert.deepEqual(await Array.fromAsync(first.scan()), [{ id: 1n }]);
+  const latest = await first.refresh();
+  const updated = await latest.appendIfHeadUnchanged([{ id: 5n }]);
+  assert.deepEqual(
+    (await Array.fromAsync(updated.scan(), row => row.id)).sort(),
+    [1n, 3n, 5n],
+  );
+});
+
+test('guarded REST appends follow the requested branch independently of main',
+  async t => {
+    const { catalog } = await fixture(t, async local => {
+      const first = await local.append([{ id: 1n }]);
+      return first.setRef('review', first.currentSnapshot()['snapshot-id']);
+    });
+    const observed = bindTable(await catalog.loadTable(id), schema);
+    await observed.append([{ id: 2n }]);
+    const branch = { branch: 'review' };
+    const review = await observed.appendIfHeadUnchanged([{ id: 3n }], branch);
+    await assert.rejects(
+      observed.appendIfHeadUnchanged([{ id: 4n }], branch),
+      { icebergCode: 'COMMIT_CONFLICT' },
+    );
+    const ids = async (table, ref) =>
+      (await Array.fromAsync(table.scan({ ref }), row => row.id)).sort();
+    assert.deepEqual(await ids(observed, 'review'), [1n]);
+    assert.deepEqual(await ids(review, 'review'), [1n, 3n]);
+    assert.deepEqual(await ids(review, 'main'), [1n, 2n]);
+  });

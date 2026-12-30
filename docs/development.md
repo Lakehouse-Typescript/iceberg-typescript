@@ -194,7 +194,11 @@ project-specific TypeScript rules.
 
 CI reports source, type, workflow, and package lint findings as warnings.
 Builds, public type checks, tests, and archive verification remain required.
-Run `npm run lint` and `npm run lint:types` directly for strict lint checks.
+Run `npm run lint` and `npm run lint:types` locally to see the warnings.
+`npm run lint:folders` flags folders with more than 25 files in Oxlint's
+file list. Group related files by responsibility when a folder grows.
+For more than 50 code warnings, the summary shows one example per rule and
+the total for that rule. Run `npm run lint:code` to see every location.
 
 Pull request CI runs the Node.js unit suite in two shards. Node.js coverage
 runs in four shards and the job merges the results. CI also checks Java,

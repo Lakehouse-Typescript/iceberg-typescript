@@ -13,7 +13,7 @@ const nodeExecutable = typeof Deno === 'undefined'
 const nodeAvailable = spawnSync(nodeExecutable, ['--version']).status === 0;
 
 test(
-  'ignores generated review bundle files in line checks',
+  'warns on long source lines and skips generated review bundles',
   { skip: !nodeAvailable },
   async () => {
   const directory = await mkdtemp(join(tmpdir(), 'iceberg-line-check-'));
@@ -30,12 +30,15 @@ test(
     await cp(join(root, '.gitignore'), join(directory, '.gitignore'));
     const longLine = join(directory, 'review-bundle', 'long-line.txt');
     await writeFile(longLine, 'x'.repeat(120));
+    await writeFile(join(directory, 'example.ts'), 'x'.repeat(81));
     const result = spawnSync(
       nodeExecutable,
       [join(directory, script)],
       { cwd: directory, encoding: 'utf8' },
     );
     assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.match(result.stderr, /example\.ts:1: warning: 81 chars/u);
+    assert.doesNotMatch(result.stderr, /review-bundle/u);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

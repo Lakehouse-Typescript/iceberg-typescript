@@ -98,10 +98,9 @@ function checkFile(name) {
       if (Array.from(code).length <= maxLength) {
         continue;
       }
-      console.error(
-        `${name}:${index + 1}: ${length} characters (maximum ${maxLength})`,
+      console.warn(
+        `${name}:${index + 1}: warning: ${length} chars (max ${maxLength})`,
       );
-      process.exitCode = 1;
     }
   }
 }

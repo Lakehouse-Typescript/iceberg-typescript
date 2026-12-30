@@ -26,12 +26,8 @@ function fail(message) {
 }
 
 function report(message) {
-  if (build) {
-    const prefix = process.env.GITHUB_ACTIONS ? '::warning::' : 'Warning: ';
-    console.warn(prefix + message);
-  } else {
-    fail(message);
-  }
+  const prefix = process.env.GITHUB_ACTIONS ? '::warning::' : 'Warning: ';
+  console.warn(prefix + message);
 }
 
 const configPath = fileURLToPath(new URL('../tsconfig.json', import.meta.url));

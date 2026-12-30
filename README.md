@@ -1,12 +1,13 @@
-# Iceberg TypeScript — Read and write Apache Iceberg tables
+# Iceberg TypeScript
 
-Create Apache Iceberg tables, append rows and scan selected columns from
-TypeScript or JavaScript. Run in Node.js, Bun, Deno, browsers or Cloudflare
-Workers. The [format guide](docs/feature-status.md) covers v1–v3 and opt-in
-support for the pinned v4 draft.
+Create Apache Iceberg tables, append rows and read selected columns from
+TypeScript or JavaScript. The library runs in Node.js, Bun, Deno, browsers
+and Cloudflare Workers. The [format guide](docs/feature-status.md) covers
+v1–v3 and opt-in support for the pinned v4 draft.
 
 Node.js 22.15+ · [`iceberg-typescript` on npm][npm-package] ·
-[Quick start](#quickstart) · [Features][features] · [Guide][guide] ·
+[Quick start](#quickstart) · [CLI](#command-line) ·
+[Features][features] · [Guide][guide] ·
 [Ecosystem][ecosystem] · [Apache 2.0](LICENSE) ·
 [Third-party notices](THIRD_PARTY_NOTICES)
 
@@ -16,8 +17,8 @@ Node.js 22.15+ · [`iceberg-typescript` on npm][npm-package] ·
 npm install iceberg-typescript
 ```
 
-Save this as `example.mjs`. It writes two events to a temporary table, reads the
-new snapshot and removes the directory when the scan finishes.
+Save this as `example.mjs`. It writes a purchase and a page view to a
+temporary table, then reads the `event` and `channel` columns.
 
 ```js
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -48,15 +49,17 @@ try {
 }
 ```
 
-Run `node example.mjs` to see both events.
+Run `node example.mjs` to print both events. The script removes the temporary
+directory after the scan.
 
 ```text
 purchase via web
 page_view via mobile
 ```
 
-Use the table returned by `append` to read the updated snapshot. In TypeScript,
-`bindTable` uses the schema to type the rows returned by `scan`.
+Keep the table returned by `append`. It points to the new snapshot, so the
+scan sees both events. In TypeScript, `bindTable` infers the row types from
+your schema.
 
 ## Connect a catalog
 
@@ -69,6 +72,15 @@ start [Iceberg Catalog][catalog-start]. For embedded queries, use
 
 [Read event IDs over HTTPS](GUIDE.md#browser-quickstart) with a short-lived,
 read-only token from your backend.
+
+## Command line
+
+Use `npx iceberg --help` for the command list and `npx iceberg --version` for
+the installed version.
+
+Run `npx iceberg scan --help` to see column, filter and limit options. For a
+table you keep on disk, `npx iceberg snapshots ./warehouse/events` lists its
+snapshots. The quick start removes its temporary table after the scan.
 
 ## Guides
 

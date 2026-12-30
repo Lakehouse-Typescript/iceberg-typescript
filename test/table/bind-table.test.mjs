@@ -287,3 +287,33 @@ test('catalog capabilities are discoverable independently', () => {
     assert.equal(check({}), false);
   }
 });
+
+test('guarded appends use the observed branch while ordinary appends retry',
+  async (t) => {
+    const empty = bindTable(await create(t), contract);
+    const first = await empty.appendIfHeadUnchanged([{ id: 1n }]);
+    const conflict = { icebergCode: 'COMMIT_CONFLICT' };
+    await assert.rejects(empty.appendIfHeadUnchanged([{ id: 2n }]), conflict);
+    const fork = await first.table.setRef(
+      'review', first.table.currentSnapshot()['snapshot-id'],
+    );
+    const observed = bindTable(fork, contract);
+    const main = await observed.append([{ id: 2n }]);
+    const options = { branch: 'review', retries: 1 };
+    const review = await observed.appendIfHeadUnchanged([{ id: 3n }], options);
+    await assert.rejects(
+      observed.appendIfHeadUnchanged([{ id: 4n }], options), conflict,
+    );
+    await assert.rejects(
+      observed.appendIfHeadUnchanged([{ id: 5n }]), conflict,
+    );
+    const updated = await observed.append([{ id: 6n }], options);
+    const ids = async (table, ref) => (await Array.fromAsync(
+      table.scan({ ref }).select(['id']), row => row.id,
+    )).sort();
+    assert.deepEqual(await ids(observed, 'review'), [1n]);
+    assert.deepEqual(await ids(main, 'main'), [1n, 2n]);
+    assert.deepEqual(await ids(review, 'review'), [1n, 3n]);
+    assert.deepEqual(await ids(updated, 'review'), [1n, 3n, 6n]);
+    assert.deepEqual(await ids(updated, 'main'), [1n, 2n]);
+  });

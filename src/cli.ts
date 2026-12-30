@@ -134,6 +134,11 @@ function help(name?: string): string {
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([key, command]) => `  ${key.padEnd(28)} ${command.description}`),
     '',
+    'Examples:',
+    `  ${executable} info ./warehouse/events --json`,
+    `  ${executable} snapshots ./warehouse/events`,
+    `  ${executable} scan ./warehouse/events --limit 10`,
+    '',
     `Run ${executable} COMMAND --help for command-specific options.`,
     '',
   ].join('\n');

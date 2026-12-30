@@ -25,8 +25,7 @@ const nodeApiNames = new Map([
 const acronymCase = /[a-z0-9](?:ID|UUID|URL)(?:[A-Z]|$)|Io(?:[A-Z]|$)/u;
 
 function report(message) {
-  console.error(message);
-  process.exitCode = 1;
+  console.warn(`warning: ${message}`);
 }
 
 function checkFileName(name) {

@@ -54,7 +54,14 @@ export async function boundOperations() {
   const bound = bindTable(local, schema);
   const rows: AsyncIterable<Event, unknown, unknown> = bound.scan();
   const next = await bound.append([{ id: 1n, message: 'hello' }]);
-  const refreshed = await next.refresh();
+  const guarded = await next.appendIfHeadUnchanged([{ id: 2n }]);
+  const refreshed = await guarded.refresh();
+  // @ts-expect-error Guarded appends use the bound row type.
+  await bound.appendIfHeadUnchanged([{ id: 'wrong' }]);
+  // @ts-expect-error The handle supplies the snapshot.
+  await bound.appendIfHeadUnchanged([], { expectedSnapshotId: null });
+  // @ts-expect-error Read-only handles expose only reads.
+  await bindTable(readable, schema).appendIfHeadUnchanged([]);
   const projected: AsyncIterable<{ id: bigint }, unknown, unknown> =
     refreshed.scan().select(['id']);
   for await (const row of refreshed.scan({ columns: ['id'] })) {

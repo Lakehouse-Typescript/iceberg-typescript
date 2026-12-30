@@ -43,7 +43,7 @@ export interface BindableTable {
   aggregate?(
     requests: readonly ScanAggregate[], options?: CountRowsOptions,
   ): Promise<ScanAggregateValue[]>;
-  /** Implementations must honor expectedSchema when committing. */
+  /** Implementations must honor expectedSchema and expectedSnapshotId. */
   append?(rows: Rows, options?: AppendOptions): Promise<BindableTable>;
   refresh?(options?: CatalogOperationOptions): Promise<BindableTable>;
 }
@@ -114,6 +114,9 @@ type BoundAggregates<
     }
   : object;
 
+type BoundRows<TRow> = Iterable<TRow, unknown, unknown> |
+  AsyncIterable<TRow, unknown, unknown>;
+
 type BoundWrites<
   TTable extends BindableTable, TRow extends object,
   Fields extends readonly FieldDefinition[],
@@ -123,9 +126,17 @@ type BoundWrites<
       Promise<infer Next extends BindableTable>;
   } ? {
       append(
-        rows: Iterable<TRow, unknown, unknown> |
-          AsyncIterable<TRow, unknown, unknown>,
+        rows: BoundRows<TRow>,
         options?: Omit<AppendOptions, 'expectedSchema'>,
+      ): Promise<BoundTable<Next, TRow, Fields>>;
+      /**
+       * Append if the branch still points to this handle's snapshot.
+       * Use append for independent rows. For rows derived from a scan, refresh
+       * and repeat the decision on COMMIT_CONFLICT.
+       */
+      appendIfHeadUnchanged(
+        rows: BoundRows<TRow>,
+        options?: Omit<AppendOptions, 'expectedSchema' | 'expectedSnapshotId'>,
       ): Promise<BoundTable<Next, TRow, Fields>>;
     } : object;
 
@@ -279,6 +290,14 @@ function boundTable<
     },
   };
   const { planFiles, planTasks, countRows, aggregate, append, refresh } = table;
+  const write = append && (async (rows: Rows, options: AppendOptions = {}) => {
+    assertIdentity(table, binding);
+    const next = await append.call(table, rows, {
+      ...options, expectedSchema: binding.schema,
+    });
+    // Validate the returned schema on its next use after publication.
+    return boundTable<BindableTable, TRow, Fields>(next, binding);
+  });
   const result = {
     table,
     scan: (options: BoundScanOptions<TRow, Fields> = {}) => {
@@ -316,14 +335,17 @@ function boundTable<
         return aggregate.call(table, resolved, scanOptions(settings));
       },
     }),
-    ...(append && {
-      append: async (rows: Rows, options: AppendOptions = {}) => {
-        assertIdentity(table, binding);
-        const next = await append.call(table, rows, {
-          ...options, expectedSchema: binding.schema,
+    ...(write && {
+      append: write,
+      appendIfHeadUnchanged: async (
+        rows: Rows, options: AppendOptions = {},
+      ) => {
+        const settings = { ...options };
+        const head = selectSnapshot(table.metadata,
+          settings.branch === undefined ? {} : { ref: settings.branch });
+        return write(rows, {
+          ...settings, expectedSnapshotId: head?.['snapshot-id'] ?? null,
         });
-        // Validate the returned schema on its next use after publication.
-        return boundTable<BindableTable, TRow, Fields>(next, binding);
       },
     }),
     ...(refresh && {

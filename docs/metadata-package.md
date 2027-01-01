@@ -1,5 +1,7 @@
 # Read and validate Iceberg metadata
 
+[Project overview](../README.md) · [Quick start](../README.md#quickstart) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 Use `iceberg-typescript/metadata` to read and check Iceberg table metadata.
 It reads regular JSON files and gzip-compressed JSON files. It uses JavaScript
 `bigint` so 64-bit integers keep all their digits. You can use it in Node.js,

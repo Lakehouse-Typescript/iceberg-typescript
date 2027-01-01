@@ -1,5 +1,7 @@
 # Connect to a managed Iceberg catalog
 
+[Project overview](../README.md) · [Quick start](../README.md#quickstart) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 Use Node.js to read an existing table in a cloud catalog.
 
 1. Run `npm install iceberg-typescript` in your app.

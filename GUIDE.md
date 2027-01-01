@@ -1,6 +1,6 @@
 # Iceberg table scans and catalog connections
 
-[Project overview and quick start](README.md)
+[Project overview](README.md) · [Quick start](README.md#quickstart) · [CLI](README.md#command-line) · [Features](FEATURES.md)
 
 - [Typed tables and snapshots](#typed-tables-and-snapshots)
 - [Browser quickstart](#browser-quickstart)
@@ -103,8 +103,7 @@ see the [browser setup guide](docs/configuration.md).
 
 Import `isIcebergError` from `iceberg-typescript` or
 `iceberg-typescript/errors`. `isIcebergError(error, 'COMMIT_CONFLICT')`
-narrows `error.icebergCode` to `'COMMIT_CONFLICT'`. Pass several values to
-match any of them, or just `error` to match the class.
+narrows `error.icebergCode` to `'COMMIT_CONFLICT'`. Pass `error` alone to match the class. Pass several values to match any one of them.
 
 ## Development
 

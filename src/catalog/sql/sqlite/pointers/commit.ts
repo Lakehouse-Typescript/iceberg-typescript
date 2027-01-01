@@ -131,6 +131,7 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
     kind: CatalogObjectKind,
     approved?: TableMetadataCommitResult,
     moveResourceGrants = false,
+    expectedMetadataLocation = approved?.metadataLocation,
   ): void {
     const source = this.objectKey(from);
     const destination = this.objectKey(to);
@@ -148,7 +149,8 @@ export class SQLiteCatalogCommitPointers extends SQLiteCatalogPointerInserts {
           'No such SQLite catalog ' + kind + ' ' + source.slice(1).join('.'),
         );
       }
-      if (approved && current !== approved.metadataLocation) {
+      if (expectedMetadataLocation !== undefined &&
+          current !== expectedMetadataLocation) {
         throw catalogCommitConflictError(
           'Table metadata changed before rename',
         );

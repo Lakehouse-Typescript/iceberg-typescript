@@ -1,5 +1,7 @@
 # Use Iceberg tables with ClickHouse and DuckDB
 
+[Project overview](../README.md) · [Quick start](../README.md#quickstart) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 Use Node.js to create an Iceberg table. Then query the same table from
 ClickHouse or DuckDB. This guide also shows how to write to a local table
 from ClickHouse and how to write through a shared REST catalog.

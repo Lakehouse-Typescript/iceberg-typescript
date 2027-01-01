@@ -561,3 +561,29 @@ test(
     );
   },
 );
+
+test('root listings and guarded same-namespace PostgreSQL renames',
+  { skip: !connectionString },
+  async (t) => {
+    const { db, warehouse } = await fixture(t);
+    const catalog = await PostgreSQLCatalog.open(db, { warehouse });
+    assert.deepEqual(await catalog.listTables([]), []);
+    assert.deepEqual(await catalog.listViews([]), []);
+    const page = await catalog.listTablesPage([], { pageSize: 1, pageToken: '' });
+    assert.deepEqual(page.values, []);
+    const id = { namespace: ['events'], name: 'records' };
+    const table = await catalog.createTable(id, schema);
+    await catalog.renameTable(id, id);
+    const { rows } = await db.query(
+      'SELECT table_name FROM iceberg_catalog_table_locations',
+    );
+    assert.deepEqual(rows, [{ table_name: id.name }]);
+    const next = { ...id, name: 'renamed' };
+    await assert.rejects(catalog.renameTable(id, next, {
+      expectedMetadataLocation: 'stale',
+    }), CommitConflictError);
+    await catalog.renameTable(id, next, {
+      expectedMetadataLocation: table.metadataLocation,
+    });
+    assert.deepEqual(await catalog.listTables(id.namespace), [next]);
+  });

@@ -438,6 +438,7 @@ export class PostgreSQLCatalogTables
     if (!crossNamespace) {
       await this.renameObject(
         from, to, 'table', signal, undefined, moveResourceGrants,
+        expectedMetadataLocation,
       );
       return;
     }

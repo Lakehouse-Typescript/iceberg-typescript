@@ -102,15 +102,16 @@ export class PostgreSQLCatalogObjectListings
       signal?: AbortSignal | undefined;
     } = {},
   ): Promise<Record<string, unknown>[]> {
-    const namespacePattern = namespaceDescendantPattern(
-      name ? name + '.' : '',
-    );
+    const parameters: unknown[] = [this.name, name];
+    if (name) {
+      parameters.push(namespaceDescendantPattern(name + '.'));
+    }
     const afterClause = options.after === undefined
       ? ''
-      : ' AND table_name > $4';
+      : ` AND table_name > $${parameters.push(options.after)}`;
     const limitClause = options.limit === undefined
       ? ''
-      : ` LIMIT $${options.after === undefined ? 4 : 5}`;
+      : ` LIMIT $${parameters.push(options.limit)}`;
     const namespaceSources = [
       'SELECT 1 FROM iceberg_catalog_deleted_tabulars ' +
         'WHERE catalog_name = $1 AND ' +
@@ -136,13 +137,6 @@ export class PostgreSQLCatalogObjectListings
       'namespace_presence.found AS namespace_exists ' +
       'FROM namespace_presence LEFT JOIN object_items ON TRUE ' +
       'ORDER BY object_items.table_name';
-    const parameters: unknown[] = [this.name, name, namespacePattern];
-    if (options.after !== undefined) {
-      parameters.push(options.after);
-    }
-    if (options.limit !== undefined) {
-      parameters.push(options.limit);
-    }
     const queryName = [
       'iceberg_objects',
       kind,

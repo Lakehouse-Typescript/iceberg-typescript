@@ -1,5 +1,7 @@
 # Configuration
 
+[Project overview](../README.md) · [Quick start](../README.md#quickstart) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 Iceberg data and metadata live in a warehouse. A warehouse is the storage
 location for table files. On your machine, you can open a table directory
 directly. Use a catalog to find tables by name or share them with other apps.

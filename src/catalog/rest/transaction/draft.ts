@@ -42,7 +42,8 @@ import type { SnapshotWriteOptions } from '../../../write/control.js';
 import type { RewriteManifestsOptions }
   from '../../../maintenance/manifests/rewrite.js';
 import {
-  appendDraftManifests, finalizeRestV4Upgrade, rewriteDraftManifests,
+  appendDraftManifests, finalizeRestV4Upgrade, planDraftCherryPick,
+  rewriteDraftManifests,
 } from './operations.js';
 import {
   preparePositionDeleteRewrite, type RewritePositionDeleteFilesOptions,
@@ -68,8 +69,8 @@ import {
 } from '../../../write/rows/change-input.js';
 import type { RestTransaction } from './types.js';
 
-import { replayDraftWrite, writeDraftSnapshot } from './draft-write.js';
-import type { PrepareDraftWrite } from './draft-write.js';
+import { replayDraftWrite, writeDraftSnapshot, type PrepareDraftWrite }
+  from './draft-write.js';
 
 export class RestTransactionDraft<
   Location extends string | undefined,
@@ -212,19 +213,18 @@ export class RestTransactionDraft<
   ): Promise<void> {
     this.assertReady();
     options.signal?.throwIfAborted();
-    if (!this.io) {
-      throw catalogError(
-        'UNSUPPORTED_FEATURE',
-        'REST transaction cherry-pick requires file I/O',
-      );
-    }
     const selected = asLong(snapshotId, 'snapshotId');
     const settings = { ...options };
-    const { planCherryPick } =
-      await import('../../../table/cherry-pick/index.js');
-    const plan = await planCherryPick(
-      this.io, this.metadata.state, selected, settings,
-    );
+    this.writing = true;
+    let plan;
+    try {
+      plan = await planDraftCherryPick(
+        this.io, this.metadata.state, selected, settings,
+      );
+    } finally {
+      this.writing = false;
+    }
+    this.assertReady();
     options.signal?.throwIfAborted();
     if ('fastForward' in plan) {
       this.metadata.applyRefChanges(plan.fastForward);

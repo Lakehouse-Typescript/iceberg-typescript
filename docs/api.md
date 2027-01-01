@@ -1,5 +1,7 @@
 # API
 
+[Project overview](../README.md) · [Quick start](../README.md#quickstart) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 Start with the [quickstart] to create and read a table. This guide shows how
 to use the main APIs. The searchable [API reference] lists every function,
 its inputs, outputs, and types.

@@ -1,5 +1,7 @@
 # Development
 
+[Project overview](../README.md) · [Quick start](../README.md#quickstart) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 In your local copy of the repository, run these commands in order.
 
 1. `npm ci` installs dependencies.

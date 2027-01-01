@@ -1,5 +1,7 @@
 # Connect to an Iceberg REST catalog
 
+[Project overview](../README.md) · [Quick start](../README.md#quickstart) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 Use `iceberg-typescript/rest` to connect to a REST catalog from Node.js.
 For SQLite or PostgreSQL, see the
 [catalog guide](configuration.md#sqlite-and-postgresql-catalogs). To expose

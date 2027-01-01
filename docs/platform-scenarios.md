@@ -1,5 +1,7 @@
 # Platform scenarios
 
+[Project overview](../README.md) · [Quick start](../README.md#quickstart) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 These tests check that this library and other engines can read each other's
 Iceberg tables. The tests are in `interop/platforms/`. Before you run a group,
 set the environment variables listed for it.

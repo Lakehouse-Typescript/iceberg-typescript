@@ -81,9 +81,6 @@ function applySchemas(
         metadata['last-column-id'],
         ...indexSchema(update.schema).keys(),
       );
-      if (metadata['format-version'] === 1) {
-        metadata.schema = structuredClone(update.schema);
-      }
       context.lastAddedSchema = update.schema['schema-id'];
       return metadata;
     }

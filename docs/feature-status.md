@@ -1,5 +1,7 @@
 # Feature status
 
+[Project overview](../README.md) · [Quick start](../README.md#quickstart) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 Find your table's Iceberg version first: v1, v2, v3, or the v4 draft.
 Then check its data file format and catalog in the tables below.
 

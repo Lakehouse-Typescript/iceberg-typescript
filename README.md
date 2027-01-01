@@ -83,7 +83,22 @@ Run `npx iceberg scan --help` to see column, filter and limit options. For a
 table you keep on disk, `npx iceberg snapshots ./warehouse/events` lists its
 snapshots. The quick start removes its temporary table after the scan.
 
+## Run the example locally
+
+From the repository root, run `npm run demo` after installing dependencies to try the [local example](examples/quickstart.mjs). The scan prints `purchase via web` and `page_view via mobile`.
+
 ## Install from source
+
+### Run the local CLI
+
+After `npm install` and `npm run build` in the repository root, use these commands to see the options and version for `iceberg`.
+
+```sh
+npm run --silent cli -- --help
+npm run --silent cli -- --version
+```
+
+### Test the npm archive
 
 From the repository root, build the package and try it in a temporary project.
 

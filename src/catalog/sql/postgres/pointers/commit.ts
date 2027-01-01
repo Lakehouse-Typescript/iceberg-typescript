@@ -220,19 +220,27 @@ export class PostgreSQLCatalogCommitPointers
     client: PostgreSQLClient,
     source: TableKey,
     destination: TableKey,
-    approved?: TableMetadataCommitResult,
+    expectedMetadataLocation?: string,
   ): Promise<boolean> {
-    if (approved) {
+    const same = source[1] === destination[1] && source[2] === destination[2];
+    if (same || expectedMetadataLocation !== undefined) {
       const { rows: [head] } = await client.query(
         'SELECT metadata_location FROM iceberg_tables WHERE ' +
           tableKey + this.objectFilter('table') + ' FOR UPDATE',
         [...source],
       );
-      if (head?.metadata_location !== approved.metadataLocation) {
+      if (!head) {
+        return false;
+      }
+      if (expectedMetadataLocation !== undefined &&
+          head.metadata_location !== expectedMetadataLocation) {
         throw catalogCommitConflictError(
           'Table metadata changed before rename',
         );
       }
+    }
+    if (same) {
+      return true;
     }
     await this.deleteTableLocation(client, destination);
     const { rows } = await client.query(
@@ -291,6 +299,7 @@ export class PostgreSQLCatalogCommitPointers
     signal?: AbortSignal,
     approved?: TableMetadataCommitResult,
     moveResourceGrants = false,
+    expectedMetadataLocation = approved?.metadataLocation,
   ): Promise<void> {
     signal?.throwIfAborted();
     const source = this.key(from);
@@ -307,7 +316,7 @@ export class PostgreSQLCatalogCommitPointers
         try {
           const moved = kind === 'table'
             ? await this.renameTablePointer(
-              client, source, destination, approved,
+              client, source, destination, expectedMetadataLocation,
             )
             : await this.renameOtherPointer(client, source, destination, kind);
           if (!moved) {
@@ -315,6 +324,9 @@ export class PostgreSQLCatalogCommitPointers
               'CATALOG_NOT_FOUND',
               'No such PostgreSQL ' + kind + ' ' + source.slice(1).join('.'),
             );
+          }
+          if (source[1] === destination[1] && source[2] === destination[2]) {
+            return;
           }
           if (approved) {
             await writeTableStorageApproval(

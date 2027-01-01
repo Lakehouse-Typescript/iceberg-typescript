@@ -202,6 +202,8 @@
     "GUIDE.md"
   ],
   "scripts": {
+    "demo": "npm run build && node examples/quickstart.mjs",
+    "cli": "node dist/cli.js",
     "test:readme-installs": "node scripts/check-readme-installs.mjs",
     "ci": "node scripts/ci.mjs",
     "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.json",

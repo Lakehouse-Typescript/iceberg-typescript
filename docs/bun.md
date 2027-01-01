@@ -1,5 +1,7 @@
 # Share an Iceberg table between Bun and Node.js
 
+[Project overview](../README.md) · [Quick start](../README.md#quickstart) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 Use Bun and Node.js to read and write the same Iceberg table through SQLite.
 You'll need Bun 1.4.5 or later and Node.js 24. Keep the SQLite database and
 the warehouse directory on your machine. The warehouse holds the Iceberg

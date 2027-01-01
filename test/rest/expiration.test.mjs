@@ -435,3 +435,53 @@ test('REST snapshot reference methods publish changes and preserve no-ops',
     assert.equal(withoutBranch.metadata.refs.review, undefined);
     assert.ok(commits.length >= 8);
   });
+
+test('REST expiration preserves concurrent branch', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'iceberg-rest-expiration-race-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let table = await LocalTable.create(root, schema, { formatVersion: 2 });
+  table = await table.append([{ id: 1n }], { format: 'avro' });
+  const [expiredFile] = await table.planFiles();
+  table = await table.replacePartitions([{ id: 2n }], { format: 'avro' });
+
+  let metadata = table.metadata;
+  let revision = 1;
+  const response = () => new Response(stringifyIcebergJson({
+    metadata,
+    'metadata-location': pathToFileURL(
+      join(root, 'metadata', `rest-${revision}.json`),
+    ).href,
+  }));
+  const catalog = await RestCatalog.connect('https://catalog.invalid', {
+    allowLocalFileIO: true,
+    async fetch(url, request) {
+      if (url.pathname === '/v1/config') {
+        return Response.json({});
+      }
+      if (request.method === 'GET') {
+        return response();
+      }
+      const commit = parseIcebergJson(request.body);
+      table = await table.setRef('dev', metadata.snapshots[0]['snapshot-id']);
+      table = await table.append([{ id: 3n }], { branch: 'dev', format: 'avro' });
+      metadata = table.metadata;
+      metadata = applyTableCommit(
+        metadata,
+        commit.requirements,
+        commit.updates,
+      );
+      revision++;
+      return response();
+    },
+  });
+
+  const result = await catalog.expireSnapshots(identifier, {
+    olderThan: Date.now() + 1_000,
+    cleanupLevel: 'all',
+    signal: new AbortController().signal,
+  });
+  assert.deepEqual(result.metadata.refs.dev, table.metadata.refs.dev);
+  await access(fileURLToPath(expiredFile.file.path));
+  const rows = await Array.fromAsync(table.scan({ ref: 'dev' }));
+  assert.deepEqual(rows.map((row) => row.id).sort(), [1n, 3n]);
+});

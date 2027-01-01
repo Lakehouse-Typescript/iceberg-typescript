@@ -19,6 +19,8 @@ import { snapshotCleanupLevel }
   from '../../../maintenance/expiration/cleanup-level.js';
 import { isMissingFile } from '../../../io/files/file-error.js';
 import { isWritableFileIO } from '../../../io/files/file-io.js';
+import type { SnapshotFileCleanup }
+  from '../../../maintenance/expiration/files.js';
 import type { WritableFileIO } from '../../../io/files/file-io.js';
 import { asLong } from '../../../metadata/index.js';
 import {
@@ -57,7 +59,7 @@ interface PreparedSnapshotExpiration extends SnapshotExpirationPlan {
   schemaIds: number[];
   specIds: number[];
   expiredFiles: string[];
-  cleanupIO: WritableFileIO | undefined;
+  cleanup: { io: WritableFileIO; request: SnapshotFileCleanup } | undefined;
 }
 
 function snapshotExpirationUpdates(
@@ -220,7 +222,7 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
       assertClientPlanning(current);
     }
     let expiredFiles: string[] = [];
-    let cleanupIO: WritableFileIO | undefined;
+    let cleanup: PreparedSnapshotExpiration['cleanup'];
     if (cleanupLevel !== 'none' && plan.snapshotIds.length) {
       if (!current.metadataLocation) {
         throw catalogError(
@@ -235,14 +237,15 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
           'REST snapshot cleanup requires writable FileIO',
         );
       }
-      cleanupIO = io;
+      const request = {
+        before: metadata,
+        snapshotIds: plan.snapshotIds,
+        level: cleanupLevel,
+        encryption: settings.encryption,
+      } satisfies SnapshotFileCleanup;
+      cleanup = { io, request };
       expiredFiles = await planLocalSnapshotCleanup(
-        [{
-          before: metadata,
-          snapshotIds: plan.snapshotIds,
-          level: cleanupLevel,
-          encryption: settings.encryption,
-        }],
+        [request],
         removeExpired(metadata, plan.snapshotIds, plan.refNames),
         current.metadataLocation,
         [],
@@ -265,7 +268,7 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
           (snapshot) => !expired.has(snapshot['snapshot-id']),
         ),
       };
-      const io = cleanupIO ?? await this.tables.fileIO(this.table(id), current);
+      const io = cleanup?.io ?? await this.tables.fileIO(this.table(id), current);
       if (await clean(io, retained, settings.encryption)) {
         const retainedSchemas = new Set(
           retained.schemas?.map((schema) => schema['schema-id']),
@@ -282,7 +285,7 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
       }
     }
     return {
-      ...plan, schemaIds, specIds, expiredFiles, cleanupIO,
+      ...plan, schemaIds, specIds, expiredFiles, cleanup,
     };
   }
 
@@ -294,7 +297,7 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
     plan: PreparedSnapshotExpiration,
   ): Promise<RestTableResponse> {
     const {
-      snapshotIds, refNames, schemaIds, specIds, expiredFiles, cleanupIO,
+      snapshotIds, refNames, schemaIds, specIds, expiredFiles, cleanup,
     } = plan;
     const { snapshotRef } = await import('../../../table/snapshot-refs.js');
     await control.committing();
@@ -362,19 +365,9 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
           'REST catalog response retained metadata selected for expiration',
       },
     );
-    if (expiredFiles.length) {
-      if (!cleanupIO) {
-        throw new LocalSnapshotCleanupError(
-          published.metadataLocation ?? current.metadataLocation ?? '',
-          expiredFiles,
-          [catalogError(
-            'UNSUPPORTED_FEATURE',
-            'REST snapshot cleanup requires writable FileIO',
-          )],
-        );
-      }
+    if (expiredFiles.length && cleanup) {
       await this.deleteExpiredSnapshotFiles(
-        id, current, published, cleanupIO, expiredFiles, control.signal,
+        id, current, published, cleanup, expiredFiles, control.signal,
       );
     }
     return published;
@@ -384,7 +377,7 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
     id: TableIdentifier,
     before: RestTableResponse,
     published: RestTableResponse,
-    io: WritableFileIO,
+    { io, request }: NonNullable<PreparedSnapshotExpiration['cleanup']>,
     paths: string[],
     signal?: AbortSignal,
   ): Promise<void> {
@@ -411,6 +404,15 @@ export abstract class CatalogSnapshots extends CatalogSnapshotRefs {
       }
       assertNoReadRestrictions(latest);
       assertClientPlanning(latest);
+      // A new branch can inherit expired files without moving any guarded ref.
+      if (!this.metadataLocationGuard) {
+        const candidates = new Set(paths);
+        paths = [];
+        const safe = await planLocalSnapshotCleanup(
+          [request], latest.metadata, metadataLocation, [], io,
+        );
+        paths = safe.filter((path) => candidates.has(path));
+      }
     } catch (error) {
       throw new LocalSnapshotCleanupError(metadataLocation, paths, [error]);
     }

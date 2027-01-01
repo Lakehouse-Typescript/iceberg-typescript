@@ -597,3 +597,20 @@ test(
     );
   },
 );
+
+test('SQLite checks same-namespace rename preconditions', async (t) => {
+  const { database, warehouse } = await workspace(t);
+  const catalog = await SQLiteCatalog.open(database, { warehouse });
+  t.after(() => catalog.close());
+  const id = { namespace: ['events'], name: 'records' };
+  const next = { ...id, name: 'renamed' };
+  await catalog.createNamespace(id.namespace);
+  const table = await catalog.createTable(id, schema);
+  await assert.rejects(catalog.renameTable(id, next, {
+    expectedMetadataLocation: 'stale',
+  }), CommitConflictError);
+  await catalog.renameTable(id, next, {
+    expectedMetadataLocation: table.metadataLocation,
+  });
+  assert.deepEqual(await catalog.listTables(id.namespace), [next]);
+});

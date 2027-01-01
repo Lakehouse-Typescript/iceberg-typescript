@@ -1,3 +1,4 @@
+import { assertSnapshotRefsWritable } from '../../metadata/snapshot/index.js';
 import { catalogError } from '../errors.js';
 import { asLong, mainBranch } from '../../metadata/index.js';
 import type {
@@ -15,6 +16,9 @@ export function applySnapshotRefs(
 ): TableMetadata | undefined {
   switch (update.action) {
     case 'set-snapshot-ref': {
+      if (update['ref-name'] !== mainBranch) {
+        assertSnapshotRefsWritable(metadata);
+      }
       const snapshotId = asLong(update['snapshot-id'], 'snapshot ID');
       if (metadata['format-version'] > 1) {
         metadata.refs = {
@@ -40,6 +44,9 @@ export function applySnapshotRefs(
       return metadata;
     }
     case 'remove-snapshot-ref': {
+      if (update['ref-name'] !== mainBranch) {
+        assertSnapshotRefsWritable(metadata);
+      }
       if (metadata.refs) {
         const refs = { ...metadata.refs };
         delete refs[update['ref-name']];

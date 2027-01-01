@@ -21,6 +21,23 @@ import {
 import { readV4Root } from '../../../manifests/v4/read-tree.js';
 import type { DeleteOptions } from '../../../write/delete/index.js';
 import type { PrepareDraftWrite } from './draft-write.js';
+import type { CherryPickOptions, planCherryPick } from '../../../table/cherry-pick/index.js';
+
+export async function planDraftCherryPick(
+  io: FileIO | undefined,
+  metadata: TableMetadata,
+  selected: bigint,
+  settings: CherryPickOptions,
+): ReturnType<typeof planCherryPick> {
+  if (!io) {
+    throw catalogError(
+      'UNSUPPORTED_FEATURE',
+      'REST transaction cherry-pick requires file I/O',
+    );
+  }
+  const { planCherryPick: plan } = await import('../../../table/cherry-pick/index.js');
+  return plan(io, metadata, selected, settings);
+}
 
 interface DraftMaintenance {
   table(): { metadata: DeepReadonly<TableMetadata> };

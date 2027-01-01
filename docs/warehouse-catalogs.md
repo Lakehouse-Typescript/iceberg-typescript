@@ -1,5 +1,7 @@
 # Projects and warehouses
 
+[Project overview](../README.md) · [Quick start](../README.md#quickstart) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 A project groups related warehouses. Each warehouse has its own storage
 location and a unique, stable ID (UUID). The registry stores a reference to
 your storage credentials. Your app uses the reference to load secrets when it

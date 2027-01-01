@@ -441,7 +441,9 @@ export class SQLiteCatalogTables extends SQLiteCatalogTablePurging {
       crossNamespace, this.crossNamespaceRegistration,
     );
     if (!crossNamespace) {
-      this.renameObject(from, to, 'table', undefined, moveResourceGrants);
+      this.renameObject(
+        from, to, 'table', undefined, moveResourceGrants, expectedMetadataLocation,
+      );
       return;
     }
     const head = await this.readMetadata(

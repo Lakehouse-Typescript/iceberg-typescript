@@ -1,6 +1,6 @@
 # Iceberg TypeScript features
 
-[Quick start](README.md#quickstart) · [iceberg-typescript](README.md)
+[Project overview](README.md) · [Quick start](README.md#quickstart) · [CLI](README.md#command-line) · [Guide](GUIDE.md)
 
 ## Create and evolve tables
 

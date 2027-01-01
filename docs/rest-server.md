@@ -1,5 +1,7 @@
 # Build an Iceberg REST catalog server
 
+[Project overview](../README.md) · [Quick start](../README.md#quickstart) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 Use `iceberg-typescript/server` to let other apps connect to your catalog
 over HTTP. This guide explains access checks, roles, table responses, signed
 storage requests, safe retries, and scan planning.

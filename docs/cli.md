@@ -1,5 +1,7 @@
 # Command line
 
+[Project overview](../README.md) · [Quick start](../README.md#quickstart) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 Use Node.js 22.15 or later. Run `npm install iceberg-typescript` and then
 `npx iceberg --help` in your project. For a one-off command, run
 `npx --package=iceberg-typescript iceberg --help`.

@@ -127,7 +127,7 @@ function help(name?: string): string {
     '                             --json selects JSON',
     '  --lossless                 Tag 64-bit integers in JSON and NDJSON',
     '  -h, --help                 Show command help',
-    '  --version                  Print the package version',
+    '  --version                  Print the installed version',
     '',
     'Commands',
     ...Object.entries(commands)

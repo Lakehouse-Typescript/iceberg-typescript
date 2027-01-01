@@ -221,7 +221,7 @@ one minute.
   retention settings. Set `max-snapshot-age-ms` or `min-snapshots-to-keep` in
   the policy to use different limits. Set `cleanup-level` to `none`,
   `metadata-only`, or `all` to choose what cleanup includes.
-- `system.orphan-file-removal` finds candidate files that are no longer in use.
+- `system.orphan-file-removal` identifies unused files for cleanup.
   It waits seven days by default. With `dry-run: true`, the worker lists files
   for review. Set it to `false` to remove eligible files.
 - `system.data-compaction` rewrites data files. Use `min-input-files` and

@@ -101,7 +101,7 @@ verify the identity of a table you load or reopen.
 
 Use `getCachedTableMetadata(io, location)` from `iceberg-typescript/table` to
 check the `FileIO` metadata cache synchronously. It returns the metadata for
-that cached location, or `undefined` when the cache has no entry.
+that cached location, or `undefined` on a cache miss.
 
 ### Define and create a table
 
@@ -416,8 +416,8 @@ load the latest table state and check the binding against it.
 To scan or count with `RestCatalog`, pass the table identifier first. An
 open table can use statistics from manifests or values from partitions when
 they give an exact answer. A count reads rows when it needs to check a filter
-or apply a delete. If `min` or `max` returns `null`, either no rows matched or
-all matching values were null. Floating-point `max` returns `NaN` when any
+or apply a delete. If `min` or `max` returns `null`, the matching set was empty
+or all matching values were null. Floating-point `max` returns `NaN` when any
 matching value is `NaN`.
 
 ### Set scan options
@@ -456,7 +456,7 @@ matching value is `NaN`.
   `ReadLimits | undefined`. Omitted settings use the reader defaults.
   - **Storage reads.** `inFlightReadBytes` shares a byte budget across
     outstanding storage requests during scans and planning. Reads wait for
-    capacity. A request larger than the budget fails with `DATA_SIZE_LIMIT`.
+    capacity. Requests over budget return `DATA_SIZE_LIMIT`.
     Whole-file reads use the known file length or the storage adapter's
     `size()`. Each request returns its allowance when it finishes. Standalone
     range readers accept this option too.
@@ -466,8 +466,8 @@ matching value is `NaN`.
     while it keeps them. If a combined request exceeds the budget, the reader
     tries the required ranges directly. If a speculative group exceeds it,
     the reader waits and reads it in scan order. The current group follows the
-    per-page limits below. Adapters without range support wait until a file is
-    needed before reading it. Standalone Parquet range readers accept this
+    per-page limits below. Whole-file adapters read each file when the scan
+    reaches it. Standalone Parquet range readers accept this
     option too.
   - **Equality deletes.** `equalityDeleteKeyBytes` limits estimated key
     storage across all equality-delete indexes in a scan. Duplicate keys in
@@ -954,8 +954,8 @@ REST catalog implementations receive `MetastoreTableMetadataTransactionEntry`
 values in `commitTableMetadataTransaction()`. A change entry includes new table
 metadata. A check entry includes a table identifier and the metadata location
 observed while evaluating transaction requirements. Apply every entry in the
-same database transaction: check entries verify the observed metadata pointer
-without publishing new metadata, and metadata changes publish together. This
+same database transaction. Check entries verify the observed metadata pointer
+and leave it intact. All metadata changes publish together. This
 keeps snapshot assertions valid across multi-table updates.
 
 Use `onProgress` to follow a long write and `signal` to cancel it. If you
@@ -1058,7 +1058,7 @@ with your references in place, scan a specific snapshot. [Snapshot scans]
   configure `metadataLocationGuard`. The operation preserves data files, row
   lineage, and historical snapshots, and publishes its maintenance snapshots
   in one metadata commit. Pass `branch` to finalize a branch other than `main`.
-- **`repairFileMetrics()`**. Preview incorrect record counts and file sizes.
+- **`repairFileMetrics()`**. Preview corrections to record counts and file sizes.
   Pass `repairColumnMetrics: true` to include supported Parquet and ORC
   metrics. Apply with `dryRun: false` and use the preview's `snapshotId` as
   `expectedSnapshotId` to apply to the inspected snapshot. The report lists
@@ -1176,7 +1176,7 @@ both blob readers validate the payload when accessed.
    or `'all'` to also reclaim eligible data and delete files. File cleanup
    requires `gc.enabled=true` and writable storage access. Set
    `cleanExpiredMetadata: true` to prune schema and partition-spec definitions
-   that retained snapshots no longer use. REST expiration refreshes metadata
+   unused by retained snapshots. REST expiration refreshes metadata
    and replans after commit conflicts.
 3. Preview unreferenced files with `removeOrphanFiles()`. The default is a dry
    run with a three-day age cutoff. Review the candidates and choose a cutoff
@@ -1290,8 +1290,8 @@ const messages = await decodeParquetFileRows(file, schema, {
 Include filter fields in the supplied schema, even when omitting them from
 `columns`. The reader resolves fields by ID, skips nonmatching row groups
 and indexed pages when possible, and evaluates the predicate before counting
-matches toward `limit`. A zero limit skips file reads. Without `columns`,
-rows contain all fields of the supplied schema.
+matches toward `limit`. A zero limit skips file reads. By default, rows include every
+field in the supplied schema. Use `columns` to select a subset.
 
 Use `where` and `columns` separately from low-level schema resolution,
 pruning, filter, decimal coefficient and variant projection hooks. For
@@ -1343,8 +1343,8 @@ Use a default case for callback, cancellation, and runtime errors.
 
 ### Troubleshoot common failures
 
-**The catalog connects, but a scan fails with 401 or 403.** Try
-`catalog.loadTableMetadata(id)` and check the failing service in the error
+**Check scan access after a 401 or 403.** Try
+`catalog.loadTableMetadata(id)` and identify the responding service in the error
 or cause. A catalog response points to the catalog token or table grants.
 For an object storage response, check that the credentials cover the file's
 prefix and allow object reads. If the catalog vends credentials, match the
@@ -1352,10 +1352,10 @@ catalog's access delegation mode and the storage adapter to the table's URIs.
 [REST configuration](configuration.md#rest-catalog) ·
 [File I/O configuration](configuration.md#file-io)
 
-**A scan reports a planning error.** Start with `catalog.scan(id, options)`
+**Choose a scan planning mode.** Start with `catalog.scan(id, options)`
 and let it choose a mode from the catalog's capabilities. Client planning
-needs access to the manifests. Server planning needs the catalog's endpoints and
-still needs storage access for the returned data files. If the table requires
+needs access to the manifests. Server planning requires catalog endpoints
+and storage access for the returned data files. If the table requires
 server planning, use the catalog scan API and keep that mode. When server
 planning is optional, try `planning: 'client'` if you can read the manifests.
 [Plan scans](#plan-scans)
@@ -1364,8 +1364,8 @@ planning is optional, try `planning: 'client'` if you can read the manifests.
 reopen the table through the same catalog or local directory. Inspect the
 intended branch and its snapshot history for the attempted write. Check
 for its snapshot ID or file paths when available, since a later commit may
-already be the branch head. Retry only after confirming the write did not
-publish. If the outcome remains unclear, keep the files for investigation.
+already be the branch head. Retry only after confirming that the write remains
+unpublished. If the outcome remains unclear, keep the files for investigation.
 For `FILE_WRITE_STATE_UNKNOWN`, first check the object at the reported path.
 
 [API reference]: https://lakehouse-typescript.github.io/iceberg-typescript/

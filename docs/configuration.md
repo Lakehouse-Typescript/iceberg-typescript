@@ -558,7 +558,7 @@ dictionaries, and statistics. Use Iceberg paths such as `details.code`,
 `write.metadata.metrics.column.<path>` to choose manifest metrics.
 
 Set `write.parquet.encoding.column.<path>` to `alp` to use the ALP encoding for
-a `FLOAT` or `DOUBLE` leaf. ALP stores floating-point values without loss.
+a `FLOAT` or `DOUBLE` leaf. ALP provides lossless floating-point storage.
 Enable it only when your target readers support ALP.
 [Iceberg table properties]
 
@@ -566,8 +566,8 @@ Use `maxRowsPerFile` for a row cap. Use
 `partitionWriter: { mode: 'bounded', maxOpenFiles }` to adjust the number of
 open partition files, eight by default. Select `mode: 'clustered'` when rows
 already arrive grouped by partition. Use `sortedInput: true` when the input
-already follows the table's sort order. When a default sort transform is
-unavailable, ordinary writes can publish unsorted files.
+already follows the table's sort order. For sorted output, ensure the writer supports
+each default sort transform. Otherwise, ordinary writes can publish unsorted files.
 
 ## Encryption
 

@@ -128,9 +128,9 @@ INSERT INTO lake.`analytics.engine_events` VALUES (7);
 
 Before reading this commit in DuckDB, run
 `node shared-table.mjs rewrite-manifests`, then start a fresh DuckDB session
-and reattach the warehouse. ClickHouse 26.9 writes v2 manifests without the
-`content` header required by DuckDB. The TypeScript command commits a
-new snapshot with the required header and reuses the existing data files.
+and reattach the warehouse. DuckDB requires a `content` header in the v2 manifests
+written by ClickHouse 26.9. The TypeScript command adds this header in a
+new snapshot and reuses the existing data files.
 [Iceberg manifest specification]
 
 ## DuckDB

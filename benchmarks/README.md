@@ -174,7 +174,7 @@ Use `--ts-executable` to select a standalone TypeScript runner.
 Use `--rust-binary` to select a saved Rust runner.
 Use `--batch-size 4096` to compare both engines with a smaller Arrow batch size;
 the default is 16,384 rows.
-Use `--count-rows-only` to time batch production without iterating values. The
+Use `--count-rows-only` to time batch production separately from value iteration. The
 verification samples still compare full checksums and projected values.
 
 Use `--baseline-ts-entry /path/to/previous/dist/index.js` to compare two

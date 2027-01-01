@@ -184,7 +184,7 @@ If the parent list check succeeds, the server returns all children. If it is
 denied, the server checks each child with its matching `*.read` action and
 returns the visible children. The same `authorize` callback handles both
 checks. For paginated catalogs, follow `next-page-token` until it is `null`.
-Continue even when a page has no visible identifiers.
+Follow the token even on pages with an empty list of visible identifiers.
 
 ```ts
 const handler = createIcebergRestHandler(catalog, {
@@ -496,13 +496,13 @@ ETag, so clients can see when these details change.
 A table response includes an `ETag` when the metadata location is available.
 An ETag is a version tag for the response. On the next request, a client can
 send that tag in `If-None-Match`. The server returns `304 Not Modified` when
-the table and query settings have not changed.
+the table and query settings match the cached version.
 
 ### Choose which snapshots to return
 
 Table loading supports `snapshots=all` (the default) and `snapshots=refs`.
 Refs mode returns snapshots referenced by branches and tags. It also returns
-the current snapshot when the metadata has no refs map. Clients can load older
+the current snapshot when the metadata omits the refs map. Clients can load older
 history when needed.
 
 ### Page through catalog listings
@@ -756,10 +756,10 @@ tokens to later batches until they expire.
 
 If you run several server copies, use shared durable storage with
 `IcebergRestScanPlanStore`. Clients can read a task again or cancel a plan
-early. Without a store, the handler returns the full plan in one response.
+early. The default handler returns the full plan in one response.
 
 For native draft v4 plans, the server includes an empty `column-files` list
-when a data file has no updates. It looks up each shared Puffin file's total
+for each data file with zero column updates. It looks up each shared Puffin file's total
 size once per plan using the table's `FileIO.size`. Custom table loaders
 can provide `puffinFileSize(path, signal)` or include the full file size
 in each planned deletion vector.

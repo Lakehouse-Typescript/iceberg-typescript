@@ -34,9 +34,9 @@ Writes and upgrades check the retained history. Local and SQL catalogs can
 assign an ID to an active legacy layout when every retained layout has a known
 ID.
 
-For REST writes and upgrades, use a catalog that returns the table UUID. If a
-legacy table has no UUID, have the catalog assign and save one before a REST
-commit. For an evolved v1 table with inline manifests, the catalog must return
+For REST writes and upgrades, use a catalog that returns the table UUID. For a
+legacy table awaiting a UUID, have the catalog assign and save one before
+a REST commit. For an evolved v1 table with inline manifests, the catalog must return
 the current spec ID and the partition specs used by retained snapshots.
 Reload the table through REST before writing or upgrading.
 The metadata parser keeps signed 64-bit values exact in plain and
@@ -57,7 +57,7 @@ gzip-compressed JSON.
 
 | Version | Deletes scans apply | Deletes writers can add |
 | --- | --- | --- |
-| v1 | — | — |
+| v1 | Read rewritten data files | Rewrite data files |
 | v2 | Position, equality | Position, equality |
 | v3 | Position, equality, deletion vectors | Equality, deletion vectors |
 | Draft v4 | Position, equality, deletion vectors | Deletion vectors |
@@ -102,7 +102,7 @@ use Puffin.
   in local manifest paths for Hadoop readers. Pass a `URL` object to use a
   standard file URL.
 - For Java Hadoop readers of SQL catalog tables, choose an explicit local
-  table location without percent characters when the identifier contains `%`.
+  table location free of percent characters when the identifier contains `%`.
 - Use Avro or Parquet for UTC instants within 999 ms before the Unix epoch
   when exchanging data with Java readers. This applies to every Iceberg
   table format version.
@@ -145,12 +145,12 @@ defaults.
 | --- | --- | --- | --- | --- |
 | Read and write tables | Yes | Yes | Yes | Server and storage support |
 | Plan scans on the client | Yes | Yes | Yes | Catalog permission |
-| Plan scans on the server | — | — | — | Advertised endpoints |
+| Plan scans on the server | Use client planning | Use client planning | Use client planning | Advertised endpoints |
 | Single-table transactions | Yes | Yes | Yes | Server support |
-| Multi-table transactions | — | Yes | Yes | Catalog transaction endpoint |
-| Namespaces | — | Yes | Yes | Server support |
-| Views | — | JDBC v1 | JDBC v1 | Server support |
-| SQL function metadata | — | Yes | Yes | List and load on supported servers |
+| Multi-table transactions | Use a catalog | Yes | Yes | Catalog transaction endpoint |
+| Namespaces | Use a catalog | Yes | Yes | Server support |
+| Views | Use a catalog | JDBC v1 | JDBC v1 | Server support |
+| SQL function metadata | Use a catalog | Yes | Yes | List and load on supported servers |
 
 For browsers and Cloudflare Workers, connect to REST and use remote storage.
 [Web configuration][web setup]
@@ -216,7 +216,7 @@ The table location is the base path for relative file paths. For example,
 `data/file.parquet` is resolved under the table location. New v4 paths are
 stored relative to that location.
 
-For metadata without a table location, pass `{ tableLocation }` as
+To supply an omitted table location, pass `{ tableLocation }` as
 the last argument to `IcebergTable.fromMetadata()` or
 `IcebergTable.fromMetadataJson()`. `LocalTable.open()` uses the table
 directory. If input metadata omits the location, local commits keep the
@@ -279,11 +279,11 @@ Native root snapshots can use client planning over manifests. The client uses
 server planning automatically when the catalog advertises
 `scan-planning-v4-column-files`. If you request server planning, or the
 catalog requires it, each v4 data file's plan must include a `column-files`
-list. An empty list means the file has no column updates.
+list. An empty list indicates zero column updates for that file.
 
 When a scan needs a subset of column statistics, the native v4 planner
-projects those fields from manifest Parquet columns. It also skips leaf
-manifests with no live entries.
+projects those fields from manifest Parquet columns. It reads leaf
+manifests with live entries and skips the rest.
 
 Use automatically assigned partition field IDs for new v4 partition fields.
 The allocator reserves the statistics ID ranges and preserves IDs already
@@ -325,9 +325,9 @@ You can read Java 1.12 preview snapshots that use plaintext Parquet manifests.
 To write the preview layout, set `write.v4.manifest-layout=java-1.12-preview`
 on a new v4 table. You can also set it on a table whose snapshots are all
 earlier versions or preview snapshots. The layout uses an Avro manifest list
-and plaintext Parquet manifests. Use a schema without the `file` type or
-write-default expressions. Keep this setting while the table has preview
-snapshots.
+and plaintext Parquet manifests. For this layout, leave the `file` type and
+write-default expressions out of the schema. Keep this setting while the
+table has preview snapshots.
 The Java preview round trip runs as part of `npm run test:java`.
 
 [Pinned v4 draft]:

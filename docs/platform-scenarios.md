@@ -46,8 +46,7 @@ Set `ICEBERG_DUCKDB_BIN` to a DuckDB 1.4+ CLI. The first run installs the
 ## ClickHouse (C1–C5)
 
 Set `ICEBERG_CLICKHOUSE_BIN` to a `clickhouse` or `clickhouse-local` binary,
-version 25.4 or later. Scenarios run in `clickhouse local`, so no server is
-needed.
+version 25.4 or later. Scenarios run directly in `clickhouse local`.
 
 - **C1**. Counts, sums and exact 64-bit values match through `icebergLocal`.
 - **C2**. Filters on identity and day partitions return the same rows as this
@@ -161,7 +160,7 @@ Scenarios:
 
 ## Emulated cloud scenarios
 
-`emulated.test.mjs` runs A1–A5, D1–D5, and G1–G5 without cloud accounts. It
+`emulated.test.mjs` runs A1–A5, D1–D5, and G1–G5 locally. It
 uses an Iceberg Java 1.12 REST catalog in place of Glue, Unity Catalog, and
 BigLake. Iceberg Java performs the inserts, merge-on-read deletes, updates,
 schema changes, and reads used by Athena, Databricks SQL, and BigQuery. A4
@@ -198,6 +197,6 @@ cd interop && mvn -q dependency:build-classpath \
   queries and cloud permissions to match your engine and account.
 - DuckDB 2 switches to a JSON agent mode when `AI_AGENT` or `CLAUDECODE` is
   set. The helper clears both for the DuckDB process.
-- Secrets go to the DuckDB and ClickHouse CLIs on stdin, not as arguments,
-  and error messages redact them.
+- The helper passes secrets to the DuckDB and ClickHouse CLIs through stdin,
+  keeping them out of command arguments and redacting them from error messages.
 - Cloud scenarios create real resources and can incur charges.

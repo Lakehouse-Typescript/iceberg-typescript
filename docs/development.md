@@ -106,7 +106,7 @@ separate from the values callers receive.
    sends requirements and updates to the catalog.
 3. Where the operation supports retrying, refresh and revalidate the metadata
    after a confirmed conflict before reusing staged files. When the publisher
-   confirms a commit didn't go through, it can clean up files from that
+   confirms that a commit remains unpublished, it can clean up files from that
    attempt. Keep staged files available while checking the outcome so a
    published snapshot can still use them.
 

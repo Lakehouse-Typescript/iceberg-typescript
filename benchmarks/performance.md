@@ -47,7 +47,7 @@ sizes cover Parquet data files.
 
 The aggregate benchmark queries count, null count, min and max together for
 each of three nullable Parquet columns (int, decimal and UUID). The manifest
-stores counts without bounds so each query must scan the column. Use
+stores counts alone so each query scans the column. Use
 `--compare-build` to alternate two builds on the same table. Timings exclude
 fixture creation, opening the table, warm-up and result checks.
 

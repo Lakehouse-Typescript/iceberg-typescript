@@ -217,8 +217,8 @@ required namespaces and tables. For local tables, run the CLI with filesystem
 permissions that allow reads from the selected warehouse paths. Keep
 `--allow-local-io` for trusted catalogs that share the process's filesystem.
 
-Run `compact`, `expire-snapshots`, and `clean-orphan-files` without `--apply`
-to preview their changes. Use `--apply` for a selected maintenance change;
+By default, `compact`, `expire-snapshots`, and `clean-orphan-files` preview
+their changes. Use `--apply` for a selected maintenance change;
 catalog removal commands also require `--yes`. CLI operations use the catalog
 and filesystem access available to the process.
 
@@ -404,8 +404,8 @@ support `--min-snapshots-to-keep` and `--max-snapshot-age-ms`.
 
 ### Preview maintenance changes
 
-Preview compaction, snapshot expiration, and orphan cleanup by running them
-without flags. Add `--apply` to make the changes, and `--yes` when dropping a
+Compaction, snapshot expiration, and orphan cleanup default to preview
+mode. Add `--apply` to make the changes, and `--yes` when dropping a
 catalog object. Snapshot expiration preserves files by default for local, SQL,
 and REST catalogs. Use `--options` to set `cleanupLevel` to `metadata-only`
 or `all` to reclaim eligible files with writable storage access and garbage
@@ -418,8 +418,8 @@ the retained snapshot changes and replans them after commit conflicts.
 | Operation | Local | SQL catalog | REST catalog |
 | --- | --- | --- | --- |
 | Create, scan, and write rows | Yes | Yes | With storage access |
-| SQL views | — | Yes | By endpoint |
-| Multi-table transactions | — | Yes | By endpoint |
+| SQL views | Use a catalog | Yes | By endpoint |
+| Multi-table transactions | Use a catalog | Yes | By endpoint |
 | Apply snapshot expiration | Yes | Yes | With atomic metadata commits |
 | Apply orphan cleanup | Node.js and Bun | With file I/O | With file I/O |
 

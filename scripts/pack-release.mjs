@@ -53,9 +53,16 @@ function npmPack(source, destination) {
 async function buildMetadata(
   source,
   destination,
-  { version, license, engines },
+  { name, version, license, engines },
 ) {
   await mkdir(join(destination, 'dist'), { recursive: true });
+  const guide = await readFile(
+    join(source, 'docs/metadata-package.md'), 'utf8',
+  );
+  const readme = guide
+    .replaceAll(`${name}/metadata`, metadataName)
+    .replaceAll('`' + name + '`', '`' + metadataName + '`')
+    .replaceAll(`npm install ${name}`, `npm install ${metadataName}`);
   const types = './dist/index.d.ts';
   const manifest = {
     name: metadataName,
@@ -76,10 +83,7 @@ async function buildMetadata(
       JSON.stringify(manifest, null, 2) + '\n',
     ),
     copyFile(join(source, 'LICENSE'), join(destination, 'LICENSE')),
-    copyFile(
-      join(source, 'docs/metadata-package.md'),
-      join(destination, 'README.md'),
-    ),
+    writeFile(join(destination, 'README.md'), readme),
   ]);
 
   const result = await build({

@@ -9,8 +9,9 @@ import {
 
 export function commitStatusPolicy(metadata: {
   properties?: Readonly<Record<string, string>> | undefined;
-}) {
+}, verificationSignal?: () => AbortSignal) {
   return {
+    ...(verificationSignal && { verificationSignal }),
     retries: propertyInt(metadata, 'commit.status-check.num-retries', 3),
     minWaitMs: propertyInt(
       metadata, 'commit.status-check.min-wait-ms', millisecondsPerSecond,
@@ -40,9 +41,18 @@ export async function checkCommitStatus<T>(
   const timeout = Math.min(maxTimerDelay, Math.max(1, policy.timeoutMs));
   const deadline = performance.now() + timeout;
   const controller = new AbortController();
-  const signal = cancellation
-    ? AbortSignal.any([controller.signal, cancellation])
-    : controller.signal;
+  let signal = controller.signal;
+  try {
+    const shared = policy.verificationSignal?.();
+    if (shared || cancellation) {
+      signal = AbortSignal.any([
+        signal, ...(cancellation ? [cancellation] : []), ...(shared ? [shared] : []),
+      ]);
+    }
+  } catch (cause) {
+    // Publication already ran. A failed verification hook leaves its outcome open.
+    return { cause };
+  }
   const timeoutError = new IcebergError(
     'TIMEOUT',
     'Commit status check timed out',

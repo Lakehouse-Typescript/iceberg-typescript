@@ -19,7 +19,7 @@ interface KeyRange {
 interface DeleteInterval {
   entry: IndexedDelete;
   lower: NonNullable<KeyRange['lower']>;
-  maxUpper: NonNullable<KeyRange['upper']>;
+  upper: NonNullable<KeyRange['upper']>;
 }
 
 export type EqualityRangeLookup = (
@@ -81,11 +81,12 @@ export class EqualityDeleteMetrics {
           return null;
         }
       } else {
-        intervals.push({ entry, lower: range.lower, maxUpper: range.upper });
+        intervals.push({ entry, lower: range.lower, upper: range.upper });
       }
     }
 
-    sortIntervals(intervals, type);
+    intervals.sort((a, b) => compareValues(type, a.lower, b.lower));
+    const nested = nestedIntervals(intervals, type);
     const at = (index: number) =>
       requiredValue(intervals[index], 'Delete interval');
     return (data, sequenceCandidates) => {
@@ -94,14 +95,25 @@ export class EqualityDeleteMetrics {
         return;
       }
       const { lower, upper } = range;
-      const start = lowerBound(intervals.length, (index) =>
-        compareValues(type, at(index).maxUpper, lower),
-      );
       const end = lowerBound(intervals.length, (index) =>
         compareValues(type, at(index).lower, upper) <= 0 ? -1 : 0,
       );
+      const limit = sequenceCandidates / reductionFactor;
+      if (other.length >= limit) {
+        return;
+      }
+      if (nested) {
+        const matches = other.slice();
+        if (nested(lower, end, matches, limit)) {
+          return matches.sort((a, b) => a.order - b.order);
+        }
+        return;
+      }
+      const start = lowerBound(intervals.length, (index) =>
+        compareValues(type, at(index).upper, lower),
+      );
       // Avoid copying and reordering broad matches.
-      if (end - start + other.length >= sequenceCandidates / reductionFactor) {
+      if (end - start + other.length >= limit) {
         return;
       }
       const matches = other.slice();
@@ -167,18 +179,56 @@ export class EqualityDeleteMetrics {
   }
 }
 
-function sortIntervals(intervals: DeleteInterval[], type: Primitive): void {
-  intervals.sort((a, b) => compareValues(type, a.lower, b.lower));
-  // A previous interval may extend past many shorter ones. Prefix maxima
-  // let us binary search both ends without skipping those earlier deletes.
-  let previous: DeleteInterval | undefined;
-  for (const current of intervals) {
-    if (previous &&
-        compareValues(type, previous.maxUpper, current.maxUpper) > 0) {
-      current.maxUpper = previous.maxUpper;
-    }
-    previous = current;
+// Two binary searches suffice while upper bounds are also ordered. With
+// nested ranges a single wide delete can overshadow every later interval.
+// Store the largest upper bound of each subtree at its midpoint so a lookup
+// can skip whole subtrees without losing the enclosing interval.
+function nestedIntervals(intervals: DeleteInterval[], type: Primitive) {
+  const at = (index: number) =>
+    requiredValue(intervals[index], 'Delete interval');
+  if (!intervals.some(({ upper }, i) =>
+    i > 0 && compareValues(type, at(i - 1).upper, upper) > 0
+  )) {
+    return;
   }
+  type Bound = DeleteInterval['upper'];
+  const maxima = new Array<Bound>(intervals.length);
+  const max = (a: Bound, b: Bound) => compareValues(type, a, b) > 0 ? a : b;
+  function build(low: number, high: number): Bound {
+    const mid = Math.floor((low + high) / 2);
+    let value = at(mid).upper;
+    if (low < mid) {
+      value = max(value, build(low, mid));
+    }
+    if (mid + 1 < high) {
+      value = max(value, build(mid + 1, high));
+    }
+    maxima[mid] = value;
+    return value;
+  }
+  build(0, intervals.length);
+  return (
+    lower: Bound, end: number, matches: IndexedDelete[], limit: number,
+  ) => {
+    function visit(low: number, high: number): boolean {
+      if (low >= high || low >= end) {
+        return true;
+      }
+      const mid = Math.floor((low + high) / 2);
+      const upper = requiredValue(maxima[mid], 'Subtree upper bound');
+      if (compareValues(type, upper, lower) < 0) {
+        return true;
+      }
+      if (mid < end && compareValues(type, at(mid).upper, lower) >= 0) {
+        matches.push(at(mid).entry);
+        if (matches.length >= limit) {
+          return false;
+        }
+      }
+      return visit(low, mid) && visit(mid + 1, high);
+    }
+    return visit(0, intervals.length);
+  };
 }
 
 function readKeyRange(

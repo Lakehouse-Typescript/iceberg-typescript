@@ -96,6 +96,7 @@ export class RestTransactionPublisher {
     work: SingleTableWork,
     control: WriteControl,
     retries?: number,
+    verificationSignal?: () => AbortSignal,
   ): Promise<RestTableResponse> {
     const identifier = { namespace: [...id.namespace], name: id.name };
     let active = await this.transactionDraft(identifier, control);
@@ -114,7 +115,7 @@ export class RestTransactionPublisher {
         async () => active.draft,
         (base, draft) => this.publishDraft(identifier, base, draft, () => {
           retain = true;
-        }, control),
+        }, control, verificationSignal),
         {
           canRetry: isRestCommitConflict,
           refresh: async () => {
@@ -201,12 +202,13 @@ export class RestTransactionPublisher {
     draft: RestTransactionDraft<Location>,
     retainFiles: () => void,
     control?: WriteControl,
+    verificationSignal?: () => AbortSignal,
   ): Promise<RestTableResponse> {
     const commit = draft.finish();
     if (!commit.updates.length) {
       return base;
     }
-    const policy = commitStatusPolicy(base.metadata);
+    const policy = commitStatusPolicy(base.metadata, verificationSignal);
     if (control) {
       await control.committing();
     }
@@ -265,6 +267,7 @@ export class RestTransactionPublisher {
     work: MultiTableWork,
     control: WriteControl,
     retries?: number,
+    verificationSignal?: () => AbortSignal,
   ): Promise<RestTableResponse[]> {
     if (!ids.length) {
       throw catalogError(
@@ -340,7 +343,7 @@ export class RestTransactionPublisher {
             ...table,
             commit,
             policy: commit.updates.length
-              ? commitStatusPolicy(table.base.metadata)
+              ? commitStatusPolicy(table.base.metadata, verificationSignal)
               : undefined,
           };
         }),

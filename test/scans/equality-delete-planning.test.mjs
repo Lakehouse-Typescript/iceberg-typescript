@@ -155,3 +155,37 @@ test('preserves overlapping ranges, null matches and mixed delete order',
     }), entries.filter((entry) => entry !== sameSequence)
       .map(({ file }) => file.path));
   });
+
+test('wide delete intervals keep sparse probes selective in manifest order',
+  () => {
+    const metrics = new EqualityDeleteMetrics(schema, new Set());
+    const deletes = [
+      file('wide', -1n, 2000n),
+      file('nested', 20n, 800n),
+      file('unknown', 0n, 0n, { valueCounts: null }),
+      file('nullable', 0n, 1n, { nullCounts: new Map([[1, 1n]]) }),
+    ];
+    for (let i = 0; i < 1024; i++) {
+      const key = BigInt((i * 37) % 1024);
+      deletes.push(file(String(key), key, key));
+    }
+    const entries = deletes.map((deletion, order) => ({
+      deletion, order, applicableThrough: 3n,
+    }));
+    const lookup = metrics.indexRanges(entries);
+    assert.ok(lookup);
+    for (const key of [-2n, -1n, 0n, 20n, 798n, 800n, 801n, 1023n, 2001n]) {
+      const data = file('data', key, key + 2n, {
+        content: FileContent.Data, equalityIds: null,
+      }).file;
+      const candidates = lookup(data, entries.length);
+      assert.ok(candidates && candidates.length <= 7);
+      const matching = (list) => list
+        .filter(({ deletion }) => metrics.mightMatch(data, deletion.file))
+        .map(({ order }) => order);
+      assert.deepEqual(matching(candidates), matching(entries));
+    }
+    const broad = file('data', 0n, 2000n).file;
+    assert.equal(lookup(broad, entries.length), undefined);
+    assert.equal(lookup(file('short', 33n, 33n).file, 8), undefined);
+  });

@@ -300,3 +300,24 @@ export async function removePublicationCopies(
   );
   return removed.every(Boolean);
 }
+
+/** Numbered local metadata files present at inspection time, including untracked history. */
+export async function inspectMetadataFiles(directory: string) {
+  const versions: number[] = [];
+  let bytes = 0;
+  for (const name of await readdir(directory)) {
+    const match = metadataName.exec(name);
+    if (!match) continue;
+    try {
+      const file = await fs.lstat(join(directory, name));
+      if (file.isFile()) {
+        versions.push(Number(match[1]));
+        bytes += file.size;
+      }
+    } catch (error) {
+      if (!hasErrorCode(error, 'ENOENT')) throw error;
+    }
+  }
+  versions.sort((a, b) => a - b);
+  return { fileCount: versions.length, bytes, versions };
+}

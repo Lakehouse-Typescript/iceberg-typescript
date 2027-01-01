@@ -51,7 +51,10 @@ import { CatalogViews } from './views.js';
 import { catalogCreationProperties } from '../transport/paths.js';
 
 type TransactionWriteOptions = WriteOptions &
-  Pick<BranchCommitOptions, 'retries'>;
+  Pick<BranchCommitOptions, 'retries'> & {
+    /** Called when receipt checks begin. Return a shared signal to bound verification across tables. */
+    verificationSignal?: () => AbortSignal;
+  };
 
 type SingleTableArguments = [
   id: TableIdentifier,
@@ -460,8 +463,12 @@ export abstract class CatalogTransactions extends CatalogViews {
     control.signal?.throwIfAborted();
     const transactions = await this.transactions();
     if (isSingleTableTransaction(args)) {
-      return transactions.single(args[0], args[1], control, options.retries);
+      return transactions.single(
+        args[0], args[1], control, options.retries, options.verificationSignal,
+      );
     }
-    return transactions.multi(args[0], args[1], control, options.retries);
+    return transactions.multi(
+      args[0], args[1], control, options.retries, options.verificationSignal,
+    );
   }
 }

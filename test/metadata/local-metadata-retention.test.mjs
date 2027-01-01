@@ -148,3 +148,17 @@ test(
     );
   },
 );
+
+test('reports local metadata sizes and expiration work', async t => {
+  let table = await create(t, 'gzip', { [cleanupProperty]: 'true', [limitProperty]: '1' });
+  table = await table.append([{ id: 1n }]);
+  table = await table.append([{ id: 2n }]);
+  const stats = await table.metadataFileStats();
+  assert.deepEqual(stats.versions, [2, 3]);
+  assert.equal(stats.fileCount, 2);
+  assert.ok(stats.bytes > 0);
+  const result = await table.expireSnapshotsWithStats({ olderThan: Date.now() + 1000, retainLast: 1, cleanupLevel: 'all' });
+  assert.equal(result.expiredSnapshots, 1);
+  assert.ok(result.deletedFiles > 0);
+  assert.equal((await Array.fromAsync(result.table.scan())).length, 2);
+});

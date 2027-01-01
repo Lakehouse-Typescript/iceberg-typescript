@@ -107,6 +107,27 @@ test(
   },
 );
 
+test('one verification signal stops all receipt reads and preserves unknown outcomes', async () => {
+  const stop = new AbortController();
+  const policy = commitStatusPolicy({}, () => stop.signal);
+  const checks = [];
+  const observe = (signal) => {
+    checks.push(signal);
+    return new Promise(() => {});
+  };
+  const first = checkCommitStatus(policy, observe, new AbortController().signal);
+  const second = checkCommitStatus(policy, observe);
+  const reason = new Error('verification expired');
+  stop.abort(reason);
+  for (const result of await Promise.all([first, second, checkCommitStatus(policy, observe)])) {
+    assert.equal(result.cause, reason);
+  }
+  assert.equal(checks.length, 2);
+  assert.ok(checks.every((signal) => signal.aborted));
+  const broken = commitStatusPolicy({}, () => { throw reason; });
+  assert.equal((await checkCommitStatus(broken, observe)).cause, reason);
+});
+
 test('waits before rebasing a stale local append', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'iceberg-commit-retry-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

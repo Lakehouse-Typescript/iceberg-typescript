@@ -52,6 +52,11 @@ import { LocalTableStorage } from './storage.js';
 import { cleanupLocalExpiredFiles } from './setup.js';
 
 export abstract class LocalTableMaintenance extends LocalTableStorage {
+  async metadataFileStats() {
+    const { inspectMetadataFiles } = await import('./local/metadata-files.js');
+    return inspectMetadataFiles(join(this.directory, 'metadata'));
+  }
+
   async compact(options: CompactOptions = {}): Promise<LocalTable> {
     const self = this.localTableHandle();
     const settings = snapshotSchemaGuard(options);
@@ -324,10 +329,16 @@ export abstract class LocalTableMaintenance extends LocalTableStorage {
   async expireSnapshots(
     options: LocalSnapshotExpirationOptions = {},
   ): Promise<LocalTable> {
+    return (await this.expireSnapshotsWithStats(options)).table;
+  }
+
+  async expireSnapshotsWithStats(options: LocalSnapshotExpirationOptions = {}) {
+    let deletedFiles = 0;
+    let expiredSnapshots = 0;
     const self = this.localTableHandle();
     const settings = { ...options, now: options.now ?? Date.now() };
     const control = settings.signal && new WriteControl(settings);
-    return self.retryMetadataCommit(
+    const table = await self.retryMetadataCommit(
       (table) => table.prepareExpiration(settings),
       async (table, prepared) => {
         if (!prepared) {
@@ -340,12 +351,14 @@ export abstract class LocalTableMaintenance extends LocalTableStorage {
         if (request) {
           table.stagedTransaction?.snapshotCleanups.push(request);
         }
-        await published[cleanupLocalExpiredFiles](expiredFiles);
+        expiredSnapshots = prepared.expiredSnapshots;
+        deletedFiles = await published[cleanupLocalExpiredFiles](expiredFiles);
         return published;
       },
       control,
       commitRetryPolicy(self[metadataState], settings),
     );
+    return { table: table as LocalTable, deletedFiles, expiredSnapshots };
   }
 
   async prepareExpiration(
@@ -394,13 +407,14 @@ export abstract class LocalTableMaintenance extends LocalTableStorage {
             this.store?.io,
           )
         : [];
-    return { metadata, request, expiredFiles };
+    return { metadata, request, expiredFiles, expiredSnapshots: snapshotIds.length };
   }
 
-  async [cleanupLocalExpiredFiles](paths: string[]): Promise<void> {
+  async [cleanupLocalExpiredFiles](paths: string[]): Promise<number> {
     const self = this.localTableHandle();
+    let deleted = 0;
     if (!paths.length) {
-      return;
+      return 0;
     }
     const { LocalSnapshotCleanupError } =
       await import('../maintenance/expiration/files.js');
@@ -420,6 +434,7 @@ export abstract class LocalTableMaintenance extends LocalTableStorage {
     for (const path of paths) {
       try {
         await self.io.delete(path);
+        deleted++;
       } catch (error) {
         if (isMissingFile(error)) {
           continue;
@@ -435,5 +450,6 @@ export abstract class LocalTableMaintenance extends LocalTableStorage {
         errors,
       );
     }
+    return deleted;
   }
 }

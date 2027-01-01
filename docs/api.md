@@ -950,6 +950,13 @@ replacement set of rows with the table metadata. Call
 transaction; append changes can be replayed on the transaction's current branch
 head.
 
+To bound receipt checks separately from staging and publishing, pass a
+`verificationSignal` function in the third argument to `catalog.transaction`.
+The function runs when verification begins. Return the same signal for each
+table to share a deadline. The table's commit status policy still applies.
+An unresolved receipt yields `COMMIT_STATE_UNKNOWN` and keeps staged files
+available for reconciliation.
+
 REST catalog implementations receive `MetastoreTableMetadataTransactionEntry`
 values in `commitTableMetadataTransaction()`. A change entry includes new table
 metadata. A check entry includes a table identifier and the metadata location
@@ -1165,6 +1172,28 @@ Use `PuffinFile.readDeletionVector(index)` for a decoded bitmap.
 `openPuffin()` validates deletion-vector descriptors at open time, and
 both blob readers validate the payload when accessed.
 [Puffin format](https://iceberg.apache.org/puffin-spec/)
+
+### Bound metadata storage for continuous ingestion
+
+For local tables, enable cleanup at creation or update the table properties.
+This example keeps the current metadata file and five tracked previous versions.
+
+```ts
+table = await table.updateProperties({
+  'write.metadata.delete-after-commit.enabled': 'true',
+  'write.metadata.previous-versions-max': '5',
+});
+const { fileCount, bytes, versions } = await table.metadataFileStats();
+```
+
+Automatic deletion is opt-in. The default history limit is 100 previous versions.
+The inventory includes older numbered files already outside the tracked history.
+Use the orphan preview below to review those files. Snapshot retention controls
+time travel separately. For local expiration, `expireSnapshotsWithStats(options)`
+returns the updated `table`, the number of `expiredSnapshots` and the number of
+successful snapshot file deletions in `deletedFiles`. Staged transactions defer
+deletion until publication. Use `rewriteManifests({ rewriteIf })` to select
+manifests for consolidation while retaining other manifests.
 
 ### Expire snapshots and clean up
 

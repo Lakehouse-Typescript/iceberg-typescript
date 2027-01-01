@@ -1,7 +1,9 @@
 import { IcebergError } from '../../errors.js';
-import {
-  defaultParquetFooterBytes, maxParquetFooterBytes,
-} from '../../parquet/format.js';
+import { INT_MAX } from '../../metadata/schema/values.js';
+import { bytesPerMebibyte } from '../../units/bytes.js';
+
+export const maxParquetFooterBytes = INT_MAX;
+export const defaultParquetFooterBytes = 256 * bytesPerMebibyte;
 
 export interface RangeReadLimitOptions {
   /** Maximum bytes requested by outstanding storage reads. */
@@ -35,7 +37,7 @@ export interface ParquetReadLimitOptions {
   parquetPageValues?: number;
 }
 
-export function parquetFooterLimit(value: number | undefined): number {
+export function parquetFooterLimit(value: unknown): number {
   const limit = readLimit(
     value, defaultParquetFooterBytes, 'parquetFooterBytes',
   );
@@ -73,6 +75,78 @@ export interface ReadLimits extends RangeReadLimitOptions, AvroReadLimitOptions,
   equalityDeleteKeyBytes?: number;
 }
 
+const limitNames = {
+  inFlightReadBytes: true,
+  readAheadBufferBytes: true,
+  parquetFooterBytes: true,
+  parquetStoredPageBytes: true,
+  parquetDecodedPageBytes: true,
+  parquetPageValues: true,
+  avroStoredBlockBytes: true,
+  avroDecodedBlockBytes: true,
+  avroBlockRecords: true,
+  avroCollectionItems: true,
+  orcStoredStreamBytes: true,
+  orcDecodedStreamBytes: true,
+  orcDictionaryItems: true,
+  orcCollectionItems: true,
+  puffinBlobBytes: true,
+  puffinFooterBytes: true,
+  equalityDeleteKeyBytes: true,
+} satisfies Record<keyof ReadLimits, true>;
+
+function isLimitName(name: string): name is keyof ReadLimits {
+  return Object.hasOwn(limitNames, name);
+}
+
+const knownLimits = Object.keys(limitNames).filter(isLimitName);
+
+/** Check budget names and values while preserving reader defaults. */
+export function validateReadLimits(
+  limits: unknown,
+): asserts limits is ReadLimits | undefined {
+  copyReadLimits(limits);
+}
+
+export function copyReadLimits(limits: unknown): ReadLimits | undefined {
+  if (limits === undefined) {
+    return;
+  }
+  if (!limits || typeof limits !== 'object' || Array.isArray(limits)) {
+    throw new IcebergError('INVALID_ARGUMENT', 'Expected a readLimits object');
+  }
+  for (const name of Object.keys(limits)) {
+    if (!isLimitName(name)) {
+      throw new IcebergError('INVALID_ARGUMENT', `Unknown read limit: ${name}`);
+    }
+  }
+  const copy: ReadLimits = {};
+  for (const name of knownLimits) {
+    if (!(name in limits)) {
+      continue;
+    }
+    const value: unknown = Reflect.get(limits, name);
+    if (value !== undefined) {
+      copy[name] = name === 'parquetFooterBytes'
+        ? parquetFooterLimit(value) : readLimit(value, 1, name);
+    }
+  }
+  return copy;
+}
+
+/** Capture nested budgets before loading a decoder or starting deferred I/O. */
+export function captureReadLimits<
+  Options extends { readLimits?: ReadLimits | undefined },
+>(options: Options): Options {
+  const copy = { ...options };
+  const limits = Object.hasOwn(copy, 'readLimits')
+    ? copy.readLimits : options.readLimits;
+  if (limits !== undefined) {
+    copy.readLimits = copyReadLimits(limits);
+  }
+  return copy;
+}
+
 export function hasAvroReadLimits(
   limits: AvroReadLimitOptions | undefined,
 ): boolean {
@@ -106,14 +180,14 @@ export function hasOrcReadLimits(
 }
 
 export function readLimit(
-  value: number | undefined,
+  value: unknown,
   fallback: number,
   name: string,
 ): number {
   if (value === undefined) {
     return fallback;
   }
-  if (!Number.isSafeInteger(value) || value < 1) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
     throw new IcebergError(
       'INVALID_ARGUMENT',
       `${name} must be a positive safe integer`,
@@ -122,7 +196,57 @@ export function readLimit(
   return value;
 }
 
+function limitMessage(
+  actual: number | bigint, limit: number, resource: string, unit: string,
+): string {
+  return `${resource} limit exceeded ` +
+    `(${actual} ${unit}, limit ${limit} ${unit})`;
+}
+
+/** A measured read exceeded a configured or built-in allowance. */
+export class IcebergReadLimitError extends IcebergError<'DATA_SIZE_LIMIT'> {
+  constructor(
+    readonly resource: string,
+    readonly actual: number | bigint,
+    readonly limit: number,
+    readonly unit = 'bytes',
+    /** Public setting for this measurement, when available. */
+    readonly limitName?: keyof ReadLimits,
+  ) {
+    super('DATA_SIZE_LIMIT', limitMessage(actual, limit, resource, unit));
+    this.name = 'IcebergReadLimitError';
+  }
+}
+
+/** Match a measured limit failure, optionally for specific resources. */
+export function isIcebergReadLimitError<Resource extends string>(
+  error: unknown, resource: Resource, ...others: Resource[]
+): error is IcebergReadLimitError & { readonly resource: Resource };
+export function isIcebergReadLimitError(
+  error: unknown, ...resources: string[]
+): error is IcebergReadLimitError;
+export function isIcebergReadLimitError(
+  error: unknown, ...resources: string[]
+): error is IcebergReadLimitError {
+  return error instanceof IcebergReadLimitError &&
+    (resources.length === 0 || resources.includes(error.resource));
+}
+
 export function checkReadLimit(
+  actual: number | bigint,
+  limit: number,
+  resource: string,
+  unit = 'bytes',
+  limitName?: keyof ReadLimits,
+): void {
+  if (actual > limit) {
+    throw new IcebergReadLimitError(
+      resource, actual, limit, unit, limitName,
+    );
+  }
+}
+
+export function checkWriteLimit(
   actual: number | bigint,
   limit: number,
   resource: string,
@@ -130,8 +254,7 @@ export function checkReadLimit(
 ): void {
   if (actual > limit) {
     throw new IcebergError(
-      'DATA_SIZE_LIMIT',
-      `${resource} limit exceeded (${actual} ${unit}, limit ${limit} ${unit})`,
+      'DATA_SIZE_LIMIT', limitMessage(actual, limit, resource, unit),
     );
   }
 }

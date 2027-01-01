@@ -1,10 +1,12 @@
 import type { ArrowBatch } from 'iceberg-typescript/arrow';
-import { bindTable, defineSchema, optional, required }
-  from 'iceberg-typescript';
+import {
+  bindTable, defineSchema, isIcebergReadLimitError, optional, required,
+  validateReadLimits,
+} from 'iceberg-typescript';
 import { LocalTable } from 'iceberg-typescript/table';
 import type {
   Catalog, DeepReadonly, IcebergTable, MapValue, Row, Schema, SchemaRow,
-  TableIdentifier,
+  ReadLimits, TableIdentifier,
 } from 'iceberg-typescript';
 import type {
   ColumnBatch,
@@ -143,7 +145,12 @@ const nestedSchema = defineSchema([
 
 export function projectedScanTypes() {
   const table = bindTable(typedTable, nestedSchema);
-  const nested = table.scan().select(['profile.city']);
+  const nested = table.scan().select(['profile.city'])
+    .withReadLimits({ inFlightReadBytes: 4096 })
+    .withReadLimits({ parquetPageValues: 100 });
+  void nested.planFiles();
+  // @ts-expect-error Row limits belong to limit().
+  nested.withReadLimits({ limit: 1 });
   const nestedRows: AsyncGenerator<
     { profile?: { city: string } | null }, unknown, unknown
   > = nested.rows();
@@ -183,6 +190,22 @@ export type ArrowNestedValueIsTyped = Expect<
 export type ArrowNestedValueIsNullable = Expect<
   null extends ReturnType<ArrowChild['get']> ? true : false
 >;
+
+export function readBudget(input: unknown, error: unknown) {
+  validateReadLimits(input);
+  const bytes: number | undefined = input?.inFlightReadBytes;
+  if (isIcebergReadLimitError(
+    error, 'Parquet footer', 'Avro stored block size',
+  )) {
+    const code: 'DATA_SIZE_LIMIT' = error.icebergCode;
+    const resource: 'Parquet footer' | 'Avro stored block size' =
+      error.resource;
+    const actual: number | bigint = error.actual;
+    const name: keyof ReadLimits | undefined = error.limitName;
+    return { code, resource, actual, bytes, name };
+  }
+  return typedTable.scan({ readLimits: input });
+}
 
 export function decodeRange(schema: Schema) {
   const source: RangeFile = {

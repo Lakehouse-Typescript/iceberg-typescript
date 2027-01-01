@@ -51,7 +51,10 @@ function decompressAvroBody(
 ): Buffer {
   switch (codec) {
     case 'null':
-      checkReadLimit(data.length, limit, 'Avro decoded block size');
+      checkReadLimit(
+        data.length, limit, 'Avro decoded block size', 'bytes',
+        'avroDecodedBlockBytes',
+      );
       return data;
     case 'bzip2':
       return decompressBzip2(data, limit);

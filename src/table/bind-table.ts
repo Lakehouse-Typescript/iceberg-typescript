@@ -81,7 +81,7 @@ export interface BoundTableReader<
   /** The underlying table handle for advanced operations. */
   readonly table: TTable;
   scan<const Options extends BoundScanOptions<TRow, Fields> = {}>(
-    options?: Options & BoundScanOptions<TRow, Fields>,
+    options?: Options & Pick<BoundScanOptions<TRow, Fields>, 'filter'>,
   ): BoundScan<
     TTable, TRow, Fields,
     ScanOutputForOptions<TRow, TRow, Options>

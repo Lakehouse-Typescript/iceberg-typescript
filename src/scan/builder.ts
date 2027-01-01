@@ -2,6 +2,7 @@ import type { ColumnReference } from '../metadata/schema/fields.js';
 import type { LongLike } from '../metadata/index.js';
 import type { Row, RowBatchStream, RowStream } from '../rows/index.js';
 import { copyScanOptions } from './copy-options.js';
+import { copyReadLimits, type ReadLimits } from '../io/read/limits.js';
 import type { ProjectedRow } from './projection-types.js';
 import type { ColumnBatch } from './output/index.js';
 import { asLong } from '../metadata/schema/values.js';
@@ -39,14 +40,29 @@ type ScanFactory<
   options: Options,
 ) => TableScan<TRow, Options, TOutput, Executor>;
 
+type OutputForColumns<TRow extends object, Columns> =
+  [Columns] extends [readonly ColumnReference[]]
+    ? ProjectedRow<TRow, Columns>
+    : Columns extends undefined ? TRow : Row;
+
+type PatchedOutput<TRow extends object, Current, Patch> =
+  Patch extends unknown
+    ? 'columns' extends keyof Patch
+      ? (Record<never, never> extends Pick<Patch, 'columns'>
+        ? Current : never) |
+        OutputForColumns<TRow, Required<Pick<Patch, 'columns'>>['columns']>
+      : Current
+    : never;
+
+type OutputKeys<Output> = Output extends unknown ? keyof Output : never;
+type OptionalMissing<Output, Keys extends PropertyKey = OutputKeys<Output>> =
+  Output extends unknown
+    ? [Exclude<Keys, keyof Output>] extends [never] ? Output
+      : Output & Partial<Record<Exclude<Keys, keyof Output>, never>>
+    : never;
+
 export type ScanOutputForOptions<TRow extends object, Current, Patch> =
-  'columns' extends keyof Patch
-    ? Patch extends { columns: infer Columns }
-      ? Columns extends readonly ColumnReference[]
-        ? ProjectedRow<TRow, Columns>
-        : Columns extends undefined ? TRow : Row
-      : Row
-    : Current;
+  OptionalMissing<PatchedOutput<TRow, Current, Patch>>;
 
 /**
  * An immutable scan configuration that can be iterated as rows or executed
@@ -151,6 +167,15 @@ export class TableScan<
     });
   }
 
+  /** Update individual budgets and retain the other scan settings. */
+  withReadLimits(
+    limits: ReadLimits,
+  ): TableScan<TRow, Options, TOutput, Executor> {
+    return this.withScanOptions({
+      readLimits: { ...this.settings.readLimits, ...copyReadLimits(limits) },
+    });
+  }
+
   /** Set the maximum number of visible rows. */
   limit(limit: LongLike): TableScan<TRow, Options, TOutput, Executor> {
     return this.withScanOptions({ limit });
@@ -204,7 +229,8 @@ export class TableScan<
     return this.executor.rowBatches<TOutput>(this.settings);
   }
 
-  /** Return batches organized by column. */
+  /** Return vectors with the same selected names and values as rows(). */
+  columns(): AsyncGenerator<ColumnBatch<TOutput>, void, unknown>;
   columns(): AsyncGenerator<ColumnBatch, void, unknown> {
     return this.executor.columns(this.settings);
   }

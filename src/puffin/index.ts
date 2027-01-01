@@ -17,7 +17,9 @@ import type { StatisticsBlobMetadata } from '../metadata/index.js';
 import { INT_MAX, positiveLongProperty, stringMap }
   from '../metadata/schema/values.js';
 import { decodeUtf8 } from '../values/index.js';
-import { checkReadLimit, readLimit } from '../io/read/limits.js';
+import {
+  captureReadLimits, checkReadLimit, checkWriteLimit, readLimit,
+} from '../io/read/limits.js';
 import type { PuffinReadLimitOptions, RangeReadLimitOptions }
   from '../io/read/limits.js';
 
@@ -175,7 +177,9 @@ export function encodePuffin(
         'Puffin blob data must be bytes',
       );
     }
-    checkReadLimit(blob.data.byteLength, blobLimit, 'Decoded Puffin blob size');
+    checkWriteLimit(
+      blob.data.byteLength, blobLimit, 'Decoded Puffin blob size',
+    );
     const data = Buffer.from(
       blob.data.buffer, blob.data.byteOffset, blob.data.byteLength,
     );
@@ -183,7 +187,7 @@ export function encodePuffin(
       decodeVector(data, descriptor, 'INVALID_ARGUMENT');
     }
     const bytes = compressPuffin(data, codec);
-    checkReadLimit(
+    checkWriteLimit(
       bytes.length, storedPuffinLimit(blobLimit, codec !== undefined),
       'Stored Puffin blob size',
     );
@@ -204,14 +208,14 @@ export function encodePuffin(
   const footerJson = stringifyIcebergJson({
     blobs: indexed, properties: fileProperties,
   });
-  checkReadLimit(
+  checkWriteLimit(
     Buffer.byteLength(footerJson), footerLimit, 'Decoded Puffin footer size',
   );
   const compressFooter = options.compressFooter === true;
   const payload = compressPuffin(
     Buffer.from(footerJson), compressFooter ? 'lz4' : undefined,
   );
-  checkReadLimit(
+  checkWriteLimit(
     payload.length,
     Math.min(INT_MAX, storedPuffinLimit(footerLimit, compressFooter)),
     'Stored Puffin footer size',
@@ -286,6 +290,7 @@ export async function openPuffin(
   source: RangeFile | Uint8Array,
   options: PuffinReadOptions = {},
 ): Promise<PuffinFile> {
+  options = captureReadLimits(options);
   const sourceFile =
     source instanceof Uint8Array
       ? {
@@ -357,6 +362,7 @@ export async function openPuffin(
   }
   checkReadLimit(
     payloadSize, storedPuffinLimit(footerLimit, !!flags), 'Puffin footer size',
+    'bytes', 'puffinFooterBytes',
   );
   const footer = await read(footerStart, puffinMagic.length + payloadSize);
   if (!footer.subarray(0, 4).equals(puffinMagic)) {
@@ -364,7 +370,7 @@ export async function openPuffin(
   }
   const payload = decompressPuffin(
     footer.subarray(4), flags ? 'lz4' : undefined,
-    footerLimit, 'Puffin footer decoded size',
+    footerLimit, 'Puffin footer decoded size', 'puffinFooterBytes',
   );
   let blobs: PuffinBlobMetadata[];
   let fileProperties: Record<string, string> | undefined;
@@ -407,12 +413,14 @@ function puffinFile(
     const codec = blob['compression-codec'];
     checkReadLimit(
       blob.length, storedPuffinLimit(blobLimit, !!codec), 'Puffin blob size',
+      'bytes', 'puffinBlobBytes',
     );
     return decompressPuffin(
       await read(Number(blob.offset), Number(blob.length)),
       codec,
       blobLimit,
       'Puffin blob decoded size',
+      'puffinBlobBytes',
     );
   }
 

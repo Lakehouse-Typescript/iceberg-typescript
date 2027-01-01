@@ -1,3 +1,4 @@
+import { captureReadLimits } from '../../io/read/limits.js';
 import type { LocalReadIdentity } from '../../io/types.js';
 import type { StripeKeys } from './encryption.js';
 import { getIcebergErrorCode } from '../../errors.js';
@@ -249,6 +250,7 @@ export function decodeOrc(
   requested: SchemaInput,
   projection: OrcBufferReadOptions = {},
 ): Iterable<Row, unknown, unknown> {
+  projection = captureReadLimits(projection);
   const batches = decodeOrcBatches(input, cloneSchema(requested), projection);
   return {
     *[Symbol.iterator](): Generator<Row, void, unknown> {

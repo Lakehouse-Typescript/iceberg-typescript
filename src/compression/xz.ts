@@ -268,7 +268,8 @@ export function decompressXz(input: Buffer, limit: number): Buffer {
   let total = 0;
   const reserve = (size: number) => {
     checkReadLimit(
-      BigInt(total) + BigInt(size), limit, 'Avro decoded block size',
+      BigInt(total) + BigInt(size), limit, 'Avro decoded block size', 'bytes',
+      'avroDecodedBlockBytes',
     );
     total += size;
   };

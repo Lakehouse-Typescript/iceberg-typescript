@@ -23,7 +23,9 @@ export function dataPageHeader(
     details[DataPageHeaderField.numValues],
     'page value count',
   );
-  checkReadLimit(count, maxValues, 'Parquet page value count', 'values');
+  checkReadLimit(
+    count, maxValues, 'Parquet page value count', 'values', 'parquetPageValues',
+  );
   if (count > remaining) {
     throw new IcebergError(
       'CORRUPT_DATA',

@@ -36,7 +36,10 @@ export function decodeDictionaryPage(
     details[DictionaryPageHeaderField.numValues],
     'dictionary value count',
   );
-  checkReadLimit(count, maxValues, 'Parquet dictionary value count', 'values');
+  checkReadLimit(
+    count, maxValues, 'Parquet dictionary value count', 'values',
+    'parquetPageValues',
+  );
   const input = isolateParquetPayload(
     inflate(body, size, column, compressors), borrowed,
     column.type, true, convert === parquetUtf8Value,

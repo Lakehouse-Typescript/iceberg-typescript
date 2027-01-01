@@ -206,3 +206,46 @@ test('scan iteration forwards return and throw and closes after failures',
     await assert.rejects(failed.next(), error);
     assert.deepEqual(await failed.next(), { value: undefined, done: true });
   });
+
+test('withReadLimits merges budgets into an independent scan', async () => {
+  const calls = [];
+  const executor = {
+    async planFiles(options) {
+      calls.push(options);
+      return [];
+    },
+  };
+  const original = new IcebergTableScan(executor, {
+    readLimits: { inFlightReadBytes: 4096, parquetPageValues: 20 },
+  }).select(['id']).limit(1);
+  let reads = 0;
+  const patch = {
+    get parquetPageValues() {
+      reads++;
+      return 10;
+    },
+    avroBlockRecords: 3,
+  };
+  const updated = original.withReadLimits(patch);
+  patch.avroBlockRecords = 9;
+  const next = updated.withReadLimits({ puffinBlobBytes: 1024 });
+  assert.throws(() => next.withReadLimits({ avroBlockRecords: 0 }), {
+    icebergCode: 'INVALID_ARGUMENT',
+  });
+  assert.throws(() => next.withReadLimits({ parquetPageVales: 1 }), {
+    icebergCode: 'INVALID_ARGUMENT',
+  });
+  for (const scan of [original, updated, next]) {
+    await scan.planFiles();
+  }
+  const first = { inFlightReadBytes: 4096, parquetPageValues: 20 };
+  const second = { ...first, parquetPageValues: 10, avroBlockRecords: 3 };
+  assert.deepEqual(calls.map((options) => options.readLimits), [
+    first, second, { ...second, puffinBlobBytes: 1024 },
+  ]);
+  assert.equal(reads, 1);
+  assert.deepEqual(calls[2].columns, ['id']);
+  assert.equal(calls[2].limit, 1);
+  await next.withOptions({ readLimits: { avroBlockRecords: 2 } }).planFiles();
+  assert.deepEqual(calls[3].readLimits, { avroBlockRecords: 2 });
+});

@@ -98,6 +98,9 @@ export { bindTable } from './table/bind-table.js';
 export type { BindableTable, BoundScanOptions, BoundTable, BoundTableReader }
   from './table/bind-table.js';
 export { IcebergTableScan, TableScan } from './scan/builder.js';
+export {
+  IcebergReadLimitError, isIcebergReadLimitError, validateReadLimits,
+} from './io/read/limits.js';
 export type { ReadLimits } from './io/read/limits.js';
 export {
   RestCatalog,

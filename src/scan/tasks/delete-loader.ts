@@ -298,6 +298,7 @@ export class TaskDeleteLoader<Task extends ScanSourceTask> {
             const total = this.equalityDeleteKeyBytes + bytes;
             checkReadLimit(
               total, this.equalityDeleteKeyLimit, 'Equality delete keys',
+              'bytes', 'equalityDeleteKeyBytes',
             );
             this.equalityDeleteKeyBytes = total;
           },

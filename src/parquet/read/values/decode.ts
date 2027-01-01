@@ -1,3 +1,4 @@
+import { captureReadLimits } from '../../../io/read/limits.js';
 import type { Row } from '../../../rows/index.js';
 import { withIcebergErrorCode } from '../../../errors.js';
 import type { RangeFile } from '../../../io/files/file-io.js';
@@ -73,6 +74,7 @@ export async function decodeParquet(
       },
     }, schema, options);
   }
+  options = captureReadLimits(options);
   const requested = cloneSchema(schema);
   const { decodeParquetBatches } = await readPlaintext();
   let rows: Row[] | undefined;
@@ -149,7 +151,6 @@ export async function decodeParquetFileRows(
 ): Promise<Row[]> {
   const requested = cloneSchema(schema);
   let prepared: AsyncIterable<RowBatch, void, unknown> | undefined;
-  const { limit, ...projection } = options;
   const keys = Reflect.ownKeys(options);
   const nameMapping = Object.getOwnPropertyDescriptor(options, 'nameMapping');
   const simplePrefixRead =
@@ -160,6 +161,8 @@ export async function decodeParquetFileRows(
     (keys.length === 1 ||
       (keys.length === 2 && nameMapping?.enumerable === true &&
         Object.hasOwn(nameMapping, 'value')));
+  options = captureReadLimits(options);
+  const { limit, ...projection } = options;
   if (typeof limit === 'number' && Number.isSafeInteger(limit) &&
     limit > 0 && limit <= 8192 && simplePrefixRead) {
     const { openParquetPrefixRows, parquetPrefixFooterWindow } =
@@ -192,6 +195,7 @@ export function decodeParquetFile(
   schema: SchemaInput,
   options: ParquetFileReadOptions = {},
 ): AsyncGenerator<Row, void, unknown> {
+  options = captureReadLimits(options);
   const requested = cloneSchema(schema);
   const open = (projection: ParquetFileReadOptions) =>
     iterateScanRows(

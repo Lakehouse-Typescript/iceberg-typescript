@@ -213,7 +213,10 @@ class BzipOutput {
   constructor(private readonly limit: number) {}
 
   repeat(value: number, count: number): void {
-    checkReadLimit(this.length + count, this.limit, 'Avro decoded block size');
+    checkReadLimit(
+      this.length + count, this.limit, 'Avro decoded block size', 'bytes',
+      'avroDecodedBlockBytes',
+    );
     while (count > 0) {
       let target = this.chunks.at(-1);
       if (!target || this.used === target.length) {

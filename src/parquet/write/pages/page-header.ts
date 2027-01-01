@@ -4,7 +4,7 @@ import {
   maxParquetPageField, parquetEncodingId, parquetPageTypeId,
 } from '../../format.js';
 import { IcebergError } from '../../../errors.js';
-import { checkReadLimit } from '../../../io/read/limits.js';
+import { checkWriteLimit } from '../../../io/read/limits.js';
 
 type PageHeader = {
   uncompressedSize: number;
@@ -30,7 +30,7 @@ function checkPageField(value: number, name: string, unit: string): void {
     throw new IcebergError('INTERNAL_ERROR', `Invalid Parquet ${name}`);
   }
   if (value > maxParquetPageField) {
-    checkReadLimit(value, maxParquetPageField, `Parquet ${name}`, unit);
+    checkWriteLimit(value, maxParquetPageField, `Parquet ${name}`, unit);
   }
 }
 

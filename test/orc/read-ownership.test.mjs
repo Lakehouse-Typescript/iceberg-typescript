@@ -326,6 +326,7 @@ test(
       for (const scan of scans) {
         await assert.rejects(scan({ readLimits }).next(), {
           icebergCode: 'DATA_SIZE_LIMIT',
+          limitName: 'orcDictionaryItems',
           message: /ORC dictionary item count/,
         });
       }

@@ -87,7 +87,11 @@ test('checks the size of whole-file reads before issuing them', async () => {
   }, 8);
   assert.equal((await readWholeFile(io, 'exact', 8n)).length, 8);
   await assert.rejects(readWholeFile(io, 'huge', 9n), {
+    name: 'IcebergReadLimitError',
     icebergCode: 'DATA_SIZE_LIMIT',
+    resource: 'In-flight storage read size',
+    limitName: 'inFlightReadBytes',
+    actual: 9n, limit: 8, unit: 'bytes',
   });
   await assert.rejects(readWholeFile(io, 'grew', 8n), {
     icebergCode: 'CORRUPT_DATA',

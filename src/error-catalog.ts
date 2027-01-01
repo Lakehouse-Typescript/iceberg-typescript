@@ -37,3 +37,6 @@ export type {
   RestErrorOperation,
 } from './error-definitions.js';
 export { isIcebergError } from './error-definitions.js';
+export {
+  IcebergReadLimitError, isIcebergReadLimitError,
+} from './io/read/limits.js';

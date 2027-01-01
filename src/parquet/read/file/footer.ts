@@ -170,7 +170,10 @@ function decodeFooter(
   wire: WireStruct;
   statistics: ParquetPruningStatistics;
 } {
-  checkReadLimit(footer.byteLength, maxFooterBytes, 'Parquet footer');
+  checkReadLimit(
+    footer.byteLength, maxFooterBytes, 'Parquet footer', 'bytes',
+    'parquetFooterBytes',
+  );
   const reader = {
     view: new DataView(footer.buffer, footer.byteOffset, footer.byteLength),
     offset: 0,
@@ -279,7 +282,9 @@ export function parquetFooterLength(
   if (length === 0 || length > size - 12) {
     throw new IcebergError('CORRUPT_DATA', 'Invalid Parquet footer length');
   }
-  checkReadLimit(length, maxFooterBytes, 'Parquet footer');
+  checkReadLimit(
+    length, maxFooterBytes, 'Parquet footer', 'bytes', 'parquetFooterBytes',
+  );
   return length;
 }
 

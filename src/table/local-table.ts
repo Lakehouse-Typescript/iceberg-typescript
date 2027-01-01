@@ -3,8 +3,9 @@ import { localFilePaths } from '../io/local/path.js';
 import {
   storageLocationIdentity,
 } from '../io/locations/storage-location.js';
-import type { FieldDefinition, SchemaWithRow }
-  from '../metadata/schema/define-schema.js';
+import {
+  assertDefinedSchema, type FieldDefinition, type SchemaWithRow,
+} from '../metadata/schema/define-schema.js';
 import { bindTable, type BoundTable } from './bind-table.js';
 import type { AppendOptions } from '../write/index.js';
 import { IcebergError } from '../errors.js';
@@ -91,9 +92,10 @@ type LocalTableCapabilities =
   & PublicMethods<LocalTableRefs>
   & PublicMethods<LocalTableMaintenance>;
 
-type CreateLocalTableOptions = CreateMetadataOptions & LocalTableOptions & {
-  signal?: AbortSignal | undefined;
-};
+export type CreateLocalTableOptions =
+  CreateMetadataOptions & LocalTableOptions & {
+    signal?: AbortSignal | undefined;
+  };
 
 /**
  * Appends retain the declared input shape. Refresh and evolution return a
@@ -175,6 +177,22 @@ export class LocalTable extends LocalTableStorage {
       identity,
       syncFiles,
     );
+  }
+
+  /** Create a local table with typed reads and writes from the first row. */
+  static async createBound<
+    TRow extends object, Fields extends readonly FieldDefinition[],
+  >(
+    location: string | URL,
+    schema: SchemaWithRow<TRow, Fields>,
+    options: CreateLocalTableOptions = {},
+  ): Promise<BoundTable<LocalTable, TRow, Fields>> {
+    // Validate the binding before publishing table metadata.
+    assertDefinedSchema(schema);
+    const table: LocalTable = await LocalTable.create(
+      location, schema, options,
+    );
+    return bindTable(table, schema);
   }
 
   /** Open a local table and check the declared fields against its schema. */

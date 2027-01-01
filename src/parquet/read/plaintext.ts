@@ -317,6 +317,7 @@ async function resolveParquetFooter(
   ) {
     checkReadLimit(
       ranges.size - cachedFooter.start - 8, footerLimit, 'Parquet footer',
+      'bytes', 'parquetFooterBytes',
     );
     return cachedFooter;
   }

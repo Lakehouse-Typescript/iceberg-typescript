@@ -1,3 +1,4 @@
+import { captureReadLimits } from '../../io/read/limits.js';
 import { requiredValue } from '../../required-value.js';
 import type { Row } from '../../rows/index.js';
 import type { StripeKeys } from './encryption.js';
@@ -334,6 +335,7 @@ export function decodeOrcFile(
   requested: SchemaInput,
   projection: OrcFileReadOptions = {},
 ): AsyncGenerator<Row, void, unknown> {
+  projection = captureReadLimits(projection);
   const bounded = withRangeReadBudget(
     file, projection.readLimits?.inFlightReadBytes,
   );

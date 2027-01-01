@@ -327,14 +327,18 @@ export function orcDecompress(
       );
     }
     if (header & 1) {
-      checkReadLimit(total + size, maxDecoded, 'ORC decoded stream size');
+      checkReadLimit(
+        total + size, maxDecoded, 'ORC decoded stream size', 'bytes',
+        'orcDecodedStreamBytes',
+      );
       chunks.push(compressed);
       total += size;
       continue;
     }
     const result = decodeBlock(compressed, blockLimit);
     checkReadLimit(
-      total + result.length, maxDecoded, 'ORC decoded stream size',
+      total + result.length, maxDecoded, 'ORC decoded stream size', 'bytes',
+      'orcDecodedStreamBytes',
     );
     chunks.push(result);
     total += result.length;

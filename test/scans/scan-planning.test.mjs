@@ -718,6 +718,7 @@ test('enforces Avro limits when planning with warm manifest caches', async (
   const exact = { readLimits: { avroBlockRecords: 2 } };
   const exceedsOne = {
     icebergCode: 'DATA_SIZE_LIMIT',
+    limitName: 'avroBlockRecords',
     message: /Avro block record count limit exceeded \(2 records,/,
   };
   assert.equal((await first.planFiles()).length, 2);
@@ -1727,6 +1728,7 @@ test(
       requests.length = 0;
       await assert.rejects(opened.scan({ readLimits }, [task]).next(), {
         icebergCode: 'DATA_SIZE_LIMIT',
+        limitName: 'puffinBlobBytes',
         message: /Puffin deletion vector size/,
       });
       assert.deepEqual(requests, []);

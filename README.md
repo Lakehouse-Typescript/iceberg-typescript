@@ -6,7 +6,8 @@ and Cloudflare Workers. The [format guide](docs/feature-status.md) covers
 v1–v3 and opt-in support for the pinned v4 draft.
 
 Node.js 22.15+ · [`iceberg-typescript` on npm][npm-package] ·
-[Quick start](#quickstart) · [CLI](#command-line) ·
+[Quick start](#quickstart) · [Install from source](#install-from-source) ·
+[CLI](#command-line) ·
 [Features][features] · [Guide][guide] ·
 [Ecosystem][ecosystem] · [Apache 2.0](LICENSE) ·
 [Third-party notices](THIRD_PARTY_NOTICES)
@@ -81,6 +82,23 @@ the installed version.
 Run `npx iceberg scan --help` to see column, filter and limit options. For a
 table you keep on disk, `npx iceberg snapshots ./warehouse/events` lists its
 snapshots. The quick start removes its temporary table after the scan.
+
+## Install from source
+
+From the repository root, build the package and try it in a temporary project.
+
+```sh
+npm install
+app=$(mktemp -d)
+npm pack --silent --pack-destination "$app"
+npm --prefix "$app" install "$app"/*.tgz
+(cd "$app" && node --input-type=module -e "import { defineSchema, required } from 'iceberg-typescript'; console.log(defineSchema([required('id', 'long')]).fields[0].name)")
+```
+
+The schema has one column named `id`. With this build, you can also use
+`const table = await LocalTable.createBound(directory, schema)` to create
+a local table and bind its row type in one step. See the [scan
+examples](docs/api.md) for projections and read limits.
 
 ## Guides
 

@@ -39,6 +39,40 @@ async function create(t) {
   });
 }
 
+test('createBound validates the schema before creating a table', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'iceberg-create-bound-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await assert.rejects(LocalTable.createBound(directory, { ...schema }), {
+    icebergCode: 'INVALID_ARGUMENT',
+  });
+  assert.deepEqual(await readdir(directory), []);
+  const bound = await LocalTable.createBound(directory, schema, {
+    formatVersion: 3,
+  });
+  assert.equal(bound.table.metadata['format-version'], 3);
+  assert.equal(bound.table.schema.fields[0].id, 11);
+  const written = await bound.append([{ id: 7n }]);
+  const reopened = await LocalTable.openBound(directory, contract);
+  for (const events of [written, reopened]) {
+    assert.deepEqual(await Array.fromAsync(events.scan().select(['id'])), [
+      { id: 7n },
+    ]);
+  }
+});
+
+test('selected nullable fields stay present in rows and vectors', async (t) => {
+  const bound = bindTable(await create(t), contract);
+  const events = await bound.append([{ id: 7n }]);
+  const selected = events.scan().select(['id', 'detail.name']);
+  const rows = [{ id: 7n, detail: null }];
+  assert.deepEqual(await Array.fromAsync(selected), rows);
+  assert.deepEqual(await Array.fromAsync(selected.rowBatches()), [rows]);
+  assert.deepEqual(await Array.fromAsync(selected.columns()), [
+    { rowCount: 1, columns: { id: [7n], detail: [null] } },
+  ]);
+  assert.deepEqual(await Array.fromAsync(selected.select([])), [{}]);
+});
+
 test('openBound checks persisted fields and binds their table IDs', async (t) => {
   const table = await create(t);
   const bound = await LocalTable.openBound(table.directory, contract);

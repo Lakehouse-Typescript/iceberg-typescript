@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { IcebergError, hasErrorCode } from '../../errors.js';
 import { localPath } from '../../io/local/path.js';
-import { checkReadLimit } from '../../io/read/limits.js';
+import { checkWriteLimit } from '../../io/read/limits.js';
 import { maxGzipMetadataBytes } from '../../metadata/gzip.js';
 import { localFileLocation } from '../../metadata/location.js';
 import { parseMetadata } from '../../metadata/index.js';
@@ -71,7 +71,7 @@ export function encodeMetadataFile(
   if (codec === 'none') {
     return Buffer.from(contents + '\n');
   }
-  checkReadLimit(
+  checkWriteLimit(
     Buffer.byteLength(contents) + 1, maxGzipMetadataBytes, 'Gzip metadata size',
   );
   return gzipSync(Buffer.from(contents + '\n'));

@@ -295,7 +295,9 @@ function checkedVectorRange(
       `Invalid deletion vector range in ${file.path}`,
     );
   }
-  checkReadLimit(size, limit, 'Puffin deletion vector size');
+  checkReadLimit(
+    size, limit, 'Puffin deletion vector size', 'bytes', 'puffinBlobBytes',
+  );
   if ((!file.colocated || file.fileSize !== 0n) &&
     offset + size > file.fileSize) {
     throw new IcebergError(

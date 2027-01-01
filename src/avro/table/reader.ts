@@ -12,7 +12,7 @@ import {
   avroBlockLimits,
 } from '../container/index.js';
 import { IcebergError } from '../../errors.js';
-import { checkReadLimit } from '../../io/read/limits.js';
+import { captureReadLimits, checkReadLimit } from '../../io/read/limits.js';
 import type { AvroReadLimitOptions, RangeReadLimitOptions }
   from '../../io/read/limits.js';
 import {
@@ -180,6 +180,7 @@ export async function* decodeAvroFileBatches(
         assertBlockSync(marker, header.sync);
         checkReadLimit(
           cached.payload.length, limits.decodedBytes, 'Avro decoded block size',
+          'bytes', 'avroDecodedBlockBytes',
         );
         return cached.payload;
       };
@@ -217,6 +218,7 @@ export function decodeAvroFile(
   schema: SchemaInput,
   options: AvroFileReadOptions = {},
 ): AsyncGenerator<Row, void, unknown> {
+  options = captureReadLimits(options);
   const bounded = withRangeReadBudget(
     file, options.readLimits?.inFlightReadBytes,
   );

@@ -55,13 +55,15 @@ export function checkOrcStreamLength(
   limits: OrcStreamLimits | undefined,
 ): void {
   if (limits) {
-    checkReadLimit(length, limits.storedBytes, 'ORC stored stream size');
+    checkReadLimit(
+      length, limits.storedBytes, 'ORC stored stream size', 'bytes',
+      'orcStoredStreamBytes',
+    );
   }
   if (codec === 0) {
     checkReadLimit(
-      length,
-      limits?.decodedBytes ?? defaultOrcDecodedStreamBytes,
-      'ORC decoded stream size',
+      length, limits?.decodedBytes ?? defaultOrcDecodedStreamBytes,
+      'ORC decoded stream size', 'bytes', 'orcDecodedStreamBytes',
     );
   }
 }
@@ -75,7 +77,7 @@ export function orcDictionarySize(
   }
   checkReadLimit(
     size, limits?.dictionaryItems ?? defaultOrcValueLimit,
-    'ORC dictionary item count', 'items',
+    'ORC dictionary item count', 'items', 'orcDictionaryItems',
   );
   return Number(size);
 }
@@ -89,8 +91,8 @@ export function orcCollectionSize(
   for (const length of lengths) {
     if (length > limit - size) {
       checkReadLimit(
-        BigInt(size) + BigInt(length), limit,
-        'ORC collection item count', 'items',
+        BigInt(size) + BigInt(length), limit, 'ORC collection item count',
+        'items', 'orcCollectionItems',
       );
     }
     size += length;

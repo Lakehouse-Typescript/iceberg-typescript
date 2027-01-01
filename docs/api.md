@@ -309,6 +309,20 @@ iterated directly for rows or called with `rows()`, `rowBatches()`, or
 `columns()` to select an output explicitly. On an `IcebergTable`, `planFiles()`
 and `planTasks()` plan the configured scan.
 
+Use `withReadLimits()` to update individual budgets. Both scans below share
+the same storage allowance. The preview also sets a page budget and returns
+up to ten visible rows.
+
+```ts
+const base = table.scan()
+  .withReadLimits({ inFlightReadBytes: 8 * 1024 * 1024 });
+const preview = base.withReadLimits({ parquetPageValues: 100_000 }).limit(10);
+const rows = await Array.fromAsync(preview);
+```
+
+Each call captures the supplied values and keeps the original scan available.
+Use `withOptions({ readLimits: {} })` to restore all reader defaults.
+
 `limit(n)` sets the maximum number of visible rows after filters and deletes.
 Server-planned REST scans request more task pages as needed. Use
 `minRowsRequested(n)` to suggest a row target for the REST planner's first
@@ -320,8 +334,8 @@ and tracks their Iceberg IDs across schema changes. Bound scans check column
 names in `select()`, `where()`, and scan options using the schema's spelling.
 `select()` narrows the output to the chosen fields. Nested struct paths, list
 elements, and map values keep their types. Use a path tuple for a field name
-containing a dot. The filter callback receives the full source row. For names
-supplied at runtime, use the underlying table's `scan()` method.
+containing a dot. The filter callback receives the full source row. For
+arbitrary strings, use the underlying table's `scan()` method.
 
 ```ts
 import { bindTable } from 'iceberg-typescript';
@@ -346,7 +360,26 @@ for await (const rows of scan.rowBatches()) {
 const files = await scan.planFiles();
 ```
 
-For an existing local table, use
+For a runtime choice among known names, use a union of schema names. Fixed
+columns keep their value types. A selected nullable field has a value or
+`null`. Columns chosen at runtime are optional on each row and on
+`batch.columns`.
+
+```ts
+function preview(extra: readonly ('message' | '_file')[]) {
+  return events.scan().select(['id', ...extra]).limit(10);
+}
+
+for await (const batch of preview(['_file']).columns()) {
+  const ids: readonly bigint[] = batch.columns.id;
+  console.log(ids.length, batch.columns._file?.[0]);
+}
+```
+
+For a new local table, use
+`const events = await LocalTable.createBound(directory, schema)` to create
+the table and start with typed scans and appends. It accepts the same
+`CreateLocalTableOptions` as `LocalTable.create()`. For an existing table, use
 `const events = await LocalTable.openBound(directory, schema)` to open and
 bind in one call. It matches the declared fields by name, type and requiredness,
 then tracks their stored IDs. Additional table fields are welcome. A mismatch
@@ -417,7 +450,10 @@ matching value is `NaN`.
 - **`readLimits`**. Sets limits for storage reads and file decoders. A scan can
   return small batches and still read a large page or build a large
   equality-delete index. Byte budgets and decoder limits apply to different
-  parts of the read.
+  parts of the read. Set each budget to a positive safe integer. Scans and
+  standalone readers capture these settings before reading. Use
+  `validateReadLimits(value)` to check configuration from JSON and narrow it to
+  `ReadLimits | undefined`. Omitted settings use the reader defaults.
   - **Storage reads.** `inFlightReadBytes` shares a byte budget across
     outstanding storage requests during scans and planning. Reads wait for
     capacity. A request larger than the budget fails with `DATA_SIZE_LIMIT`.
@@ -1293,7 +1329,13 @@ Use a default case for callback, cancellation, and runtime errors.
   `REST_FAILURE`. Inspect the status or cause and use the operation's retry
   policy.
 - `DATA_SIZE_LIMIT` and `ENCRYPTION_FAILED`. Check file or batch limits
-  and the encryption configuration.
+  and the encryption configuration. For measured reads,
+  `isIcebergReadLimitError(error)` exposes `resource`, `actual`, `limit`, and
+  `unit`. For configurable budgets, `error.limitName` identifies the
+  `ReadLimits` key, such as `parquetFooterBytes`. Internal ceilings can
+  leave it `undefined`. Use `resource` for display or pass a resource name to
+  the guard to narrow further. Import the guard from `iceberg-typescript`
+  or `iceberg-typescript/errors`.
 - `PARTIAL_COMPACTION`, `SNAPSHOT_CLEANUP_INCOMPLETE`, `PURGE_INCOMPLETE`,
   `ORPHAN_CLEANUP_INCOMPLETE`, and `FILE_DELETE_INCOMPLETE`. Use the
   progress fields and child errors to resume unfinished work.

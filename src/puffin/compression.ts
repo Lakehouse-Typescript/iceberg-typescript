@@ -3,7 +3,8 @@ import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import { decodeLz4Frame, encodeLz4Frame } from '../compression/lz4.js';
 import { zstdMagic, ZstdBlockType } from '../compression/zstd-format.js';
 import { IcebergError } from '../errors.js';
-import { checkReadLimit } from '../io/read/limits.js';
+import { checkReadLimit, type PuffinReadLimitOptions }
+  from '../io/read/limits.js';
 import type { PuffinCodec } from './index.js';
 
 const emptyZstdFrame = Buffer.from('28b52ffd2000010000', 'hex');
@@ -112,9 +113,10 @@ export function decompressPuffin(
   codec: string | undefined,
   limit: number,
   resource: string,
+  limitName?: keyof PuffinReadLimitOptions,
 ): Buffer {
   if (codec === 'lz4') {
-    return decodeLz4Frame(bytes, limit, resource);
+    return decodeLz4Frame(bytes, limit, resource, limitName);
   }
   if (codec === 'zstd') {
     const { size, end } = zstdFrame(bytes);
@@ -124,7 +126,7 @@ export function decompressPuffin(
         'Expected a single Puffin Zstandard frame',
       );
     }
-    checkReadLimit(size, limit, resource);
+    checkReadLimit(size, limit, resource, 'bytes', limitName);
     let decoded: Buffer;
     try {
       decoded = zstdDecompressSync(bytes, {
@@ -149,6 +151,6 @@ export function decompressPuffin(
       `Unsupported Puffin codec ${codec}`,
     );
   }
-  checkReadLimit(bytes.length, limit, resource);
+  checkReadLimit(bytes.length, limit, resource, 'bytes', limitName);
   return bytes;
 }

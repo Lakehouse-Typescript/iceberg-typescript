@@ -1,3 +1,4 @@
+import { captureReadLimits } from '../io/read/limits.js';
 import { IcebergError } from '../errors.js';
 import { randomUUID } from 'node:crypto';
 import {
@@ -217,6 +218,7 @@ export async function readTableStatistics(
   table: TableMetadata,
   options: ReadTableStatisticsOptions = {},
 ): Promise<PuffinFile | undefined> {
+  options = captureReadLimits(options);
   const snapshot = selectSnapshot(table, options);
   if (!snapshot) {
     return;

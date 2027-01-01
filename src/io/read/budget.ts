@@ -28,7 +28,10 @@ export class ReadBudget {
     ) {
       throw new IcebergError('INVALID_ARGUMENT', 'Invalid storage read size');
     }
-    checkReadLimit(length, this.limit, 'In-flight storage read size');
+    checkReadLimit(
+      length, this.limit, 'In-flight storage read size', 'bytes',
+      'inFlightReadBytes',
+    );
     const bytes = Number(length);
     await this.acquire(bytes, signal);
     try {

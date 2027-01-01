@@ -1,13 +1,16 @@
 import { requiredValue } from '../../required-value.js';
 import { IcebergError } from '../../errors.js';
 import type { LongLike } from '../../metadata/index.js';
+import type { Row } from '../../rows/index.js';
 import type { NativeColumnPart } from '../../rows/batches.js';
 import { appendColumnRange } from '../../rows/column-range.js';
 import { checkBatchSize, ScanRowLimit } from '../planning/options.js';
 
-export interface ColumnBatch {
+export interface ColumnBatch<TRow extends object = Row> {
   readonly rowCount: number;
-  readonly columns: Readonly<Record<string, readonly unknown[]>>;
+  readonly columns: {
+    readonly [Name in keyof TRow]: readonly Required<TRow>[Name][];
+  };
 }
 
 interface SegmentedColumn {

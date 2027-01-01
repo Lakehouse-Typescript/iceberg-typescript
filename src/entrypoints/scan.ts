@@ -46,6 +46,6 @@ export type {
   IncrementalAppendPlanOptions,
   IncrementalAppendScanOptions,
 } from '../scan/changes/incremental.js';
-export type { ReadLimits } from '../io/read/limits.js';
+export { validateReadLimits, type ReadLimits } from '../io/read/limits.js';
 export type { ReadProjection } from '../io/read/projection.js';
 export type { Row, RowBatchStream, RowStream } from '../rows/index.js';

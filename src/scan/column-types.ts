@@ -57,17 +57,18 @@ type JoinedSegments<Path extends readonly string[]> =
 
 type FieldReference<Paths, Names extends string> =
   Paths extends readonly [string] ? Paths | JoinedPath<Paths>
-    : Paths | Exclude<JoinedPath<Paths>, Names>;
+    : Paths extends readonly string[]
+      ? Paths | Exclude<JoinedPath<Paths>, Names> : never;
 
 /** Schema references, optionally including collection paths for projections. */
 export type SchemaColumnReference<
   Fields extends readonly FieldDefinition[],
   Collections extends boolean = false,
   Allowed = TypeDefinition,
-> = ColumnReference & (string extends Fields[number]['name'] ? ColumnReference
+> = string extends Fields[number]['name'] ? ColumnReference
   : FieldPaths<Fields[number], Collections, Allowed> extends infer Paths
     ? FieldReference<Paths, Fields[number]['name']>
-    : never);
+    : never;
 
 type Comparable = Exclude<
   Primitive, 'file' | 'unknown' | 'variant' | VectorType |

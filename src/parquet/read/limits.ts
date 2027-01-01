@@ -55,7 +55,13 @@ export function parquetPageSizes(
     header[PageHeaderField.uncompressedPageSize],
     'uncompressed page size',
   );
-  checkReadLimit(stored, limits.storedBytes, 'Parquet stored page size');
-  checkReadLimit(decoded, limits.decodedBytes, 'Parquet decoded page size');
+  checkReadLimit(
+    stored, limits.storedBytes, 'Parquet stored page size', 'bytes',
+    'parquetStoredPageBytes',
+  );
+  checkReadLimit(
+    decoded, limits.decodedBytes, 'Parquet decoded page size', 'bytes',
+    'parquetDecodedPageBytes',
+  );
   return { stored, decoded };
 }

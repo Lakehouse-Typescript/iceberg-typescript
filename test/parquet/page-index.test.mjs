@@ -505,7 +505,7 @@ test('enforces Parquet page limits for byte and indexed range reads', async (
       await decodeParquetFileRows(ranges, shape, { ...exact, limit: 1 }),
       rows.slice(0, 1),
     );
-    const error = { icebergCode: 'DATA_SIZE_LIMIT' };
+    const error = { icebergCode: 'DATA_SIZE_LIMIT', limitName: key };
     await assert.rejects(decodeParquet(bytes, shape, smaller), error);
     await assert.rejects(
       decodeParquetFileRows(ranges, shape, { ...smaller, limit: 1 }),

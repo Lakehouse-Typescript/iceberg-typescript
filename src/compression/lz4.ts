@@ -1,6 +1,6 @@
 import { IcebergError } from '../errors.js';
 import { requiredValue } from '../required-value.js';
-import { checkReadLimit } from '../io/read/limits.js';
+import { checkReadLimit, type ReadLimits } from '../io/read/limits.js';
 const lz4FrameMagic = 0x184d2204;
 const blockSize = 1 << 16;
 const xxhashPrime1 = 0x9e3779b1;
@@ -142,6 +142,7 @@ export function decodeLz4Frame(
   input: Buffer,
   limit: number,
   resource = 'LZ4 decoded size',
+  limitName?: keyof ReadLimits,
 ): Buffer {
   let cursor = 0;
   const take = (length: number): Buffer => {
@@ -182,7 +183,7 @@ export function decodeLz4Frame(
   if (code < 4) {
     throw new IcebergError('CORRUPT_DATA', 'Invalid LZ4 frame size');
   }
-  checkReadLimit(size, limit, resource);
+  checkReadLimit(size, limit, resource, 'bytes', limitName);
   const blockLimit = 1 << (8 + code * 2);
   const output = Buffer.allocUnsafe(Number(size));
   let position = 0;

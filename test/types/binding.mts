@@ -6,7 +6,9 @@ import {
   type RenamableViewCatalog, type RestCatalog, type UnregisterableCatalog,
   type SchemaInput, type SchemaRow, type TransactionalCatalog,
 } from 'iceberg-typescript';
-import { LocalTable, type LocalTableInstance } from 'iceberg-typescript/table';
+import {
+  LocalTable, type CreateLocalTableOptions, type LocalTableInstance,
+} from 'iceberg-typescript/table';
 import type { PostgreSQLCatalog, SQLiteCatalog }
   from 'iceberg-typescript/catalog-sql';
 import { decodeAvroFile, decodeRows, encodeRows, decodeAvro }
@@ -44,6 +46,21 @@ declare const sqlite: SQLiteCatalog;
 declare const postgres: PostgreSQLCatalog;
 
 export async function boundOperations() {
+  const options: CreateLocalTableOptions = { formatVersion: 3 };
+  const created = await LocalTable.createBound('events', schema, options);
+  const written = await created.append([{ id: 7n }]);
+  for await (const row of written.scan().select(['id'])) {
+    const id: bigint = row.id;
+    // @ts-expect-error The scan only selected id.
+    void row.message;
+    void id;
+  }
+  // @ts-expect-error Creation requires a schema from defineSchema.
+  await LocalTable.createBound('events', { ...schema });
+  // @ts-expect-error The declared column uses bigint.
+  await created.append([{ id: 7 }]);
+  // @ts-expect-error Appending preserves checked column names.
+  written.scan().select(['missing']);
   const reopened = await LocalTable.openBound('events', schema);
   const typed: AsyncIterable<Event, unknown, unknown> = reopened.scan();
   void typed;

@@ -1,3 +1,4 @@
+import { captureReadLimits } from '../io/read/limits.js';
 import type { ColumnReference } from '../metadata/schema/fields.js';
 import { clonePredicate } from '../predicate/clone.js';
 import { assertScanPredicateDepth } from './predicate-depth.js';
@@ -17,7 +18,7 @@ export function copyScanOptions<
     const path = typeof column === 'string' ? column : [...column];
     return resolve ? resolve(path) : path;
   }
-  const copy = { ...options };
+  const copy = captureReadLimits(options);
   if (copy.columns) {
     copy.columns = copy.columns.map(copyColumn);
   }
@@ -26,9 +27,6 @@ export function copyScanOptions<
   }
   if (copy.identifierColumns) {
     copy.identifierColumns = copy.identifierColumns.map(copyColumn);
-  }
-  if (copy.readLimits) {
-    copy.readLimits = { ...copy.readLimits };
   }
   if (copy.asOf instanceof Date) {
     copy.asOf = new Date(copy.asOf);

@@ -28,8 +28,8 @@ function namesById<Name extends string>(
 export const parquetGcmModuleOverhead = 4 + cipherOverhead;
 
 export const maxParquetPageField = INT_MAX;
-export const maxParquetFooterBytes = INT_MAX;
-export const defaultParquetFooterBytes = 256 * bytesPerMebibyte;
+export { defaultParquetFooterBytes, maxParquetFooterBytes }
+  from '../io/read/limits.js';
 export const maxDecodedPageBytes = 256 * bytesPerMebibyte;
 export const defaultParquetPageValues = 16 * 1024 * 1024;
 

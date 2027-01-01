@@ -1,3 +1,4 @@
+import { captureReadLimits } from '../io/read/limits.js';
 import { tableScanOutput } from '../scan/output/table.js';
 import type { ColumnOutput, LazyColumnOutput } from '../scan/output/table.js';
 import { IcebergError } from '../errors.js';
@@ -520,6 +521,7 @@ export class IcebergTable<Location extends string | undefined = string> {
   async readTableStatistics(
     options: ReadTableStatisticsOptions = {},
   ): Promise<PuffinFile | undefined> {
+    options = captureReadLimits(options);
     const { readTableStatistics } =
       await import('../metrics/table-statistics.js');
     return readTableStatistics(this.io, this.state, options);

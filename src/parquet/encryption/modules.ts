@@ -140,7 +140,9 @@ export function footerStart(
   if (length === 0 || length > size - 12) {
     throw new IcebergError('CORRUPT_DATA', 'Invalid Parquet footer length');
   }
-  checkReadLimit(length, maxFooterBytes, 'Parquet footer');
+  checkReadLimit(
+    length, maxFooterBytes, 'Parquet footer', 'bytes', 'parquetFooterBytes',
+  );
   return size - 8 - length;
 }
 

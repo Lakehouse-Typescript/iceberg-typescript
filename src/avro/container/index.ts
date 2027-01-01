@@ -6,7 +6,8 @@ import { stringifyIcebergJson } from '../../metadata/json.js';
 import { IcebergError } from '../../errors.js';
 import type { AvroCodec } from './block-codecs.js';
 import { MAX_BLOCK_BYTES, compressBlock, decompress } from './block-codecs.js';
-import { checkReadLimit, readLimit } from '../../io/read/limits.js';
+import { checkReadLimit, copyReadLimits, readLimit }
+  from '../../io/read/limits.js';
 import type { AvroReadLimitOptions, ReadLimits } from '../../io/read/limits.js';
 import {
   AvroCursor, AvroWriter, maxAvroCollectionItems,
@@ -285,8 +286,14 @@ export function readAvroBlockPrefix(
     offset = cursor.offset;
   }
 
-  checkReadLimit(rows, limits.records, 'Avro block record count', 'records');
-  checkReadLimit(length, limits.storedBytes, 'Avro stored block size');
+  checkReadLimit(
+    rows, limits.records, 'Avro block record count', 'records',
+    'avroBlockRecords',
+  );
+  checkReadLimit(
+    length, limits.storedBytes, 'Avro stored block size', 'bytes',
+    'avroStoredBlockBytes',
+  );
   return { count: Number(rows), size: Number(length), offset };
 }
 
@@ -374,7 +381,8 @@ export function decodeAvro(
   input: Uint8Array,
   { readLimits }: AvroReadOptions = {},
 ): AvroContainer {
-  return decodeAvroContainer(input, false, avroBlockLimits(readLimits));
+  const limits = avroBlockLimits(copyReadLimits(readLimits));
+  return decodeAvroContainer(input, false, limits);
 }
 
 /**

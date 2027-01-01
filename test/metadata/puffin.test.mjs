@@ -372,7 +372,8 @@ test('bounds Puffin footers and blobs independently', async () => {
   const footerBytes = Number(footerSize) - 16;
   await assert.rejects(
     openPuffin(source, { readLimits: { puffinFooterBytes: footerBytes - 1 } }),
-    { icebergCode: 'DATA_SIZE_LIMIT', message: /Puffin footer size/ },
+    { icebergCode: 'DATA_SIZE_LIMIT', limitName: 'puffinFooterBytes',
+      message: /Puffin footer size/ },
   );
   assert.equal(reads.length, 2);
   const allowed = await openPuffin(source, {
@@ -392,6 +393,7 @@ test('bounds Puffin footers and blobs independently', async () => {
   for (const index of [1, 2]) {
     await assert.rejects(smaller.readBlob(index), {
       icebergCode: 'DATA_SIZE_LIMIT',
+      limitName: 'puffinBlobBytes',
       message: /Puffin blob decoded size/,
     });
   }

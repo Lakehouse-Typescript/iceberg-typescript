@@ -10,7 +10,8 @@ export type { BindableTable, BoundScanOptions, BoundTable, BoundTableReader }
 export { IcebergTableScan, TableScan } from '../scan/builder.js';
 export { LocalTable } from '../table/local-table.js';
 export type {
-  CreatedLocalTable, LocalTable as LocalTableInstance, LocalTableOptions,
+  CreatedLocalTable, CreateLocalTableOptions, LocalTable as LocalTableInstance,
+  LocalTableOptions,
 } from '../table/local-table.js';
 export type { FileIO, WritableFileIO } from '../io/files/file-io.js';
 export type {
@@ -26,7 +27,7 @@ export type {
   RowBatchStream,
   RowStream,
 } from '../rows/index.js';
-export type { ReadLimits } from '../io/read/limits.js';
+export { validateReadLimits, type ReadLimits } from '../io/read/limits.js';
 export type {
   PlanOptions,
   FileScanTask,

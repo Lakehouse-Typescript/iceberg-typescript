@@ -1,4 +1,5 @@
 import { catalogError } from '../../errors.js';
+import { isMissingFile } from '../../../io/files/file-error.js';
 import type { FileIO } from '../../../io/files/file-io.js';
 import { localFileIO } from '../../../io/local/file-io.js';
 import { readTableMetadata } from '../../../table/local/metadata-cache.js';
@@ -22,6 +23,18 @@ import {
   createStorageLocationPathCache,
   type StorageLocationPathCache,
 } from '../../../io/locations/storage-location.js';
+
+async function readHistoryEntry(io: FileIO, location: string) {
+  try {
+    return await readTableMetadata(io, location);
+  } catch (error) {
+    // Older log entries can outlive the metadata files they reference.
+    if (isMissingFile(error)) {
+      return;
+    }
+    throw error;
+  }
+}
 
 export async function allowedTableSnapshotFiles(
   io: FileIO,
@@ -49,8 +62,7 @@ export async function allowedTableSnapshotFiles(
       ? state['metadata-log'] ?? []
       : []) {
       const previousLocation = resolveMetadataPath(
-        state.location,
-        entry['metadata-file'],
+        state.location, entry['metadata-file'],
       );
       const identity = locationIdentity(previousLocation, pathCache);
       if (history.has(identity)) {
@@ -69,7 +81,10 @@ export async function allowedTableSnapshotFiles(
           new Set([previousLocation]), reservedLocations, pathCache,
         );
       }
-      const previous = await readTableMetadata(io, previousLocation);
+      const previous = await readHistoryEntry(io, previousLocation);
+      if (!previous) {
+        continue;
+      }
       for (const file of await collect(previous, history)) {
         allowed.add(file);
       }

@@ -469,26 +469,26 @@ export function createOptions(
 ): { schema: Schema; options: MetastoreCreateTableOptions } {
   validateSchema(input.schema);
   const schema = input.schema;
-  const properties = input.properties === undefined
+  const properties = input.properties == null
     ? undefined
     : stringMap(input.properties, 'table properties');
   const version = tableCreationVersion(
     undefined,
     properties?.['format-version'],
   ) ?? configuredFormatVersion(context.options);
-  const partitionSpec = input['partition-spec'] === undefined
+  const partitionSpec = input['partition-spec'] == null
     ? undefined
     : parsePartitionSpec(input['partition-spec']);
   if (partitionSpec !== undefined) {
     validateSpec(schema, partitionSpec, version);
   }
-  const sortOrder = input['write-order'] === undefined
+  const sortOrder = input['write-order'] == null
     ? undefined
     : parseSortOrder(input['write-order']);
   if (sortOrder !== undefined) {
     validateSortOrderWrite(schema, sortOrder, version);
   }
-  if (input.location !== undefined && typeof input.location !== 'string') {
+  if (input.location != null && typeof input.location !== 'string') {
     throw catalogError('INVALID_ARGUMENT', 'Expected table location');
   }
   return {

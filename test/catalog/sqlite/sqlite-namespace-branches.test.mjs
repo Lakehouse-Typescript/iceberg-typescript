@@ -40,6 +40,27 @@ function abortOn(call) {
   };
 }
 
+test(
+  'SQLite preserves a namespace after removing its only property',
+  async (t) => {
+    const { catalog, database } = await openCatalog(t);
+    const db = new DatabaseSync(database);
+    t.after(() => db.close());
+    db.exec(
+      'INSERT INTO iceberg_namespace_properties ' +
+        '(catalog_name, namespace, property_key, property_value) ' +
+        "VALUES ('namespace-coverage', 'legacy', 'owner', 'ops')",
+    );
+    assert.deepEqual(await catalog.updateNamespaceProperties(['legacy'], {
+      removals: ['owner', 'missing'],
+    }), { updated: [], removed: ['owner'], missing: ['missing'] });
+    const properties = await catalog.loadNamespace(['legacy']);
+    assert.equal(properties.owner, undefined);
+    assert.equal(properties.exists, undefined);
+    assert.equal(await catalog.dropNamespace(['legacy']), true);
+  },
+);
+
 test('covers empty namespace listings, limits, and abort checkpoints', async (t) => {
   const { catalog, database, warehouse } = await openCatalog(t);
   assert.deepEqual(catalog.listNamespaceLocations(), []);

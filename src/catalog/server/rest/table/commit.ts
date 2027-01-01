@@ -1,4 +1,4 @@
-import { catalogError } from '../../../errors.js';
+import { catalogError, restCommitUnknownError } from '../../../errors.js';
 import type { TableIdentifier } from '../../../types.js';
 import { applyTableCommit } from '../../../rest/apply-commit.js';
 import { applyTableCreateCommit } from '../../../rest/apply-create-commit.js';
@@ -11,13 +11,10 @@ import {
 } from '../commit/parsing.js';
 import {
   authorizeRestRequest,
+  jsonResponse,
   locationString,
   readJson,
 } from '../transport/protocol.js';
-import {
-  authorizeVendedCredentialAccess,
-  tableJsonResponse,
-} from './response.js';
 import { runIdempotentMutation } from '../transport/idempotency.js';
 import { authorizeStorageWrite } from '../storage/access.js';
 
@@ -39,9 +36,6 @@ export async function commitTable(
     await authorizeStorageWrite(context, request, actionState, identifier);
     actionState.value = action;
   }
-  const credentialAccess = await authorizeVendedCredentialAccess(
-    context, request, actionState, identifier,
-  );
   return runIdempotentMutation(context, actionState, async () => {
     if (!Array.isArray(input.requirements) || !Array.isArray(input.updates)) {
       throw catalogError(
@@ -58,18 +52,20 @@ export async function commitTable(
         identifier,
         metadata,
       }], { signal: request.signal });
-      const created = await context.catalog.loadTable(identifier, {
-        signal: request.signal,
-      });
-      return tableJsonResponse(
-        context,
-        request,
-        actionState,
-        identifier,
-        created.metadata,
-        created.metadataLocation,
-        credentialAccess,
-      );
+      // A failed reload after publication cannot establish a rejection.
+      try {
+        const created = await context.catalog.loadTable(identifier, {
+          signal: request.signal,
+        });
+        return jsonResponse({
+          metadata: created.metadata,
+          'metadata-location': locationString(created.metadataLocation),
+        });
+      } catch (error) {
+        throw restCommitUnknownError(
+          'Could not load the committed table metadata', error,
+        );
+      }
     }
     const table = await context.catalog.loadTable(identifier, {
       signal: request.signal,
@@ -83,14 +79,9 @@ export async function commitTable(
     const committed = await context.catalog.commitTableMetadata(
       identifier, expected, updated, { signal: request.signal },
     );
-    return tableJsonResponse(
-      context,
-      request,
-      actionState,
-      identifier,
-      committed.metadata,
-      committed.metadataLocation,
-      credentialAccess,
-    );
+    return jsonResponse({
+      metadata: committed.metadata,
+      'metadata-location': locationString(committed.metadataLocation),
+    });
   });
 }

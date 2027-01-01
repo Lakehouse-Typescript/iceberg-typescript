@@ -65,6 +65,7 @@ function lineageValues(
   count: number,
   label: string,
   increment: boolean,
+  excluded?: ExcludedRows,
 ): BigInt64Array {
   if (part instanceof BigInt64Array) {
     return part;
@@ -73,11 +74,15 @@ function lineageValues(
     throw new IcebergError('INTERNAL_ERROR', `Missing values for ${label}`);
   }
   const values = new BigInt64Array(count);
-  for (let row = 0; row < count; row++) {
-    values[row] = asLong(part[row] ?? start, label);
-    if (increment) {
-      start++;
+  // Native arrays are compacted, but inherited IDs use file positions.
+  let visible = 0;
+  const physicalCount = count + (excluded?.count ?? 0);
+  for (let row = 0; row < physicalCount; row++) {
+    if (excluded?.mask[row]) {
+      continue;
     }
+    const value = part[visible] ?? (increment ? start + BigInt(row) : start);
+    values[visible++] = asLong(value, label);
   }
   return values;
 }
@@ -135,7 +140,7 @@ export function lineageColumns(
         return;
       }
       const ids = lineageValues(
-        parts[idIndex], nextId, visible, 'inherited row ID', true,
+        parts[idIndex], nextId, visible, 'inherited row ID', true, excluded,
       );
       const sequences = lineageValues(
         parts[sequenceIndex], dataSequence, visible, sequence.name, false,

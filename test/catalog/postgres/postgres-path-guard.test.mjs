@@ -597,3 +597,39 @@ test('skips stale location refreshes and accepts a root namespace', async () => 
     new Set(),
   );
 });
+
+test('snapshot paths tolerate expired history and reject corrupt history',
+  async () => {
+    const v1 = warehouse + 'old/metadata/v1.json';
+    const v2 = warehouse + 'old/metadata/v2.json';
+    const history = (file) => [{
+      'metadata-file': file, 'timestamp-ms': 1,
+    }];
+    const previous = metadata();
+    previous['metadata-log'] = history(v1);
+    const path = warehouse + 'old/metadata/stats.puffin';
+    const stats = [{
+      'snapshot-id': 1n, 'file-size-in-bytes': 12n, 'statistics-path': path,
+    }];
+    previous['partition-statistics'] = stats;
+    const current = metadata();
+    current['metadata-log'] = history(v2);
+    current['partition-statistics'] = stats;
+    const check = (expired) => allowedTableSnapshotFiles({
+      async read(location) {
+        if (location === v2) {
+          return Buffer.from(stringifyIcebergJson(previous));
+        }
+        assert.equal(location, v1);
+        return expired();
+      },
+    }, warehouse, current, []);
+    const missing = () => {
+      throw Object.assign(new Error('expired'), { code: 'ENOENT' });
+    };
+    const allowed = await check(missing);
+    assert.ok(allowed.has(locationIdentity(path)));
+    await assert.rejects(check(() => Buffer.from('{')));
+    await assert.rejects(check(() => { throw new Error('IO failure'); }),
+      /IO failure/);
+  });

@@ -3698,3 +3698,39 @@ async function verifyAppendRecovery(encryption) {
 function magic(bytes) {
   return Buffer.from(bytes.subarray(0, 4)).toString('ascii');
 }
+
+test('REST guards empty v4 moves against a concurrent first snapshot',
+  async () => {
+    const metadata = createMetadata('s3://warehouse/ns/table', schema, {
+      formatVersion: 4,
+    });
+    const revision = metadata.location + '/metadata/v1.json';
+    const next = 's3://warehouse/ns/moved';
+    const commits = [];
+    const fetch = async (url, request) => {
+      if (url.pathname === '/v1/config') { return response({}); }
+      if (request.method === 'GET') {
+        return response({ metadata, 'metadata-location': revision });
+      }
+      commits.push(parseIcebergJson(request.body));
+      return new Response(null, { status: 409 });
+    };
+    const catalog = await RestCatalog.connect('https://catalog.invalid', {
+      fetch,
+    });
+    await assert.rejects(catalog.updateLocation(identifier, next), {
+      icebergCode: 'UNSUPPORTED_FEATURE',
+    });
+    assert.equal(commits.length, 0);
+    const guarded = await RestCatalog.connect('https://catalog.invalid', {
+      fetch,
+      metadataLocationGuard: (value) => ({ type: 'assert-revision', value }),
+    });
+    await assert.rejects(guarded.updateLocation(identifier, next));
+    assert.equal(commits.length, 1);
+    assert.equal(commits[0]['expected-metadata-location'], revision);
+    assert.deepEqual(commits[0].requirements, [
+      { type: 'assert-table-uuid', uuid: metadata['table-uuid'] },
+      { type: 'assert-revision', value: revision },
+    ]);
+  });

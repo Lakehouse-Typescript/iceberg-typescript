@@ -394,7 +394,6 @@ export class PostgreSQLCatalogNamespaces {
     );
     return this.changeNamespace([name], async (client) => {
       signal?.throwIfAborted();
-      const removed = new Set<unknown>();
       if (removals.length === 0) {
         const functions = await this.hasFunctionRelation(client);
         const { rows } = await client.query(
@@ -433,17 +432,21 @@ export class PostgreSQLCatalogNamespaces {
       }
       await this.requireNamespace(client, name);
       signal?.throwIfAborted();
-      if (removals.length) {
+      const { rows } = await client.query(
+        'DELETE FROM iceberg_namespace_properties WHERE ' +
+          namespacePropertyKey +
+          ' AND property_key = ANY($3::text[]) RETURNING property_key',
+        [this.name, name, removals],
+      );
+      const removed = new Set(rows.map((row) => row.property_key));
+      // Other clients may store only user properties for a namespace.
+      if (removed.size) {
         signal?.throwIfAborted();
-        const { rows } = await client.query(
-          'DELETE FROM iceberg_namespace_properties WHERE ' +
-            namespacePropertyKey +
-            ' AND property_key = ANY($3::text[]) RETURNING property_key',
-          [this.name, name, removals],
+        await client.query(
+          namespacePropertyInsert +
+            ' ON CONFLICT (catalog_name, namespace, property_key) DO NOTHING',
+          [this.name, name, JSON.stringify({ exists: 'true' })],
         );
-        for (const row of rows) {
-          removed.add(row.property_key);
-        }
       }
       if (updates.length) {
         signal?.throwIfAborted();

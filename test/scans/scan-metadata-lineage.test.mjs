@@ -74,3 +74,28 @@ test(
     );
   },
 );
+
+test('masked lineage inherits IDs from physical positions', async () => {
+  const { lineageColumns } = await import(
+    '../../dist/scan/metadata/lineage-columns.js'
+  );
+  const fields = [
+    { id: 1, name: '_row_id' },
+    { id: 2, name: '_last_updated_sequence_number' },
+  ];
+  const parts = [
+    [[null, 900n, null], [null, 2n, null]],
+    [[null], [null]],
+  ];
+  const columns = lineageColumns({
+    names: fields.map((field) => field.name),
+    rowCount: 6,
+    takeNativeColumns: () => parts.shift(),
+  }, fields, fields, 100n, 5n);
+  const [ids, sequences] = columns.takeNativeColumns(5, false, {
+    count: 2, mask: Uint8Array.of(1, 0, 0, 1, 0),
+  });
+  assert.deepEqual([...ids], [101n, 900n, 104n]);
+  assert.deepEqual([...sequences], [5n, 2n, 5n]);
+  assert.deepEqual([...columns.takeNativeColumns(1, false)[0]], [105n]);
+});

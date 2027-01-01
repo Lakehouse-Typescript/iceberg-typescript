@@ -98,28 +98,26 @@ export abstract class CatalogMetadataEdits extends CatalogTransactions {
     if (metadata['format-version'] === 1) {
       validateLegacyWriteSchemas(metadata);
     }
-    const populatedV4 =
-      metadata['format-version'] === 4 &&
+    const v4 = metadata['format-version'] === 4;
+    const populatedV4 = v4 &&
       Boolean(
         metadata.snapshots?.length ||
         tableStatisticsEntries(metadata).length ||
         metadata['partition-statistics']?.length ||
         metadata['metadata-log']?.length,
       );
-    if (populatedV4) {
-      if (options.relativePaths !== 'rebase') {
-        throw catalogError(
-          'UNSUPPORTED_FEATURE',
-          'REST location updates cannot preserve existing relative v4 paths',
-        );
-      }
-      if (!this.metadataLocationGuard || !base.metadataLocation) {
-        throw catalogError(
-          'UNSUPPORTED_FEATURE',
-          'A populated v4 location rebase requires an atomic metadata ' +
-            'location guard',
-        );
-      }
+    if (populatedV4 && options.relativePaths !== 'rebase') {
+      throw catalogError(
+        'UNSUPPORTED_FEATURE',
+        'REST location updates cannot preserve existing relative v4 paths',
+      );
+    }
+    // Even an empty table can gain relative paths before the commit.
+    if (v4 && (!this.metadataLocationGuard || !base.metadataLocation)) {
+      throw catalogError(
+        'UNSUPPORTED_FEATURE',
+        'A v4 location change requires an atomic metadata location guard',
+      );
     }
     const uuid = metadata['table-uuid'];
     if (!uuid) {
@@ -135,10 +133,9 @@ export abstract class CatalogMetadataEdits extends CatalogTransactions {
             identifier,
             requirements: [{ type: 'assert-table-uuid', uuid }],
             updates: [{ action: 'set-location', location: next }],
-            ...(populatedV4 &&
-              base.metadataLocation && {
-                expectedMetadataLocation: base.metadataLocation,
-              }),
+            ...(v4 && base.metadataLocation && {
+              expectedMetadataLocation: base.metadataLocation,
+            }),
           },
           { authConfig: base.config, signal },
         ),

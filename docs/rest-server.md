@@ -491,11 +491,14 @@ provide this callback, the server advertises the metrics endpoint.
 ### Enrich table responses
 
 Use `loadTableEnrichment` to add `config`, `readRestrictions`, and `labels` to
-a table response. The callback runs for each request and receives the request,
+a load or create response. The callback receives the request,
 table ID, metadata, and metadata location. Its values are part of the table's
 ETag, so clients can see when these details change.
 
-A table response includes an `ETag` when the metadata location is available.
+Table commits return `metadata` and `metadata-location`. Load the table after
+a commit to refresh credentials, configuration, labels, and read restrictions.
+
+A load response includes an `ETag` when the metadata location is available.
 An ETag is a version tag for the response. On the next request, a client can
 send that tag in `If-None-Match`. The server returns `304 Not Modified` when
 the table and query settings match the cached version.

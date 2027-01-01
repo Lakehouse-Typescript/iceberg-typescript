@@ -232,8 +232,10 @@ client-supported conventions. For other catalog configuration keys, provide
 connecting. When a local or SQL catalog changes a table's location, it
 rewrites affected manifests to keep existing data-file paths valid. It also
 copies deletion vectors when a manifest changes a path from relative to
-absolute. When moving a populated REST table, keep the files at the same
-relative paths under the new location.
+absolute. For every v4 REST location change, configure an atomic
+`metadataLocationGuard` to cover concurrent writes, including the first
+snapshot. For a populated table, pass `{ relativePaths: 'rebase' }` and keep
+the files at the same relative paths under the new location.
 
 The `file` type holds inline bytes or an external URI. Avro, Parquet, and ORC
 support reads and writes. Parquet uses the `FILE` annotation introduced in

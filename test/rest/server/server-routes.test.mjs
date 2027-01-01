@@ -449,3 +449,110 @@ test('serves view registration, reads, commits, and deletion routes', async (t) 
     createdBody.metadata['view-uuid']);
   assert.equal((await handler(request(detailPath, 'DELETE'))).status, 204);
 });
+
+test('REST accepts Java create defaults for immediate and staged tables',
+  async (t) => {
+    const warehouse = await mkdtemp(join(tmpdir(), 'iceberg-defaults-'));
+    const catalog = await SQLiteCatalog.open(':memory:', { warehouse });
+    t.after(async () => {
+      catalog.close();
+      await rm(warehouse, { recursive: true, force: true });
+    });
+    await catalog.createNamespace(['events']);
+    const handler = createIcebergRestHandler(catalog, {
+      authorize: () => true,
+    });
+    for (const staged of [false, true]) {
+      const result = await handler(request('/namespaces/events/tables',
+        'POST', {
+          name: staged ? 'staged' : 'created',
+          schema,
+          location: null,
+          'partition-spec': null,
+          'write-order': null,
+          properties: staged ? null : {},
+          'stage-create': staged,
+        }));
+      assert.equal(result.status, 200);
+      const { metadata } = await result.json();
+      assert.ok(metadata.location);
+      assert.deepEqual(metadata['partition-specs'][0].fields, []);
+      assert.deepEqual(metadata['sort-orders'][0].fields, []);
+    }
+  });
+
+test('REST commit responses are independent of load-time hooks', async (t) => {
+  const warehouse = await mkdtemp(join(tmpdir(), 'iceberg-commit-response-'));
+  const catalog = await SQLiteCatalog.open(':memory:', { warehouse });
+  t.after(async () => {
+    catalog.close();
+    await rm(warehouse, { recursive: true, force: true });
+  });
+  const id = { namespace: ['events'], name: 'records' };
+  await catalog.createNamespace(id.namespace);
+  let calls = 0;
+  const fail = () => {
+    calls++;
+    throw new Error('load service unavailable');
+  };
+  const handler = createIcebergRestHandler(catalog, {
+    authorize: () => true,
+    loadTableEnrichment: fail,
+    loadStorageCredentials: fail,
+  });
+  const path = '/namespaces/events/tables/records';
+  const staged = await catalog.prepareTableMetadata(id, schema, {
+    formatVersion: 2, stageCreate: true,
+  });
+  await catalog.reserveTableLocation(id, staged);
+  const create = [
+    { action: 'upgrade-format-version', 'format-version': 2 },
+    { action: 'assign-uuid', uuid: staged['table-uuid'] },
+    { action: 'set-location', location: staged.location },
+    { action: 'add-schema', schema },
+    { action: 'set-current-schema', 'schema-id': -1 },
+    { action: 'add-spec', spec: { 'spec-id': 0, fields: [] } },
+    { action: 'set-default-spec', 'spec-id': -1 },
+    {
+      action: 'add-sort-order',
+      'sort-order': { 'order-id': 0, fields: [] },
+    },
+    { action: 'set-default-sort-order', 'sort-order-id': -1 },
+  ];
+  for (const creating of [true, false]) {
+    const post = request(path, 'POST', {
+      requirements: creating ? [{ type: 'assert-create' }] : [],
+      updates: creating ? create : [{
+        action: 'set-properties', updates: { owner: 'new' },
+      }],
+    });
+    post.headers.set('X-Iceberg-Access-Delegation', 'vended-credentials');
+    const result = await handler(post);
+    const body = await result.json();
+    assert.equal(result.status, 200, JSON.stringify(body.error));
+    assert.deepEqual(Object.keys(body).sort(), [
+      'metadata', 'metadata-location',
+    ]);
+    const table = await catalog.loadTable(id);
+    assert.equal(body['metadata-location'], table.metadataLocation);
+    assert.equal(body.metadata.properties.owner, creating ? undefined : 'new');
+  }
+  assert.equal(calls, 0);
+  assert.equal((await handler(request(path))).status, 500);
+  assert.equal(calls, 1);
+
+  // A missing table during the post-commit reload is an uncertain outcome.
+  const { catalogError } = await import('../../../dist/catalog/errors.js');
+  let published = false;
+  const lostResponse = createIcebergRestHandler({
+    async commitTableMetadataTransaction() { published = true; },
+    async loadTable() {
+      throw catalogError('CATALOG_NOT_FOUND', 'Missing after commit');
+    },
+  }, { authorize: () => true });
+  const result = await lostResponse(request(path, 'POST', {
+    requirements: [{ type: 'assert-create' }], updates: create,
+  }));
+  assert.equal(published, true);
+  assert.equal(result.status, 500);
+});

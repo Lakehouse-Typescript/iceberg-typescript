@@ -431,6 +431,15 @@ export class SQLiteCatalogNamespaces {
           : result.missing
         ).push(name);
       }
+      // Other clients may store only user properties for a namespace.
+      if (result.removed.length) {
+        this.db.prepare(
+          'INSERT INTO iceberg_namespace_properties (catalog_name, ' +
+            'namespace, property_key, property_value) ' +
+            "VALUES (?, ?, 'exists', 'true') " +
+            'ON CONFLICT (catalog_name, namespace, property_key) DO NOTHING',
+        ).run(this.name, key);
+      }
       const upsert = this.db.prepare(
         'INSERT INTO iceberg_namespace_properties (catalog_name, ' +
           'namespace, property_key, property_value) VALUES (?, ?, ?, ?) ' +

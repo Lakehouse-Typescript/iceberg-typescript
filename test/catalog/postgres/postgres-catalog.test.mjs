@@ -24,6 +24,29 @@ const definition = (number) => ({
 });
 
 test(
+  'PostgreSQL preserves a namespace after removing its only property',
+  { skip: !connectionString },
+  async (t) => {
+    const { db, warehouse } = await fixture(t);
+    const catalog = await PostgreSQLCatalog.open(db, {
+      warehouse, name: 'default',
+    });
+    await db.query(
+      'INSERT INTO iceberg_namespace_properties ' +
+        '(catalog_name, namespace, property_key, property_value) ' +
+        "VALUES ('default', 'legacy', 'owner', 'ops')",
+    );
+    assert.deepEqual(await catalog.updateNamespaceProperties(['legacy'], {
+      removals: ['owner', 'missing'],
+    }), { updated: [], removed: ['owner'], missing: ['missing'] });
+    const properties = await catalog.loadNamespace(['legacy']);
+    assert.equal(properties.owner, undefined);
+    assert.equal(properties.exists, undefined);
+    assert.equal(await catalog.dropNamespace(['legacy']), true);
+  },
+);
+
+test(
   'PostgreSQL catalogs publish and roll back functions without sharing table pointers',
   { skip: !connectionString },
   async (t) => {

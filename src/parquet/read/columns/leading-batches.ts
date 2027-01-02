@@ -10,7 +10,7 @@ import {
   decodeOpenedLeadingParquet,
   flatParquetFileBytes,
   loadBatchReader,
-} from '../plaintext.js';
+} from '../plaintext-reader.js';
 
 export async function* decodeMergedLeadingParquet(
   ranges: BufferRangeFile,

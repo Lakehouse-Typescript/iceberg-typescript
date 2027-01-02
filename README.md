@@ -1,6 +1,6 @@
-# Iceberg TypeScript
+# Iceberg TypeScript - Read, write and manage Apache Iceberg tables
 
-Create Apache Iceberg tables, append rows and read selected columns from
+Define a schema, append rows and scan just the columns you need from
 TypeScript or JavaScript. The library runs in Node.js, Bun, Deno, browsers
 and Cloudflare Workers. The [format guide](docs/feature-status.md) covers
 v1–v3 and opt-in support for the pinned v4 draft.

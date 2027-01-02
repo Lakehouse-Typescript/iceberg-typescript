@@ -63,10 +63,6 @@ export { createIcebergRestOidcPrincipalResolver } from
 export type {
   IcebergRestOidcPrincipalResolverOptions,
 } from '../../oidc-authorization.js';
-export { createIcebergRestWarehouseHandler } from '../../warehouse-handler.js';
-export type {
-  IcebergRestWarehouseHandlerOptions,
-} from '../../warehouse-handler.js';
 export { createIcebergRestManagementHandler } from
   '../../management/handler.js';
 export type {

@@ -4,7 +4,6 @@ export {
   createIcebergRestRBACAuthorizer,
   createIcebergRestHandler,
   createIcebergRestTableAccessHandler,
-  createIcebergRestWarehouseHandler,
   createIcebergRestManagementHandler,
   createS3StorageRequestSigner,
   createS3StorageCredentialVendor,
@@ -13,6 +12,10 @@ export {
   createIcebergRestCedarAuthorizer,
   createIcebergRestOidcPrincipalResolver,
 } from '../catalog/server/rest/transport/handler.js';
+export {
+  createIcebergRestWarehouseHandler,
+  type IcebergRestWarehouseHandlerOptions,
+} from '../catalog/server/warehouse-handler.js';
 export { decodePathPart } from '../catalog/server/rest/transport/protocol.js';
 export { icebergRestEndpointList } from
   '../catalog/server/rest/transport/endpoints.js';
@@ -88,7 +91,6 @@ export type {
   IcebergRestTableEnrichment,
   IcebergRestTableResponseContext,
   IcebergRestRBACOptions,
-  IcebergRestWarehouseHandlerOptions,
   IcebergRestManagementAuthorizationContext,
   IcebergRestManagementHandlerOptions,
   S3SignerSetting,

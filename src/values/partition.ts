@@ -13,9 +13,7 @@ import {
   pad,
 } from './temporal.js';
 import {
-  microsecondsPerHour,
-  nanosecondsPerHour,
-  nanosecondsPerMicrosecond,
+  microsecondsPerHour, nanosecondsPerHour, nanosecondsPerMicrosecond,
 } from '../units/time.js';
 
 export function partitionKey(
@@ -217,15 +215,24 @@ function finishHash(hash: number, length: number): number {
 }
 
 export function murmur3(bytes: Uint8Array): number {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let hash = 0;
   let offset = 0;
-  for (; offset + 4 <= bytes.length; offset += 4) {
-    hash = hashBlock(hash, view.getInt32(offset, true));
+  // Avoid allocating a view for short keys. Keep native reads for large inputs.
+  if (bytes.length > 64) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (; offset + 4 <= bytes.length; offset += 4) {
+      hash = hashBlock(hash, view.getInt32(offset, true));
+    }
+  } else {
+    for (; offset + 4 <= bytes.length; offset += 4) {
+      const word = (bytes[offset] ?? 0) | ((bytes[offset + 1] ?? 0) << 8) |
+        ((bytes[offset + 2] ?? 0) << 16) | ((bytes[offset + 3] ?? 0) << 24);
+      hash = hashBlock(hash, word);
+    }
   }
   let tail = 0;
   for (let i = offset; i < bytes.length; i++) {
-    tail |= view.getUint8(i) << ((i - offset) * 8);
+    tail |= (bytes[i] ?? 0) << ((i - offset) * 8);
   }
   return finishHash(hash ^ mixWord(tail), bytes.length);
 }
@@ -236,7 +243,7 @@ function hashLong(low: number, high: number): number {
 }
 
 // Short ASCII keys are already UTF-8 bytes. Pack them without a Buffer or DataView.
-const nonAscii = /[^\x00-\x7f]/;
+const nonAscii = /[\x80-\uffff]/;
 
 function hashString(value: string): number {
   if (value.length > 64 || nonAscii.test(value)) {
@@ -345,31 +352,13 @@ export function overflowedJavaIntTruncate(
 }
 
 const temporalTypes = new Set([
-  'date',
-  'timestamp',
-  'timestamptz',
-  'timestamp_ns',
-  'timestamptz_ns',
+  'date', 'timestamp', 'timestamptz', 'timestamp_ns', 'timestamptz_ns',
 ]);
 const bucketTypes = new Set([
-  'int',
-  'long',
-  'date',
-  'time',
-  'timestamp',
-  'timestamptz',
-  'timestamp_ns',
-  'timestamptz_ns',
-  'string',
-  'uuid',
-  'binary',
+  'int', 'long', 'time', ...temporalTypes, 'string', 'uuid', 'binary',
 ]);
 const identityTypes = new Set([
-  ...bucketTypes,
-  'boolean',
-  'unknown',
-  'float',
-  'double',
+  ...bucketTypes, 'boolean', 'unknown', 'float', 'double',
 ]);
 
 function supportsIdentity(source: string): boolean {

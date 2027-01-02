@@ -15,7 +15,7 @@ import {
 } from '../../manifests/index.js';
 import type { HistoricalPartitionLayout } from '../../manifests/index.js';
 import {
-  object, selectSnapshot, singleTransformSource, transformSourceIds,
+  object, schemaFor, selectSnapshot, singleTransformSource, transformSourceIds,
 } from '../../metadata/index.js';
 import type {
   Field, FormatVersion, PartitionSpec, Schema, TableMetadata,
@@ -50,15 +50,12 @@ function partitionSource(
   read: ReadRowField,
   aliases: ReadonlyMap<number, Field[][]> | undefined,
 ): unknown {
-  const value = partitionPathValue(row, path, read);
-  if (value !== undefined) {
-    return value;
-  }
   const source = path.at(-1);
-  for (const alias of (source && aliases?.get(source.id)) ?? []) {
-    const fallback = partitionPathValue(row, alias, read);
-    if (fallback !== undefined) {
-      return fallback;
+  const candidates = source && aliases?.get(source.id);
+  for (const candidate of candidates ?? [path]) {
+    const value = partitionPathValue(row, candidate, read);
+    if (value !== undefined) {
+      return value;
     }
   }
   throw new IcebergError(
@@ -123,6 +120,27 @@ function representsPartitionSources(
     ) {
       return false;
     }
+  }
+  return true;
+}
+
+// A historical name can now refer to a different source, including a parent.
+function compatibleSourcePath(
+  fields: readonly Field[],
+  path: readonly Field[],
+): boolean {
+  let siblings = fields;
+  for (const part of path) {
+    const field = siblings.find(({ name }) => name === part.name);
+    if (!field) {
+      return true;
+    }
+    if (field.id !== part.id) {
+      return false;
+    }
+    siblings = typeof field.type !== 'string' && field.type.type === 'struct'
+      ? field.type.fields
+      : [];
   }
   return true;
 }
@@ -205,13 +223,18 @@ export async function historicalEqualityPartition(
       `No schema contains the sources for partition spec ${id}`,
     );
   }
+  const current = schemaFor(table);
+  const candidates = [
+    current, selected, ...(table.schemas ?? []), ...schemas.values(),
+  ];
   const aliases = new Map<number, Field[][]>();
   for (const source of sources) {
     const paths: Field[][] = [];
-    for (const schema of [...(table.schemas ?? []), ...schemas.values()]) {
+    for (const schema of candidates) {
       const path = fieldPath(schema.fields, source);
       if (
         path &&
+        compatibleSourcePath(current.fields, path) &&
         !paths.some(
           (other) =>
             path.length === other.length &&

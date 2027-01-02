@@ -318,3 +318,16 @@ test(
     );
   },
 );
+
+test('logical changes distinguish replaced rows by lineage', async (t) => {
+  let table = await local(t, 3);
+  table = await table.append([row(1), row(1)]);
+  const start = head(table);
+  table = await table.replacePartitions([row(1)]);
+  const range = { fromSnapshotExclusive: start };
+  const events = await changes(table, { ...range, lineage: true });
+  assert.deepEqual(events.map(({ type, row }) => [type, row._row_id]), [
+    ['DELETE', 0n], ['DELETE', 1n], ['INSERT', 2n],
+  ]);
+  assert.equal((await changes(table, range)).length, 1);
+});

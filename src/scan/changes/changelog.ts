@@ -36,6 +36,7 @@ export interface ChangelogScanOptions extends IncrementalAppendScanOptions {
    * counts separately.
    */
   limit?: IncrementalAppendScanOptions['limit'];
+  /** Logical scans match carry-overs by value and, with lineage, row ID. */
   mode?: 'logical' | 'file';
   computeUpdates?: boolean;
   identifierColumns?: readonly ColumnReference[];
@@ -438,14 +439,17 @@ async function* scanChangeSnapshots(
         )
       : undefined;
   const projection = projectedFields(schema, columns, options.caseSensitive);
-  const output = options.lineage
-    ? [...projection, ...lineageFields(schema.fields, table['format-version'])]
-    : projection;
+  const lineage = options.lineage
+    ? lineageFields(schema.fields, table['format-version'])
+    : [];
+  const output = [...projection, ...lineage];
   const planning = changePlanning(
     options, readOptions, Boolean(restrictions), Boolean(updateKeyFor),
   );
+  // Equal values can belong to distinct rows after a rewrite.
+  const identity = [...schema.fields, ...lineage.slice(0, 1)];
   const keyFor = (row: Row): string =>
-    equalKey(schema.fields.map((field) => row[field.name]));
+    equalKey(identity.map((field) => row[field.name]));
   let before: FileScanTask[] | undefined;
   let ordinal = 0;
   for (const snapshot of snapshots) {

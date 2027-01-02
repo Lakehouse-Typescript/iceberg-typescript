@@ -796,7 +796,8 @@ const scanPlanStore = await SQLiteRestScanPlanStore.open('catalog.db');
 ### Set the incremental scan boundary
 
 An incremental scan reads changes starting from a table snapshot. By default,
-the result includes the starting snapshot. To start after it, set
-`rest-scan-planning.start-snapshot-inclusive` to `false` in the catalog
+the result starts after the starting snapshot and includes the ending snapshot.
+To include the starting snapshot, set
+`rest-scan-planning.start-snapshot-inclusive` to `true` in the catalog
 properties. REST clients read this setting from the catalog.
 

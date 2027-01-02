@@ -24,7 +24,7 @@ export function createScanPlanConfig(options: IcebergRestServerOptions) {
     throw catalogError('INVALID_ARGUMENT', 'Invalid scan plan lifetime');
   }
   const startSnapshotInclusive =
-    options.properties?.[startInclusiveProperty] ?? 'true';
+    options.properties?.[startInclusiveProperty] ?? 'false';
   if (startSnapshotInclusive !== 'true' && startSnapshotInclusive !== 'false') {
     throw catalogError(
       'INVALID_ARGUMENT', 'Invalid incremental scan start convention',

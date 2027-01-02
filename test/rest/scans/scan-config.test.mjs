@@ -9,7 +9,7 @@ test('validates scan plan batch sizes, lifetimes, and start convention', () => {
   assert.deepEqual(createScanPlanConfig({}), {
     batchSize: 100,
     lifetimeMs: 30 * 60 * 1000,
-    startSnapshotInclusive: 'true',
+    startSnapshotInclusive: 'false',
   });
   assert.deepEqual(createScanPlanConfig({
     scanPlanBatchSize: 1,
@@ -22,6 +22,7 @@ test('validates scan plan batch sizes, lifetimes, and start convention', () => {
   });
   assert.deepEqual(createScanPlanConfig({
     scanPlanBatchSize: 10_000,
+    properties: { [startInclusive]: 'true' },
     scanPlanLifetimeMs: 0x7fffffff,
   }), {
     batchSize: 10_000,

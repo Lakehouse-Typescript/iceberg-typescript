@@ -293,7 +293,7 @@ export class TaskRows<T, Task extends ScanSourceTask> {
     visible: Row,
   ): Row | undefined {
     const { readLineage, alreadyProjected, predicate } = this.read;
-    const { restrictions, options, signal, outputProjection, metadataColumns } =
+    const { options, signal, outputProjection, metadataColumns } =
       this.scan;
     const { outputLineage } = this;
     if (readLineage) {
@@ -317,7 +317,7 @@ export class TaskRows<T, Task extends ScanSourceTask> {
         }
       }
     }
-    if (restrictions && options.filter && readLineage && outputLineage) {
+    if (visible !== row && options.filter && readLineage && outputLineage) {
       copyLineage(visible, row, readLineage, outputLineage);
     }
     if (options.filter) {

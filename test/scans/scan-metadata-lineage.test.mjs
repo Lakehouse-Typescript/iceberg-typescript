@@ -18,6 +18,12 @@ test(
     };
     let table = await LocalTable.create(dir, schema, { formatVersion: 3 });
     table = await table.append([{ id: 1 }, { id: 2 }]);
+    const filtered = await Array.fromAsync(table.scan({
+      columns: ['id', '_file'],
+      lineage: true,
+      filter: (row) => row._row_id === 0n,
+    }));
+    assert.deepEqual(filtered.map((row) => row.id), [1]);
     table = await table.updateWhere(
       { op: 'eq', column: 'id', value: 2 },
       { id: 3 },

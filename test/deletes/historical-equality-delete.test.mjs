@@ -122,3 +122,39 @@ for (const formatVersion of [2, 3]) {
     });
   }
 }
+
+test('historical equality deletes follow renamed source IDs after name reuse', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'iceberg-delete-rename-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const category = { ...part, id: 3, name: 'category' };
+  let table = await LocalTable.create(dir, schema([id, part, category]), {
+    formatVersion: 2,
+    partitionSpec: {
+      'spec-id': 0,
+      fields: [
+        ...partitionSpec.fields,
+        {
+          'source-id': 3, 'field-id': 1001,
+          name: 'category_part', transform: 'identity',
+        },
+      ],
+    },
+  });
+  table = await table.append([{ id: 1, p: 7, category: 8 }]);
+  table = await table.updatePartitionSpec([]);
+  const kind = { ...category, name: 'kind' };
+  table = await table.updateSchema(schema([id, kind]));
+  table = await table.updateSchema(schema([
+    id, kind, { ...category, id: 4, required: false },
+  ]));
+  await assert.rejects(
+    table.deleteEqual(['id'], [{ id: 1, p: 7, category: 9 }], {
+      partitionSpec: 0,
+    }),
+    /Missing partition source/,
+  );
+  table = await table.deleteEqual(['id'], [
+    { id: 1, p: 7, kind: 8, category: 9 },
+  ], { partitionSpec: 0 });
+  assert.deepEqual(await visible(table), []);
+});

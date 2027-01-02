@@ -9,20 +9,27 @@ export function parseIcebergJson(source: string): unknown {
     }
     // Skip strings, including incomplete ones, to avoid rescanning their
     // contents. Match complete integer values and let JSON.parse check syntax.
-    const rewritten = source.replace(
-      new RegExp(
-        '"[^"\\\\]*(?:\\\\.[^"\\\\]*)*"?|(?:^|(?<=[\\t\\r\\n ' +
-          ',:[]))-?[1-9]\\d{15,}(?=[\\t\\r\\n ]*(?:[,}\\]]|$))',
-        'g',
-      ),
-      (token) =>
-        token.charCodeAt(0) !== 34 && !Number.isSafeInteger(Number(token))
-          ? '"\\u0000' + token + '"'
-          : token,
+    const tokens = new RegExp(
+      '"[^"\\\\]*(?:\\\\.[^"\\\\]*)*"?|(?:^|(?<=[\\t\\r\\n ' +
+        ',:[]))-?[1-9]\\d{15,}(?=[\\t\\r\\n ]*(?:[,}\\]]|$))',
+      'g',
     );
-    if (rewritten === source) {
+    // Copy unchanged spans in bulk instead of replacing every JSON string.
+    let offset = 0;
+    let rewritten = '';
+    let match: RegExpExecArray | null;
+    while ((match = tokens.exec(source)) !== null) {
+      const token = match[0];
+      if (token.charCodeAt(0) === 34 || Number.isSafeInteger(Number(token))) {
+        continue;
+      }
+      rewritten += source.slice(offset, match.index) + '"\\u0000' + token + '"';
+      offset = tokens.lastIndex;
+    }
+    if (offset === 0) {
       return JSON.parse(source);
     }
+    rewritten += source.slice(offset);
     let exact: unknown;
     try {
       exact = JSON.parse(rewritten);

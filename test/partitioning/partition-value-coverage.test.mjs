@@ -163,6 +163,17 @@ test('binary truncation owns its prefix even for a Buffer view', () => {
   assert.equal(view[1], 0);
 });
 
+test('string buckets match UTF-8 bytes across word and length boundaries', () => {
+  for (let length = 0; length <= 65; length++) {
+    const key = 'a\0Z\x7f9'.repeat(13).slice(0, length);
+    for (const value of [key, key + 'é', '🧊' + key]) {
+      assert.equal(bucketHash('string', value), murmur3(Buffer.from(value)));
+    }
+  }
+  assert.throws(() => bucketHash('string', 'abc\ud800'),
+    { icebergCode: 'INVALID_ARGUMENT' });
+});
+
 test('bucket hashes match Iceberg vectors and signed little-endian longs', () => {
   assert.equal(bucketHash('int', 34), 2017239379);
   assert.equal(bucketHash('date', '2017-11-16'), -653330422);

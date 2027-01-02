@@ -235,6 +235,30 @@ function hashLong(low: number, high: number): number {
   return finishHash(hashBlock(hashBlock(0, low), high), 8);
 }
 
+// Short ASCII keys are already UTF-8 bytes. Pack them without a Buffer or DataView.
+const nonAscii = /[^\x00-\x7f]/;
+
+function hashString(value: string): number {
+  if (value.length > 64 || nonAscii.test(value)) {
+    return murmur3(Buffer.from(value));
+  }
+  let hash = 0;
+  let offset = 0;
+  for (; offset + 4 <= value.length; offset += 4) {
+    const word =
+      value.charCodeAt(offset) |
+      (value.charCodeAt(offset + 1) << 8) |
+      (value.charCodeAt(offset + 2) << 16) |
+      (value.charCodeAt(offset + 3) << 24);
+    hash = hashBlock(hash, word);
+  }
+  let tail = 0;
+  for (let i = offset; i < value.length; i++) {
+    tail |= value.charCodeAt(i) << ((i - offset) * 8);
+  }
+  return finishHash(hash ^ mixWord(tail), value.length);
+}
+
 export function bucketHash(type: Primitive, value: unknown): number {
   if (type === 'int' || type === 'date') {
     const low = primitiveValue(type, value);
@@ -242,7 +266,7 @@ export function bucketHash(type: Primitive, value: unknown): number {
     return hashLong(low, low >> 31);
   }
   if (type === 'string') {
-    return murmur3(Buffer.from(primitiveValue(type, value)));
+    return hashString(primitiveValue(type, value));
   }
   if (type === 'uuid') {
     return murmur3(uuidBytes(value));

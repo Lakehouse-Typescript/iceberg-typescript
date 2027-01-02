@@ -3,9 +3,13 @@ import { isArray, isRecord } from './schema/values.js';
 export function parseIcebergJson(source: string): unknown {
   // Only an integer token with at least sixteen digits can exceed the safe
   // range.
-  if (typeof source === 'string' && !source.includes('\\u0000')) {
+  if (typeof source === 'string') {
     if (!/\d{16}/.test(source)) {
       return JSON.parse(source);
+    }
+    // Only check for marker collisions when a rewrite is possible.
+    if (source.includes('\\u0000')) {
+      return parseJsonWithSource(source);
     }
     // Skip strings, including incomplete ones, to avoid rescanning their
     // contents. Match complete integer values and let JSON.parse check syntax.
@@ -39,8 +43,6 @@ export function parseIcebergJson(source: string): unknown {
     }
     return restoreExactIntegers(exact);
   }
-  // Existing escaped NUL characters can collide with the temporary number
-  // markers.
   return parseJsonWithSource(source);
 }
 

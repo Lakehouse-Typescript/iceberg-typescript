@@ -4,7 +4,8 @@ export function parseIcebergJson(source: string): unknown {
   // Only an integer token with at least sixteen digits can exceed the safe
   // range.
   if (typeof source === 'string') {
-    if (!/\d{16}/.test(source)) {
+    // Exclude long digit runs in paths and quoted IDs before tokenizing.
+    if (!/(?:^|[\t\r\n ,:[])-?\d{16,}(?=[\t\r\n ,}\]]|$)/.test(source)) {
       return JSON.parse(source);
     }
     // Only check for marker collisions when a rewrite is possible.
